@@ -44,7 +44,8 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
       }
     }
 
-    &#panelActivities {
+    &#panelActivities,
+    &#panelWorkspaces {
       & StBoxLayout {
         padding: 0 $scaled_padding * 0.5; // use em padding to keep proportion
         spacing: 5px;
@@ -131,7 +132,8 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
     .panel-button {
       @include panel_button($fg:$system_panel_fg_color);
 
-      &#panelActivities .workspace-dot {
+      &#panelActivities .workspace-dot,
+      &#panelWorkspaces .workspace-dot {
         background-color: $system_panel_fg_color;
       }
 

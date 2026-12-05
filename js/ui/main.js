@@ -337,6 +337,7 @@ async function _initializeUI() {
         try {
             virtualWorkspaces = new VirtualWorkspaces.VirtualWorkspaces();
             panel.statusArea.activities?.useVirtualWorkspaces(virtualWorkspaces);
+            panel.statusArea.workspaceIndicator?.useVirtualWorkspaces(virtualWorkspaces);
             dock?.useVirtualWorkspaces(virtualWorkspaces);
             dockFolders?.useVirtualWorkspaces(virtualWorkspaces);
         } catch (e) {

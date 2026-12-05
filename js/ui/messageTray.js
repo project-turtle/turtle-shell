@@ -1143,8 +1143,17 @@ export class MessageTray extends St.Widget {
         this._bannerBin.add_child(this._banner);
 
         this._bannerBin.opacity = 0;
-        this._bannerBin.y = -this._banner.height;
         this.show();
+        // turtle-shell: banners at a side of the screen slide in from that
+        // edge; centered ones drop down from the top. Measured once shown.
+        const offset = this._sideBannerOffset();
+        if (offset) {
+            this._bannerBin.y = 0;
+            this._bannerBin.translation_x = offset;
+        } else {
+            this._bannerBin.translation_x = 0;
+            this._bannerBin.y = -this._banner.height;
+        }
 
         global.compositor.disable_unredirect();
         this._updateShowingNotification();
@@ -1199,6 +1208,7 @@ export class MessageTray extends St.Widget {
         this._bannerBin.scale_y = 0.9;
         this._bannerBin.ease({
             y: 0,
+            translation_x: 0,
             scale_x: 1,
             scale_y: 1,
             duration: ANIMATION_TIME,
@@ -1267,8 +1277,11 @@ export class MessageTray extends St.Widget {
             duration,
             mode: Clutter.AnimationMode.EASE_OUT_BACK,
         });
+        const offset = this._sideBannerOffset();
         this._bannerBin.ease({
-            y: -this._bannerBin.height,
+            ...offset
+                ? {translation_x: offset}
+                : {y: -this._bannerBin.height},
             duration,
             mode: Clutter.AnimationMode.EASE_OUT_BACK,
             onStopped: () => {
@@ -1277,6 +1290,20 @@ export class MessageTray extends St.Widget {
                 this._updateState();
             },
         });
+    }
+
+    // turtle-shell: how far to move a banner at the left or right of the
+    // screen to put it just past that edge; 0 for centered banners.
+    _sideBannerOffset() {
+        const align = this._bannerBin.get_x_align();
+        if (align === Clutter.ActorAlign.CENTER || align === Clutter.ActorAlign.FILL)
+            return 0;
+
+        const rtl = this.get_text_direction() === Clutter.TextDirection.RTL;
+        const atLeft = (align === Clutter.ActorAlign.START) !== rtl;
+        // Past the banner's shadow too.
+        const width = this._bannerBin.get_preferred_width(-1)[1] + 16;
+        return atLeft ? -width : width;
     }
 
     _hideNotificationCompleted() {

@@ -276,13 +276,17 @@ export async function run() {
     await screenshot('m0-ws2');
     check(vws.getActive(0) === 1 && vws.getActive(1) === 0, 'Super+PageDown switches m0 only');
     {
-        // The top bar shows one group of dots per monitor.
-        const indicators = Main.panel.statusArea.activities._workspaceIndicators;
+        // The turtle panel: the clock on the left, no Activities button,
+        // and the primary monitor's dots in the center.
+        const {statusArea} = Main.panel;
+        check(!statusArea.activities &&
+            Main.panel._leftBox.contains(statusArea.dateMenu.container),
+        'the clock is on the left, with no Activities button');
+        const indicators = statusArea.workspaceIndicator._workspaceIndicators;
         const m0 = indicators.getMonitorGroup?.(0);
         const m1 = indicators.getMonitorGroup?.(1);
-        check(m0 && m1 && Math.abs(m0.adjustment.value - 1) < 0.01 &&
-            Math.abs(m1.adjustment.value) < 0.01,
-        `the top bar dots show m0 on 2 and m1 on 1 (${m0?.adjustment.value}, ${m1?.adjustment.value})`);
+        check(m0 && !m1 && Math.abs(m0.adjustment.value - 1) < 0.01,
+            `the center dots show m0 on workspace 2 (${m0?.adjustment.value})`);
     }
     check(notPainted(files), 'Files is no longer painted');
     check(painted(editor), 'Text Editor on m1 is still painted');

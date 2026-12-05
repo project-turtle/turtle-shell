@@ -18,6 +18,13 @@ const USER_SESSION_COMPONENTS = [
 if (Config.HAVE_NETWORKMANAGER)
     USER_SESSION_COMPONENTS.push('networkAgent');
 
+// turtle-shell: the panel layout of the turtle session mode.
+const TURTLE_PANEL_LAYOUT = {
+    left: ['dateMenu'],
+    center: ['workspaceIndicator'],
+    right: ['screenRecording', 'screenSharing', 'dwellClick', 'a11y', 'keyboard', 'quickSettings'],
+};
+
 const _modes = {
     'restrictive': {
         parentMode: null,
@@ -40,6 +47,9 @@ const _modes = {
         dockFolders: false,
         // turtle-shell: Spotlight app search (js/ui/spotlight.js).
         spotlight: false,
+        // turtle-shell: clock on the left, this monitor's workspaces in the
+        // center, no Activities button (TURTLE_PANEL_LAYOUT).
+        turtlePanel: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,
@@ -213,6 +223,12 @@ export class SessionMode extends Signals.EventEmitter {
             if (params[prop] !== undefined)
                 this[prop] = params[prop];
         }
+
+        // turtle-shell: TURTLE_PANEL=1 turns the layout on in other modes
+        // (tests). Only for modes with an overview, not the lock screen.
+        if (this.hasOverview &&
+            (this.turtlePanel || GLib.getenv('TURTLE_PANEL') === '1'))
+            this.panel = TURTLE_PANEL_LAYOUT;
 
         this.emit('updated');
     }

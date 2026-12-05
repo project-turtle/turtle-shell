@@ -868,10 +868,12 @@ class DateMenuButton extends PanelMenu.Button {
 
         this._indicator = new MessagesIndicator();
 
+        // turtle-shell: the pad only keeps a centered clock centered.
         const indicatorPad = new St.Widget();
-        this._indicator.bind_property('visible',
-            indicatorPad, 'visible',
-            GObject.BindingFlags.SYNC_CREATE);
+        this._indicatorPad = indicatorPad;
+        this._centered = true;
+        this._indicator.connect('notify::visible', () => this._syncIndicatorPad());
+        this._syncIndicatorPad();
         indicatorPad.add_constraint(new Clutter.BindConstraint({
             source: this._indicator,
             coordinate: Clutter.BindCoordinate.SIZE,
@@ -965,6 +967,17 @@ class DateMenuButton extends PanelMenu.Button {
 
         Main.sessionMode.connect('updated', this._sessionUpdated.bind(this));
         this._sessionUpdated();
+    }
+
+    // turtle-shell: Panel calls this when the clock moves out of the
+    // center box.
+    setCentered(centered) {
+        this._centered = centered;
+        this._syncIndicatorPad();
+    }
+
+    _syncIndicatorPad() {
+        this._indicatorPad.visible = this._centered && this._indicator.visible;
     }
 
     _getEventSource() {

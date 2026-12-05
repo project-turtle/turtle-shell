@@ -201,10 +201,11 @@ class WorkspaceIndicators extends St.BoxLayout {
 // follow switch animations and swipes.
 const VirtualWorkspaceIndicators = GObject.registerClass(
 class VirtualWorkspaceIndicators extends St.BoxLayout {
-    constructor(vws) {
+    constructor(vws, primaryOnly = false) {
         super({style: 'spacing: 12px;'});
 
         this._vws = vws;
+        this._primaryOnly = primaryOnly;
         this._groups = [];
         this._rebuild();
 
@@ -219,8 +220,10 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
     _rebuild() {
         this.destroy_all_children();
         const monitors = Main.layoutManager.monitors;
-        const order = [...monitors.keys()].sort((a, b) =>
-            monitors[a].x - monitors[b].x || monitors[a].y - monitors[b].y);
+        const order = this._primaryOnly
+            ? [Main.layoutManager.primaryIndex].filter(i => monitors[i])
+            : [...monitors.keys()].sort((a, b) =>
+                monitors[a].x - monitors[b].x || monitors[a].y - monitors[b].y);
         this._groups = order.map(monitor => {
             const adjustment = new St.Adjustment({
                 actor: this,
@@ -332,8 +335,13 @@ class ActivitiesButton extends PanelMenu.Button {
         if (this._workspaceIndicators instanceof VirtualWorkspaceIndicators)
             return;
         this._workspaceIndicators.destroy();
-        this._workspaceIndicators = new VirtualWorkspaceIndicators(vws);
+        this._workspaceIndicators =
+            new VirtualWorkspaceIndicators(vws, this._primaryOnly);
         this.add_child(this._workspaceIndicators);
+    }
+
+    get _primaryOnly() {
+        return false;
     }
 
     handleDragOver(source, _actor, _x, _y, _time) {
@@ -372,6 +380,26 @@ class ActivitiesButton extends PanelMenu.Button {
 
         GLib.source_remove(this._xdndTimeOut);
         this._xdndTimeOut = 0;
+    }
+}
+
+// turtle-shell: the workspace indicator in the center of the turtle panel.
+// The Activities button without its corner: the primary monitor's
+// workspaces, and a click anywhere on it toggles the overview. Scrolling
+// switches the primary monitor's workspace (WindowManager.
+// handleWorkspaceScroll uses the monitor under the pointer).
+class WorkspaceIndicatorButton extends ActivitiesButton {
+    static {
+        GObject.registerClass(this);
+    }
+
+    _init() {
+        super._init();
+        this.name = 'panelWorkspaces';
+    }
+
+    get _primaryOnly() {
+        return true;
     }
 }
 
@@ -524,6 +552,7 @@ class QuickSettings extends PanelMenu.Button {
 
 const PANEL_ITEM_IMPLEMENTATIONS = {
     'activities': ActivitiesButton,
+    'workspaceIndicator': WorkspaceIndicatorButton,
     'quickSettings': QuickSettings,
     'dateMenu': DateMenuButton,
     'a11y': ATIndicator,
@@ -746,6 +775,8 @@ export class Panel extends St.Widget {
         this._updateBox(panel.left, this._leftBox);
         this._updateBox(panel.center, this._centerBox);
         this._updateBox(panel.right, this._rightBox);
+
+        this.statusArea.dateMenu?.setCentered(panel.center.includes('dateMenu'));
 
         if (panel.left.includes('dateMenu'))
             Main.messageTray.bannerAlignment = Clutter.ActorAlign.START;
