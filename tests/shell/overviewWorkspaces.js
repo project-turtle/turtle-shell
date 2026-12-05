@@ -1,0 +1,467 @@
+/* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
+
+// turtle-shell: checks the one-state overview with a workspace strip and a
+// workspace view per monitor (js/ui/workspaceStrip.js, workspacesView.js),
+// headless, with two monitors and real GTK4 client windows. Run with
+// TURTLE_PER_MONITOR_WORKSPACES=1 and TURTLE_SPOTLIGHT=1 (tests/meson.build).
+// Screenshots go to $TURTLE_SCREENSHOT_DIR.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import MetaTest from 'gi://MetaTest';
+import Shell from 'gi://Shell';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
+
+export var METRICS = {};
+
+Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+
+const APP_ID = 'org.turtle.OverviewTest';
+const CLIENT = `
+import Gtk from 'gi://Gtk?version=4.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+const app = new Gtk.Application({application_id: '${APP_ID}'});
+app.connect('activate', () => {});
+app.connect('startup', () => {
+    app.hold();
+    const a = new Gio.SimpleAction({name: 'open', parameter_type: new GLib.VariantType('s')});
+    a.connect('activate', (_a, p) => {
+        const w = new Gtk.ApplicationWindow({application: app, title: 'OvTest-' + p.unpack(),
+            default_width: 500, default_height: 360});
+        w.present();
+    });
+    app.add_action(a);
+});
+app.run([]);
+`;
+
+const display = global.display;
+let vws, controls, input;
+let shot = 0;
+
+function check(condition, message) {
+    if (!condition)
+        throw new Error(`overview test failed: ${message}`);
+    console.log(`overview test ok: ${message}`);
+}
+
+async function waitFor(predicate, message, timeoutMs = 5000) {
+    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
+    while (!predicate()) {
+        if (GLib.get_monotonic_time() > end)
+            throw new Error(`overview test failed: timed out waiting for ${message}`);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(30);
+    }
+}
+
+async function settle() {
+    await Scripting.sleep(150);
+    await Scripting.waitLeisure();
+}
+
+async function screenshot(name) {
+    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
+    if (!dir)
+        return;
+    shot++;
+    const file = Gio.File.new_for_path(`${dir}/overview-${String(shot).padStart(2, '0')}-${name}.png`);
+    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
+    await new Shell.Screenshot().screenshot(false, stream);
+    stream.close(null);
+}
+
+function find(name) {
+    return display.list_all_windows().find(w => w.get_title() === `OvTest-${name}`);
+}
+
+function openWindow(name) {
+    return new Promise((resolve, reject) => {
+        Gio.DBus.session.call(APP_ID, `/${APP_ID.replaceAll('.', '/')}`,
+            'org.freedesktop.Application', 'ActivateAction',
+            new GLib.Variant('(sava{sv})', ['open', [new GLib.Variant('s', name)], {}]),
+            null, Gio.DBusCallFlags.NONE, -1, null,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
+            });
+    });
+}
+
+async function placeWindow(name, monitor) {
+    await openWindow(name);
+    await waitFor(() => find(name) && !find(name).is_hidden() &&
+        vws.getWorkspaceOf(find(name)) !== undefined, `window ${name}`);
+    find(name).move_to_monitor(monitor);
+    await settle();
+    return find(name);
+}
+
+class Input {
+    constructor() {
+        const seat = global.stage.context.get_backend().get_default_seat();
+        this.pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    }
+
+    async move(x, y, delay = 30) {
+        this.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        this.x = x;
+        this.y = y;
+        await Scripting.sleep(delay);
+    }
+
+    async button(pressed) {
+        this.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
+            pressed ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+        await Scripting.sleep(150);
+    }
+
+    async click([x, y]) {
+        await this.move(x, y, 250);
+        await this.button(true);
+        await this.button(false);
+        await Scripting.sleep(200);
+    }
+
+    async drag([sx, sy], target, {atTarget, steps = 25} = {}) {
+        await this.move(sx - 4, sy, 80);
+        await this.move(sx, sy, 150);
+        await this.button(true);
+        for (let i = 1; i <= 5; i++)
+            await this.move(sx + i * 4, sy - i * 4); // eslint-disable-line no-await-in-loop
+        const [x0, y0] = [this.x, this.y];
+        for (let i = 1; i <= steps; i++) {
+            const [tx, ty] = target();
+            // eslint-disable-next-line no-await-in-loop
+            await this.move(x0 + (tx - x0) * i / steps, y0 + (ty - y0) * i / steps);
+        }
+        await this.move(...target(), 400);
+        await atTarget?.();
+        await this.button(false);
+        await Scripting.sleep(600);
+    }
+}
+
+function center(actor) {
+    const [x, y] = actor.get_transformed_position();
+    const [w, h] = actor.get_transformed_size();
+    return [x + w / 2, y + h / 2];
+}
+
+function monitorCenter(monitor) {
+    const m = Main.layoutManager.monitors[monitor];
+    return [m.x + m.width / 2, m.y + m.height / 2];
+}
+
+function views() {
+    return controls._workspacesDisplay._workspacesViews;
+}
+
+function stripOf(monitor) {
+    if (monitor === Main.layoutManager.primaryIndex)
+        return controls._thumbnailsBox;
+    return views()[monitor]._thumbnails;
+}
+
+function viewOf(monitor) {
+    const view = views()[monitor];
+    return monitor === Main.layoutManager.primaryIndex ? view : view.workspacesView;
+}
+
+function previewOf(window) {
+    const monitor = window.get_monitor();
+    for (const workspace of viewOf(monitor)._workspaces) {
+        const preview = workspace._windows.find(p => p.metaWindow === window);
+        if (preview)
+            return preview;
+    }
+    return null;
+}
+
+function clones(monitor) {
+    return stripOf(monitor)._thumbnails.map(t => t._windows.get_n_children());
+}
+
+function state(tag) {
+    const parts = ['A', 'B', 'C'].map(n => {
+        const w = find(n);
+        return w ? `${n}[m${w.get_monitor()} ws=${vws.getWorkspaceOf(w)} hid=${w.is_hidden() ? 1 : 0}]` : '';
+    });
+    console.log(`overview test state ${tag}: active=[${vws.getActive(0)},${vws.getActive(1)}] ` +
+        `count=[${vws.getCount(0)},${vws.getCount(1)}] ${parts.join(' ')}`);
+}
+
+async function showOverview(state = ControlsState.WINDOW_PICKER) {
+    if (!Main.overview.visible) {
+        const shown = new Promise(resolve => {
+            const id = Main.overview.connect('shown', () => {
+                Main.overview.disconnect(id);
+                resolve();
+            });
+        });
+        Main.overview.show(state);
+        await shown;
+    }
+    await settle();
+}
+
+async function hideOverview() {
+    if (Main.overview.visible) {
+        const hidden = new Promise(resolve => {
+            const id = Main.overview.connect('hidden', () => {
+                Main.overview.disconnect(id);
+                resolve();
+            });
+        });
+        Main.overview.hide();
+        await hidden;
+    }
+    await settle();
+}
+
+// A 3-finger swipe through a tracker's touchpad gesture: steps of 20 px
+// over a 400 px distance (0.05 each), then resting fingers.
+async function swipe(tracker, [x, y], steps, {atMiddle} = {}) {
+    const gesture = tracker._touchpadGesture;
+    let time = Math.round(GLib.get_monotonic_time() / 1000);
+    gesture.emit('begin', time, x, y);
+    for (let i = 0; i < Math.abs(steps); i++) {
+        time += 16;
+        gesture.emit('update', time, Math.sign(steps) * 20, 400);
+        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+    }
+    for (let i = 0; i < 6; i++) {
+        time += 16;
+        gesture.emit('update', time, 0, 400);
+        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+    }
+    await atMiddle?.();
+    time += 16;
+    gesture.emit('end', time, 400);
+}
+
+async function testOneState() {
+    const adjustment = controls._stateAdjustment;
+    check(adjustment.upper === ControlsState.WINDOW_PICKER, 'the overview has one state');
+
+    await showOverview(ControlsState.APP_GRID);
+    check(adjustment.value === ControlsState.WINDOW_PICKER && !controls._appDisplay.visible,
+        'asking for the app grid shows the windows');
+
+    await input.move(...monitorCenter(0), 200);
+    await swipe(Main.overview._swipeTracker, monitorCenter(0), 30);
+    await Scripting.sleep(600);
+    check(Main.overview.visible && adjustment.value === ControlsState.WINDOW_PICKER &&
+        !controls._appDisplay.visible, 'a second swipe up does nothing');
+
+    Main.overview.showApps();
+    await settle();
+    check(Main.spotlight.isOpen && adjustment.value === ControlsState.WINDOW_PICKER,
+        'showing the apps opens Spotlight');
+    Main.spotlight.close(false);
+    await settle();
+}
+
+async function testStrips() {
+    const [A, B, C] = ['A', 'B', 'C'].map(find);
+    await showOverview();
+    state('strips');
+    const primary = Main.layoutManager.primaryIndex;
+    check(primary === 0, 'monitor 0 is the primary');
+    for (const monitor of [0, 1]) {
+        const strip = stripOf(monitor);
+        const geometry = Main.layoutManager.monitors[monitor];
+        const [x, y] = strip.get_transformed_position();
+        const [, height] = strip.get_transformed_size();
+        check(strip.mapped && strip.constructor.name.includes('WorkspaceStrip') && height > 20 &&
+            x >= geometry.x && x < geometry.x + geometry.width &&
+            y >= geometry.y && y < geometry.y + geometry.height / 4,
+        `monitor ${monitor} has a strip at its top (y=${y - geometry.y}, height ${height})`);
+    }
+    check(JSON.stringify(clones(0)) === '[1,1,0]' && stripOf(0)._thumbnails[2]._plus.visible &&
+        !stripOf(0)._thumbnails[0]._plus.visible,
+    `monitor 0 shows A, B and a "+" (${JSON.stringify(clones(0))})`);
+    check(JSON.stringify(clones(1)) === '[1,0]' && stripOf(1)._thumbnails[1]._plus.visible,
+        `monitor 1 shows C and a "+" (${JSON.stringify(clones(1))})`);
+
+    const view0 = viewOf(0);
+    const view1 = viewOf(1);
+    check(view0._workspaces.length === 3 && view0._workspaces[0].containsMetaWindow(A) &&
+        view0._workspaces[1].containsMetaWindow(B) && !view0._workspaces[0].containsMetaWindow(B),
+    'monitor 0 views its own workspaces side by side');
+    check(view1._workspaces.length === 2 && view1._workspaces[0].containsMetaWindow(C) &&
+        !view1._workspaces[0].containsMetaWindow(A),
+    'monitor 1 views its own workspaces');
+    check(previewOf(A)?.mapped && previewOf(C)?.mapped, 'the current windows are in the overview');
+    await screenshot('strips');
+}
+
+async function testClick() {
+    const B = find('B');
+    const strip = stripOf(0);
+    await input.click(center(strip._thumbnails[1]));
+    await waitFor(() => vws.getActive(0) === 1, 'monitor 0 to switch');
+    check(vws.getActive(1) === 0 && Main.overview.visible && !B.is_hidden(),
+        'clicking a thumbnail switches only its monitor and stays in the overview');
+    await waitFor(() => viewOf(0).progress === 1 && strip._position.value === 1,
+        'the view and the frame to move');
+    check(previewOf(B)?.mapped, 'the view slides to the new workspace');
+    await screenshot('clicked');
+
+    await input.click(center(strip._thumbnails[1]));
+    await waitFor(() => !Main.overview.visible, 'the overview to close');
+    check(vws.getActive(0) === 1, 'clicking the current workspace leaves the overview');
+}
+
+async function testSwipe() {
+    await showOverview();
+    const view = viewOf(0);
+    const strip = stripOf(0);
+    check(view.progress === 1, 'the view opens on the current workspace');
+    await input.move(...monitorCenter(0), 200);
+    const mid = {};
+    await swipe(vws._swipeTracker, monitorCenter(0), -12, {
+        atMiddle: () => {
+            mid.view = view.progress;
+            mid.strip = strip._position.value;
+            mid.panel = vws.getProgress(0);
+            mid.active = vws.getActive(0);
+            mid.visible = view._workspaces.map(w => w.visible);
+        },
+    });
+    console.log(`overview test: mid-swipe ${JSON.stringify(mid)}`);
+    check(mid.view > 0.3 && mid.view < 0.7 && Math.abs(mid.strip - mid.view) < 0.01 &&
+        Math.abs(mid.panel - mid.view) < 0.01 && mid.active === 1,
+    `the view, the frame and the panel follow the fingers 1:1 (${mid.view.toFixed(2)})`);
+    check(mid.visible[0] && mid.visible[1], 'both workspaces show during the swipe');
+    await waitFor(() => vws.getActive(0) === 0 && view.progress === 0 && strip._position.value === 0,
+        'the swipe to finish');
+    check(vws.getActive(1) === 0 && Main.overview.visible, 'the swipe switches only monitor 0');
+
+    // A short swipe snaps back.
+    await swipe(vws._swipeTracker, monitorCenter(0), 2);
+    await Scripting.sleep(500);
+    check(vws.getActive(0) === 0 && view.progress === 0, 'a short swipe snaps back');
+}
+
+async function testDrop() {
+    const [A, B, C] = ['A', 'B', 'C'].map(find);
+    await showOverview();
+    // Monitor 0 shows A (workspace 0). Drag A onto monitor 1's "+".
+    A.activate(display.get_current_time_roundtrip());
+    await waitFor(() => display.focus_window === A, 'A to have the focus');
+    const target = () => center(stripOf(1)._thumbnails[1]);
+    await input.drag(center(previewOf(A)), target, {
+        atTarget: () => {
+            check(stripOf(1)._thumbnails[1].has_style_pseudo_class('drop'),
+                'the thumbnail under the window lights up');
+        },
+    });
+    await settle();
+    state('dropped A on m1 +');
+    check(A.get_monitor() === 1 && vws.getWorkspaceOf(A) === 1 && A.is_hidden(),
+        'a window dropped on another monitor\'s thumbnail moves there');
+    check(vws.getActive(1) === 0 && vws.getActive(0) === 0 && Main.overview.visible,
+        'no monitor switches for a drop');
+    check(display.focus_window !== A, 'the hidden window loses the focus');
+    check(JSON.stringify(clones(1)) === '[1,1,0]', `monitor 1's strip shows it (${JSON.stringify(clones(1))})`);
+    check(JSON.stringify(clones(0)) === '[0,1,0]' && viewOf(0)._workspaces.length === 3,
+        'monitor 0 keeps its emptied workspace while the overview is open');
+    check(!stripOf(1)._thumbnails.some(t => t.has_style_pseudo_class('drop')),
+        'the highlight goes away');
+    await screenshot('dropped');
+
+    // Drag C from monitor 1's view onto monitor 0's view.
+    await input.drag(center(previewOf(C)), () => monitorCenter(0));
+    await settle();
+    state('dropped C on m0 view');
+    check(C.get_monitor() === 0 && vws.getWorkspaceOf(C) === 0 && !C.is_hidden() &&
+        previewOf(C) && viewOf(0)._workspaces[0].containsMetaWindow(C),
+    'a window dropped on another monitor\'s view joins its current workspace');
+
+    // Switch monitor 0 to B, leaving workspace 0 with only C; move C to the
+    // "+" of its own strip: workspace 0 empties in the middle.
+    await input.click(center(stripOf(0)._thumbnails[1]));
+    await waitFor(() => vws.getActive(0) === 1, 'monitor 0 to show B');
+    check(vws.moveWindowTo(C, 0, 2), 'moves C to monitor 0\'s last workspace');
+    await settle();
+    check(JSON.stringify(clones(0)) === '[0,1,1,0]', `empty workspaces wait (${JSON.stringify(clones(0))})`);
+    await hideOverview();
+    state('after overview');
+    check(vws.getWorkspaceOf(B) === 0 && vws.getWorkspaceOf(C) === 1 && vws.getActive(0) === 0 &&
+        vws.getCount(0) === 3, 'empty workspaces go away when the overview closes');
+}
+
+/** @returns {void} */
+export async function run() {
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    await Scripting.disableHelperAutoExit();
+    await hideOverview();
+    vws = Main.virtualWorkspaces;
+    controls = Main.overview._overview.controls;
+    check(vws && Main.spotlight, 'per-monitor workspaces and Spotlight are on');
+
+    // A new virtual pointer can start in the hot corner.
+    input = new Input();
+    await input.move(...monitorCenter(0), 300);
+    await hideOverview();
+
+    const monitorsChanged = new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0);
+    await monitorsChanged;
+    await settle();
+    check(display.get_n_monitors() === 2, 'two monitors');
+
+    const dir = GLib.dir_make_tmp('turtle-overview-XXXXXX');
+    GLib.file_set_contents(`${dir}/client.js`, CLIENT);
+    Gio.Subprocess.new(['gjs', '-m', `${dir}/client.js`], Gio.SubprocessFlags.NONE);
+    await waitFor(() => Gio.DBus.session.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus',
+        'org.freedesktop.DBus', 'NameHasOwner', new GLib.Variant('(s)', [APP_ID]),
+        null, Gio.DBusCallFlags.NONE, -1, null).deepUnpack()[0], 'test client');
+
+    // A on monitor 0 workspace 0, B on monitor 0 workspace 1, C on monitor 1.
+    await placeWindow('A', 0);
+    vws.switchMonitor(0, 1, {animate: false});
+    await settle();
+    await placeWindow('B', 0);
+    vws.switchMonitor(0, 0, {animate: false});
+    await placeWindow('C', 1);
+    await settle();
+    state('setup');
+    check(vws.getWorkspaceOf(find('A')) === 0 && vws.getWorkspaceOf(find('B')) === 1 &&
+        vws.getWorkspaceOf(find('C')) === 0 && find('C').get_monitor() === 1, 'windows placed');
+
+    await testOneState();
+    await testStrips();
+    await testClick();
+    await testSwipe();
+    await testDrop();
+
+    for (const w of display.list_all_windows()) {
+        if (w.get_title()?.startsWith('OvTest-'))
+            w.delete(display.get_current_time_roundtrip());
+    }
+    await settle();
+    console.log('overview test: all checks passed');
+}

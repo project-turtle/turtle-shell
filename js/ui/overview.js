@@ -625,10 +625,20 @@ export class Overview extends Signals.EventEmitter {
     }
 
     showApps() {
+        // turtle-shell: Spotlight replaces the app grid.
+        if (Main.spotlight) {
+            Main.spotlight.open();
+            return;
+        }
         this.show(OverviewControls.ControlsState.APP_GRID);
     }
 
     selectApp(id) {
+        if (Main.spotlight) {
+            const app = Shell.AppSystem.get_default().lookup_app(id);
+            Main.spotlight.open({text: app?.get_name() ?? ''});
+            return;
+        }
         this.showApps();
         this._overview.controls.appDisplay.selectApp(id);
     }

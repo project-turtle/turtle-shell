@@ -126,6 +126,10 @@ shell_tests = [
     'name': 'virtualWorkspaces',
     'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
+  {
+    'name': 'overviewWorkspaces',
+    'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_SPOTLIGHT': '1'},
+  },
 ]
 
 libgvc_path = fs.parent(libgvc.get_variable('libgvc').full_path())

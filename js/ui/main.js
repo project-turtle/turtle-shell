@@ -333,9 +333,7 @@ async function _initializeUI() {
     }
 
     // TURTLE_PER_MONITOR_WORKSPACES=1 turns it on in other modes (tests).
-    if ((sessionMode.perMonitorWorkspaces ||
-         GLib.getenv('TURTLE_PER_MONITOR_WORKSPACES') === '1') &&
-        sessionMode.hasWorkspaces) {
+    if (VirtualWorkspaces.isEnabled()) {
         try {
             virtualWorkspaces = new VirtualWorkspaces.VirtualWorkspaces();
             panel.statusArea.activities?.useVirtualWorkspaces(virtualWorkspaces);

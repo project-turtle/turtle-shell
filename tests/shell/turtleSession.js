@@ -300,10 +300,17 @@ export async function run() {
     await swipe(1, -1);
     check(vws.getActive(1) === 0 && painted(editor), 'swiping back shows Text Editor again');
 
-    // 4. Overview: only STAGE, no thumbnails; a swipe there switches the monitor.
+    // 4. Overview: one state, a workspace strip on each monitor; a swipe
+    // there switches the monitor.
     await showOverview(true);
     const controls = Main.overview._overview.controls;
-    check(!controls._thumbnailsBox.should_show, 'no workspace thumbnails in the overview');
+    const strips = [controls._thumbnailsBox,
+        controls._workspacesDisplay._workspacesViews[1]._thumbnails];
+    check(controls._stateAdjustment.upper === 1 &&
+        strips.every(s => s.mapped && s.constructor.name === 'WorkspaceStrip'),
+    'one-state overview with a workspace strip on each monitor');
+    check(strips[0]._thumbnails.length === 2 && strips[1]._thumbnails.length === 2,
+        'each strip shows its monitor\'s workspace and a "+"');
     await screenshot('overview');
     await swipe(0, 1);
     dumpState('overview swipe m0');

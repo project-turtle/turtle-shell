@@ -14,7 +14,9 @@ import * as Search from './search.js';
 import * as SearchController from './searchController.js';
 import * as Spotlight from './spotlight.js';
 import * as Util from '../misc/util.js';
+import * as VirtualWorkspaces from './virtualWorkspaces.js';
 import * as WindowManager from './windowManager.js';
+import * as WorkspaceStrip from './workspaceStrip.js';
 import * as WorkspaceThumbnail from './workspaceThumbnail.js';
 import * as WorkspacesView from './workspacesView.js';
 
@@ -277,12 +279,12 @@ export const OverviewAdjustment = GObject.registerClass({
             false),
     },
 }, class OverviewAdjustment extends St.Adjustment {
-    _init(actor) {
+    _init(actor, upper = ControlsState.APP_GRID) {
         super._init({
             actor,
             value: ControlsState.WINDOW_PICKER,
             lower: ControlsState.HIDDEN,
-            upper: ControlsState.APP_GRID,
+            upper,
         });
     }
 
@@ -348,15 +350,19 @@ class ControlsManager extends St.Widget {
             child: this._searchEntry,
             x_align: Clutter.ActorAlign.CENTER,
         });
-        // turtle-shell: typing in the overview opens Spotlight instead.
-        if (Spotlight.isEnabled())
+        // turtle-shell: typing in the overview opens Spotlight instead, and
+        // Spotlight replaces the app grid: the overview has one state.
+        this._hasAppGrid = !Spotlight.isEnabled();
+        this._maxState = this._hasAppGrid
+            ? ControlsState.APP_GRID : ControlsState.WINDOW_PICKER;
+        if (!this._hasAppGrid)
             this._searchEntryBin.hide();
 
         this.dash = new Dash.Dash();
 
         this._workspaceAdjustment = Main.createWorkspacesAdjustment(this);
 
-        this._stateAdjustment = new OverviewAdjustment(this);
+        this._stateAdjustment = new OverviewAdjustment(this, this._maxState);
         this._stateAdjustment.connectObject('notify::value',
             () => this._update(), this);
 
@@ -368,8 +374,11 @@ class ControlsManager extends St.Widget {
 
         Main.layoutManager.connectObject('monitors-changed', () =>
             this._thumbnailsBox.setMonitorIndex(Main.layoutManager.primaryIndex), this);
-        this._thumbnailsBox = new WorkspaceThumbnail.ThumbnailsBox(
-            this._workspaceAdjustment, Main.layoutManager.primaryIndex);
+        // turtle-shell: per-monitor workspaces get their own strip.
+        this._thumbnailsBox = VirtualWorkspaces.isEnabled()
+            ? new WorkspaceStrip.WorkspaceStrip(Main.layoutManager.primaryIndex)
+            : new WorkspaceThumbnail.ThumbnailsBox(
+                this._workspaceAdjustment, Main.layoutManager.primaryIndex);
         this._thumbnailsBox.connectObject('notify::should-show', () => {
             this._thumbnailsBox.show();
             this._thumbnailsBox.ease_property('expand-fraction',
@@ -407,17 +416,19 @@ class ControlsManager extends St.Widget {
         this.dash.showAppsButton.connectObject('notify::checked',
             () => this._onShowAppsButtonToggled(), this);
 
-        Main.ctrlAltTabManager.addGroup(
-            this.appDisplay,
-            _('Apps'),
-            'shell-focus-app-grid-symbolic', {
-                proxy: this,
-                focusCallback: () => {
-                    this.dash.showAppsButton.checked = true;
-                    this.appDisplay.navigate_focus(
-                        null, St.DirectionType.TAB_FORWARD, false);
-                },
-            });
+        if (this._hasAppGrid) {
+            Main.ctrlAltTabManager.addGroup(
+                this.appDisplay,
+                _('Apps'),
+                'shell-focus-app-grid-symbolic', {
+                    proxy: this,
+                    focusCallback: () => {
+                        this.dash.showAppsButton.checked = true;
+                        this.appDisplay.navigate_focus(
+                            null, St.DirectionType.TAB_FORWARD, false);
+                    },
+                });
+        }
 
         Main.ctrlAltTabManager.addGroup(
             this._workspacesDisplay,
@@ -445,9 +456,9 @@ class ControlsManager extends St.Widget {
             const timeDiff = time - this._lastOverlayKeyTime;
             this._lastOverlayKeyTime = time;
 
-            const shouldShift = St.Settings.get().enable_animations
+            const shouldShift = this._hasAppGrid && (St.Settings.get().enable_animations
                 ? transitioning && finalState > initialState
-                : Main.overview.visible && timeDiff < Overview.ANIMATION_TIME;
+                : Main.overview.visible && timeDiff < Overview.ANIMATION_TIME);
 
             if (shouldShift)
                 this._shiftState(Meta.MotionDirection.UP);
@@ -657,6 +668,10 @@ class ControlsManager extends St.Widget {
             return;
 
         const checked = this.dash.showAppsButton.checked;
+        if (checked && !this._hasAppGrid) {
+            this.dash.showAppsButton.checked = false;
+            return;
+        }
 
         const value = checked
             ? ControlsState.APP_GRID : ControlsState.WINDOW_PICKER;
@@ -687,7 +702,7 @@ class ControlsManager extends St.Widget {
         if (direction === Meta.MotionDirection.DOWN)
             finalState = Math.max(finalState - 1, ControlsState.HIDDEN);
         else if (direction === Meta.MotionDirection.UP)
-            finalState = Math.min(finalState + 1, ControlsState.APP_GRID);
+            finalState = Math.min(finalState + 1, this._maxState);
 
         if (finalState === currentState)
             return;
@@ -733,8 +748,13 @@ class ControlsManager extends St.Widget {
         this._workspacesDisplay.prepareToLeaveOverview();
     }
 
+    get maxState() {
+        return this._maxState;
+    }
+
     animateToOverview(state, callback) {
         this._ignoreShowAppsButtonToggle = true;
+        state = Math.min(state, this._maxState);
 
         this._stateAdjustment.value = ControlsState.HIDDEN;
         this._stateAdjustment.ease(state, {
@@ -781,7 +801,7 @@ class ControlsManager extends St.Widget {
             ControlsState.HIDDEN,
             ControlsState.WINDOW_PICKER,
             ControlsState.APP_GRID,
-        ];
+        ].filter(state => state <= this._maxState);
         if (params.spotlight)
             points.unshift(-1);
 

@@ -35,6 +35,12 @@
 //    window model changed. Emitted once, before the next frame.
 //  - 'progress' (monitor): a switch animation or swipe moved; read
 //    getProgress(monitor).
+//  - 'swipe-end' (monitor, index, duration): a swipe in the overview ended;
+//    the monitor switches to index (its views ease there over duration).
+//
+// While the overview is open, empty workspaces stay until it closes, so the
+// overview's per-monitor views and strips (workspacesView.js,
+// workspaceStrip.js) never renumber under the pointer.
 //
 // Log lines are prefixed with "turtle-vws:" so they are easy to find with
 // `turtlectl logs`.
@@ -71,6 +77,14 @@ const MANAGED_TYPES = [
     Meta.WindowType.MENU,
     Meta.WindowType.SPLASHSCREEN,
 ];
+
+// Whether per-monitor workspaces are on (turtle mode, or
+// TURTLE_PER_MONITOR_WORKSPACES=1 in other modes for tests).
+export function isEnabled() {
+    return (Main.sessionMode.perMonitorWorkspaces ||
+            GLib.getenv('TURTLE_PER_MONITOR_WORKSPACES') === '1') &&
+        Main.sessionMode.hasWorkspaces;
+}
 
 function vwsLog(message) {
     console.log(`turtle-vws: ${message}`);
@@ -211,6 +225,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // The current workspace of a monitor, fractional while a switch animation
     // or swipe runs on it.
     getProgress(monitor) {
+        const swipe = this._overviewSwipe;
+        if (swipe?.monitor === monitor)
+            return swipe.progress;
         const data = this._switchAnimation;
         if (data?.monitor === monitor)
             return -data.strip.translation_x / data.width;
@@ -299,6 +316,49 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._showOsd(monitor, index);
     }
 
+    // Moves a window to a workspace of any monitor without switching to it
+    // (overview drag and drop). Returns whether it moved.
+    moveWindowTo(window, monitor, index) {
+        const root = rootOf(window);
+        if (!this._isManaged(root) || this._pending.has(root) ||
+            !Main.layoutManager.monitors[monitor])
+            return false;
+        const from = this._monitorOf(root);
+        index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
+        if (from === monitor && this._ws.get(root) === index)
+            return false;
+        vwsLog(`move ${describe(root)}: m${from} ws ${this._ws.get(root)} -> m${monitor} ws ${index}`);
+        this._ws.set(root, index);
+        this._home.delete(root); // placed by the user now
+        const shown = index === this.getActive(monitor);
+        this._changing++;
+        try {
+            // Hide first: a parked window entering a monitor keeps its
+            // workspace (_onWindowEnteredMonitor).
+            if (!shown)
+                this._backend.hide(root);
+            if (from !== monitor)
+                root.move_to_monitor(monitor);
+            if (shown)
+                this._backend.show(root);
+            // Don't leave the focus on a hidden window.
+            const focus = global.display.focus_window;
+            if (!shown && focus && rootOf(focus) === root) {
+                const time = global.get_current_time();
+                const next = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+                    .find(w => rootOf(w) !== root && !w.minimized && !this._backend.isHidden(w));
+                if (next)
+                    next.focus(time);
+                else
+                    global.display.unset_input_focus(time);
+            }
+        } finally {
+            this._changing--;
+        }
+        this._queueChanged();
+        return true;
+    }
+
     // --- model -------------------------------------------------------------
 
     _queueChanged() {
@@ -374,6 +434,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // Swipes and switch animations hold snap points and clones per index;
         // they queue 'changed' when they end.
         if (this._switchAnimation || this._overviewSwipe)
+            return;
+        // The overview keeps them until it closes (see the header).
+        if (Main.overview.visible)
             return;
         for (let monitor = 0; monitor < this._active.length; monitor++) {
             const roots = [...this._ws.keys()].filter(r =>
@@ -1035,6 +1098,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         global.display.bind_property('compositor-modifiers',
             tracker, 'scroll-modifiers', GObject.BindingFlags.SYNC_CREATE);
         Main.overview.connect('showing', () => this._cancelAnimation());
+        // Empty workspaces wait for the overview to close (_compact).
+        Main.overview.connect('hidden', () => this._queueChanged());
         const controls = Main.overview._overview?.controls;
         const sync = () => {
             tracker.enabled = !Main.overview.visible || this._overviewInWindowPicker();
@@ -1165,10 +1230,13 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._cancelAnimation();
             const current = this.getActive(monitor);
             const count = this.getCount(monitor);
-            this._overviewSwipe = {monitor};
+            const progress = Main.overview._overview?.controls?._workspacesDisplay
+                ?.getViewProgress?.(monitor) ?? current;
+            this._overviewSwipe = {monitor, progress};
             vwsLog(`swipe begin (overview) m${monitor} at ${current}`);
             tracker.confirmSwipe(Main.layoutManager.monitors[monitor].width,
-                [...Array(count).keys()], current, current);
+                [...Array(count).keys()], progress, current);
+            this.emit('progress', monitor);
             return;
         }
         this._overviewSwipe = null;
@@ -1188,6 +1256,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _swipeUpdate(tracker, progress) {
+        if (this._overviewSwipe) {
+            this._overviewSwipe.progress = progress;
+            this.emit('progress', this._overviewSwipe.monitor);
+            return;
+        }
         if (this._switchAnimation)
             this._setProgress(this._switchAnimation, progress);
     }
@@ -1198,6 +1271,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._overviewSwipe = null;
             const index = Math.round(endProgress);
             vwsLog(`swipe end (overview) m${monitor} -> ${index}`);
+            this.emit('swipe-end', monitor, index, duration);
             this.switchMonitor(monitor, index, {animate: false});
             this._queueChanged(); // compaction waited for the swipe
             return;

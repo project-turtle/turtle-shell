@@ -1449,3 +1449,73 @@ class Workspace extends St.Widget {
         return this._container.layout_manager.stateAdjustment;
     }
 });
+
+// turtle-shell: a virtual workspace of one monitor (virtualWorkspaces.js),
+// shown by workspacesView.js's VirtualWorkspacesView.
+// Stands in for a Meta.Workspace in Workspace and WorkspaceLayout.
+class VirtualWorkspaceHandle {
+    constructor(vws, monitorIndex, index) {
+        this.vws = vws;
+        this._monitorIndex = monitorIndex;
+        this._index = index;
+    }
+
+    get active() {
+        return this.vws.getActive(this._monitorIndex) === this._index;
+    }
+
+    index() {
+        return this._index;
+    }
+
+    activate(time) {
+        this.vws.switchMonitor(this._monitorIndex, this._index, {time});
+    }
+
+    // Workspace connects to Meta.Workspace signals; 'changed' replaces them.
+    connectObject() {}
+
+    disconnectObject() {}
+}
+
+export const VirtualWorkspace = GObject.registerClass(
+class VirtualWorkspace extends Workspace {
+    _init(vws, monitorIndex, index, overviewAdjustment) {
+        super._init(new VirtualWorkspaceHandle(vws, monitorIndex, index),
+            monitorIndex, overviewAdjustment);
+        vws.connectObject('changed', () => this._sync(), this);
+    }
+
+    _isMyWindow(window) {
+        const handle = this.metaWorkspace;
+        return window.get_monitor() === this.monitorIndex &&
+            handle.vws.getWorkspaceOf(window) === handle.index();
+    }
+
+    // Windows moved between virtual workspaces or monitors.
+    _sync() {
+        if (!Main.overview.closing) {
+            for (const actor of global.get_window_actors())
+                this._doAddWindow(actor.meta_window);
+        }
+        for (const preview of [...this._windows]) {
+            if (!this._isMyWindow(preview.metaWindow))
+                this._doRemoveWindow(preview.metaWindow);
+        }
+        this._container.layout_manager.syncOverlays();
+    }
+
+    handleDragOver(source, _actor, _x, _y, _time) {
+        if (source.metaWindow && !this._isMyWindow(source.metaWindow))
+            return DND.DragMotionResult.MOVE_DROP;
+        return DND.DragMotionResult.CONTINUE;
+    }
+
+    acceptDrop(source, _actor, _x, _y, _time) {
+        if (!source.metaWindow || this._isMyWindow(source.metaWindow))
+            return false;
+        const handle = this.metaWorkspace;
+        return handle.vws.moveWindowTo(source.metaWindow,
+            this.monitorIndex, handle.index());
+    }
+});

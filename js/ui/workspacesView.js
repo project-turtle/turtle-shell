@@ -14,6 +14,7 @@ import * as SwipeTracker from './swipeTracker.js';
 import * as Util from '../misc/util.js';
 import * as Workspace from './workspace.js';
 import {ThumbnailsBox} from './workspaceThumbnail.js';
+import {WorkspaceStrip} from './workspaceStrip.js';
 
 const WORKSPACE_SWITCH_TIME = 250;
 
@@ -432,11 +433,7 @@ class WorkspacesView extends WorkspacesViewBase {
         for (let w = 0; w < this._workspaces.length; w++) {
             const workspace = this._workspaces[w];
 
-            // turtle-shell: with per-monitor workspaces only STAGE (0) is
-            // ever shown; PARK holds the hidden virtual workspaces.
-            if (Main.virtualWorkspaces)
-                workspace.visible = w === 0;
-            else if (this._animating || this._gestureActive || !singleFitMode)
+            if (this._animating || this._gestureActive || !singleFitMode)
                 workspace.show();
             else
                 workspace.visible = Math.abs(w - active) <= 1;
@@ -541,6 +538,138 @@ class WorkspacesView extends WorkspacesViewBase {
     }
 });
 
+// turtle-shell: per-monitor workspaces (virtualWorkspaces.js). Each monitor
+// gets a VirtualWorkspacesView showing its own virtual workspaces side by
+// side, like the stock view shows real workspaces; windows of the hidden
+// ones are parked on a real workspace the overview never shows.
+
+const VirtualWorkspacesView = GObject.registerClass(
+class VirtualWorkspacesView extends WorkspacesView {
+    _init(monitorIndex, controls, fitModeAdjustment, overviewAdjustment) {
+        const vws = Main.virtualWorkspaces;
+        this._vws = vws;
+        const scrollAdjustment = new St.Adjustment({
+            value: vws.getActive(monitorIndex),
+            lower: 0,
+            upper: vws.getCount(monitorIndex),
+            page_increment: 1,
+            page_size: 1,
+            step_increment: 0,
+        });
+
+        super._init(monitorIndex, controls, scrollAdjustment,
+            fitModeAdjustment, overviewAdjustment);
+        scrollAdjustment.actor = this;
+
+        vws.connectObject(
+            'changed', () => this._sync(),
+            'progress', (_vws, monitor) => this._onProgress(monitor),
+            'swipe-end', (_vws, monitor, index, duration) =>
+                this._onSwipeEnd(monitor, index, duration),
+            this);
+    }
+
+    get progress() {
+        return this._scrollAdjustment.value;
+    }
+
+    _updateWorkspaces() {
+        const count = this._vws.getCount(this._monitorIndex);
+        while (this._workspaces.length < count) {
+            const workspace = new Workspace.VirtualWorkspace(this._vws,
+                this._monitorIndex, this._workspaces.length,
+                this._overviewAdjustment);
+            this.add_child(workspace);
+            this._workspaces.push(workspace);
+        }
+        while (this._workspaces.length > count)
+            this._workspaces.pop().destroy();
+        this._scrollAdjustment.upper = count;
+
+        this._updateWorkspacesState();
+        this._updateVisibility();
+        this._raiseActiveWorkspace();
+    }
+
+    _sync() {
+        this._updateWorkspaces();
+        if (!this._gestureActive)
+            this._scrollToActive();
+    }
+
+    _onProgress(monitor) {
+        if (monitor !== this._monitorIndex || !Main.overview.visible)
+            return;
+        if (!this._gestureActive) {
+            this._gestureActive = true;
+            this._updateVisibility();
+        }
+        this._scrollAdjustment.remove_transition('value');
+        this._scrollAdjustment.value = this._vws.getProgress(monitor);
+    }
+
+    _onSwipeEnd(monitor, index, duration) {
+        if (monitor !== this._monitorIndex)
+            return;
+        this._scrollTo(index, duration, () => {
+            this._gestureActive = false;
+            this._updateVisibility();
+        });
+    }
+
+    _scrollTo(index, duration, onComplete) {
+        const adj = this._scrollAdjustment;
+        const transition = adj.get_transition('value');
+        if (transition && transition.get_interval().peek_final_value() === index)
+            return;
+        if (!transition && adj.value === index) {
+            onComplete?.();
+            return;
+        }
+        this._animating = true;
+        this._updateVisibility();
+        adj.remove_transition('value');
+        adj.ease(index, {
+            duration,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            onComplete: () => {
+                this._animating = false;
+                onComplete?.();
+                this._updateVisibility();
+            },
+        });
+    }
+
+    _scrollToActive() {
+        this._scrollTo(this._vws.getActive(this._monitorIndex), WORKSPACE_SWITCH_TIME);
+    }
+
+    _activeWorkspaceChanged() {
+        // Real workspace switches never show anything new.
+    }
+
+    _updateVisibility() {
+        const position = this._scrollAdjustment.value;
+        const all = this._animating || this._gestureActive;
+        this._workspaces.forEach((workspace, i) => {
+            workspace.visible = all || Math.abs(i - position) <= 1;
+        });
+    }
+
+    getActiveWorkspace() {
+        const active = this._vws.getActive(this._monitorIndex);
+        return this._workspaces[active] ?? this._workspaces.at(-1);
+    }
+
+    // Only follows the virtual workspace engine; never switches itself.
+    _onScrollAdjustmentChanged() {
+        if (!this.has_allocation())
+            return;
+        this._updateWorkspacesState();
+        this.queue_relayout();
+    }
+});
+
 export const ExtraWorkspaceView = GObject.registerClass(
 class ExtraWorkspaceView extends WorkspacesViewBase {
     _init(monitorIndex, overviewAdjustment) {
@@ -611,8 +740,10 @@ class SecondaryMonitorDisplay extends St.Widget {
 
         this.connect('destroy', () => this._onDestroy());
 
-        this._thumbnails = new ThumbnailsBox(
-            this._scrollAdjustment, monitorIndex);
+        // turtle-shell: per-monitor workspaces get their own strip.
+        this._thumbnails = Main.virtualWorkspaces
+            ? new WorkspaceStrip(monitorIndex)
+            : new ThumbnailsBox(this._scrollAdjustment, monitorIndex);
         this.add_child(this._thumbnails);
 
         this._thumbnails.connect('notify::should-show',
@@ -743,7 +874,13 @@ class SecondaryMonitorDisplay extends St.Widget {
         if (this._workspacesView)
             this._workspacesView.destroy();
 
-        if (this._settings.get_boolean('workspaces-only-on-primary')) {
+        if (Main.virtualWorkspaces) {
+            this._workspacesView = new VirtualWorkspacesView(
+                this._monitorIndex,
+                this._controls,
+                this._fitModeAdjustment,
+                this._overviewAdjustment);
+        } else if (this._settings.get_boolean('workspaces-only-on-primary')) {
             this._workspacesView = new ExtraWorkspaceView(
                 this._monitorIndex,
                 this._overviewAdjustment);
@@ -799,6 +936,10 @@ class SecondaryMonitorDisplay extends St.Widget {
 
     getActiveWorkspace() {
         return this._workspacesView.getActiveWorkspace();
+    }
+
+    get workspacesView() {
+        return this._workspacesView;
     }
 
     prepareToLeaveOverview() {
@@ -1072,11 +1213,17 @@ export class WorkspacesDisplay extends St.Widget {
         for (let i = 0; i < monitors.length; i++) {
             let view;
             if (i === this._primaryIndex) {
-                view = new WorkspacesView(i,
-                    this._controls,
-                    this._scrollAdjustment,
-                    this._fitModeAdjustment,
-                    this._overviewAdjustment);
+                // turtle-shell: per-monitor workspaces.
+                view = Main.virtualWorkspaces
+                    ? new VirtualWorkspacesView(i,
+                        this._controls,
+                        this._fitModeAdjustment,
+                        this._overviewAdjustment)
+                    : new WorkspacesView(i,
+                        this._controls,
+                        this._scrollAdjustment,
+                        this._fitModeAdjustment,
+                        this._overviewAdjustment);
 
                 view.visible = this._primaryVisible;
                 this.bind_property('opacity', view, 'opacity', GObject.BindingFlags.SYNC_CREATE);
@@ -1104,6 +1251,15 @@ export class WorkspacesDisplay extends St.Widget {
         if (!this._workspacesViews.length)
             return null;
         return this._workspacesViews[this._primaryIndex];
+    }
+
+    // turtle-shell: where a monitor's view is scrolled to (in workspaces,
+    // fractional while it moves), so a new swipe starts from there.
+    getViewProgress(monitor) {
+        let view = this._workspacesViews[monitor];
+        if (view instanceof SecondaryMonitorDisplay)
+            view = view.workspacesView;
+        return view instanceof VirtualWorkspacesView ? view.progress : undefined;
     }
 
     activeWorkspaceHasMaximizedWindows() {

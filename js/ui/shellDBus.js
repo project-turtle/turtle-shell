@@ -12,7 +12,6 @@ import * as Screenshot from './screenshot.js';
 import {emitSignalToDestination} from '../misc/dbusUtils.js';
 import {loadInterfaceXML} from '../misc/fileUtils.js';
 import {DBusSenderChecker} from '../misc/util.js';
-import {ControlsState} from './overviewControls.js';
 
 const GnomeShellIface = loadInterfaceXML('org.gnome.Shell');
 const GnomeShellExtensionsIface = loadInterfaceXML('org.gnome.Shell.Extensions');
@@ -198,7 +197,7 @@ export class GnomeShell {
             return;
         }
 
-        Main.overview.show(ControlsState.APP_GRID);
+        Main.overview.showApps();
         invocation.return_value(null);
     }
 
