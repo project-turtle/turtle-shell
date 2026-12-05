@@ -23,6 +23,12 @@
 //    The workspace count is pinned to 2, and windows that mutter or X11
 //    clients move between STAGE and PARK behind our back are reconciled.
 //
+// Signals (for indicators and the dock):
+//  - 'changed': a monitor's current workspace, its workspace count or the
+//    window model changed. Emitted once, before the next frame.
+//  - 'progress' (monitor): a switch animation or swipe moved; read
+//    getProgress(monitor).
+//
 // Log lines are prefixed with "turtle-vws:" so they are easy to find with
 // `turtlectl logs`.
 
@@ -36,6 +42,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from './main.js';
+import * as Signals from '../misc/signals.js';
 import * as SwipeTracker from './swipeTracker.js';
 
 const STAGE_INDEX = 0;
@@ -109,9 +116,11 @@ class ParkingBackend {
     }
 }
 
-export class VirtualWorkspaces {
+export class VirtualWorkspaces extends Signals.EventEmitter {
     constructor() {
+        super();
         this._backend = new ParkingBackend();
+        this._changedId = 0;
 
         this._ws = new Map();           // root window -> virtual workspace index
         this._windowSignals = new Map(); // window -> [signal ids]
@@ -151,6 +160,7 @@ export class VirtualWorkspaces {
         Main.layoutManager.connect('monitors-changed', () => {
             this._syncMonitors();
             this._reconcileAll('monitors-changed');
+            this._queueChanged();
         });
 
         // Existing windows (X11 windows on startup) start on each monitor's
@@ -186,6 +196,15 @@ export class VirtualWorkspaces {
 
     getActive(monitor) {
         return this._active[monitor] ?? 0;
+    }
+
+    // The current workspace of a monitor, fractional while a switch animation
+    // or swipe runs on it.
+    getProgress(monitor) {
+        const data = this._switchAnimation;
+        if (data?.monitor === monitor)
+            return -data.strip.translation_x / data.width;
+        return this.getActive(monitor);
     }
 
     getWorkspaceOf(window) {
@@ -248,6 +267,7 @@ export class VirtualWorkspaces {
         index = Math.max(0, Math.min(index, MAX_WORKSPACES - 1));
         vwsLog(`move ${describe(root)} m${monitor}: ${this._ws.get(root)} -> ${index}`);
         this._ws.set(root, index);
+        this._queueChanged();
         // Follow the window, like dragging it to another Space on macOS.
         this._switch(monitor, index, {time: params.time, focus: false});
         this._changing++;
@@ -261,6 +281,17 @@ export class VirtualWorkspaces {
     }
 
     // --- model -------------------------------------------------------------
+
+    _queueChanged() {
+        if (this._changedId)
+            return;
+        // Before the next frame, so indicators never lag a switch.
+        this._changedId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+            this._changedId = 0;
+            this.emit('changed');
+            return GLib.SOURCE_REMOVE;
+        });
+    }
 
     _pinSettings() {
         // turtle owns these settings while it runs (per-user, turtle account).
@@ -391,7 +422,8 @@ export class VirtualWorkspaces {
         if (ids)
             ids.forEach(id => window.disconnect(id));
         this._windowSignals.delete(window);
-        this._ws.delete(window);
+        if (this._ws.delete(window))
+            this._queueChanged();
         this._lastUserTime.delete(window);
         const timeoutId = this._pending.get(window);
         if (timeoutId)
@@ -414,8 +446,10 @@ export class VirtualWorkspaces {
             return;
 
         if (!provisional) {
-            if (rootOf(window) === window && !this._ws.has(window))
+            if (rootOf(window) === window && !this._ws.has(window)) {
                 this._ws.set(window, this.getActive(this._monitorOf(window)));
+                this._queueChanged();
+            }
             return;
         }
 
@@ -445,6 +479,7 @@ export class VirtualWorkspaces {
             if (root === window)
                 this._ws.set(window, this.getActive(this._monitorOf(window)));
             this._reconcile(window);
+            this._queueChanged();
             vwsLog(`new ${describe(window)} (${reason}) root=${describe(root)} ` +
                 `ws=${this._ws.get(root)} m${this._monitorOf(root)} ` +
                 `-> ${this._backend.isHidden(window) ? 'hidden' : 'shown'}`);
@@ -487,6 +522,7 @@ export class VirtualWorkspaces {
             return;
 
         this._active[monitor] = index;
+        this._queueChanged();
         const roots = this._rootsOn(monitor);
         const incoming = roots.filter(r => this._ws.get(r) === index);
         const outgoing = roots.filter(r => this._ws.get(r) !== index && !this._backend.isHidden(r));
@@ -534,6 +570,9 @@ export class VirtualWorkspaces {
     }
 
     _onWindowEnteredMonitor(monitor, window) {
+        // Workspace counts are per monitor.
+        if (this._windowSignals.has(window))
+            this._queueChanged();
         if (this._changing || !this._isManaged(window))
             return;
         const root = rootOf(window);
@@ -581,6 +620,7 @@ export class VirtualWorkspaces {
             ws = this.getActive(monitor);
             this._ws.set(root, ws);
             this._setVisible(root, true);
+            this._queueChanged();
             return;
         }
         vwsLog(`reveal ${describe(root)}: m${monitor} ws ${ws}`);
@@ -648,6 +688,7 @@ export class VirtualWorkspaces {
             // e.g. unstuck by the user: it joins the current workspace.
             this._ws.set(window, this.getActive(this._monitorOf(window)));
             this._reconcile(window);
+            this._queueChanged();
         } else if (workspace === this._backend.stage && !this._shouldShow(root) && ws !== undefined) {
             // mutter showed a parked family on its own (e.g. a transient was
             // activated with ts=0, or an X11 MapRequest): follow it.
@@ -834,6 +875,7 @@ export class VirtualWorkspaces {
         });
         const strip = new Clutter.Actor();
         container.add_child(strip);
+        strip.connect('notify::translation-x', () => this.emit('progress', monitor));
         Main.layoutManager.uiGroup.insert_child_above(container, global.window_group);
 
         const count = this.getCount(monitor);
@@ -867,6 +909,7 @@ export class VirtualWorkspaces {
             return;
         this._switchAnimation = null;
         data.strip.remove_all_transitions();
+        this._queueChanged();
         for (const actor of data.hiddenActors) {
             if (!actor.is_destroyed?.())
                 actor.opacity = 255;

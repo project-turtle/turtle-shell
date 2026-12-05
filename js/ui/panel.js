@@ -137,10 +137,11 @@ const WorkspaceDot = GObject.registerClass({
 
 const WorkspaceIndicators = GObject.registerClass(
 class WorkspaceIndicators extends St.BoxLayout {
-    constructor() {
+    // turtle-shell: per-monitor groups pass their own adjustment.
+    constructor(adjustment = null) {
         super();
 
-        this._workspacesAdjustment = Main.createWorkspacesAdjustment(this);
+        this._workspacesAdjustment = adjustment ?? Main.createWorkspacesAdjustment(this);
         this._workspacesAdjustment.connectObject(
             'notify::value', () => this._updateExpansion(),
             'notify::upper', () => this._recalculateDots(),
@@ -195,6 +196,84 @@ class WorkspaceIndicators extends St.BoxLayout {
     }
 });
 
+// turtle-shell: with per-monitor workspaces, one group of dots per monitor,
+// ordered like the monitors (left to right, then top to bottom). The dots
+// follow switch animations and swipes.
+const VirtualWorkspaceIndicators = GObject.registerClass(
+class VirtualWorkspaceIndicators extends St.BoxLayout {
+    constructor(vws) {
+        super({style: 'spacing: 12px;'});
+
+        this._vws = vws;
+        this._groups = [];
+        this._rebuild();
+
+        vws.connectObject(
+            'changed', () => this._sync(true),
+            'progress', (_vws, monitor) => this._syncProgress(monitor),
+            this);
+        Main.layoutManager.connectObject('monitors-changed',
+            () => this._rebuild(), this);
+    }
+
+    _rebuild() {
+        this.destroy_all_children();
+        const monitors = Main.layoutManager.monitors;
+        const order = [...monitors.keys()].sort((a, b) =>
+            monitors[a].x - monitors[b].x || monitors[a].y - monitors[b].y);
+        this._groups = order.map(monitor => {
+            const adjustment = new St.Adjustment({
+                actor: this,
+                value: this._vws.getProgress(monitor),
+                lower: 0,
+                page_increment: 1,
+                page_size: 1,
+                step_increment: 0,
+                upper: this._vws.getCount(monitor),
+            });
+            const indicators = new WorkspaceIndicators(adjustment);
+            indicators.name = `turtleWorkspaceDots${monitor}`;
+            this.add_child(indicators);
+            return {monitor, adjustment, indicators};
+        });
+    }
+
+    _sync(animate) {
+        for (const {monitor, adjustment} of this._groups) {
+            // Grow first: the value is clamped to the range.
+            const upper = this._vws.getCount(monitor);
+            if (upper > adjustment.upper)
+                adjustment.upper = upper;
+            const value = this._vws.getProgress(monitor);
+            if (Math.abs(adjustment.value - value) > 0.001) {
+                adjustment.remove_transition('value');
+                if (animate && St.Settings.get().enable_animations) {
+                    adjustment.ease(value, {
+                        duration: 250,
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                    });
+                } else {
+                    adjustment.value = value;
+                }
+            }
+            if (upper < adjustment.upper)
+                adjustment.upper = upper;
+        }
+    }
+
+    _syncProgress(monitor) {
+        const group = this._groups.find(g => g.monitor === monitor);
+        if (!group)
+            return;
+        group.adjustment.remove_transition('value');
+        group.adjustment.value = this._vws.getProgress(monitor);
+    }
+
+    getMonitorGroup(monitor) {
+        return this._groups.find(g => g.monitor === monitor) ?? null;
+    }
+});
+
 class ActivitiesButton extends PanelMenu.Button {
     static {
         GObject.registerClass(this);
@@ -226,7 +305,10 @@ class ActivitiesButton extends PanelMenu.Button {
             accessible_name: _('Activities'),
         });
 
-        this.add_child(new WorkspaceIndicators());
+        this._workspaceIndicators = new WorkspaceIndicators();
+        this.add_child(this._workspaceIndicators);
+        if (Main.virtualWorkspaces)
+            this.useVirtualWorkspaces(Main.virtualWorkspaces);
 
         Main.overview.connectObject('showing',
             () => this.add_style_pseudo_class('checked'),
@@ -243,6 +325,15 @@ class ActivitiesButton extends PanelMenu.Button {
                 Main.overview.toggle();
         });
         this.add_action(this._clickGesture);
+    }
+
+    // turtle-shell: per-monitor dots instead of the global workspaces.
+    useVirtualWorkspaces(vws) {
+        if (this._workspaceIndicators instanceof VirtualWorkspaceIndicators)
+            return;
+        this._workspaceIndicators.destroy();
+        this._workspaceIndicators = new VirtualWorkspaceIndicators(vws);
+        this.add_child(this._workspaceIndicators);
     }
 
     handleDragOver(source, _actor, _x, _y, _time) {

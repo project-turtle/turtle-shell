@@ -138,16 +138,38 @@ function state(tag) {
         `real=${wm.get_active_workspace_index()} n=${wm.n_workspaces} focus=${display.focus_window?.get_title()} ${parts.join(' ')}`);
 }
 
+// The Activities button's dots for one monitor: [active value, dot count].
+function dots(monitor) {
+    const group = Main.panel.statusArea.activities?._workspaceIndicators
+        ?.getMonitorGroup?.(monitor);
+    if (!group)
+        return null;
+    const count = group.indicators.get_children().filter(d => !d.destroying).length;
+    return [group.adjustment.value, count];
+}
+
+function checkDots(monitor, active, what) {
+    const d = dots(monitor);
+    const count = vws.getCount(monitor);
+    check(d && Math.abs(d[0] - active) < 0.01 && d[1] === count,
+        `${what}: m${monitor} dots ${JSON.stringify(d)}, want [${active},${count}]`);
+}
+
 async function testSwitching() {
     const A = await openWindow('A', 0);
     const B = await openWindow('B', 1);
     state('two windows');
     check(vws.getWorkspaceOf(A) === 0 && vws.getWorkspaceOf(B) === 0, 'new windows join the current workspace of their monitor');
     check(visible(A) && visible(B), 'both windows visible');
+    checkDots(0, 0, 'one group of dots per monitor');
+    checkDots(1, 0, 'one group of dots per monitor');
 
     vws.switchMonitor(1, 1, {animate: false});
     await settle();
+    await Scripting.sleep(400); // dots ease
     state('m1 -> 1');
+    checkDots(1, 1, 'the dots follow a switch');
+    checkDots(0, 0, 'other monitors\' dots stay');
     check(visible(A), 'monitor 0 is unaffected by a switch on monitor 1');
     check(B.is_hidden() && B.get_workspace().index() === 1, 'B is parked');
     check(wm.get_active_workspace_index() === 0, 'the real workspace never changes');
@@ -259,10 +281,13 @@ async function testAnimationAndSwipe() {
     await Scripting.sleep(100);
     check(Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
         'the switch animation runs on its own overlay');
+    const mid = dots(1)?.[0];
+    check(mid > 0.01 && mid < 0.99, `the dots move with the animation (${mid})`);
     await Scripting.sleep(400);
     await settle();
     state('animated m1 -> 0');
     check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'the animated switch commits');
+    checkDots(1, 0, 'the dots end on the new workspace');
     check(!Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'), 'the overlay is gone');
 
     // Super + touchpad (finger) scroll drives the same swipe tracker as the
@@ -302,6 +327,7 @@ async function testAnimationAndSwipe() {
     state('swipe on m1');
     check(vws.getActive(1) === 1 && vws.getActive(0) === 0 && visible(C) && B.is_hidden(),
         'a swipe on monitor 1 switches only monitor 1');
+    checkDots(1, 1, 'the dots follow a swipe');
     check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
 }
 
