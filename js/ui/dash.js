@@ -303,7 +303,11 @@ class DashIconsLayout extends Clutter.BoxLayout {
 const baseIconSizes = [16, 22, 24, 32, 48, 64];
 
 export const Dash = GObject.registerClass({
-    Signals: {'icon-size-changed': {}},
+    Signals: {
+        'icon-size-changed': {},
+        // turtle-shell: lets the dock stay up while an app menu is open
+        'menu-state-changed': {param_types: [GObject.TYPE_BOOLEAN]},
+    },
 }, class Dash extends St.Widget {
     /**
      * @param {object} source
@@ -524,6 +528,8 @@ export const Dash = GObject.registerClass({
     }
 
     _itemMenuStateChanged(item, opened) {
+        this.emit('menu-state-changed', opened);
+
         // When the menu closes, it calls sync_hover, which means
         // that the notify::hover handler does everything we need to.
         if (opened) {

@@ -37,6 +37,8 @@ GActionGroup * shell_app_get_action_group (ShellApp *app);
 
 void shell_app_activate_window (ShellApp *app, MetaWindow *window, guint32 timestamp);
 
+void shell_app_set_switch_workspaces_on_activate (gboolean enabled);
+
 void shell_app_activate (ShellApp      *app);
 
 void shell_app_activate_full (ShellApp      *app,

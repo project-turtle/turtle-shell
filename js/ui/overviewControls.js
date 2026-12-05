@@ -170,17 +170,24 @@ class ControlsManagerLayout extends Clutter.LayoutManager {
 
         availableHeight -= searchHeight + spacing;
 
-        // Dash
-        const maxDashHeight = Math.round(box.get_height() * DASH_MAX_HEIGHT_RATIO);
-        this._dash.setMaxSize(width, maxDashHeight);
+        // Dash (turtle-shell: hidden when the dock replaces it)
+        let dashHeight = 0;
+        if (this._dash.visible) {
+            const maxDashHeight = Math.round(box.get_height() * DASH_MAX_HEIGHT_RATIO);
+            this._dash.setMaxSize(width, maxDashHeight);
 
-        let [, dashHeight] = this._dash.get_preferred_height(width);
-        dashHeight = Math.min(dashHeight, maxDashHeight);
-        childBox.set_origin(0, startY + height - dashHeight);
-        childBox.set_size(width, dashHeight);
-        this._dash.allocate(childBox);
+            [, dashHeight] = this._dash.get_preferred_height(width);
+            dashHeight = Math.min(dashHeight, maxDashHeight);
+            childBox.set_origin(0, startY + height - dashHeight);
+            childBox.set_size(width, dashHeight);
+            this._dash.allocate(childBox);
 
-        availableHeight -= dashHeight + spacing;
+            availableHeight -= dashHeight + spacing;
+        } else if (Main.dock) {
+            // The dock floats above the overview; keep its area free.
+            dashHeight = Main.dock.reservedHeight;
+            availableHeight -= dashHeight + spacing;
+        }
 
         // Workspace Thumbnails
         let thumbnailsHeight = 0;

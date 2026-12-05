@@ -77,6 +77,19 @@ data_resources = [
 ]
 
 install_subdir('sounds', install_dir: pkgdatadir)
+
+# turtle-shell: session modes (found via XDG_DATA_DIRS/gnome-shell/modes)
+install_data('modes/turtle.json', install_dir: join_paths(pkgdatadir, 'modes'))
+
+# turtle-shell: GTK4 drop target for the dock (js/ui/dockDrop.js). Copied
+# into the build dir too, which tests use as GNOME_SHELL_DATADIR.
+configure_file(
+  input: 'turtle-dock-drop-helper.js',
+  output: 'turtle-dock-drop-helper.js',
+  copy: true,
+  install: true,
+  install_dir: pkgdatadir,
+)
 data_resources_targets = []
 foreach resource : data_resources
   name = resource.get('name')

@@ -1,0 +1,369 @@
+/* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
+
+// turtle-shell: checks per-monitor virtual workspaces (js/ui/virtualWorkspaces.js)
+// headless, with two monitors and real GTK4 client windows. Run with
+// TURTLE_PER_MONITOR_WORKSPACES=1 (set by tests/meson.build).
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import MetaTest from 'gi://MetaTest';
+import Shell from 'gi://Shell';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+export var METRICS = {};
+
+const APP_ID = 'org.turtle.VwsTest';
+const CLIENT = `
+import Gtk from 'gi://Gtk?version=4.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+const app = new Gtk.Application({application_id: '${APP_ID}'});
+const windows = new Map();
+function open(name) {
+    const w = new Gtk.ApplicationWindow({application: app, title: 'VwsTest-' + name,
+        default_width: 400, default_height: 300});
+    windows.set(name, w);
+    w.present();
+}
+function action(name, fn) {
+    const a = new Gio.SimpleAction({name, parameter_type: new GLib.VariantType('s')});
+    a.connect('activate', (_a, p) => fn(p.unpack()));
+    app.add_action(a);
+}
+app.connect('activate', () => {});
+app.connect('startup', () => {
+    app.hold();
+    action('open', open);
+    action('present', n => windows.get(n)?.present());
+    action('dialog', n => {
+        const d = new Gtk.Window({title: 'VwsTest-' + n + '-dialog', modal: true,
+            transient_for: windows.get(n), default_width: 200, default_height: 100});
+        d.present();
+    });
+});
+app.run([]);
+`;
+
+const display = global.display;
+const wm = global.workspace_manager;
+const rt = () => display.get_current_time_roundtrip();
+let vws;
+let realSwitches = 0;
+
+function check(condition, message) {
+    if (!condition)
+        throw new Error(`vws test failed: ${message}`);
+    console.log(`vws test ok: ${message}`);
+}
+
+function find(name) {
+    return display.list_all_windows().find(w => w.get_title() === `VwsTest-${name}`);
+}
+
+function waitFor(pred, what, ms = 5000) {
+    return new Promise((resolve, reject) => {
+        const start = GLib.get_monotonic_time();
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
+            if (pred()) {
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            }
+            if (GLib.get_monotonic_time() - start > ms * 1000) {
+                for (const w of display.list_all_windows()) {
+                    console.log(`vws test timeout: ${w.get_title()} type=${w.get_window_type()} ws=${w.get_workspace()?.index()} ` +
+                        `hidden=${w.is_hidden()} mapped=${w.mapped} showing=${w.showing_on_its_workspace?.()} mon=${w.get_monitor()}`);
+                }
+                reject(new Error(`vws test failed: timed out waiting for ${what}`));
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    });
+}
+
+async function settle() {
+    await Scripting.sleep(150);
+    await Scripting.waitLeisure();
+}
+
+function clientAction(name, arg, platform = {}) {
+    return new Promise((resolve, reject) => {
+        Gio.DBus.session.call(APP_ID, `/${APP_ID.replaceAll('.', '/')}`,
+            'org.freedesktop.Application', 'ActivateAction',
+            new GLib.Variant('(sava{sv})', [name, [new GLib.Variant('s', arg)], platform]),
+            null, Gio.DBusCallFlags.NONE, -1, null,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
+            });
+    });
+}
+
+async function openWindow(name, monitor) {
+    await clientAction('open', name);
+    if (GLib.getenv('VWS_PROBE')) {
+        for (let i = 0; i < 20; i++) {
+            await Scripting.sleep(100);
+            const w = find(name);
+            console.log(`probe ${i}: ${w ? `ws=${w.get_workspace()?.index()} hidden=${w.is_hidden()} min=${w.minimized} mapped=${w.mapped} actorVis=${w.get_compositor_private()?.visible}` : 'none'}`);
+            if (i === 12 && w) {
+                console.log('probe: toggling workspace');
+                w.change_workspace(wm.get_workspace_by_index(1));
+                w.change_workspace(wm.get_workspace_by_index(0));
+            }
+        }
+    }
+    await waitFor(() => find(name) && !find(name).is_hidden(), `window ${name} to show`);
+    find(name).move_to_monitor(monitor);
+    await settle();
+    return find(name);
+}
+
+const visible = w => !w.is_hidden() && w.get_workspace()?.index() === 0;
+
+function state(tag) {
+    const parts = ['A', 'B', 'C', 'D'].map(n => {
+        const w = find(n);
+        return w ? `${n}[m${w.get_monitor()} vws=${vws.getWorkspaceOf(w)} ws=${w.get_workspace()?.index()} hid=${w.is_hidden() ? 1 : 0}]` : '';
+    });
+    console.log(`vws test state ${tag}: active=[${vws.getActive(0)},${vws.getActive(1)}] ` +
+        `real=${wm.get_active_workspace_index()} n=${wm.n_workspaces} focus=${display.focus_window?.get_title()} ${parts.join(' ')}`);
+}
+
+async function testSwitching() {
+    const A = await openWindow('A', 0);
+    const B = await openWindow('B', 1);
+    state('two windows');
+    check(vws.getWorkspaceOf(A) === 0 && vws.getWorkspaceOf(B) === 0, 'new windows join the current workspace of their monitor');
+    check(visible(A) && visible(B), 'both windows visible');
+
+    vws.switchMonitor(1, 1, {animate: false});
+    await settle();
+    state('m1 -> 1');
+    check(visible(A), 'monitor 0 is unaffected by a switch on monitor 1');
+    check(B.is_hidden() && B.get_workspace().index() === 1, 'B is parked');
+    check(wm.get_active_workspace_index() === 0, 'the real workspace never changes');
+
+    const C = await openWindow('C', 1);
+    state('C opened on m1');
+    check(vws.getWorkspaceOf(C) === 1 && visible(C), 'a window opened on monitor 1 joins its workspace 1');
+
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    state('m1 -> 0');
+    check(visible(B) && C.is_hidden() && visible(A), 'switching back shows B and hides C');
+}
+
+async function testActivation() {
+    const B = find('B');
+    const C = find('C');
+    B.activate(rt());
+    await settle();
+
+    C.activate(rt());
+    await settle();
+    state('C.activate');
+    check(vws.getActive(1) === 1 && visible(C) && B.is_hidden(), 'activating a hidden window reveals its workspace');
+    check(display.focus_window === C, 'the activated window has focus');
+
+    Main.activateWindow(B);
+    await settle();
+    state('Main.activateWindow(B)');
+    check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'Main.activateWindow reveals the workspace');
+
+    const app = Shell.WindowTracker.get_default().get_window_app(C);
+    app.activate_window(C, rt());
+    await settle();
+    state('ShellApp.activate_window(C)');
+    check(vws.getActive(1) === 1 && visible(C) && display.focus_window === C,
+        'ShellApp.activate_window reveals the workspace without a real switch');
+
+    // A modal dialog opened by a hidden window stays hidden with it.
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    await clientAction('dialog', 'C');
+    await waitFor(() => find('C-dialog'), 'dialog of C');
+    await Scripting.sleep(400);
+    await settle();
+    const dialog = find('C-dialog');
+    state('dialog of hidden C');
+    check(dialog.is_hidden() && C.is_hidden(), 'a dialog of a hidden window stays hidden');
+    dialog.activate(rt());
+    await settle();
+    state('dialog.activate');
+    check(vws.getActive(1) === 1 && visible(C) && visible(dialog), 'activating the dialog reveals its parent\'s workspace');
+    dialog.delete(rt());
+    await waitFor(() => !find('C-dialog'), 'dialog to close');
+    await settle();
+    check(realSwitches === 0, `no real workspace switch so far (${realSwitches})`);
+}
+
+async function testGuards() {
+    const A = find('A');
+    const B = find('B');
+    const C = find('C');
+    A.activate(rt());
+    await settle();
+
+    // Stray real switch (e.g. X11 _NET_CURRENT_DESKTOP).
+    wm.get_workspace_by_index(1).activate(rt());
+    await settle();
+    state('stray switch');
+    check(wm.get_active_workspace_index() === 0, 'a stray switch is undone');
+    check(visible(A) && visible(C) && B.is_hidden(), 'visibility is unchanged after a stray switch');
+    check(display.focus_window === A, 'focus is restored after a stray switch');
+    check(!Main.wm._workspaceAnimation._switchData, 'no stock workspace animation runs');
+
+    // Something removes PARK (e.g. X11 _NET_NUMBER_OF_DESKTOPS=1).
+    wm.remove_workspace(wm.get_workspace_by_index(1), rt());
+    await settle();
+    state('PARK removed');
+    check(wm.n_workspaces === 2, 'PARK is restored');
+    check(B.is_hidden() && visible(A) && visible(C), 'parked windows are hidden again');
+
+    // An activation of a parked window that the user-time hook misses
+    // (simulated: the hook sees a lowered timestamp). mutter switches to
+    // PARK to focus it; undoing that from inside mutter used to recurse
+    // without end ("too much recursion", then nothing repainted).
+    vws._lastUserTime.set(B, 0xffffffff);
+    let switchesDuring = 0;
+    const id = wm.connect('active-workspace-changed', () => switchesDuring++);
+    B.activate(rt());
+    await settle();
+    wm.disconnect(id);
+    state('missed activation');
+    check(switchesDuring <= 2, `a missed activation causes one stray switch, not a storm (${switchesDuring})`);
+    check(wm.get_active_workspace_index() === 0, 'STAGE is active again');
+    check(visible(B) && display.focus_window === B && vws.getActive(1) === 0,
+        'the window of a missed activation is revealed and focused');
+    check(B.get_compositor_private().visible, 'and its actor is painted');
+    check(C.is_hidden() && !C.get_compositor_private().visible, 'the other workspace stays hidden');
+    // Back to m1 on workspace 1 (C shown) for the next tests.
+    vws.switchMonitor(1, 1, {animate: false});
+    await settle();
+    realSwitches = 0;
+}
+
+async function testAnimationAndSwipe() {
+    const B = find('B');
+    const C = find('C');
+    vws.switchMonitor(1, 0, {animate: true});
+    await Scripting.sleep(100);
+    check(Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
+        'the switch animation runs on its own overlay');
+    await Scripting.sleep(400);
+    await settle();
+    state('animated m1 -> 0');
+    check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'the animated switch commits');
+    check(!Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'), 'the overlay is gone');
+
+    // Super + touchpad (finger) scroll drives the same swipe tracker as the
+    // 3-finger gesture. Swipe left on monitor 1 -> next workspace.
+    const seat = global.stage.context.get_backend().get_default_seat();
+    const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const now = () => GLib.get_monotonic_time();
+    const mon1 = Main.layoutManager.monitors[1];
+    pointer.notify_absolute_motion(now(), mon1.x + mon1.width / 2, mon1.y + mon1.height / 2);
+    // A new virtual pointer can start in the hot corner.
+    await Scripting.sleep(300);
+    await hideOverview();
+    // Move again and wait until the pointer is really on monitor 1 (the
+    // first motion of a new device is sometimes processed late or lost).
+    pointer.notify_absolute_motion(now(), mon1.x + mon1.width / 2, mon1.y + mon1.height / 2);
+    await waitFor(() => {
+        const [px] = global.get_pointer();
+        return px >= mon1.x && px < mon1.x + mon1.width;
+    }, 'the pointer to reach monitor 1');
+    console.log(`vws test: swipe with actionMode=${Main.actionMode} overview=${Main.overview.visible}`);
+    await settle();
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+    await Scripting.sleep(50);
+    for (let i = 0; i < 40; i++) {
+        pointer.notify_scroll_continuous(now(), 10, 0, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
+        await Scripting.sleep(16);
+    }
+    pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+        Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
+    // Another key while Super is held: keeps Super's release from opening the overview.
+    keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+    await Scripting.sleep(600);
+    await settle();
+    state('swipe on m1');
+    check(vws.getActive(1) === 1 && vws.getActive(0) === 0 && visible(C) && B.is_hidden(),
+        'a swipe on monitor 1 switches only monitor 1');
+    check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
+}
+
+async function hideOverview() {
+    if (Main.overview.visible) {
+        const hidden = new Promise(resolve => {
+            const id = Main.overview.connect('hidden', () => {
+                Main.overview.disconnect(id);
+                resolve();
+            });
+        });
+        Main.overview.hide();
+        await hidden;
+    }
+    await settle();
+}
+
+export async function run() {
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    await hideOverview();
+    vws = Main.virtualWorkspaces;
+    check(vws, 'per-monitor workspaces are enabled');
+
+    const monitorsChanged = new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+    // Keep a reference: the monitor goes away when the object is collected.
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0);
+    await monitorsChanged;
+    await settle();
+    check(display.get_n_monitors() === 2, 'two monitors');
+    check(wm.n_workspaces === 2 && wm.get_active_workspace_index() === 0, 'two real workspaces, STAGE active');
+
+    wm.connect('active-workspace-changed', () => realSwitches++);
+
+    const dir = GLib.dir_make_tmp('turtle-vws-XXXXXX');
+    const clientPath = `${dir}/client.js`;
+    GLib.file_set_contents(clientPath, CLIENT);
+    Gio.Subprocess.new(['gjs', '-m', clientPath], Gio.SubprocessFlags.NONE);
+    await waitFor(() => Gio.DBus.session.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus',
+        'org.freedesktop.DBus', 'NameHasOwner', new GLib.Variant('(s)', [APP_ID]),
+        null, Gio.DBusCallFlags.NONE, -1, null).deepUnpack()[0], 'test client');
+
+    await testSwitching();
+    await testActivation();
+    await testGuards();
+    await testAnimationAndSwipe();
+
+    for (const w of display.list_all_windows()) {
+        if (w.get_title()?.startsWith('VwsTest-'))
+            w.delete(rt());
+    }
+    await settle();
+    console.log('vws test: all checks passed');
+}

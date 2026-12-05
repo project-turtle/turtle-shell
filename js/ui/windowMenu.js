@@ -112,7 +112,19 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             if (window.is_always_on_all_workspaces())
                 item.setSensitive(false);
 
-            if (!isSticky) {
+            const vws = Main.virtualWorkspaces;
+            if (!isSticky && vws) {
+                // turtle-shell: per-monitor workspaces
+                const current = vws.getWorkspaceOf(window) ?? 0;
+                if (current > 0) {
+                    this.addAction(_('Move to Workspace Left'),
+                        () => vws.moveWindow(window, current - 1));
+                }
+                if (current + 1 < vws.getCount(window.get_monitor())) {
+                    this.addAction(_('Move to Workspace Right'),
+                        () => vws.moveWindow(window, current + 1));
+                }
+            } else if (!isSticky) {
                 const workspace = window.get_workspace();
                 if (workspace !== workspace.get_neighbor(Meta.MotionDirection.LEFT)) {
                     this.addAction(_('Move to Workspace Left'), () => {

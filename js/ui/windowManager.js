@@ -1663,7 +1663,10 @@ export class WindowManager {
     }
 
     _switchWorkspace(shellwm, from, to, direction) {
-        if (!Main.sessionMode.hasWorkspaces || !this._shouldAnimate()) {
+        // turtle-shell: with per-monitor workspaces every real switch is a
+        // stray one that virtualWorkspaces.js undoes; never animate it.
+        if (!Main.sessionMode.hasWorkspaces || !this._shouldAnimate() ||
+            Main.virtualWorkspaces) {
             shellwm.completed_switch_workspace();
             return;
         }
@@ -1881,7 +1884,7 @@ export class WindowManager {
     }
 
     actionMoveWorkspace(workspace) {
-        if (!Main.sessionMode.hasWorkspaces)
+        if (!Main.sessionMode.hasWorkspaces || Main.virtualWorkspaces)
             return;
 
         if (!workspace.active)
@@ -1891,6 +1894,11 @@ export class WindowManager {
     actionMoveWindow(window, workspace) {
         if (!Main.sessionMode.hasWorkspaces)
             return;
+
+        if (Main.virtualWorkspaces) {
+            Main.activateWindow(window);
+            return;
+        }
 
         if (!workspace.active) {
             // This won't have any effect for "always sticky" windows
@@ -1914,6 +1922,30 @@ export class WindowManager {
         const direction = event.get_scroll_direction();
         if (direction === Clutter.ScrollDirection.SMOOTH)
             return Clutter.EVENT_PROPAGATE;
+
+        // turtle-shell: switch the virtual workspace of the monitor under
+        // the pointer.
+        if (Main.virtualWorkspaces) {
+            // Touchpad scrolls (and the discrete events Clutter emulates for
+            // them) belong to the 1:1 swipe tracker.
+            if (event.get_scroll_source() === Clutter.ScrollSource.FINGER ||
+                event.get_flags() & Clutter.EventFlags.POINTER_EMULATED)
+                return Clutter.EVENT_PROPAGATE;
+            const back = direction === Clutter.ScrollDirection.UP ||
+                direction === Clutter.ScrollDirection.LEFT;
+            const forward = direction === Clutter.ScrollDirection.DOWN ||
+                direction === Clutter.ScrollDirection.RIGHT;
+            if (!back && !forward)
+                return Clutter.EVENT_PROPAGATE;
+            const vws = Main.virtualWorkspaces;
+            vws.switchRelative(vws.pointerMonitor(), back ? -1 : 1);
+            this._canScroll = false;
+            GLib.timeout_add_once(GLib.PRIORITY_DEFAULT,
+                SCROLL_TIMEOUT_TIME, () => {
+                    this._canScroll = true;
+                });
+            return Clutter.EVENT_STOP;
+        }
 
         const workspaceManager = global.workspace_manager;
         const vertical = workspaceManager.layout_rows === -1;

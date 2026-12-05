@@ -1,0 +1,450 @@
+// turtle-shell: a native dock (Dash to Dock style, "intellihide").
+//
+// Proof of concept. Design notes:
+//  - Reuses the stock Dash widget (favorites + running apps, DND, app menus,
+//    running-dot indicators) instead of copying dash-to-dock's code.
+//  - The dock is a full-width, non-reactive strip along the bottom of the
+//    primary monitor. Only the centered Dash inside it is reactive.
+//  - It reserves no screen space (no strut): maximized windows use the full
+//    height. On the desktop it slides away while a window overlaps it, and
+//    comes back when the pointer pushes against the bottom edge
+//    (PressureBarrier, like the hot corner) and while it is hovered.
+//  - It is always shown in the overview and replaces the overview's own
+//    dash, which is hidden. ControlsManagerLayout keeps the dock's height
+//    free (see overviewControls.js). Its "Show Apps" button drives the
+//    overview's hidden one, so the overview's state machine is untouched.
+
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Dash from './dash.js';
+import * as Layout from './layout.js';
+import * as Main from './main.js';
+
+// Limits the dock's height relative to the monitor height. Dash picks the
+// largest icon size that fits.
+const DOCK_MAX_HEIGHT_RATIO = 0.1;
+
+const ANIMATION_TIME = 200; // ms
+const HIDE_DELAY = 500; // ms after the pointer leaves the dock
+const REVEAL_TIMEOUT = 1500; // ms a revealed dock waits for the pointer
+
+const PRESSURE_THRESHOLD = 100; // px, same as the hot corner
+const PRESSURE_TIMEOUT = 1000; // ms
+
+// Windows the dock gets out of the way of.
+const DODGE_WINDOW_TYPES = [
+    Meta.WindowType.NORMAL,
+    Meta.WindowType.DIALOG,
+    Meta.WindowType.MODAL_DIALOG,
+    Meta.WindowType.TOOLBAR,
+    Meta.WindowType.UTILITY,
+    Meta.WindowType.SPLASHSCREEN,
+];
+
+export const Dock = GObject.registerClass(
+class Dock extends St.Bin {
+    _init() {
+        super._init({
+            name: 'turtleDock',
+            style_class: 'turtle-dock',
+            reactive: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.END,
+        });
+
+        this.dash = new Dash.Dash();
+        this.dash.add_style_class_name('turtle-dock-dash');
+        this.dash.set({reactive: true, track_hover: true});
+        this.set_child(this.dash);
+
+        Main.layoutManager.addChrome(this, {
+            affectsStruts: false,
+            trackFullscreen: true,
+        });
+        // addChrome() stacks us at the top of the chrome, above the screen
+        // shield. Sit just below it, like the overview, so the lock screen
+        // covers the dock.
+        Main.layoutManager.uiGroup.set_child_below_sibling(this,
+            Main.layoutManager.screenShieldGroup);
+
+        this._shown = true;
+        this._revealed = false;
+        this._menuOpen = false;
+        this._dragging = false;
+        this._externalDrag = false; // files dragged over us (dockDrop.js)
+        this._fileDrag = false; // a drag is in progress anywhere (dockDrop.js)
+        this._ignoredWindows = new Set();
+        this._inOverview = Main.overview.visible;
+        this._hideTimeoutId = 0;
+
+        this._pressureBarrier = new Layout.PressureBarrier(
+            PRESSURE_THRESHOLD, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
+        this._pressureBarrier.connect('trigger', () => this._reveal());
+        this._barrier = null;
+
+        this._setupOverviewIntegration();
+        this._setupIntellihide();
+
+        // Height changes are notified during allocation; repositioning then
+        // would queue a relayout mid-layout, so defer it to before redraw.
+        this.connect('notify::height', () => this._queueUpdatePosition());
+        this.connect('destroy', () => this._onDestroy());
+        Main.layoutManager.connectObject('monitors-changed',
+            () => this._updateGeometry(), this);
+        Main.sessionMode.connectObject('updated',
+            () => this._sync(), this);
+
+        this._updateGeometry();
+        this._sync();
+    }
+
+    // Height the overview keeps free at the bottom of the primary monitor.
+    get reservedHeight() {
+        return this.dash.visible ? this.height : 0;
+    }
+
+    // turtle-shell: API for dockDrop.js.
+
+    // Whether the dock is shown (or sliding in), rather than slid away.
+    get isShown() {
+        return this._shown;
+    }
+
+    // Where the dash sits when the dock is shown, in stage coordinates.
+    get dashRect() {
+        return this._getDashRect();
+    }
+
+    // The dash's app icons, with stage rects as if the dock were shown.
+    getAppItems() {
+        const items = [];
+        for (const item of this.dash._box.get_children()) {
+            const app = item.child?._delegate?.app;
+            if (!app || item.animatingOut || !item.visible)
+                continue;
+            const [x, y] = item.get_transformed_position();
+            const [width, height] = item.get_transformed_size();
+            items.push({
+                app,
+                item,
+                icon: item.child,
+                rect: {x, y: y - this.translation_y, width, height},
+            });
+        }
+        return items;
+    }
+
+    // Keeps the dock shown while files are dragged over it.
+    setExternalDrag(active) {
+        if (this._externalDrag === active)
+            return;
+        this._externalDrag = active;
+        if (active) {
+            this._removeHideTimeout();
+            this._updateVisibility();
+        } else {
+            this._scheduleHide(HIDE_DELAY);
+        }
+    }
+
+    // Keeps the dock shown for a whole drag, so it is there to drop on
+    // even when a window covers it.
+    setFileDrag(active) {
+        if (this._fileDrag === active)
+            return;
+        this._fileDrag = active;
+        if (active) {
+            this._removeHideTimeout();
+            this._updateVisibility();
+        } else {
+            this._scheduleHide(HIDE_DELAY);
+        }
+    }
+
+    // Reveals the dock as if the pointer pushed against the bottom edge.
+    revealForDrag() {
+        if (!this._shown)
+            this._reveal();
+    }
+
+    // Windows intellihide never dodges (dockDrop.js's helper window).
+    ignoreWindow(window) {
+        this._ignoredWindows.add(window);
+        window.connect('unmanaged', () => this._ignoredWindows.delete(window));
+    }
+
+    _setupOverviewIntegration() {
+        // The overview's own dash is kept alive (the search controller and
+        // keyboard shortcuts use its Show Apps button) but hidden.
+        const overviewDash = Main.overview.dash;
+        overviewDash.hide();
+
+        const overviewButton = overviewDash.showAppsButton;
+        const dockButton = this.dash.showAppsButton;
+
+        // Mirror the overview state into the dock button...
+        overviewButton.connectObject('notify::checked',
+            () => (dockButton.checked = overviewButton.checked), this);
+
+        // ...and translate user clicks on the dock button into overview
+        // actions. St.Button only notifies 'checked' when it changes, so the
+        // two buttons can't ping-pong.
+        dockButton.connectObject('clicked', () => {
+            if (!dockButton.checked)
+                Main.overview.hide();
+            else if (Main.overview.visible)
+                overviewButton.checked = true;
+            else
+                Main.overview.showApps();
+        }, this);
+
+        Main.overview.connectObject(
+            'showing', () => {
+                this._inOverview = true;
+                this._updateVisibility();
+            },
+            'hiding', () => {
+                this._inOverview = false;
+                this._updateVisibility();
+            },
+            'item-drag-begin', () => {
+                this._dragging = true;
+                this._updateVisibility();
+            },
+            'item-drag-end', () => this._endDrag(),
+            'item-drag-cancelled', () => this._endDrag(),
+            this);
+    }
+
+    _setupIntellihide() {
+        this.dash.connect('notify::hover', () => {
+            if (this.dash.hover) {
+                this._revealed = true;
+                this._removeHideTimeout();
+                this._updateVisibility();
+            } else {
+                this._scheduleHide(HIDE_DELAY);
+            }
+        });
+        this.dash.connect('menu-state-changed', (dash, opened) => {
+            this._menuOpen = opened;
+            if (opened)
+                this._updateVisibility();
+            else
+                this._scheduleHide(HIDE_DELAY);
+        });
+
+        const queue = () => this._queueUpdateVisibility();
+        global.display.connectObject(
+            'window-created', (display, window) => this._trackWindow(window),
+            'restacked', queue,
+            this);
+        global.workspace_manager.connectObject(
+            'active-workspace-changed', queue, this);
+        global.get_window_actors().forEach(a => this._trackWindow(a.meta_window));
+    }
+
+    _trackWindow(window) {
+        const queue = () => this._queueUpdateVisibility();
+        window.connectObject(
+            'position-changed', queue,
+            'size-changed', queue,
+            'shown', queue,
+            'workspace-changed', queue,
+            'notify::minimized', queue,
+            'unmanaged', () => {
+                window.disconnectObject(this);
+                queue();
+            },
+            this);
+        queue();
+    }
+
+    _endDrag() {
+        this._dragging = false;
+        this._scheduleHide(HIDE_DELAY);
+    }
+
+    _reveal() {
+        this._revealed = true;
+        this._updateVisibility();
+        // If the pointer never reaches the dash, hide again.
+        this._scheduleHide(REVEAL_TIMEOUT);
+    }
+
+    _scheduleHide(delay) {
+        this._removeHideTimeout();
+        this._hideTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._hideTimeoutId = 0;
+            if (!this.dash.hover)
+                this._revealed = false;
+            this._updateVisibility();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _removeHideTimeout() {
+        if (this._hideTimeoutId) {
+            GLib.source_remove(this._hideTimeoutId);
+            this._hideTimeoutId = 0;
+        }
+    }
+
+    // Where the dash sits when the dock is shown, in stage coordinates.
+    _getDashRect() {
+        const box = this.dash.get_allocation_box();
+        return {
+            x: this.x + box.x1,
+            y: this.y + box.y1,
+            width: box.get_width(),
+            height: box.get_height(),
+        };
+    }
+
+    _windowOverlapsDash() {
+        const dash = this._getDashRect();
+        if (dash.width <= 0 || dash.height <= 0)
+            return false;
+
+        const workspace = global.workspace_manager.get_active_workspace();
+        return workspace.list_windows().some(window => {
+            if (this._ignoredWindows.has(window) ||
+                !window.showing_on_its_workspace() ||
+                !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
+                return false;
+
+            const f = window.get_frame_rect();
+            return f.x < dash.x + dash.width && dash.x < f.x + f.width &&
+                f.y < dash.y + dash.height && dash.y < f.y + f.height;
+        });
+    }
+
+    _queueUpdateVisibility() {
+        if (this._updateVisibilityId)
+            return;
+
+        const laters = global.compositor.get_laters();
+        this._updateVisibilityId = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+            delete this._updateVisibilityId;
+            this._updateVisibility();
+            return false;
+        });
+    }
+
+    _updateVisibility() {
+        const shown = this._inOverview || this._revealed || this.dash.hover ||
+            this._menuOpen || this._dragging || this._externalDrag || this._fileDrag ||
+            !this._windowOverlapsDash();
+        this._setShown(shown);
+    }
+
+    _setShown(shown) {
+        if (this._shown === shown)
+            return;
+
+        this._shown = shown;
+        this.ease({
+            translation_y: shown ? 0 : this.height,
+            duration: ANIMATION_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            // Translation doesn't notify allocation; refresh the X11 input
+            // region ourselves.
+            onStopped: () => Main.layoutManager._queueUpdateRegions(),
+        });
+    }
+
+    _updateGeometry() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+
+        this.width = monitor.width;
+        this.dash.setMaxSize(monitor.width,
+            Math.round(monitor.height * DOCK_MAX_HEIGHT_RATIO));
+        this._updatePosition();
+        this._updateBarrier();
+    }
+
+    _updateBarrier() {
+        if (this._barrier) {
+            this._pressureBarrier.removeBarrier(this._barrier);
+            this._barrier.destroy();
+            this._barrier = null;
+        }
+
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+
+        // Along the bottom edge, blocking downward motion (as dash-to-dock).
+        const y = monitor.y + monitor.height;
+        this._barrier = new Meta.Barrier({
+            backend: global.backend,
+            x1: monitor.x + 1,
+            x2: monitor.x + monitor.width - 1,
+            y1: y,
+            y2: y,
+            directions: Meta.BarrierDirection.NEGATIVE_Y,
+        });
+        this._pressureBarrier.addBarrier(this._barrier);
+    }
+
+    _queueUpdatePosition() {
+        if (this._updatePositionId)
+            return;
+
+        const laters = global.compositor.get_laters();
+        this._updatePositionId = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+            delete this._updatePositionId;
+            this._updatePosition();
+            return false;
+        });
+    }
+
+    _updatePosition() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+
+        this.set_position(monitor.x, monitor.y + monitor.height - this.height);
+        if (!this._shown && !this.get_transition('translation-y'))
+            this.translation_y = this.height;
+
+        // The overview reserves our height.
+        Main.overview.dash.get_parent()?.queue_relayout();
+        this._queueUpdateVisibility();
+    }
+
+    _sync() {
+        // Session modes without an overview (lock screen, GDM greeter,
+        // initial setup) don't get a dock. Toggle the Dash rather than the
+        // dock itself: LayoutManager owns the dock's visibility because of
+        // trackFullscreen.
+        this.dash.visible = Main.sessionMode.hasOverview;
+        Main.overview.dash.get_parent()?.queue_relayout();
+    }
+
+    _onDestroy() {
+        const laters = global.compositor.get_laters();
+        if (this._updatePositionId)
+            laters.remove(this._updatePositionId);
+        if (this._updateVisibilityId)
+            laters.remove(this._updateVisibilityId);
+        delete this._updatePositionId;
+        delete this._updateVisibilityId;
+        this._removeHideTimeout();
+
+        global.get_window_actors().forEach(a => a.meta_window.disconnectObject(this));
+        if (this._barrier) {
+            this._pressureBarrier.removeBarrier(this._barrier);
+            this._barrier.destroy();
+            this._barrier = null;
+        }
+        this._pressureBarrier.destroy();
+    }
+});

@@ -13,6 +13,9 @@ import * as BrightnessManager from '../misc/brightnessManager.js';
 import * as Config from '../misc/config.js';
 import * as Components from './components.js';
 import * as CtrlAltTab from './ctrlAltTab.js';
+import * as Dock from './dock.js';
+import * as DockDrop from './dockDrop.js';
+import * as VirtualWorkspaces from './virtualWorkspaces.js';
 import * as EndSessionDialog from './endSessionDialog.js';
 import * as ExtensionSystem from './extensionSystem.js';
 import * as ExtensionDownloader from './extensionDownloader.js';
@@ -59,6 +62,9 @@ export let componentManager = null;
 export let extensionManager = null;
 export let panel = null;
 export let overview = null;
+export let dock = null;
+export let dockDrop = null;
+export let virtualWorkspaces = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -279,6 +285,31 @@ async function _initializeUI() {
 
     layoutManager.init();
     overview.init();
+
+    // turtle-shell: the dock replaces the overview's dash, so it needs the
+    // overview to exist. Greeter-only sessions (GDM) have no overview.
+    if (sessionMode.hasOverview)
+        dock = new Dock.Dock();
+
+    // turtle-shell: drop files from apps onto dock icons. Never fatal.
+    if (dock && sessionMode.dockFileDrop) {
+        try {
+            dockDrop = new DockDrop.DockDrop(dock);
+        } catch (e) {
+            console.warn(`turtle-dock-drop: disabled: ${e.message}`);
+        }
+    }
+
+    // TURTLE_PER_MONITOR_WORKSPACES=1 turns it on in other modes (tests).
+    if ((sessionMode.perMonitorWorkspaces ||
+         GLib.getenv('TURTLE_PER_MONITOR_WORKSPACES') === '1') &&
+        sessionMode.hasWorkspaces) {
+        try {
+            virtualWorkspaces = new VirtualWorkspaces.VirtualWorkspaces();
+        } catch (e) {
+            logError(e, 'turtle-vws: failed to enable per-monitor workspaces');
+        }
+    }
 
     new PointerA11yTimeout.PointerA11yTimeout();
 
@@ -847,7 +878,10 @@ export function activateWindow(window, time, workspaceNum) {
     if (!time)
         time = global.get_current_time();
 
-    if (windowWorkspaceNum !== activeWorkspaceNum) {
+    if (virtualWorkspaces) {
+        // turtle-shell: the virtual workspace engine reveals the window.
+        virtualWorkspaces.activateWindow(window, time);
+    } else if (windowWorkspaceNum !== activeWorkspaceNum) {
         const workspace = workspaceManager.get_workspace_by_index(windowWorkspaceNum);
         workspace.activate_with_focus(window, time);
     } else {

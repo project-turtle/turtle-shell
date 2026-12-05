@@ -432,7 +432,11 @@ class WorkspacesView extends WorkspacesViewBase {
         for (let w = 0; w < this._workspaces.length; w++) {
             const workspace = this._workspaces[w];
 
-            if (this._animating || this._gestureActive || !singleFitMode)
+            // turtle-shell: with per-monitor workspaces only STAGE (0) is
+            // ever shown; PARK holds the hidden virtual workspaces.
+            if (Main.virtualWorkspaces)
+                workspace.visible = w === 0;
+            else if (this._animating || this._gestureActive || !singleFitMode)
                 workspace.show();
             else
                 workspace.visible = Math.abs(w - active) <= 1;
@@ -911,7 +915,9 @@ export class WorkspacesDisplay extends St.Widget {
     }
 
     _updateSwipeTracker() {
+        // turtle-shell: virtualWorkspaces.js swipes per monitor instead.
         this._swipeTracker.enabled =
+            !Main.virtualWorkspaces &&
             this.mapped &&
             !this._inWindowDrag &&
             !this._leavingOverview;
@@ -1133,6 +1139,14 @@ export class WorkspacesDisplay extends St.Widget {
 
         if (!this.reactive)
             return Clutter.EVENT_PROPAGATE;
+
+        // turtle-shell: switch the virtual workspace under the pointer.
+        if (Main.virtualWorkspaces) {
+            const vws = Main.virtualWorkspaces;
+            const back = which === Meta.MotionDirection.UP || which === Meta.MotionDirection.LEFT;
+            vws.switchRelative(vws.pointerMonitor(), back ? -1 : 1);
+            return Clutter.EVENT_STOP;
+        }
 
         const {workspaceManager} = global;
         const ws = workspaceManager.get_active_workspace().get_neighbor(which);

@@ -661,11 +661,15 @@ shell_util_systemd_call (const char           *command,
 
   /* We look up the systemd unit that our own process is running in here.
    * This way we determine whether the session is managed using systemd.
+   * turtle-shell: the turtle session runs us as turtle-shell@<mode>.service.
+   * Without accepting it, the X11 services (gsd-xsettings, which gives X11
+   * apps their scale) never start and IBus runs outside systemd.
    */
   res = sd_pid_get_user_unit (getpid (), &self_unit);
 
   if (res == -ENODATA ||
-      (res >= 0 && !g_str_has_prefix (self_unit, "org.gnome.Shell")))
+      (res >= 0 && !g_str_has_prefix (self_unit, "org.gnome.Shell") &&
+       !g_str_has_prefix (self_unit, "turtle-shell@")))
     {
       g_task_return_new_error (task,
                                G_IO_ERROR,

@@ -521,7 +521,7 @@ const CyclerPopup = GObject.registerClass({
             window.unminimize();
         }
 
-        if (activeWs === ws) {
+        if (activeWs === ws || Main.virtualWorkspaces) {
             Main.activateWindow(window);
         } else {
             // If the selected window is on a different workspace, we don't

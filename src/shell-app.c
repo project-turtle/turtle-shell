@@ -362,6 +362,24 @@ get_active_workspace (void)
   return meta_workspace_manager_get_active_workspace (workspace_manager);
 }
 
+/* turtle-shell: see shell_app_set_switch_workspaces_on_activate() */
+static gboolean switch_workspaces_on_activate = TRUE;
+
+/**
+ * shell_app_set_switch_workspaces_on_activate:
+ * @enabled: whether activating a window on another workspace switches to
+ *   that workspace first
+ *
+ * turtle-shell: per-monitor virtual workspaces keep one real workspace
+ * active at all times and reveal hidden windows when they are activated, so
+ * they turn the workspace switch off.
+ */
+void
+shell_app_set_switch_workspaces_on_activate (gboolean enabled)
+{
+  switch_workspaces_on_activate = enabled;
+}
+
 /**
  * shell_app_activate_window:
  * @app: a #ShellApp
@@ -432,7 +450,7 @@ shell_app_activate_window (ShellApp     *app,
         window = most_recent_transient;
 
 
-      if (active != workspace)
+      if (active != workspace && switch_workspaces_on_activate)
         meta_workspace_activate_with_focus (workspace, window, timestamp);
       else
         meta_window_activate (window, timestamp);
@@ -987,6 +1005,18 @@ shell_app_sync_running_state (ShellApp *app)
 }
 
 
+/* turtle-shell: the sort puts windows on the active workspace first, so a
+ * window that changes workspace (e.g. gets hidden) can change the order. */
+static void
+shell_app_on_workspace_changed (MetaWindow *window,
+                                ShellApp   *app)
+{
+  g_assert (app->running_state != NULL);
+
+  app->running_state->window_sort_stale = TRUE;
+  g_signal_emit (app, shell_app_signals[WINDOWS_CHANGED], 0);
+}
+
 static void
 shell_app_on_skip_taskbar_changed (MetaWindow *window,
                                    GParamSpec *pspec,
@@ -1123,6 +1153,7 @@ _shell_app_add_window (ShellApp        *app,
   app->running_state->windows = g_slist_prepend (app->running_state->windows, g_object_ref (window));
   g_signal_connect_object (window, "notify::user-time", G_CALLBACK(shell_app_on_user_time_changed), app, 0);
   g_signal_connect_object (window, "notify::skip-taskbar", G_CALLBACK(shell_app_on_skip_taskbar_changed), app, 0);
+  g_signal_connect_object (window, "workspace-changed", G_CALLBACK(shell_app_on_workspace_changed), app, 0);
 
   shell_app_update_app_actions (app, window);
   shell_app_ensure_busy_watch (app);
@@ -1160,6 +1191,7 @@ _shell_app_remove_window (ShellApp   *app,
 
   g_signal_handlers_disconnect_by_func (window, G_CALLBACK(shell_app_on_user_time_changed), app);
   g_signal_handlers_disconnect_by_func (window, G_CALLBACK(shell_app_on_skip_taskbar_changed), app);
+  g_signal_handlers_disconnect_by_func (window, G_CALLBACK(shell_app_on_workspace_changed), app);
 
   g_object_unref (window);
 

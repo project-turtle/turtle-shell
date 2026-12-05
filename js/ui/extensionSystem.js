@@ -534,7 +534,8 @@ export class ExtensionManager extends Signals.EventEmitter {
 
     _updateCanChange(extension) {
         const isMode = this._getModeExtensions().includes(extension.uuid);
-        const modeOnly = global.settings.get_boolean(DISABLE_USER_EXTENSIONS_KEY);
+        const modeOnly = !Main.sessionMode.allowUserExtensions ||
+            global.settings.get_boolean(DISABLE_USER_EXTENSIONS_KEY);
 
         const changeKey = isMode
             ? DISABLE_USER_EXTENSIONS_KEY
@@ -548,7 +549,8 @@ export class ExtensionManager extends Signals.EventEmitter {
     _getEnabledExtensions() {
         let extensions = this._getModeExtensions();
 
-        if (!global.settings.get_boolean(DISABLE_USER_EXTENSIONS_KEY))
+        if (Main.sessionMode.allowUserExtensions &&
+            !global.settings.get_boolean(DISABLE_USER_EXTENSIONS_KEY))
             extensions = extensions.concat(global.settings.get_strv(ENABLED_EXTENSIONS_KEY));
 
         extensions.sort((a, b) => this._compareExtensions(this.lookup(a), this.lookup(b)));

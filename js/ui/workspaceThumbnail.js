@@ -702,7 +702,9 @@ export const ThumbnailsBox = GObject.registerClass({
 
     _updateShouldShow() {
         const {nWorkspaces} = global.workspace_manager;
-        const shouldShow = this._settings.get_boolean('dynamic-workspaces')
+        // turtle-shell: STAGE/PARK are not workspaces the user should see.
+        const shouldShow = Main.virtualWorkspaces ? false
+            : this._settings.get_boolean('dynamic-workspaces')
             ? nWorkspaces > NUM_WORKSPACES_THRESHOLD
             : nWorkspaces > 1;
 

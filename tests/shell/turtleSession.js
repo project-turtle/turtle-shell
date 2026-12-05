@@ -1,0 +1,381 @@
+/* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
+
+// turtle-shell: an end-to-end check of the turtle session mode (dock, dock
+// file drop and per-monitor workspaces together) with real apps, driven the
+// way a user would: dock clicks with a virtual pointer, Super+PageUp/Down,
+// Super + finger scroll (the 3-finger swipe's tracker), the overview, and an
+// app re-activating its own window with a startup token.
+//
+// Needs GNOME_SHELL_SESSION_MODE=turtle, Nautilus and GNOME Text Editor.
+// What is checked is what gets painted: window actors' visibility, not just
+// mutter's workspace bookkeeping. Screenshots go to $TURTLE_SCREENSHOT_DIR.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import MetaTest from 'gi://MetaTest';
+import Shell from 'gi://Shell';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+export var METRICS = {};
+
+Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+
+const FILES = 'org.gnome.Nautilus';
+const EDITOR = 'org.gnome.TextEditor';
+
+const display = global.display;
+const wm = global.workspace_manager;
+let vws, pointer, keyboard;
+let realSwitches = 0;
+let shot = 0;
+
+const now = () => GLib.get_monotonic_time();
+
+function check(condition, message) {
+    if (!condition) {
+        dumpState('failure');
+        throw new Error(`session test failed: ${message}`);
+    }
+    console.log(`session test ok: ${message}`);
+}
+
+function windowOf(wmClass) {
+    return display.list_all_windows().find(w => w.get_wm_class() === wmClass &&
+        w.get_window_type() === 0);
+}
+
+// Painted: mutter shows it on STAGE and its actor is really visible.
+function painted(window) {
+    const actor = window?.get_compositor_private();
+    return !!actor && actor.visible && !window.is_hidden() &&
+        window.get_workspace()?.index() === 0;
+}
+
+function notPainted(window) {
+    const actor = window?.get_compositor_private();
+    return !!actor && !actor.visible && window.is_hidden();
+}
+
+function dumpState(tag) {
+    const parts = display.list_all_windows().map(w => {
+        const a = w.get_compositor_private();
+        return `${w.get_wm_class()}:"${(w.get_title() ?? '').slice(0, 20)}"[m${w.get_monitor()} ` +
+            `vws=${vws?.getWorkspaceOf(w)} ws=${w.get_workspace()?.index()} hid=${w.is_hidden() ? 1 : 0} ` +
+            `actor=${a?.visible ? 1 : 0} att=${w.demands_attention ? 1 : 0} type=${w.get_window_type()}]`;
+    });
+    console.log(`session test state ${tag}: active=[${vws?.getActive(0)},${vws?.getActive(1)}] ` +
+        `real=${wm.get_active_workspace_index()} switches=${realSwitches} ` +
+        `focus=${display.focus_window?.get_wm_class()} overview=${Main.overview.visible} ${parts.join(' ')}`);
+}
+
+function waitFor(pred, what, ms = 10000) {
+    return new Promise((resolve, reject) => {
+        const start = now();
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+            if (pred()) {
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            }
+            if (now() - start > ms * 1000) {
+                dumpState('timeout');
+                reject(new Error(`session test failed: timed out waiting for ${what}`));
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    });
+}
+
+async function settle(ms = 300) {
+    await Scripting.sleep(ms);
+    await Scripting.waitLeisure();
+}
+
+async function screenshot(name) {
+    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
+    if (!dir)
+        return;
+    shot++;
+    const file = Gio.File.new_for_path(`${dir}/session-${String(shot).padStart(2, '0')}-${name}.png`);
+    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
+    await new Shell.Screenshot().screenshot(false, stream);
+    stream.close(null);
+}
+
+async function moveTo(x, y) {
+    pointer.notify_absolute_motion(now(), x, y);
+    await Scripting.sleep(100);
+}
+
+async function click(x, y) {
+    await moveTo(x, y);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(60);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await Scripting.sleep(100);
+}
+
+async function key(...keyvals) {
+    for (const k of keyvals) {
+        keyboard.notify_keyval(now(), k, Clutter.KeyState.PRESSED);
+        await Scripting.sleep(30);
+    }
+    for (const k of keyvals.reverse()) {
+        keyboard.notify_keyval(now(), k, Clutter.KeyState.RELEASED);
+        await Scripting.sleep(30);
+    }
+}
+
+async function clickDockIcon(appId) {
+    if (!Main.dock.isShown) {
+        Main.dock.revealForDrag();
+        await waitFor(() => Main.dock.isShown, 'the dock to reveal');
+        await settle(400);
+    }
+    const item = Main.dock.getAppItems().find(i => i.app.get_id() === appId);
+    check(item, `${appId} is in the dock`);
+    const {x, y, width, height} = item.rect;
+    await click(x + width / 2, y + height / 2);
+}
+
+// Super + finger scroll drives the same tracker as the 3-finger swipe.
+async function swipe(monitor, direction) {
+    const m = Main.layoutManager.monitors[monitor];
+    await moveTo(m.x + m.width / 2, m.y + m.height / 3);
+    await waitFor(() => vws.pointerMonitor() === monitor, `pointer on m${monitor}`);
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+    await Scripting.sleep(50);
+    for (let i = 0; i < 40; i++) {
+        pointer.notify_scroll_continuous(now(), 10 * direction, 0,
+            Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
+        await Scripting.sleep(16);
+    }
+    pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+        Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
+    // Another key while Super is held keeps its release from toggling the overview.
+    keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+    await Scripting.sleep(700);
+    await settle();
+}
+
+async function showOverview(show) {
+    if (Main.overview.visible === show)
+        return;
+    const done = new Promise(resolve => {
+        const id = Main.overview.connect(show ? 'shown' : 'hidden', () => {
+            Main.overview.disconnect(id);
+            resolve();
+        });
+    });
+    if (show)
+        Main.overview.show();
+    else
+        Main.overview.hide();
+    await done;
+    await settle();
+}
+
+function launchWithToken(argv) {
+    // As a launcher (or another app) does: the app gets an activation token
+    // and presents its existing window with it.
+    const info = Gio.AppInfo.create_from_commandline(argv.join(' '), null,
+        Gio.AppInfoCreateFlags.SUPPORTS_STARTUP_NOTIFICATION);
+    info.launch([], global.create_app_launch_context(global.get_current_time(), -1));
+}
+
+export async function run() {
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    await showOverview(false);
+
+    check(Main.sessionMode.currentMode === 'turtle', 'running the turtle session mode');
+    vws = Main.virtualWorkspaces;
+    check(vws && Main.dock && Main.dockDrop, 'workspaces, dock and dock drop are on');
+
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+
+    const monitorsChanged = new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 800, 60.0);
+    await monitorsChanged;
+    await settle();
+    check(display.get_n_monitors() === 2, 'two monitors');
+    wm.connect('active-workspace-changed', () => realSwitches++);
+
+    // A new virtual pointer can start in the hot corner.
+    await moveTo(400, 400);
+    await showOverview(false);
+
+    // The test bus can't D-Bus-activate services: start the apps as
+    // GApplication services, so dock clicks still go through their D-Bus
+    // Activate (with an activation token) like in a real session.
+    for (const [argv, name] of [
+        [['nautilus', '--gapplication-service'], FILES],
+        [['gnome-text-editor', '--gapplication-service'], EDITOR],
+    ]) {
+        Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE);
+        // eslint-disable-next-line no-await-in-loop
+        await waitFor(() => Gio.DBus.session.call_sync('org.freedesktop.DBus',
+            '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner',
+            new GLib.Variant('(s)', [name]), null, Gio.DBusCallFlags.NONE, -1, null)
+            .deepUnpack()[0], `${name} on the bus`, 20000);
+    }
+
+    global.settings.set_strv('favorite-apps',
+        [`${FILES}.desktop`, `${EDITOR}.desktop`]);
+    await settle(500);
+    await screenshot('desktop');
+
+    // 1. Open apps from the dock (startup tokens, like the real dock).
+    await clickDockIcon(`${FILES}.desktop`);
+    await waitFor(() => painted(windowOf(FILES)), 'Files to open from the dock', 20000);
+    await settle(1000);
+    dumpState('files opened');
+    check(painted(windowOf(FILES)), 'Files opened from the dock is painted');
+    check(realSwitches === 0, `no real workspace switch while opening Files (${realSwitches})`);
+
+    await clickDockIcon(`${EDITOR}.desktop`);
+    await waitFor(() => painted(windowOf(EDITOR)), 'Text Editor to open from the dock', 20000);
+    await settle(1000);
+    dumpState('editor opened');
+    check(painted(windowOf(EDITOR)) && painted(windowOf(FILES)), 'both apps painted');
+    check(realSwitches === 0, `no real workspace switch while opening Text Editor (${realSwitches})`);
+    await screenshot('two-apps');
+
+    const files = windowOf(FILES);
+    const editor = windowOf(EDITOR);
+    editor.move_to_monitor(1);
+    await settle(500);
+    check(editor.get_monitor() === 1 && files.get_monitor() === 0, 'Files on m0, Text Editor on m1');
+
+    // 2. Super+PageDown on m0 (Files focused) hides only m0's windows.
+    files.activate(global.get_current_time());
+    await settle();
+    await key(Clutter.KEY_Super_L, Clutter.KEY_Page_Down);
+    await settle(600);
+    dumpState('super+pagedown');
+    await screenshot('m0-ws2');
+    check(vws.getActive(0) === 1 && vws.getActive(1) === 0, 'Super+PageDown switches m0 only');
+    check(notPainted(files), 'Files is no longer painted');
+    check(painted(editor), 'Text Editor on m1 is still painted');
+
+    await key(Clutter.KEY_Super_L, Clutter.KEY_Page_Up);
+    await settle(600);
+    check(vws.getActive(0) === 0 && painted(files), 'Super+PageUp brings Files back');
+
+    // 3. Swipe on m1 only.
+    await swipe(1, 1);
+    dumpState('swipe m1');
+    await screenshot('m1-swiped');
+    check(vws.getActive(1) === 1 && vws.getActive(0) === 0, 'a swipe on m1 switches only m1');
+    check(notPainted(editor) && painted(files), 'after the swipe only Text Editor is hidden');
+    await swipe(1, -1);
+    check(vws.getActive(1) === 0 && painted(editor), 'swiping back shows Text Editor again');
+
+    // 4. Overview: only STAGE, no thumbnails; a swipe there switches the monitor.
+    await showOverview(true);
+    const controls = Main.overview._overview.controls;
+    check(!controls._thumbnailsBox.should_show, 'no workspace thumbnails in the overview');
+    await screenshot('overview');
+    await swipe(0, 1);
+    dumpState('overview swipe m0');
+    check(vws.getActive(0) === 1 && vws.getActive(1) === 0, 'a swipe in the overview switches m0 only');
+    await screenshot('overview-m0-ws2');
+    await showOverview(false);
+    check(notPainted(files) && painted(editor), 'after leaving the overview Files stays hidden');
+
+    // 5. Activating a hidden window reveals its workspace: dock click.
+    await clickDockIcon(`${FILES}.desktop`);
+    await waitFor(() => painted(files), 'Files to be revealed by a dock click');
+    await settle(500);
+    check(vws.getActive(0) === 0 && display.focus_window === files,
+        'a dock click on a hidden app reveals and focuses it');
+
+    // 6. ... and the app presenting its own window with a startup token.
+    editor.activate(global.get_current_time());
+    await settle();
+    await key(Clutter.KEY_Super_L, Clutter.KEY_Page_Down);
+    await settle(600);
+    check(notPainted(editor), 'Text Editor hidden on m1');
+    const switchesBefore = realSwitches;
+    const note = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-session-note.txt']);
+    GLib.file_set_contents(note, 'hello\n');
+    launchWithToken(['gnome-text-editor', note]);
+    // mutter either activates the window (valid token) or marks it as
+    // demanding attention (the shell then shows "is ready", which
+    // activates it when clicked). Both must end with it revealed.
+    await waitFor(() => painted(editor) || editor.demands_attention,
+        'Text Editor to present itself or demand attention', 20000);
+    dumpState('editor presented');
+    if (!painted(editor)) {
+        console.log('session test: the token was refused (demands attention); activating as the "is ready" notification does');
+        Main.activateWindow(editor);
+    }
+    await waitFor(() => painted(editor), 'Text Editor to be revealed');
+    await settle(1000);
+    check(vws.getActive(1) === 0, 'the app presenting its hidden window reveals m1 ws 1');
+    check(realSwitches - switchesBefore <= 1, `at most one stray switch (${realSwitches - switchesBefore})`);
+    check(wm.get_active_workspace_index() === 0, 'STAGE is active');
+
+    // 7. The dock still takes clicks after all of this.
+    await key(Clutter.KEY_Super_L, Clutter.KEY_Page_Down);
+    await settle(600);
+    await clickDockIcon(`${EDITOR}.desktop`);
+    await waitFor(() => painted(editor) && display.focus_window === editor,
+        'a dock click to focus Text Editor');
+    check(true, 'the dock takes clicks');
+
+    // 8. Drag a file from Files onto Text Editor's dock icon.
+    const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);
+    GLib.file_set_contents(dropFile, 'dropped\n');
+    files.activate(global.get_current_time());
+    await settle(2000);
+    await screenshot('files-with-file');
+    // The only item of the grid view: top left of the content area.
+    const frame = files.get_frame_rect();
+    const [sx, sy] = [frame.x + 245, frame.y + 115];
+    const target = Main.dock.getAppItems().find(i => i.app.get_id() === `${EDITOR}.desktop`);
+    check(target, 'Text Editor is in the dock for the drop');
+    const [tx, ty] = [target.rect.x + target.rect.width / 2, target.rect.y + target.rect.height / 2];
+    await moveTo(sx, sy);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(150);
+    for (let i = 1; i <= 30; i++) {
+        pointer.notify_absolute_motion(now(), sx + (tx - sx) * i / 30, sy + (ty - sy) * i / 30);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(30);
+    }
+    await Scripting.sleep(600);
+    await screenshot('drag-over-dock');
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await waitFor(() => display.list_all_windows().some(w =>
+        w.get_wm_class() === EDITOR && w.get_title()?.includes('turtle-drop')),
+    'Text Editor to open the dropped file', 15000);
+    await settle(1000);
+    check(true, 'a file dragged from Files onto the dock opens in Text Editor');
+    await screenshot('end');
+
+    dumpState('end');
+    check(wm.get_active_workspace_index() === 0, 'STAGE is still active at the end');
+    for (const w of [files, editor])
+        w.delete(global.get_current_time());
+    await settle(500);
+    console.log('session test: all checks passed');
+}

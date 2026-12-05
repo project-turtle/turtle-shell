@@ -368,7 +368,8 @@ export class WorkspaceAnimationController {
             }
         });
         Main.overview.connect('hiding', () => {
-            this._swipeTracker.enabled = true;
+            // turtle-shell: virtualWorkspaces.js has its own per-monitor swipe.
+            this._swipeTracker.enabled = !Main.virtualWorkspaces;
         });
 
         const swipeTracker = new SwipeTracker.SwipeTracker(global.stage,

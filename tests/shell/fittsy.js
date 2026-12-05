@@ -48,7 +48,8 @@ export async function run() {
 
     await Scripting.waitLeisure();
 
-    const showApps = Main.overview.dash.showAppsButton;
+    // turtle-shell: the dock replaces the overview dash at the bottom edge.
+    const showApps = (Main.dock ?? Main.overview).dash.showAppsButton;
     console.debug('Checking that dash extends to bottom screen edge');
     checkFittsiness('fittsyDash',
         showApps, Orientation.VERTICAL, bottomEdge);

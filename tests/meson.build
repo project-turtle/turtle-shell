@@ -104,6 +104,19 @@ shell_tests = [
   {
     'name': 'fittsy',
   },
+  {
+    'name': 'dock',
+  },
+  {
+    # turtle-shell: Wayland-only here; see the file for the X11 part
+    'name': 'dockDrop',
+    'env': {'MESA_SHADER_CACHE_DISABLE': '1'},
+    'timeout': 120,
+  },
+  {
+    'name': 'virtualWorkspaces',
+    'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+  },
 ]
 
 libgvc_path = fs.parent(libgvc.get_variable('libgvc').full_path())
@@ -143,5 +156,6 @@ foreach shell_test : shell_tests
       tests_dependencies,
     ],
     env: local_test_env,
+    timeout: shell_test.get('timeout', 30),
   )
 endforeach

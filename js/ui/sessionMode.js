@@ -30,6 +30,12 @@ const _modes = {
         allowSettings: false,
         allowScreencast: false,
         enabledExtensions: [],
+        // turtle-shell: modes can opt out of the user's own extensions
+        allowUserExtensions: true,
+        // turtle-shell: independent workspaces per monitor (virtualWorkspaces.js)
+        perMonitorWorkspaces: false,
+        // turtle-shell: drop files from apps onto dock icons (dockDrop.js)
+        dockFileDrop: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,
