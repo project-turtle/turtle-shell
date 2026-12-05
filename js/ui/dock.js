@@ -13,6 +13,10 @@
 //    dash, which is hidden. ControlsManagerLayout keeps the dock's height
 //    free (see overviewControls.js). Its "Show Apps" button drives the
 //    overview's hidden one, so the overview's state machine is untouched.
+//  - With per-monitor workspaces, running apps are listed only while they
+//    have a window on screen (on any monitor's current workspace). Pinned
+//    apps always stay; their dot is dimmed while all their windows are on
+//    other workspaces, and a click brings the most recent one here.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -170,6 +174,16 @@ class Dock extends St.Bin {
     revealForDrag() {
         if (!this._shown)
             this._reveal();
+    }
+
+    // Lists only apps with a window on screen (see the header).
+    useVirtualWorkspaces(vws) {
+        this.dash.setAppFilter(app => {
+            const windows = app.get_windows();
+            // Still starting (no window yet): it was just launched here.
+            return windows.length === 0 || windows.some(w => vws.isWindowShown(w));
+        });
+        vws.connectObject('changed', () => this.dash.refreshAppFilter(), this);
     }
 
     // Windows intellihide never dodges (dockDrop.js's helper window).

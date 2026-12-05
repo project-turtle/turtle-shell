@@ -207,6 +207,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         return this.getActive(monitor);
     }
 
+    // Whether the window is on screen (on its monitor's current workspace),
+    // as opposed to parked on another workspace.
+    isWindowShown(window) {
+        return !this._backend.isHidden(window);
+    }
+
     getWorkspaceOf(window) {
         return this._ws.get(rootOf(window));
     }
@@ -377,6 +383,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _setVisible(window, visible) {
+        this._queueChanged();
         this._changing++;
         try {
             if (visible)

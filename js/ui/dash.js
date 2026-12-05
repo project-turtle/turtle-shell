@@ -20,12 +20,27 @@ const DASH_ITEM_HOVER_TIMEOUT = 300;
 
 export const DashIcon = GObject.registerClass(
 class DashIcon extends AppDisplay.AppIcon {
-    _init(app) {
+    _init(app, dash = null) {
+        this._dash = dash;
         super._init(app, {
             setSizeManually: true,
             showLabel: false,
             popupMenuSide: St.Side.BOTTOM,
         });
+    }
+
+    // turtle-shell: a running app whose windows are all on other workspaces
+    // gets a dimmed dot (clicking it brings its most recent window here).
+    _updateRunningStyle() {
+        super._updateRunningStyle();
+        const filter = this._dash?._appFilter;
+        const elsewhere = filter && this.app.state !== Shell.AppState.STOPPED &&
+            !filter(this.app);
+        this._dot.opacity = elsewhere ? 90 : 255;
+        if (elsewhere)
+            this._dot.add_style_class_name('turtle-running-elsewhere');
+        else
+            this._dot.remove_style_class_name('turtle-running-elsewhere');
     }
 
     // Disable scale-n-fade methods used during DND by parent
@@ -506,9 +521,26 @@ export const Dash = GObject.registerClass({
         }
     }
 
+    // turtle-shell: limits which running (non-favorite) apps are listed, and
+    // dims the dot of running apps it rejects. Call refreshAppFilter() when
+    // its result may have changed.
+    setAppFilter(filter) {
+        this._appFilter = filter;
+        this.refreshAppFilter();
+    }
+
+    refreshAppFilter() {
+        this._queueRedisplay();
+        for (const actor of this._box.get_children()) {
+            const icon = actor.child?._delegate;
+            if (icon instanceof DashIcon)
+                icon._updateRunningStyle();
+        }
+    }
+
     _createAppItem(app) {
         const item = new DashItemContainer();
-        const appIcon = new DashIcon(app);
+        const appIcon = new DashIcon(app, this);
 
         appIcon.connect('menu-state-changed', (o, opened) => {
             this._itemMenuStateChanged(item, opened);
@@ -701,6 +733,9 @@ export const Dash = GObject.registerClass({
         for (let i = 0; i < running.length; i++) {
             const app = running[i];
             if (app.get_id() in favorites)
+                continue;
+            // turtle-shell: e.g. only apps with a window on screen.
+            if (this._appFilter && !this._appFilter(app))
                 continue;
             newApps.push(app);
         }

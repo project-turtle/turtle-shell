@@ -198,6 +198,8 @@ export async function run() {
         });
     }
     await showOverview(false);
+    // The test tool's helper quits after 30 idle seconds; this test is longer.
+    await Scripting.disableHelperAutoExit();
 
     check(Main.sessionMode.currentMode === 'turtle', 'running the turtle session mode');
     vws = Main.virtualWorkspaces;
@@ -350,6 +352,32 @@ export async function run() {
     await waitFor(() => painted(editor) && display.focus_window === editor,
         'a dock click to focus Text Editor');
     check(true, 'the dock takes clicks');
+
+    // 7b. The dock lists running apps only while they have a window on
+    // screen; pinned apps stay, with a dimmed dot, and a click brings them here.
+    const dockItem = id => Main.dock.getAppItems().find(i => i.app.get_id() === `${id}.desktop`);
+    const dimmed = id => dockItem(id)?.icon._dot.has_style_class_name('turtle-running-elsewhere');
+    global.settings.set_strv('favorite-apps', [`${FILES}.desktop`]);
+    await settle(800);
+    check(dockItem(EDITOR) && !dimmed(FILES), 'unpinned Text Editor is listed while on screen');
+    vws.switchMonitor(1, 1, {animate: false});
+    await settle(800);
+    check(!dockItem(EDITOR), 'it leaves the dock when its workspace is switched away');
+    vws.switchMonitor(0, 1, {animate: false});
+    await settle(800);
+    dumpState('both monitors on ws 2');
+    await screenshot('dock-filtered');
+    check(dockItem(FILES) && dimmed(FILES), 'pinned Files stays, with a dimmed dot');
+    await clickDockIcon(`${FILES}.desktop`);
+    await waitFor(() => painted(files) && display.focus_window === files,
+        'a dock click to bring Files back');
+    await settle(800);
+    check(vws.getActive(0) === 0 && !dimmed(FILES), 'the click jumps to Files and its dot is normal again');
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle(800);
+    check(dockItem(EDITOR), 'Text Editor is listed again when its workspace is back');
+    global.settings.set_strv('favorite-apps', [`${FILES}.desktop`, `${EDITOR}.desktop`]);
+    await settle(800);
 
     // 8. Drag a file from Files onto Text Editor's dock icon.
     const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);

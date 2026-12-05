@@ -307,6 +307,7 @@ async function _initializeUI() {
         try {
             virtualWorkspaces = new VirtualWorkspaces.VirtualWorkspaces();
             panel.statusArea.activities?.useVirtualWorkspaces(virtualWorkspaces);
+            dock?.useVirtualWorkspaces(virtualWorkspaces);
         } catch (e) {
             logError(e, 'turtle-vws: failed to enable per-monitor workspaces');
         }
