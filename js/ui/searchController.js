@@ -4,6 +4,7 @@ import St from 'gi://St';
 
 import * as Main from './main.js';
 import * as Search from './search.js';
+import * as Spotlight from './spotlight.js';
 import * as ShellEntry from './shellEntry.js';
 
 const FocusTrap = GObject.registerClass(
@@ -111,7 +112,10 @@ export const SearchController = GObject.registerClass({
         this._stageKeyController.connect('key-press', () => this._onStageKeyPress());
 
         Main.overview.connect('showing', () => {
-            this._text.set_input_interceptor(global.stage);
+            // turtle-shell: with Spotlight, typing opens it instead
+            // (_onStageKeyPress).
+            if (!Spotlight.isEnabled())
+                this._text.set_input_interceptor(global.stage);
             global.stage.add_action(this._stageKeyController);
         });
         Main.overview.connect('hiding', () => {
@@ -169,6 +173,22 @@ export const SearchController = GObject.registerClass({
             else
                 Main.overview.hide();
             return Clutter.EVENT_STOP;
+        }
+
+        // turtle-shell: typing starts a Spotlight search.
+        if (Main.spotlight) {
+            const [, , , unicode] = this._stageKeyController.get_key();
+            const [, pressed, latched, locked] = this._stageKeyController.get_state();
+            const modifiers = Clutter.ModifierType.CONTROL_MASK |
+                Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
+                Clutter.ModifierType.MOD4_MASK;
+            const ch = typeof unicode === 'number'
+                ? (unicode ? String.fromCodePoint(unicode) : '') : unicode ?? '';
+            if (!((pressed | latched | locked) & modifiers) &&
+                ch.trim() !== '' && !/\p{C}/u.test(ch)) {
+                Main.spotlight.open({text: ch});
+                return Clutter.EVENT_STOP;
+            }
         }
         return Clutter.EVENT_PROPAGATE;
     }

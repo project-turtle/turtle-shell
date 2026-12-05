@@ -13,5 +13,20 @@
         xdg:DOCUMENTS), so the default follows the user's Downloads folder.
       </description>
     </key>
+    <key name="toggle-spotlight" type="as">
+      <default>['&lt;Super&gt;space']</default>
+      <summary>Open or close Spotlight</summary>
+    </key>
+    <!-- Super+Space opens Spotlight, so keyboard layouts switch with
+         Ctrl+Super+Space (replaces the keys of the same names in
+         org.gnome.desktop.wm.keybindings while Spotlight is on). -->
+    <key name="switch-input-source" type="as">
+      <default>['&lt;Primary&gt;&lt;Super&gt;space', 'XF86Keyboard']</default>
+      <summary>Switch to the next keyboard layout</summary>
+    </key>
+    <key name="switch-input-source-backward" type="as">
+      <default>['&lt;Primary&gt;&lt;Shift&gt;&lt;Super&gt;space', '&lt;Shift&gt;XF86Keyboard']</default>
+      <summary>Switch to the previous keyboard layout</summary>
+    </key>
   </schema>
 </schemalist>

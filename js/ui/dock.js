@@ -245,6 +245,12 @@ class Dock extends St.Bin {
         // actions. St.Button only notifies 'checked' when it changes, so the
         // two buttons can't ping-pong.
         dockButton.connectObject('clicked', () => {
+            // turtle-shell: with Spotlight, Show Apps opens it.
+            if (Main.spotlight) {
+                dockButton.checked = overviewButton.checked;
+                Main.spotlight.open();
+                return;
+            }
             if (!dockButton.checked)
                 Main.overview.hide();
             else if (Main.overview.visible)

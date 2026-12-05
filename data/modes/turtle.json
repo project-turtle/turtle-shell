@@ -4,5 +4,6 @@
     "perMonitorWorkspaces": true,
     "dockFileDrop": true,
     "dockFolders": true,
+    "spotlight": true,
     "showWelcomeDialog": false
 }

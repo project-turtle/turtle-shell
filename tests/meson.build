@@ -119,6 +119,10 @@ shell_tests = [
     'timeout': 120,
   },
   {
+    'name': 'spotlight',
+    'env': {'TURTLE_SPOTLIGHT': '1'},
+  },
+  {
     'name': 'virtualWorkspaces',
     'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },

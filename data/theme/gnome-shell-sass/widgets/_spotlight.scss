@@ -1,0 +1,61 @@
+// turtle-shell: Spotlight (js/ui/spotlight.js)
+.turtle-spotlight {
+  @extend %osd_panel;
+  border-radius: 20px;
+  padding: 6px;
+  width: 38em;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.turtle-spotlight-entry,
+.turtle-spotlight-entry:hover,
+.turtle-spotlight-entry:focus {
+  color: $osd_fg_color;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 10px 12px;
+  font-size: 16pt;
+  caret-color: $osd_fg_color;
+  selection-background-color: -st-accent-color;
+  selected-color: -st-accent-fg-color;
+
+  StLabel.hint-text { color: transparentize($osd_fg_color, 0.5); }
+
+  .turtle-spotlight-entry-icon {
+    icon-size: 20px;
+    padding-right: 10px;
+    color: transparentize($osd_fg_color, 0.3);
+  }
+}
+
+.turtle-spotlight-results {
+  border-top: 1px solid $osd_borders_color;
+  margin-top: 4px;
+  padding-top: 6px;
+  spacing: 2px;
+}
+
+.turtle-spotlight-result {
+  color: $osd_fg_color;
+  border-radius: 14px;
+  padding: 6px 10px;
+  text-align: left;
+
+  &:hover { background-color: transparentize($osd_fg_color, 0.92); }
+
+  &:selected {
+    background-color: -st-accent-color;
+    color: -st-accent-fg-color;
+    .turtle-spotlight-description { color: st-transparentize(-st-accent-fg-color, 0.25); }
+  }
+}
+
+.turtle-spotlight-result-box { spacing: 12px; }
+
+.turtle-spotlight-name { font-weight: bold; }
+
+.turtle-spotlight-description {
+  font-size: 9pt;
+  color: transparentize($osd_fg_color, 0.4);
+}

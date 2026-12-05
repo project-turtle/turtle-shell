@@ -467,6 +467,30 @@ export async function run() {
         `(${GLib.file_test(moved, GLib.FileTest.EXISTS) ? 'copied' : 'moved'} by Files)`);
     if (Main.dockFolders.isOpen)
         Main.dockFolders.close();
+
+    // 10. Spotlight: Super+Space on the focused window's monitor, type,
+    // Enter brings the running Text Editor back (revealing its workspace).
+    files.activate(global.display.get_current_time_roundtrip());
+    await settle(500);
+    const spotlight = Main.spotlight;
+    check(spotlight, 'Spotlight is on in the turtle mode');
+    await key(Clutter.KEY_Super_L, Clutter.KEY_space);
+    await waitFor(() => spotlight.isOpen, 'Super+Space to open Spotlight');
+    const box = spotlight._box.get_transformed_extents();
+    const filesMonitor = Main.layoutManager.monitors[files.get_monitor()];
+    check(box.get_x() >= filesMonitor.x && box.get_x() < filesMonitor.x + filesMonitor.width,
+        'Spotlight opens on the monitor of the focused window');
+    for (const ch of 'text editor')
+        await key(Clutter.unicode_to_keysym(ch.codePointAt(0))); // eslint-disable-line no-await-in-loop
+    await settle(300);
+    await screenshot('spotlight');
+    check(spotlight._results[0]?.app.get_id() === `${EDITOR}.desktop`,
+        `"text editor" finds Text Editor first (${spotlight._results.map(r => r.app.get_id())})`);
+    await key(Clutter.KEY_Return);
+    await waitFor(() => !spotlight.isOpen && global.display.focus_window === editor && painted(editor),
+        'Enter to bring Text Editor back');
+    check(true, 'Enter in Spotlight brings the running Text Editor to the front');
+    await settle(500);
     await screenshot('end');
 
     dumpState('end');

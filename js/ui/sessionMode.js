@@ -38,6 +38,8 @@ const _modes = {
         dockFileDrop: false,
         // turtle-shell: folders pinned to the dock, with popups (dockFolders.js)
         dockFolders: false,
+        // turtle-shell: Spotlight app search (js/ui/spotlight.js).
+        spotlight: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,

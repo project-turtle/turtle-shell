@@ -12,6 +12,7 @@ import * as Signals from '../../misc/signals.js';
 import * as IBusManager from '../../misc/ibusManager.js';
 import * as KeyboardManager from '../../misc/keyboardManager.js';
 import * as Main from '../main.js';
+import * as Spotlight from '../spotlight.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as PanelMenu from '../panelMenu.js';
 import * as SwitcherPopup from '../switcherPopup.js';
@@ -346,15 +347,20 @@ export class InputSourceManager extends Signals.EventEmitter {
         // KEY_INPUT_SOURCES list ordered by most recently used
         this._mruSources = [];
         this._mruSourcesBackup = null;
+        // turtle-shell: Super+Space opens Spotlight; layouts switch with
+        // Ctrl+Super+Space (keys of the same names in the turtle schema).
+        const keybindingSettings = Spotlight.isEnabled()
+            ? new Gio.Settings({schema_id: Spotlight.SCHEMA})
+            : new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'});
         this._keybindingAction =
             Main.wm.addKeybinding('switch-input-source',
-                new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'}),
+                keybindingSettings,
                 Meta.KeyBindingFlags.NONE,
                 Shell.ActionMode.ALL,
                 this._switchInputSource.bind(this));
         this._keybindingActionBackward =
             Main.wm.addKeybinding('switch-input-source-backward',
-                new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'}),
+                keybindingSettings,
                 Meta.KeyBindingFlags.IS_REVERSED,
                 Shell.ActionMode.ALL,
                 this._switchInputSource.bind(this));

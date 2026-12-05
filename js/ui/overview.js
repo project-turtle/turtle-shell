@@ -353,12 +353,19 @@ export class Overview extends Signals.EventEmitter {
     }
 
     _gestureBegin(tracker) {
-        this._overview.controls.gestureBegin(tracker);
+        // turtle-shell: from the desktop, a swipe down opens Spotlight.
+        this._spotlightSwipe = !!Main.spotlight && !this._shown && !Main.spotlight.isOpen;
+        this._overview.controls.gestureBegin(tracker, {spotlight: this._spotlightSwipe});
     }
 
     _gestureUpdate(tracker, progress) {
-        if (progress === 0)
+        if (this._spotlightSwipe)
+            Main.spotlight.gestureProgress(Math.max(-progress, 0));
+        if (progress <= 0) {
+            if (progress < 0 && this._shown)
+                this._overview.controls.gestureProgress(0);
             return;
+        }
 
         if (!this._shown) {
             this._shown = true;
@@ -380,6 +387,17 @@ export class Overview extends Signals.EventEmitter {
     }
 
     _gestureEnd(tracker, duration, endProgress) {
+        if (this._spotlightSwipe) {
+            this._spotlightSwipe = false;
+            Main.spotlight.gestureEnd(endProgress < 0, duration);
+            endProgress = Math.max(endProgress, 0);
+        }
+        // turtle-shell: the overview never showed (e.g. a swipe down): only
+        // undo gestureBegin(); there is nothing to hide.
+        if (!this._shown && endProgress === 0) {
+            this._overview.controls.gestureEnd(0, duration, null);
+            return;
+        }
         let onComplete;
         if (endProgress === 0) {
             this._shown = false;

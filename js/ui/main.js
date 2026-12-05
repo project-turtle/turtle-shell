@@ -16,6 +16,7 @@ import * as CtrlAltTab from './ctrlAltTab.js';
 import * as Dock from './dock.js';
 import * as DockDrop from './dockDrop.js';
 import * as DockFolders from './dockFolders.js';
+import * as Spotlight from './spotlight.js';
 import * as VirtualWorkspaces from './virtualWorkspaces.js';
 import * as EndSessionDialog from './endSessionDialog.js';
 import * as ExtensionSystem from './extensionSystem.js';
@@ -66,6 +67,7 @@ export let overview = null;
 export let dock = null;
 export let dockDrop = null;
 export let dockFolders = null;
+export let spotlight = null;
 export let virtualWorkspaces = null;
 export let runDialog = null;
 export let lookingGlass = null;
@@ -317,6 +319,16 @@ async function _initializeUI() {
             }
         } catch (e) {
             console.warn(`turtle-dock-folders: disabled: ${e.message}`);
+        }
+    }
+
+    // turtle-shell: Spotlight app search. TURTLE_SPOTLIGHT=1 turns it on in
+    // other modes (tests). Never fatal.
+    if (Spotlight.isEnabled()) {
+        try {
+            spotlight = new Spotlight.Spotlight();
+        } catch (e) {
+            logError(e, 'turtle-spotlight: disabled');
         }
     }
 

@@ -12,6 +12,7 @@ import * as Main from './main.js';
 import * as Overview from './overview.js';
 import * as Search from './search.js';
 import * as SearchController from './searchController.js';
+import * as Spotlight from './spotlight.js';
 import * as Util from '../misc/util.js';
 import * as WindowManager from './windowManager.js';
 import * as WorkspaceThumbnail from './workspaceThumbnail.js';
@@ -163,7 +164,9 @@ class ControlsManagerLayout extends Clutter.LayoutManager {
         let availableHeight = height;
 
         // Search entry
-        const [searchHeight] = this._searchEntry.get_preferred_height(width);
+        // turtle-shell: no search entry with Spotlight (hidden).
+        const [searchHeight] = this._searchEntry.visible
+            ? this._searchEntry.get_preferred_height(width) : [0];
         childBox.set_origin(0, startY);
         childBox.set_size(width, searchHeight);
         this._searchEntry.allocate(childBox);
@@ -345,6 +348,9 @@ class ControlsManager extends St.Widget {
             child: this._searchEntry,
             x_align: Clutter.ActorAlign.CENTER,
         });
+        // turtle-shell: typing in the overview opens Spotlight instead.
+        if (Spotlight.isEnabled())
+            this._searchEntryBin.hide();
 
         this.dash = new Dash.Dash();
 
@@ -662,6 +668,11 @@ class ControlsManager extends St.Widget {
     }
 
     _toggleAppsPage() {
+        // turtle-shell: Super+A opens Spotlight.
+        if (Main.spotlight) {
+            Main.spotlight.toggle();
+            return;
+        }
         if (Main.overview.visible) {
             const checked = this.dash.showAppsButton.checked;
             this.dash.showAppsButton.checked = !checked;
@@ -761,7 +772,9 @@ class ControlsManager extends St.Widget {
         return this.layoutManager.getWorkspacesBoxForState(state);
     }
 
-    gestureBegin(tracker) {
+    // turtle-shell: params.spotlight adds a snap point below HIDDEN (-1): a
+    // swipe down opens Spotlight (overview.js).
+    gestureBegin(tracker, params = {}) {
         const baseDistance = global.screen_height;
         const progress = this._stateAdjustment.value;
         const points = [
@@ -769,6 +782,8 @@ class ControlsManager extends St.Widget {
             ControlsState.WINDOW_PICKER,
             ControlsState.APP_GRID,
         ];
+        if (params.spotlight)
+            points.unshift(-1);
 
         const transition = this._stateAdjustment.get_transition('value');
         const cancelProgress = transition
@@ -833,18 +848,21 @@ class ControlsManager extends St.Widget {
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             }));
 
-        // Search bar falls from the ceiling
-        const {primaryMonitor} = Main.layoutManager;
-        const [, y] = this._searchEntryBin.get_transformed_position();
-        const yOffset = y - primaryMonitor.y;
+        // Search bar falls from the ceiling (turtle-shell: unless hidden
+        // for Spotlight; a hidden actor has no position)
+        if (this._searchEntryBin.visible) {
+            const {primaryMonitor} = Main.layoutManager;
+            const [, y] = this._searchEntryBin.get_transformed_position();
+            const yOffset = y - primaryMonitor.y;
 
-        this._searchEntryBin.translation_y = -(yOffset + this._searchEntryBin.height);
-        startupPromises.push(
-            this._searchEntryBin.easeAsync({
-                translation_y: 0,
-                duration: STARTUP_ANIMATION_TIME,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            }));
+            this._searchEntryBin.translation_y = -(yOffset + this._searchEntryBin.height);
+            startupPromises.push(
+                this._searchEntryBin.easeAsync({
+                    translation_y: 0,
+                    duration: STARTUP_ANIMATION_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                }));
+        }
 
         // The Dash rises from the bottom. This is the last animation to finish,
         // so resolve the promise there.
