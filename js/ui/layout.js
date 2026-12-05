@@ -983,6 +983,12 @@ export const LayoutManager = GObject.registerClass({
         if (!actorData.trackFullscreen)
             return;
 
+        // turtle-shell: panelLook.js slides the turtle panel away instead.
+        if (actorData.actor === this.panelBox && this.panelVisibilityHandler) {
+            this.panelVisibilityHandler();
+            return;
+        }
+
         const monitor = this.findMonitorForActor(actorData.actor);
         actorData.actor.visible = !(global.window_group.visible &&
                                     monitor &&
@@ -1071,6 +1077,10 @@ export const LayoutManager = GObject.registerClass({
 
             let [x, y] = actorData.actor.get_transformed_position();
             let [w, h] = actorData.actor.get_transformed_size();
+            // turtle-shell: the turtle panel keeps its strut while it is
+            // slid away for a fullscreen window (panelLook.js).
+            if (actorData.actor === this.panelBox && this.panelVisibilityHandler)
+                y -= this.panelBox.translation_y;
             x = Math.round(x);
             y = Math.round(y);
             w = Math.round(w);

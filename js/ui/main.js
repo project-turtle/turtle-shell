@@ -17,6 +17,7 @@ import * as Dock from './dock.js';
 import * as DockDrop from './dockDrop.js';
 import * as DockFolders from './dockFolders.js';
 import * as Spotlight from './spotlight.js';
+import * as PanelLook from './panelLook.js';
 import * as VirtualWorkspaces from './virtualWorkspaces.js';
 import * as EndSessionDialog from './endSessionDialog.js';
 import * as ExtensionSystem from './extensionSystem.js';
@@ -68,6 +69,7 @@ export let dock = null;
 export let dockDrop = null;
 export let dockFolders = null;
 export let spotlight = null;
+export let panelLook = null;
 export let virtualWorkspaces = null;
 export let runDialog = null;
 export let lookingGlass = null;
@@ -343,6 +345,14 @@ async function _initializeUI() {
         } catch (e) {
             logError(e, 'turtle-vws: failed to enable per-monitor workspaces');
         }
+    }
+
+    // turtle-shell: the clear top bar (on with the turtle panel layout).
+    // Never fatal.
+    try {
+        panelLook = new PanelLook.PanelLook(panel);
+    } catch (e) {
+        logError(e, 'turtle-panel: the panel look is disabled');
     }
 
     new PointerA11yTimeout.PointerA11yTimeout();

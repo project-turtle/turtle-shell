@@ -6,6 +6,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -334,6 +335,47 @@ export async function run() {
     check(!spotlight.isOpen && !spotlight.visible, 'a swipe up still opens the overview');
     Main.overview.hide();
     await waitFor(() => !Main.overview.visible, 'the overview to hide');
+
+    // Two monitors: the swipe opens it where the pointer is, the keyboard
+    // where the focused window is.
+    const monitorsChanged = new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0);
+    await monitorsChanged;
+    await Scripting.sleep(500);
+    const monitors = Main.layoutManager.monitors;
+    check(monitors.length === 2, 'two monitors');
+    const primary = Main.layoutManager.primaryIndex;
+    const other = monitors[1 - primary];
+    const focused = windowsOf(TEST_ID)[0];
+    focused.move_to_monitor(primary);
+    focused.activate(global.display.get_current_time_roundtrip());
+    await waitFor(() => global.display.focus_window === focused && focused.get_monitor() === primary,
+        'a focused window on the primary monitor');
+    const onMonitor = m => {
+        const [x] = spotlight._box.get_transformed_position();
+        const [w] = spotlight._box.get_transformed_size();
+        return Math.abs(x + w / 2 - (m.x + m.width / 2)) < 2;
+    };
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
+        other.x + other.width / 2, other.y + other.height / 2);
+    await Scripting.sleep(300);
+    await swipe(-30);
+    await waitFor(() => spotlight.isOpen && spotlight._box.opacity === 255, 'a swipe down on the other monitor');
+    check(onMonitor(other), 'a swipe opens it on the monitor with the pointer');
+    await screenshot('swiped-other-monitor');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+    await input.tap(Clutter.KEY_space, [Clutter.KEY_Super_L]);
+    await waitFor(() => spotlight.isOpen, 'Super+Space to open Spotlight');
+    check(onMonitor(monitors[primary]),
+        'Super+Space opens it on the monitor of the focused window, not the pointer\'s');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
 
     for (const w of [...windowsOf(TEST_ID), ...windowsOf(OTHER_ID)])
         w.delete(global.display.get_current_time_roundtrip());

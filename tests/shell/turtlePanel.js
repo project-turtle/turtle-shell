@@ -1,15 +1,20 @@
 // turtle-shell: checks the turtle panel layout headless, with two monitors
 // and a real GTK4 client window: the clock on the left, the primary
 // monitor's workspace indicator in the center, no Activities button, and
-// notification banners that slide in from the left edge. Run with
+// notification banners that slide in from the left edge. Then the look
+// (panelLook.js): clear with shadowed text, solid black behind maximized or
+// screen-filling tiled windows, and slid away for fullscreen windows, coming
+// back 1:1 with the overview swipe. Run with
 // TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
@@ -274,6 +279,180 @@ async function testBanner() {
     await settle();
 }
 
+// --- the look (panelLook.js) ----------------------------------------------
+
+function background() {
+    return panel.get_theme_node().get_background_color();
+}
+
+async function waitSolid(solid, message) {
+    await waitFor(() => Main.panelLook.solid === solid, message);
+    await settle();
+    const bg = background();
+    check(Main.panelLook.solid === solid &&
+        (solid ? bg.alpha === 255 && bg.red === 0 : bg.alpha === 0),
+    `${message} (background ${bg.red},${bg.green},${bg.blue},${bg.alpha})`);
+}
+
+function clientWindows() {
+    return display.list_all_windows().filter(w => w.get_title() === 'PanelTest');
+}
+
+async function startClient(dir) {
+    const before = clientWindows();
+    Gio.Subprocess.new(['gjs', '-m', `${dir}/client.js`], Gio.SubprocessFlags.NONE);
+    const fresh = () => clientWindows().find(w => !before.includes(w));
+    await waitFor(() => fresh() && vws.getWorkspaceOf(fresh()) !== undefined,
+        'another test window', 10000);
+    const window = fresh();
+    window.move_to_monitor(Main.layoutManager.primaryIndex);
+    await settle();
+    return window;
+}
+
+// A 3-finger vertical swipe up through the overview's swipe tracker, step by
+// step; calls onStep after each one.
+async function swipeUp(steps, onStep) {
+    const gesture = Main.overview._swipeTracker._touchpadGesture;
+    const monitor = Main.layoutManager.primaryMonitor;
+    let time = Math.round(GLib.get_monotonic_time() / 1000);
+    gesture.emit('begin', time, monitor.x + monitor.width / 2, monitor.y + monitor.height / 2);
+    for (let i = 0; i < steps; i++) {
+        time += 16;
+        gesture.emit('update', time, 20, 400);
+        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+        onStep?.();
+    }
+    time += 16;
+    gesture.emit('end', time, 400);
+}
+
+async function testLook(dir, first) {
+    const look = Main.panelLook;
+    const primary = Main.layoutManager.primaryIndex;
+    const area = () => Main.layoutManager.getWorkAreaForMonitor(primary);
+    for (const w of clientWindows())
+        w.unmaximize?.();
+    await settle();
+
+    // Clear, with shadowed text, icons and dots.
+    check(panel.has_style_class_name('turtle-clear'), 'the panel is clear');
+    await waitSolid(false, 'no background on the desktop');
+    const clock = panel.statusArea.dateMenu._clockDisplay;
+    check(clock.get_theme_node().get_text_shadow() !== null, 'the clock has a text shadow');
+    const icon = findIcon(panel.statusArea.quickSettings);
+    check(icon && icon.get_theme_node().get_shadow('icon-shadow') !== null,
+        'status icons have a shadow');
+    const dot = panel.statusArea.workspaceIndicator._workspaceIndicators._groups[0]
+        .indicators._getActiveIndicators()[0]._dot;
+    check(dot.get_theme_node().get_box_shadow() !== null, 'workspace dots have a shadow');
+    await screenshot('clear');
+
+    // A window that only touches the bar keeps it clear.
+    const a = area();
+    first.move_frame(true, a.x + 200, a.y);
+    await settle();
+    await waitSolid(false, 'a window touching the bar keeps it clear');
+
+    // Maximized: solid black. The overview is clear; back to solid after it.
+    first.maximize();
+    await waitSolid(true, 'a maximized window makes it solid black');
+    await screenshot('solid');
+    const shown = waitOverview('shown');
+    Main.overview.show();
+    await shown;
+    await waitSolid(false, 'the overview keeps it clear');
+    await hideOverview();
+    await waitSolid(true, 'solid again after the overview');
+
+    // Switching to the empty workspace clears it; back makes it solid.
+    vws.switchMonitor(primary, 1, {animate: false});
+    await waitSolid(false, 'an empty workspace is clear');
+    vws.switchMonitor(primary, 0, {animate: false});
+    await waitSolid(true, 'the maximized window\'s workspace is solid');
+    first.minimize();
+    await waitSolid(false, 'minimizing the window clears it');
+    first.unminimize();
+    first.activate(display.get_current_time_roundtrip());
+    await waitSolid(true, 'unminimized, solid again');
+    first.unmaximize();
+    await waitSolid(false, 'unmaximized, clear again');
+
+    // Tiled windows: one half stays clear, both halves fill the screen.
+    const tile = async (window, left) => {
+        const b = area();
+        const w = Math.floor(b.width / 2);
+        window.move_resize_frame(true, left ? b.x : b.x + w, b.y, w, 300);
+        await settle();
+        window.set_maximize_flags(Meta.MaximizeFlags.VERTICAL);
+        await waitFor(() => window.maximized_vertically && !window.maximized_horizontally,
+            'a tiled window');
+        await settle();
+    };
+    await tile(first, true);
+    await waitSolid(false, 'one tiled half keeps it clear');
+    const second = await startClient(dir);
+    await tile(second, false);
+    await waitSolid(true, 'two tiled halves filling the screen make it solid');
+    await screenshot('tiled');
+    second.delete(display.get_current_time_roundtrip());
+    await waitFor(() => clientWindows().length === 1, 'the second window to close');
+    await waitSolid(false, 'closing one half clears it');
+    first.set_unmaximize_flags(Meta.MaximizeFlags.VERTICAL);
+    await settle();
+
+    // Fullscreen: the bar slides away (not just hides) and keeps its strut.
+    const box = Main.layoutManager.panelBox;
+    const height = box.height;
+    const workTop = area().y;
+    let path = [];
+    box.connectObject('notify::translation-y', () => path.push(box.translation_y), box);
+    first.activate(display.get_current_time_roundtrip());
+    first.make_fullscreen();
+    await waitFor(() => look.slidAway && !box.visible, 'the bar to slide away');
+    check(box.translation_y === -height && path.some(v => v < -2 && v > -height + 2),
+        `the bar slides up out of sight (${path.length} steps to ${box.translation_y})`);
+    await settle();
+    check(area().y === workTop, `it keeps its strut (work area top ${area().y})`);
+    await screenshot('fullscreen');
+
+    // The overview swipe brings it back 1:1.
+    const adjustment = Main.overview._overview.controls._stateAdjustment;
+    let followed = 0, worst = 0;
+    await swipeUp(12, () => {
+        const expected = -(1 - Math.clamp(adjustment.value, 0, 1)) * height;
+        worst = Math.max(worst, Math.abs(box.translation_y - expected));
+        if (box.translation_y > -height + 1 && box.translation_y < -1)
+            followed++;
+    });
+    check(followed > 0 && worst <= 1,
+        `the bar follows the swipe (${followed} steps part-way, off by ${worst.toFixed(1)}px at most)`);
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'the overview');
+    check(box.visible && box.translation_y === 0, 'the bar is back in the overview');
+    await screenshot('fullscreen-overview');
+    await hideOverview();
+    check(!box.visible && box.translation_y === -height,
+        'leaving the overview to the fullscreen window hides it again');
+
+    path = [];
+    first.unmake_fullscreen();
+    await waitFor(() => !look.slidAway && box.visible && box.translation_y === 0, 'the bar to come back');
+    check(path.some(v => v < -2 && v > -height + 2), 'leaving fullscreen slides it back');
+    box.disconnectObject(box);
+    await settle();
+}
+
+function findIcon(actor) {
+    if (actor instanceof St.Icon && actor.visible && actor.mapped)
+        return actor;
+    for (const child of actor.get_children()) {
+        const icon = findIcon(child);
+        if (icon)
+            return icon;
+    }
+    return null;
+}
+
 export async function run() {
     if (!Main.layoutManager._startingUp) {
         await Scripting.sleep(0);
@@ -325,6 +504,7 @@ export async function run() {
     await testIndicator();
     await testClock();
     await testBanner();
+    await testLook(dir, find());
 
     find()?.delete(display.get_current_time_roundtrip());
     await settle();

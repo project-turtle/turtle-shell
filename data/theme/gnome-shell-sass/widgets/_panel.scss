@@ -8,6 +8,10 @@ $transparent_panel_fg_color: $light_1;    // always white for transparent lock s
 $system_panel_fg_color: $system_fg_color; // always light for lockscreen, overview
 
 $panel_height: 2.2em;
+
+// turtle-shell: the clear turtle top bar (js/ui/panelLook.js)
+$turtle_panel_shadow: 0 1px 3px transparentize(black, 0.45);
+$turtle_panel_solid_color: black;
 $panel_transition_duration: 250ms; // same as the overview transition duration
 
 #panel {
@@ -96,10 +100,18 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
     }
   }
 
+  // turtle-shell: solid black behind maximized or screen-filling tiled
+  // windows (more specific than the clear state below). panelLook.js drops
+  // the class while the overview shows.
+  &.turtle-clear.turtle-solid {
+    background-color: $turtle_panel_solid_color;
+  }
+
   // transparent panel on overview, lock & login screens
   &:overview,
   &.unlock-screen,
-  &.login-screen {
+  &.login-screen,
+  &.turtle-clear {
     background-color: transparent;
 
     // unfortunate duplication to keep indicator style in these states
@@ -116,13 +128,31 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
 
   // use transparent text styles for lock & login screen panels
   &.unlock-screen,
-  &.login-screen {
+  &.login-screen,
+  &.turtle-clear {
     .panel-button {
       @include panel_button($fg:$transparent_panel_fg_color);
 
       // clock
       &.clock-display {
         @include panel_button($fg:$transparent_panel_fg_color, $highlighted_child: true, $child_class: '.clock');
+      }
+    }
+  }
+
+  // turtle-shell: a soft shadow keeps the clear bar readable on any
+  // wallpaper (no shadow under the bar itself)
+  &.turtle-clear {
+    box-shadow: none;
+
+    .panel-button {
+      text-shadow: $turtle_panel_shadow;
+
+      StIcon { icon-shadow: $turtle_panel_shadow; }
+
+      &#panelWorkspaces .workspace-dot {
+        background-color: $transparent_panel_fg_color;
+        box-shadow: $turtle_panel_shadow;
       }
     }
   }

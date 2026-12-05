@@ -2,8 +2,9 @@
 //
 // Opened by Super+Space, a 3-finger swipe down on the desktop (followed 1:1,
 // overview.js), Super+A and the dock's Show Apps button, or by typing in the
-// overview (searchController.js). It shows on the monitor of the focused
-// window. Type to search apps; the top result is selected, Up/Down choose
+// overview (searchController.js). From the keyboard it shows on the monitor
+// of the focused window; from the swipe or the dock, on the monitor with the
+// pointer. Type to search apps; the top result is selected, Up/Down choose
 // another, Enter opens it (Ctrl+Enter opens a new window), Escape or a click
 // outside closes it. Apps only for now.
 //
@@ -187,14 +188,16 @@ export const Spotlight = GObject.registerClass({
     }
 
     // params.text: text to start with (typing in the overview).
+    // params.atPointer: open on the monitor with the pointer (a click),
+    // instead of the one with the focused window (the keyboard).
     open(params = {}) {
-        const {text = ''} = params;
+        const {text = '', atPointer = false} = params;
         if (this.isOpen) {
             if (text)
                 this._setText(text);
             return true;
         }
-        if (!this._prepare())
+        if (!this._prepare(atPointer))
             return false;
         if (!this._takeGrab()) {
             this._finishClose();
@@ -226,7 +229,7 @@ export const Spotlight = GObject.registerClass({
     // progress: 0 (closed) .. 1 (open).
     gestureProgress(progress) {
         if (!this._gesture) {
-            if (this.isOpen || progress <= 0 || !this._prepare())
+            if (this.isOpen || progress <= 0 || !this._prepare(true))
                 return;
             this._gesture = true;
         }
@@ -251,19 +254,25 @@ export const Spotlight = GObject.registerClass({
 
     // --- internals ---------------------------------------------------------
 
-    // The monitor of the focused window (the one the keyboard works on),
-    // else the one with the pointer.
-    _monitor() {
-        const focus = global.display.focus_window;
+    // With atPointer, the monitor with the pointer (swipes and clicks).
+    // Otherwise the monitor of the focused window (the one the keyboard works
+    // on), else the one with the pointer.
+    _monitor(atPointer) {
+        const focus = atPointer ? null : global.display.focus_window;
         const shown = focus && (Main.virtualWorkspaces?.isWindowShown(focus) ?? true);
-        const index = shown && focus.get_monitor() >= 0
-            ? focus.get_monitor()
-            : global.display.get_current_monitor();
+        let index;
+        if (shown && focus.get_monitor() >= 0) {
+            index = focus.get_monitor();
+        } else {
+            const [x, y] = global.get_pointer();
+            index = Main.layoutManager.monitors.findIndex(m =>
+                x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height);
+        }
         return Main.layoutManager.monitors[index] ?? Main.layoutManager.primaryMonitor;
     }
 
-    _prepare() {
-        const monitor = this._monitor();
+    _prepare(atPointer = false) {
+        const monitor = this._monitor(atPointer);
         if (!monitor)
             return false;
         this._box.remove_all_transitions();

@@ -295,6 +295,40 @@ export async function run() {
     await settle(600);
     check(vws.getActive(0) === 0 && painted(files), 'Super+PageUp brings Files back');
 
+    // The panel look: clear, solid black behind maximized Files (Super+Up),
+    // not for a maximized window on the other monitor, and slid away while
+    // Files is fullscreen.
+    {
+        const look = Main.panelLook;
+        const box = Main.layoutManager.panelBox;
+        check(Main.panel.has_style_class_name('turtle-clear') && !look.solid,
+            'the panel is clear on the desktop');
+        editor.maximize();
+        await settle(600);
+        check(!look.solid, 'a maximized window on m1 leaves the panel clear');
+        editor.unmaximize();
+        files.activate(global.get_current_time());
+        await settle();
+        await key(Clutter.KEY_Super_L, Clutter.KEY_Up);
+        await waitFor(() => files.maximized_horizontally && look.solid, 'Super+Up to maximize Files');
+        await settle(600);
+        await screenshot('maximized');
+        check(true, 'maximized Files makes the panel solid');
+        await key(Clutter.KEY_Super_L, Clutter.KEY_Down);
+        await waitFor(() => !files.maximized_horizontally && !look.solid, 'Super+Down to restore Files');
+        check(true, 'restoring Files clears the panel');
+        files.make_fullscreen();
+        await waitFor(() => look.slidAway && !box.visible, 'the panel to slide away for fullscreen Files');
+        await settle(600);
+        await screenshot('fullscreen');
+        check(true, 'fullscreen Files slides the panel away');
+        files.unmake_fullscreen();
+        await waitFor(() => !look.slidAway && box.visible && box.translation_y === 0,
+            'the panel to come back');
+        await settle(600);
+        check(true, 'leaving fullscreen brings the panel back');
+    }
+
     // 3. Swipe on m1 only.
     await swipe(1, 1);
     dumpState('swipe m1');

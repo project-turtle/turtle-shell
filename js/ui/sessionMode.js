@@ -226,8 +226,9 @@ export class SessionMode extends Signals.EventEmitter {
 
         // turtle-shell: TURTLE_PANEL=1 turns the layout on in other modes
         // (tests). Only for modes with an overview, not the lock screen.
-        if (this.hasOverview &&
-            (this.turtlePanel || GLib.getenv('TURTLE_PANEL') === '1'))
+        this.usesTurtlePanel = this.hasOverview &&
+            (this.turtlePanel || GLib.getenv('TURTLE_PANEL') === '1');
+        if (this.usesTurtlePanel)
             this.panel = TURTLE_PANEL_LAYOUT;
 
         this.emit('updated');

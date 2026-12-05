@@ -77,6 +77,7 @@
     <file>ui/dockDrop.js</file>
     <file>ui/dockFolders.js</file>
     <file>ui/spotlight.js</file>
+    <file>ui/panelLook.js</file>
     <file>ui/workspaceStrip.js</file>
     <file>ui/virtualWorkspaces.js</file>
     <file>ui/dateMenu.js</file>
