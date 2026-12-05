@@ -163,9 +163,21 @@ if have_systemd
   )
 endif
 
+# turtle-shell: the fork's own settings (dock folders). Copied into the
+# build dir too, so the test schema dir below includes it.
+turtle_schema = configure_file(
+  input: 'org.gnome.shell.turtle.gschema.xml',
+  output: 'org.gnome.shell.turtle.gschema.xml',
+  copy: true,
+  install: true,
+  install_dir: schemadir,
+)
+
 # for unit tests - gnome.compile_schemas() only looks in srcdir
 compiled_schemas = custom_target('compile-schemas',
-  input: schema,
+  input: [schema, turtle_schema],
   output: 'gschemas.compiled',
   command: [find_program('glib-compile-schemas'), '--strict', data_builddir],
+  # turtle-shell: turtlectl runs the tests without meson test.
+  build_by_default: true,
 )

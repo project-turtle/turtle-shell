@@ -47,7 +47,8 @@ $dash_spacing: $base_margin * 0.5;
     // IMPORTANT: items on the dash need to extend to the edge to be adequate click targets
     // as such the %tile style is overriden and button styles are applied to the child class .overview-icon
     .show-apps,
-    .overview-tile {
+    .overview-tile,
+    .turtle-dock-folder {
       // remove styles
       @extend %reset;
 
@@ -77,6 +78,12 @@ $dash_spacing: $base_margin * 0.5;
         offset-y: -$dash_padding;
       }
     }
+  }
+
+  // turtle-shell: where folders dragged over the dock can be pinned
+  .turtle-dock-pin-slot .overview-icon {
+    background-color: transparentize($system_fg_color, .88);
+    color: transparentize($system_fg_color, .3);
   }
 
   // separator between pinned and running apps

@@ -15,6 +15,7 @@ import * as Components from './components.js';
 import * as CtrlAltTab from './ctrlAltTab.js';
 import * as Dock from './dock.js';
 import * as DockDrop from './dockDrop.js';
+import * as DockFolders from './dockFolders.js';
 import * as VirtualWorkspaces from './virtualWorkspaces.js';
 import * as EndSessionDialog from './endSessionDialog.js';
 import * as ExtensionSystem from './extensionSystem.js';
@@ -64,6 +65,7 @@ export let panel = null;
 export let overview = null;
 export let dock = null;
 export let dockDrop = null;
+export let dockFolders = null;
 export let virtualWorkspaces = null;
 export let runDialog = null;
 export let lookingGlass = null;
@@ -300,6 +302,24 @@ async function _initializeUI() {
         }
     }
 
+    // turtle-shell: pinned folders and their popups (the popups need the
+    // drop helper). TURTLE_DOCK_FOLDERS=1 turns them on in other modes
+    // (tests). Never fatal.
+    if (dock && (sessionMode.dockFolders || GLib.getenv('TURTLE_DOCK_FOLDERS') === '1')) {
+        try {
+            if (!DockFolders.isAvailable())
+                throw new Error('the org.gnome.shell.turtle schema is not installed');
+            const section = new DockFolders.FolderSection(dock);
+            dock.useFolders(section);
+            if (dockDrop) {
+                dockFolders = new DockFolders.FolderPopup(dock, section, dockDrop);
+                section.setPopup(dockFolders);
+            }
+        } catch (e) {
+            console.warn(`turtle-dock-folders: disabled: ${e.message}`);
+        }
+    }
+
     // TURTLE_PER_MONITOR_WORKSPACES=1 turns it on in other modes (tests).
     if ((sessionMode.perMonitorWorkspaces ||
          GLib.getenv('TURTLE_PER_MONITOR_WORKSPACES') === '1') &&
@@ -308,6 +328,7 @@ async function _initializeUI() {
             virtualWorkspaces = new VirtualWorkspaces.VirtualWorkspaces();
             panel.statusArea.activities?.useVirtualWorkspaces(virtualWorkspaces);
             dock?.useVirtualWorkspaces(virtualWorkspaces);
+            dockFolders?.useVirtualWorkspaces(virtualWorkspaces);
         } catch (e) {
             logError(e, 'turtle-vws: failed to enable per-monitor workspaces');
         }

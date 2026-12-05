@@ -1,24 +1,41 @@
-// turtle-shell: invisible GTK4 drop target for files dragged onto the dock.
+// turtle-shell: GTK4 helper for the dock. It has two windows:
+//  - "turtle-dock-drop": an invisible drop target for files dragged onto the
+//    dock (js/ui/dockDrop.js);
+//  - "turtle-dock-popup": the popup grid of a pinned folder's files
+//    (js/ui/dockFolders.js), created when the shell asks for it.
 //
-// gnome-shell (js/ui/dockDrop.js) starts this through Meta.WaylandClient,
-// adopts its window into the chrome above the dock and keeps it over the
-// dock's icons, mapped only while a drag is in progress. GTK does the real
-// Wayland drag and drop; this process only relays it.
+// gnome-shell starts this through Meta.WaylandClient, adopts both windows
+// into the chrome (it tells them apart by title) and decides where they go
+// and when they show. GTK does the real Wayland drag and drop; copies and
+// moves go through Files (org.gnome.Nautilus.FileOperations2) for progress,
+// conflict handling and undo.
 //
 // Protocol: one JSON object per line.
 //   shell -> helper (stdin):
-//     {"targets": [[x, y, width, height], ...]}  window-relative rects that
-//                                                 accept drops (copy only)
+//     {"targets": [{"x", "y", "width", "height", "kind", "uri"?}, ...]}
+//         rects in the drop window. kind is "app" (the shell opens the files
+//         with it; copy only), "folder" (copy or move into uri, like Files)
+//         or "pin" (the shell pins the dropped folders)
+//     {"popupInit": true}               create the popup window
+//     {"popup": {"uri", "name", "maxWidth", "maxHeight"}}   show a folder
+//     {"popupClosed": true}             the shell hid the popup
 //   helper -> shell (stdout):
 //     {"event": "ready"}
-//     {"event": "enter" | "motion", "x": X, "y": Y}
+//     {"event": "enter" | "motion", "x", "y", "dirs"}  dirs: the drag has folders
 //     {"event": "leave"}
-//     {"event": "drop", "x": X, "y": Y, "uris": [...]}
+//     {"event": "drop", "x", "y", "kind", "uris", "uri"?, "action"?}
+//     {"event": "popup-size", "uri", "width", "height", "names"}
+//         names: the first items, in order (for logs and tests)
+//     {"event": "popup-open", "uri"}    a file or folder was activated
+//     {"event": "popup-close", "reason": "escape" | "focus"}
+//     {"event": "popup-drop", "uris", "action"}  files dropped into the popup
+//     {"event": "file-op", "action", "count", "dest", "ok", "error"?}
 // The helper exits when stdin closes (the shell went away).
 
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 
 let GioUnix = null;
@@ -28,6 +45,14 @@ try {
 const UnixInputStream = GioUnix?.InputStream ?? Gio.UnixInputStream;
 const UnixOutputStream = GioUnix?.OutputStream ?? Gio.UnixOutputStream;
 
+// Thumbnails are optional.
+let GnomeDesktop = null;
+try {
+    GnomeDesktop = (await import('gi://GnomeDesktop?version=4.0')).default;
+} catch {}
+
+const {COPY, MOVE} = Gdk.DragAction;
+
 Gtk.init();
 
 const loop = new GLib.MainLoop(null, false);
@@ -35,8 +60,6 @@ const stdout = new UnixOutputStream({fd: 1, close_fd: false});
 const stdin = new Gio.DataInputStream({
     base_stream: new UnixInputStream({fd: 0, close_fd: false}),
 });
-
-let targets = [];
 
 function send(message) {
     try {
@@ -47,9 +70,738 @@ function send(message) {
     }
 }
 
-function accepts(x, y) {
-    return targets.some(([tx, ty, tw, th]) =>
-        x >= tx && x < tx + tw && y >= ty && y < ty + th);
+function warn(message) {
+    printerr(`turtle-dock-drop-helper: ${message}`);
+}
+
+// ---- Files --------------------------------------------------------------
+
+const typeCache = new Map(); // uri -> Gio.FileType, for the current drag
+
+function isDir(file) {
+    const uri = file.get_uri();
+    let type = typeCache.get(uri);
+    if (type === undefined) {
+        type = file.query_file_type(Gio.FileQueryInfoFlags.NONE, null);
+        typeCache.set(uri, type);
+    }
+    return type === Gio.FileType.DIRECTORY;
+}
+
+function filesystemOf(file) {
+    try {
+        return file.query_info('id::filesystem', Gio.FileQueryInfoFlags.NONE, null)
+            .get_attribute_string('id::filesystem');
+    } catch {
+        return null;
+    }
+}
+
+// What dropping files into dest does, like Files: nothing if they are all
+// there already (or dest is inside one of them), a move on the same
+// filesystem and a copy otherwise. Shift/Ctrl override it (the compositor
+// picks the final action).
+function folderAction(files, dest) {
+    if (!files?.length)
+        return 0;
+    if (files.every(f => f.get_parent()?.equal(dest)))
+        return 0;
+    if (files.some(f => f.equal(dest) || dest.has_prefix(f)))
+        return 0;
+    const fs = filesystemOf(dest);
+    return fs && files.every(f => filesystemOf(f) === fs) ? MOVE : COPY;
+}
+
+function fileOp(action, files, dest) {
+    const uris = files.map(f => f.get_uri());
+    const destUri = dest.get_uri();
+    const report = (ok, error) => send({
+        event: 'file-op', action, count: uris.length, dest: destUri, ok,
+        ...error ? {error} : {},
+    });
+
+    Gio.DBus.session.call('org.gnome.Nautilus', '/org/gnome/Nautilus/FileOperations2',
+        'org.gnome.Nautilus.FileOperations2', action === 'move' ? 'MoveURIs' : 'CopyURIs',
+        new GLib.Variant('(assa{sv})', [uris, destUri, {}]),
+        null, Gio.DBusCallFlags.NONE, GLib.MAXINT32, null,
+        (conn, res) => {
+            try {
+                conn.call_finish(res);
+                report(true);
+            } catch (e) {
+                // Only fall back when Files isn't there at all: after any
+                // other error it may have done part of the work.
+                if (e.matches(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN) ||
+                    e.matches(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER))
+                    fallbackFileOp(action, files, dest, report);
+                else
+                    report(false, e.message);
+            }
+        });
+}
+
+// Without Files: plain GIO, no progress, no undo, no folder copies.
+function fallbackFileOp(action, files, dest, report) {
+    let pending = files.length;
+    let error = null;
+    const done = e => {
+        if (e)
+            error ??= e.message;
+        if (--pending === 0)
+            report(!error, error);
+    };
+    for (const file of files) {
+        const target = dest.get_child(file.get_basename());
+        const finish = method => (f, res) => {
+            try {
+                f[method](res);
+                done(null);
+            } catch (e) {
+                done(e);
+            }
+        };
+        if (action === 'move') {
+            file.move_async(target, Gio.FileCopyFlags.NONE, GLib.PRIORITY_DEFAULT,
+                null, null, finish('move_finish'));
+        } else if (isDir(file)) {
+            done(new Error(`copying folders needs Files (${file.get_basename()})`));
+        } else {
+            file.copy_async(target, Gio.FileCopyFlags.NONE, GLib.PRIORITY_DEFAULT,
+                null, null, finish('copy_finish'));
+        }
+    }
+}
+
+// The files of the drag over a drop target, read once per drag; GTK's
+// preload doesn't fill in its value here. onLoaded runs when they arrive.
+class DragFiles {
+    constructor(target, onLoaded) {
+        this._target = target;
+        this._onLoaded = onLoaded;
+        this._drop = null;
+        this.files = null;
+    }
+
+    // The files, or null until they are read.
+    update() {
+        const drop = this._target.get_current_drop();
+        if (drop === this._drop)
+            return this.files;
+        this._drop = drop;
+        this.files = null;
+        drop?.read_value_async(Gdk.FileList.$gtype, GLib.PRIORITY_DEFAULT, null, (d, res) => {
+            let files = null;
+            try {
+                files = d.read_value_finish(res)?.get_files?.() ?? null;
+            } catch (e) {
+                warn(`reading the dragged files failed: ${e.message}`);
+            }
+            if (this._drop !== d)
+                return;
+            this.files = files;
+            this._onLoaded?.();
+        });
+        return null;
+    }
+
+    clear() {
+        this._drop = null;
+        this.files = null;
+    }
+}
+
+function chosenAction(target) {
+    const actions = target.get_current_drop()?.get_actions() ?? 0;
+    return actions & MOVE ? 'move' : 'copy';
+}
+
+// ---- Theme --------------------------------------------------------------
+
+const css = new Gtk.CssProvider();
+// The drop window is nearly transparent: a window that draws nothing never
+// commits a buffer and so never maps. The shell also paints it at opacity 0.
+// The popup matches the dock (always dark).
+css.load_from_string(`
+window.turtle-drop, window.turtle-drop.background {
+    background: rgba(0, 0, 0, 0.01);
+    box-shadow: none;
+}
+window.turtle-popup, window.turtle-popup.background {
+    background: transparent;
+    box-shadow: none;
+}
+.turtle-popup-frame {
+    background-color: rgba(48, 48, 52, 0.97);
+    color: white;
+    border-radius: 24px;
+    padding: 12px;
+}
+.turtle-popup-frame.drop-hover {
+    background-color: rgba(62, 62, 68, 0.97);
+}
+.turtle-popup-header {
+    padding: 0 6px 8px 10px;
+    min-height: 32px;
+}
+.turtle-popup-title {
+    font-weight: bold;
+}
+.turtle-popup-message {
+    color: alpha(white, 0.7);
+}
+.turtle-popup-frame gridview,
+.turtle-popup-frame scrolledwindow {
+    background: transparent;
+    padding: 0;
+}
+.turtle-popup-frame gridview > child {
+    padding: 4px;
+    margin: 0;
+    border-radius: 14px;
+    background: transparent;
+}
+.turtle-popup-frame gridview > child:hover,
+.turtle-popup-frame gridview > child:focus-visible {
+    background-color: alpha(white, 0.1);
+}
+.turtle-popup-frame gridview > child:selected {
+    background-color: alpha(white, 0.16);
+}
+.turtle-popup-item label {
+    font-size: 0.9em;
+}
+`);
+Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+// Dark scrollbars and buttons, like the dock.
+try {
+    const settings = Gtk.Settings.get_default();
+    if (Gtk.InterfaceColorScheme && 'gtk_interface_color_scheme' in settings)
+        settings.gtk_interface_color_scheme = Gtk.InterfaceColorScheme.DARK;
+    else
+        settings.gtk_application_prefer_dark_theme = true;
+} catch (e) {
+    warn(`no dark theme: ${e.message}`);
+}
+
+// ---- Drop window ----------------------------------------------------------
+
+let targets = [];
+
+function targetAt(x, y) {
+    return targets.find(t =>
+        x >= t.x && x < t.x + t.width && y >= t.y && y < t.y + t.height) ?? null;
+}
+
+// The action a drop at (x, y) would get, and the actions offered for it.
+// Dropping on an app is copy only: a file opened by an app must never be
+// deleted by its source.
+function dropActions(target, files) {
+    switch (target?.kind) {
+    case 'app':
+        return [COPY, COPY];
+    case 'pin':
+        return files?.some(isDir) ? [COPY, COPY] : [0, COPY];
+    case 'folder': {
+        const action = folderAction(files, Gio.File.new_for_uri(target.uri));
+        return [action, COPY | MOVE];
+    }
+    default:
+        return [0, COPY];
+    }
+}
+
+const dropWindow = new Gtk.Window({
+    title: 'turtle-dock-drop',
+    decorated: false,
+    default_width: 1,
+    default_height: 1,
+    css_classes: ['turtle-drop'],
+});
+const dropArea = new Gtk.Box({hexpand: true, vexpand: true});
+
+// Gdk.FileList covers text/uri-list and the file transfer portal. The files
+// are read on enter, so hovering knows whether the drag has folders and
+// where they live.
+const dropTarget = Gtk.DropTarget.new(Gdk.FileList.$gtype, COPY | MOVE);
+let lastPosition = null;
+// Once read, tell the shell about folders (for the pin slot) right away.
+const dragFiles = new DragFiles(dropTarget, () => {
+    if (lastPosition && dragFiles.files?.some(isDir)) {
+        send({event: 'motion', x: lastPosition[0], y: lastPosition[1], dirs: true});
+    }
+});
+
+function onDropMotion(event, x, y) {
+    lastPosition = [x, y];
+    const files = dragFiles.update();
+    send({event, x, y, dirs: !!files?.some(isDir)});
+    const [action, actions] = dropActions(targetAt(x, y), files);
+    // Read when GTK answers the compositor, right after this handler.
+    dropTarget.actions = actions;
+    return action;
+}
+
+dropTarget.connect('enter', (_t, x, y) => onDropMotion('enter', x, y));
+dropTarget.connect('motion', (_t, x, y) => onDropMotion('motion', x, y));
+dropTarget.connect('leave', () => {
+    lastPosition = null;
+    dragFiles.clear();
+    typeCache.clear();
+    send({event: 'leave'});
+});
+dropTarget.connect('drop', (_t, value, x, y) => {
+    const files = value?.get_files() ?? [];
+    const target = targetAt(x, y);
+    const [action] = dropActions(target, files);
+    if (!target || !action || files.length === 0) {
+        send({event: 'leave'});
+        return false;
+    }
+
+    const uris = files.map(f => f.get_uri());
+    switch (target.kind) {
+    case 'app':
+        send({event: 'drop', x, y, kind: 'app', uris});
+        break;
+    case 'pin':
+        send({event: 'drop', x, y, kind: 'pin',
+            uris: files.filter(isDir).map(f => f.get_uri())});
+        break;
+    case 'folder': {
+        const chosen = chosenAction(dropTarget);
+        fileOp(chosen, files, Gio.File.new_for_uri(target.uri));
+        send({event: 'drop', x, y, kind: 'folder', uris, uri: target.uri, action: chosen});
+        break;
+    }
+    }
+    typeCache.clear();
+    return true;
+});
+dropArea.add_controller(dropTarget);
+dropWindow.set_child(dropArea);
+dropWindow.connect('close-request', () => true); // only the shell ends us
+
+// ---- Folder popup ---------------------------------------------------------
+
+const ITEM_WIDTH = 96;
+const ITEM_HEIGHT = 104;
+const CELL_PADDING = 4; // gridview > child
+const CELL_WIDTH = ITEM_WIDTH + 2 * CELL_PADDING;
+const CELL_HEIGHT = ITEM_HEIGHT + 2 * CELL_PADDING;
+const FRAME_PADDING = 12;
+const HEADER_HEIGHT = 40; // .turtle-popup-header and its padding
+const ICON_SIZE = 64;
+const MIN_COLUMNS = 3;
+const MAX_COLUMNS = 6;
+const MAX_ROWS = 4;
+const MAX_THUMBNAILERS = 2;
+
+const ATTRIBUTES = [
+    'standard::name', 'standard::display-name', 'standard::icon',
+    'standard::content-type', 'standard::is-hidden', 'standard::is-backup',
+    'standard::type', 'time::modified', 'time::modified-usec',
+    'time::changed', 'time::changed-usec',
+    'thumbnail::path', 'thumbnail::failed', 'thumbnail::is-valid',
+].join(',');
+
+function fileOf(info) {
+    return info.get_attribute_object('standard::file');
+}
+
+// Newest first: by the later of the modification time and the inode change
+// time, which is when a file was moved or copied into the folder.
+function recency(info) {
+    const time = name => info.get_attribute_uint64(`time::${name}`) * 1e6 +
+        info.get_attribute_uint32(`time::${name}-usec`);
+    return Math.max(time('modified'), time('changed'));
+}
+
+class Thumbnailer {
+    constructor() {
+        this._factory = null;
+        try {
+            this._factory = GnomeDesktop?.DesktopThumbnailFactory.new(
+                GnomeDesktop.DesktopThumbnailSize.LARGE) ?? null;
+        } catch (e) {
+            warn(`no thumbnails: ${e.message}`);
+        }
+        this._paths = new Map(); // key -> path
+        this._queue = [];
+        this._waiting = new Map(); // key -> [callback]
+        this._running = 0;
+    }
+
+    // Calls back with a thumbnail path for the file, if one can be made.
+    request(info, callback) {
+        if (!this._factory || info.get_attribute_boolean('thumbnail::failed'))
+            return;
+        const file = fileOf(info);
+        const uri = file?.get_uri();
+        const contentType = info.get_content_type();
+        const mtime = info.get_attribute_uint64('time::modified');
+        const mime = contentType ? Gio.content_type_get_mime_type(contentType) : null;
+        if (!uri || !mime)
+            return;
+
+        const key = `${uri} ${mtime}`;
+        const path = this._paths.get(key);
+        if (path) {
+            callback(path);
+            return;
+        }
+        const waiting = this._waiting.get(key);
+        if (waiting) {
+            waiting.push(callback);
+            return;
+        }
+        if (!this._factory.can_thumbnail(uri, mime, mtime) ||
+            this._factory.has_valid_failed_thumbnail(uri, mtime))
+            return;
+
+        this._waiting.set(key, [callback]);
+        this._queue.push({key, uri, mime, mtime});
+        this._next();
+    }
+
+    _next() {
+        if (this._running >= MAX_THUMBNAILERS || this._queue.length === 0)
+            return;
+        const job = this._queue.shift();
+        this._running++;
+        const done = path => {
+            this._running--;
+            const callbacks = this._waiting.get(job.key) ?? [];
+            this._waiting.delete(job.key);
+            if (path) {
+                this._paths.set(job.key, path);
+                callbacks.forEach(cb => cb(path));
+            }
+            this._next();
+        };
+        const factory = this._factory;
+        factory.generate_thumbnail_async(job.uri, job.mime, null, (_f, res) => {
+            let pixbuf;
+            try {
+                pixbuf = factory.generate_thumbnail_finish(res);
+            } catch {
+                factory.create_failed_thumbnail_async(job.uri, job.mtime, null,
+                    (_f2, r) => {
+                        try {
+                            factory.create_failed_thumbnail_finish(r);
+                        } catch {}
+                    });
+                done(null);
+                return;
+            }
+            factory.save_thumbnail_async(pixbuf, job.uri, job.mtime, null, (_f2, r) => {
+                try {
+                    factory.save_thumbnail_finish(r);
+                } catch {
+                    done(null);
+                    return;
+                }
+                done(factory.lookup(job.uri, job.mtime));
+            });
+        });
+    }
+}
+
+class FolderPopup {
+    constructor() {
+        this._open = false;
+        this._wasActive = false;
+        this._request = null;
+        this._sizeSent = null;
+        this._thumbnailer = new Thumbnailer();
+
+        this.window = new Gtk.Window({
+            title: 'turtle-dock-popup',
+            decorated: false,
+            default_width: 3 * CELL_WIDTH + 2 * FRAME_PADDING,
+            default_height: HEADER_HEIGHT + CELL_HEIGHT + 2 * FRAME_PADDING,
+            css_classes: ['turtle-popup'],
+        });
+        this.window.connect('close-request', () => true);
+
+        this._frame = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            css_classes: ['turtle-popup-frame'],
+        });
+
+        const header = new Gtk.Box({css_classes: ['turtle-popup-header']});
+        this._title = new Gtk.Label({
+            xalign: 0,
+            hexpand: true,
+            ellipsize: 3, // Pango.EllipsizeMode.END
+            css_classes: ['turtle-popup-title'],
+        });
+        const openButton = new Gtk.Button({
+            label: 'Open in Files',
+            css_classes: ['flat', 'turtle-popup-open'],
+            valign: Gtk.Align.CENTER,
+        });
+        openButton.connect('clicked', () => {
+            if (this._request)
+                send({event: 'popup-open', uri: this._request.uri});
+        });
+        header.append(this._title);
+        header.append(openButton);
+        this._frame.append(header);
+
+        this._dirList = new Gtk.DirectoryList({attributes: ATTRIBUTES, monitored: true});
+        const filter = Gtk.CustomFilter.new(info =>
+            !info.get_is_hidden() && !info.get_is_backup());
+        const filtered = new Gtk.FilterListModel({model: this._dirList, filter});
+        const sorter = Gtk.CustomSorter.new((a, b) => {
+            const d = recency(b) - recency(a);
+            if (d !== 0)
+                return d > 0 ? Gtk.Ordering.LARGER : Gtk.Ordering.SMALLER;
+            return a.get_display_name().localeCompare(b.get_display_name()) < 0
+                ? Gtk.Ordering.SMALLER : Gtk.Ordering.LARGER;
+        });
+        this._model = new Gtk.SortListModel({model: filtered, sorter});
+        this._model.connect('items-changed', () => this._syncMessage());
+        this._dirList.connect('notify::loading', () => this._onLoaded());
+        this._dirList.connect('notify::error', () => this._syncMessage());
+
+        const factory = new Gtk.SignalListItemFactory();
+        factory.connect('setup', (_f, item) => this._setupItem(item));
+        factory.connect('bind', (_f, item) => this._bindItem(item));
+        factory.connect('unbind', (_f, item) => (item.child._info = null));
+
+        this._grid = new Gtk.GridView({
+            model: new Gtk.SingleSelection({
+                model: this._model,
+                autoselect: false,
+                can_unselect: true,
+            }),
+            factory,
+            single_click_activate: true,
+            min_columns: MIN_COLUMNS,
+            max_columns: MIN_COLUMNS,
+        });
+        this._grid.connect('activate', (_g, position) => {
+            const file = fileOf(this._model.get_item(position));
+            if (file)
+                send({event: 'popup-open', uri: file.get_uri()});
+        });
+
+        this._scroll = new Gtk.ScrolledWindow({
+            child: this._grid,
+            hscrollbar_policy: Gtk.PolicyType.NEVER,
+            vexpand: true,
+        });
+        this._message = new Gtk.Label({
+            vexpand: true,
+            css_classes: ['turtle-popup-message'],
+        });
+        this._stack = new Gtk.Stack();
+        this._stack.add_named(this._scroll, 'grid');
+        this._stack.add_named(this._message, 'message');
+        this._frame.append(this._stack);
+
+        // Files dropped into the popup go into its folder.
+        this._dropTarget = Gtk.DropTarget.new(Gdk.FileList.$gtype, COPY | MOVE);
+        const dragFiles = new DragFiles(this._dropTarget);
+        const motion = () => {
+            const files = dragFiles.update();
+            const action = this._request && files
+                ? folderAction(files, Gio.File.new_for_uri(this._request.uri))
+                : 0;
+            if (action)
+                this._frame.add_css_class('drop-hover');
+            else
+                this._frame.remove_css_class('drop-hover');
+            return action;
+        };
+        this._dropTarget.connect('enter', motion);
+        this._dropTarget.connect('motion', motion);
+        this._dropTarget.connect('leave', () => {
+            dragFiles.clear();
+            this._frame.remove_css_class('drop-hover');
+        });
+        this._dropTarget.connect('drop', (t, value) => {
+            this._frame.remove_css_class('drop-hover');
+            const files = value?.get_files() ?? [];
+            const dest = this._request ? Gio.File.new_for_uri(this._request.uri) : null;
+            if (!dest || !folderAction(files, dest))
+                return false;
+            const action = chosenAction(t);
+            fileOp(action, files, dest);
+            send({event: 'popup-drop', uris: files.map(f => f.get_uri()), action});
+            return true;
+        });
+        this._frame.add_controller(this._dropTarget);
+
+        const keys = new Gtk.EventControllerKey();
+        keys.connect('key-pressed', (_c, keyval) => {
+            if (keyval !== Gdk.KEY_Escape)
+                return false;
+            send({event: 'popup-close', reason: 'escape'});
+            return true;
+        });
+        this.window.add_controller(keys);
+
+        // Clicking another window moves the focus away (the shell decides
+        // whether that closes the popup).
+        this.window.connect('notify::is-active', () => {
+            const active = this.window.is_active;
+            if (this._open && this._wasActive && !active)
+                send({event: 'popup-close', reason: 'focus'});
+            this._wasActive = active;
+        });
+
+        this.window.set_child(this._frame);
+        this.window.present();
+    }
+
+    _setupItem(listItem) {
+        const box = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 6,
+            width_request: ITEM_WIDTH,
+            height_request: ITEM_HEIGHT,
+            css_classes: ['turtle-popup-item'],
+        });
+        const image = new Gtk.Image({pixel_size: ICON_SIZE, margin_top: 4});
+        const label = new Gtk.Label({
+            wrap: true,
+            wrap_mode: 2, // Pango.WrapMode.WORD_CHAR
+            lines: 2,
+            ellipsize: 2, // Pango.EllipsizeMode.MIDDLE
+            justify: Gtk.Justification.CENTER,
+            max_width_chars: 1, // the width comes from the item
+            hexpand: true,
+        });
+        box.append(image);
+        box.append(label);
+        box._image = image;
+        box._label = label;
+
+        // Dragging an item out offers the file. Like with Files, the drop
+        // target copies or moves it; the popup never deletes anything.
+        const drag = new Gtk.DragSource({actions: COPY | MOVE});
+        drag.connect('prepare', () => {
+            const file = box._info ? fileOf(box._info) : null;
+            if (!file)
+                return null;
+            // A GValue typed G_TYPE_FILE (GTK serializes it as a file list
+            // and text/uri-list). A boxed Gdk.FileList set from GJS ends up
+            // empty, and a bare Gio.File would be typed GLocalFile.
+            const value = new GObject.Value();
+            value.init(Gio.File.$gtype);
+            value.set_object(file);
+            return Gdk.ContentProvider.new_for_value(value);
+        });
+        drag.connect('drag-begin', source => {
+            source.set_icon(Gtk.WidgetPaintable.new(image), ICON_SIZE / 2, ICON_SIZE / 2);
+        });
+        box.add_controller(drag);
+
+        listItem.child = box;
+    }
+
+    _bindItem(listItem) {
+        const box = listItem.child;
+        const info = listItem.item;
+        box._info = info;
+        // No tooltip: it would be a separate window, below the popup.
+        box._label.label = info.get_display_name();
+
+        const path = info.get_attribute_byte_string('thumbnail::path');
+        const valid = info.get_attribute_boolean('thumbnail::is-valid') ||
+            !info.has_attribute('thumbnail::is-valid');
+        if (path && valid) {
+            box._image.gicon = Gio.FileIcon.new(Gio.File.new_for_path(path));
+            return;
+        }
+        box._image.gicon = info.get_icon();
+        if (info.get_file_type() === Gio.FileType.DIRECTORY)
+            return;
+        this._thumbnailer.request(info, thumbnail => {
+            if (box._info === info)
+                box._image.gicon = Gio.FileIcon.new(Gio.File.new_for_path(thumbnail));
+        });
+    }
+
+    _syncMessage() {
+        const error = this._dirList.error;
+        let message = null;
+        if (error)
+            message = error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)
+                ? 'This folder no longer exists' : error.message;
+        else if (!this._dirList.loading && this._model.get_n_items() === 0)
+            message = 'This folder is empty';
+
+        if (message)
+            this._message.label = message;
+        this._stack.visible_child_name = message ? 'message' : 'grid';
+    }
+
+    load({uri, name, maxWidth, maxHeight}) {
+        this._open = true;
+        this._wasActive = this.window.is_active;
+        this._request = {uri, name, maxWidth, maxHeight};
+        this._sizeSent = null;
+        this._title.label = name;
+        this._grid.model.unselect_all();
+        this._scroll.vadjustment.value = 0;
+
+        const file = Gio.File.new_for_uri(uri);
+        if (!this._dirList.file?.equal(file))
+            this._dirList.file = file;
+        // An unchanged folder doesn't reload.
+        if (!this._dirList.loading)
+            this._onLoaded();
+    }
+
+    close() {
+        this._open = false;
+        this._request = null;
+    }
+
+    _onLoaded() {
+        this._syncMessage();
+        if (!this._request || this._dirList.loading)
+            return;
+
+        const {uri, maxWidth, maxHeight} = this._request;
+        const n = this._model.get_n_items();
+        const fitColumns = Math.max(1,
+            Math.floor((maxWidth - 2 * FRAME_PADDING) / CELL_WIDTH));
+        const fitRows = Math.max(1,
+            Math.floor((maxHeight - HEADER_HEIGHT - 2 * FRAME_PADDING) / CELL_HEIGHT));
+        const columns = Math.min(fitColumns,
+            Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, Math.ceil(Math.sqrt(n * 1.5)))));
+        const rows = Math.min(fitRows, MAX_ROWS, Math.max(1, Math.ceil(n / columns)));
+
+        this._grid.min_columns = columns;
+        this._grid.max_columns = columns;
+        const width = columns * CELL_WIDTH + 2 * FRAME_PADDING;
+        const height = HEADER_HEIGHT + rows * CELL_HEIGHT + 2 * FRAME_PADDING;
+        this._sizeSent = uri;
+        const names = [];
+        for (let i = 0; i < Math.min(n, 12); i++)
+            names.push(this._model.get_item(i).get_display_name());
+        send({event: 'popup-size', uri, width, height, names});
+    }
+}
+
+let popup = null;
+
+// ---- Shell messages ---------------------------------------------------------
+
+function onMessage(message) {
+    if (Array.isArray(message.targets))
+        targets = message.targets;
+    if (message.popupInit && !popup)
+        popup = new FolderPopup();
+    if (message.popup)
+        popup?.load(message.popup);
+    if (message.popupClosed)
+        popup?.close();
 }
 
 function readLine() {
@@ -65,58 +817,15 @@ function readLine() {
             return;
         }
         try {
-            const message = JSON.parse(line);
-            if (Array.isArray(message.targets))
-                targets = message.targets;
+            onMessage(JSON.parse(line));
         } catch (e) {
-            printerr(`turtle-dock-drop-helper: bad message: ${e.message}`);
+            warn(`bad message: ${e.message}`);
         }
         readLine();
     });
 }
 
-// Nearly transparent: a window that draws nothing never commits a buffer and
-// so never maps. The shell also paints it at opacity 0.
-const css = new Gtk.CssProvider();
-css.load_from_string(
-    'window, window.background { background: rgba(0, 0, 0, 0.01); box-shadow: none; }');
-Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
-    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
-
-const window = new Gtk.Window({
-    title: 'turtle-dock-drop',
-    decorated: false,
-    default_width: 1,
-    default_height: 1,
-});
-const area = new Gtk.Box({hexpand: true, vexpand: true});
-
-// Gdk.FileList covers text/uri-list and the file transfer portal. Copy only:
-// a file dropped on an app must never be deleted by its source.
-const dropTarget = Gtk.DropTarget.new(Gdk.FileList.$gtype, Gdk.DragAction.COPY);
-dropTarget.connect('enter', (_t, x, y) => {
-    send({event: 'enter', x, y});
-    return accepts(x, y) ? Gdk.DragAction.COPY : 0;
-});
-dropTarget.connect('motion', (_t, x, y) => {
-    send({event: 'motion', x, y});
-    return accepts(x, y) ? Gdk.DragAction.COPY : 0;
-});
-dropTarget.connect('leave', () => send({event: 'leave'}));
-dropTarget.connect('drop', (_t, value, x, y) => {
-    if (!accepts(x, y)) {
-        send({event: 'leave'});
-        return false;
-    }
-    const uris = (value?.get_files() ?? []).map(f => f.get_uri());
-    send({event: 'drop', x, y, uris});
-    return uris.length > 0;
-});
-area.add_controller(dropTarget);
-window.set_child(area);
-window.connect('close-request', () => true); // only the shell ends us
-
 readLine();
-window.present();
+dropWindow.present();
 send({event: 'ready'});
 loop.run();

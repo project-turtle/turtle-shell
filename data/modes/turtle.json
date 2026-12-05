@@ -3,5 +3,6 @@
     "allowUserExtensions": false,
     "perMonitorWorkspaces": true,
     "dockFileDrop": true,
+    "dockFolders": true,
     "showWelcomeDialog": false
 }

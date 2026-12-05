@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- turtle-shell: settings of the fork's own features. Kept out of
+     org.gnome.shell so a session that runs on the system's schemas only
+     needs this file added (see tools/laptop/turtlectl). -->
+<schemalist gettext-domain="gnome-shell">
+  <schema id="org.gnome.shell.turtle" path="/org/gnome/shell/turtle/">
+    <key name="dock-folders" type="as">
+      <default>['xdg:DOWNLOAD']</default>
+      <summary>Folders pinned to the dock</summary>
+      <description>
+        URIs of the folders shown at the end of the dock, in order. An entry
+        "xdg:NAME" stands for a special user folder (e.g. xdg:DOWNLOAD,
+        xdg:DOCUMENTS), so the default follows the user's Downloads folder.
+      </description>
+    </key>
+  </schema>
+</schemalist>

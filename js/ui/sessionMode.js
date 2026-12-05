@@ -36,6 +36,8 @@ const _modes = {
         perMonitorWorkspaces: false,
         // turtle-shell: drop files from apps onto dock icons (dockDrop.js)
         dockFileDrop: false,
+        // turtle-shell: folders pinned to the dock, with popups (dockFolders.js)
+        dockFolders: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,

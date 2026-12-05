@@ -521,6 +521,27 @@ export const Dash = GObject.registerClass({
         }
     }
 
+    // turtle-shell: a section after Show Apps (the dock's pinned folders).
+    // Its getIconItems() are DashItemContainers sized like the app icons;
+    // call hookUpLabel() for each, and queueIconSizeUpdate() when they change.
+    setTrailingSection(section) {
+        this._trailingSection = section;
+        section.connectObject('destroy', () => {
+            if (this._trailingSection === section)
+                this._trailingSection = null;
+        }, this);
+        this._dashContainer.add_child(section);
+        this.queueIconSizeUpdate();
+    }
+
+    hookUpLabel(item, icon) {
+        this._hookUpLabel(item, icon);
+    }
+
+    queueIconSizeUpdate() {
+        this._queueRedisplay();
+    }
+
     // turtle-shell: limits which running (non-favorite) apps are listed, and
     // dims the dot of running apps it rejects. Call refreshAppFilter() when
     // its result may have changed.
@@ -621,6 +642,8 @@ export const Dash = GObject.registerClass({
         });
 
         iconChildren.push(this._showAppsIcon);
+        // turtle-shell: the trailing section's icons share the size.
+        iconChildren.push(...this._trailingSection?.getIconItems() ?? []);
 
         if (this._maxWidth === -1 || this._maxHeight === -1)
             return;

@@ -114,6 +114,11 @@ shell_tests = [
     'timeout': 120,
   },
   {
+    'name': 'dockFolders',
+    'env': {'MESA_SHADER_CACHE_DISABLE': '1'},
+    'timeout': 120,
+  },
+  {
     'name': 'virtualWorkspaces',
     'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },

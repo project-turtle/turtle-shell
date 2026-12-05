@@ -12,6 +12,11 @@
 //    and the dock is shown. Clicks on the dock never reach it.
 //  - The helper reports hover positions and drops over a pipe. We map them to
 //    the dock icon below, highlight it, and open the files with its app.
+//    Files dropped on a pinned folder are copied or moved into it by the
+//    helper (like Files does); folders dropped on the pin slot get pinned.
+//  - The same helper process draws the folder popup (dockFolders.js). Its
+//    window is told apart by title and handed over ('popup-window'), and
+//    messages this file doesn't handle are passed on ('helper-message').
 //
 // Window type: UTILITY, made "above". Like DOCK and DESKTOP it never takes
 // focus and is kept out of window lists, and since the dock reserves no strut
@@ -31,6 +36,8 @@ import * as Signals from '../misc/signals.js';
 import * as Main from './main.js';
 
 const HELPER_NAME = 'turtle-dock-drop-helper.js';
+const DROP_TITLE = 'turtle-dock-drop';
+const POPUP_TITLE = 'turtle-dock-popup';
 const WINDOW_TYPE = Meta.WindowType.UTILITY;
 
 const LINGER_TIME = 800; // ms the helper stays mapped after a drag, for the drop
@@ -77,7 +84,7 @@ export class DockDrop extends Signals.EventEmitter {
         this._restartId = 0;
         this._startTimeoutId = 0;
         this._writing = false;
-        this._pendingWrite = null;
+        this._queue = [];
 
         // Opacity 0: the helper is never seen, but is still picked for input.
         this._holder = new Clutter.Actor({name: 'turtleDockDropHolder', opacity: 0});
@@ -100,6 +107,8 @@ export class DockDrop extends Signals.EventEmitter {
             'notify::allocation', queueSync,
             'notify::visible', queueSync,
             this);
+        // The dash spans the dock; its icons move inside this container.
+        dock.dash._dashContainer.connectObject('notify::allocation', queueSync, this);
         Main.sessionMode.connectObject('updated', queueSync, this);
         Main.layoutManager.connectObject('monitors-changed', queueSync, this);
 
@@ -119,6 +128,16 @@ export class DockDrop extends Signals.EventEmitter {
     /** @returns {boolean} whether the helper's window can receive drops now */
     get mapped() {
         return this._mapped;
+    }
+
+    /** @returns {boolean} whether the helper is running and listening */
+    get ready() {
+        return this._ready;
+    }
+
+    /** @returns {Clutter.Actor} the holder of the drop window */
+    get holder() {
+        return this._holder;
     }
 
     _warn(message) {
@@ -204,8 +223,9 @@ export class DockDrop extends Signals.EventEmitter {
         this._stdout = null;
         this._ready = false;
         this._writing = false;
-        this._pendingWrite = null;
+        this._queue = [];
         this._sentTargets = null;
+        this._popupWindow = null;
     }
 
     _onHelperExit(proc) {
@@ -224,7 +244,28 @@ export class DockDrop extends Signals.EventEmitter {
             !this._client.owns_window(window))
             return;
 
-        global.display.disconnectObject(this);
+        // The helper has two toplevels: the drop window first, then the
+        // popup. Their titles may not be known yet. Anything else (e.g. a
+        // GTK tooltip) is left to mutter.
+        const title = window.get_title();
+        if (window.get_window_type() !== Meta.WindowType.NORMAL ||
+            (title && title !== DROP_TITLE && title !== POPUP_TITLE))
+            return;
+        if (title === POPUP_TITLE || (!title && this._window)) {
+            if (!this._popupWindow) {
+                this._popupWindow = window;
+                window.connectObject('unmanaged', () => {
+                    window.disconnectObject(this);
+                    if (this._popupWindow === window)
+                        this._popupWindow = null;
+                }, this);
+                this.emit('popup-window', window);
+            }
+            return;
+        }
+        if (this._window)
+            return;
+
         if (this._startTimeoutId) {
             GLib.source_remove(this._startTimeoutId);
             this._startTimeoutId = 0;
@@ -287,21 +328,30 @@ export class DockDrop extends Signals.EventEmitter {
         });
     }
 
-    _send(message) {
+    /**
+     * Sends a message to the helper (see the protocol in the helper). Dropped
+     * if the helper isn't running; a restarted helper says 'helper-ready'.
+     *
+     * @param {object} message
+     */
+    send(message) {
         if (!this._stdin)
             return;
-        this._pendingWrite = `${JSON.stringify(message)}\n`;
+        // Only the newest target list matters.
+        if (message.targets)
+            this._queue = this._queue.filter(m => !m.targets);
+        this._queue.push(message);
         this._flushWrite();
     }
 
     _flushWrite() {
-        if (this._writing || !this._pendingWrite || !this._stdin)
+        if (this._writing || this._queue.length === 0 || !this._stdin)
             return;
 
-        // Only the newest message matters (it is always the full target list).
-        const bytes = new GLib.Bytes(new TextEncoder().encode(this._pendingWrite));
+        const text = this._queue.map(m => `${JSON.stringify(m)}\n`).join('');
+        const bytes = new GLib.Bytes(new TextEncoder().encode(text));
         const stdin = this._stdin;
-        this._pendingWrite = null;
+        this._queue = [];
         this._writing = true;
         stdin.write_bytes_async(bytes, GLib.PRIORITY_DEFAULT, this._cancellable,
             (s, res) => {
@@ -326,32 +376,52 @@ export class DockDrop extends Signals.EventEmitter {
             this._restarts = 0;
             console.log('turtle-dock-drop: helper ready');
             this._sendTargets();
+            this.emit('helper-ready');
             break;
         case 'enter':
         case 'motion':
             this._dock.setExternalDrag(true);
+            this._dock.folders?.setDragHasFolders(!!message.dirs);
             this._setHover(this._hitTest(message.x, message.y));
+            // Items can move mid-drag (e.g. the pin slot appears).
+            this._sendTargets();
             break;
         case 'leave':
             this._setHover(null);
             this._dock.setExternalDrag(false);
+            this._dock.folders?.setDragHasFolders(false);
             break;
         case 'drop':
             this._onDrop(message);
             break;
+        case 'file-op':
+            if (message.ok) {
+                console.log(`turtle-dock-drop: ${message.action} of ${message.count} ` +
+                    `item(s) into ${message.dest} done`);
+            } else {
+                this._warn(`${message.action} into ${message.dest} failed: ${message.error}`);
+            }
+            this.emit('helper-message', message);
+            break;
+        default:
+            this.emit('helper-message', message);
         }
     }
 
-    // Maps a helper-window position to the dock icon below it.
+    // Maps a helper-window position to the dock item below it. Whether a
+    // folder or the pin slot takes the files depends on them, so the helper
+    // decides that; the dock only highlights them.
     _hitTest(x, y) {
         if (!this._window)
             return null;
         const frame = this._window.get_frame_rect();
         const sx = frame.x + x, sy = frame.y + y;
-        const hit = this._dock.getAppItems().find(({rect}) =>
+        const hit = this._dock.getDropTargets().find(({rect}) =>
             sx >= rect.x && sx < rect.x + rect.width &&
             sy >= rect.y && sy < rect.y + rect.height);
-        return hit ? {...hit, accepts: canOpenFiles(hit.app)} : null;
+        if (!hit)
+            return null;
+        return {...hit, accepts: hit.kind !== 'app' || canOpenFiles(hit.app)};
     }
 
     _setHover(hit) {
@@ -380,17 +450,36 @@ export class DockDrop extends Signals.EventEmitter {
         this.emit('hover-changed', hit?.app ?? null, hit?.accepts ?? false);
     }
 
-    _onDrop({x, y, uris}) {
+    _onDrop({x, y, uris, kind, uri, action}) {
         const hit = this._hitTest(x, y);
         this._setHover(null);
         this._dock.setExternalDrag(false);
+        this._dock.folders?.setDragHasFolders(false);
 
         if (!hit?.accepts || !Array.isArray(uris) || uris.length === 0)
             return;
+        if (kind !== (hit.kind ?? 'app')) {
+            this._warn(`drop on ${kind ?? 'app'} but the dock has ${hit.kind} there`);
+            return;
+        }
 
-        console.log(`turtle-dock-drop: opening ${uris.length} item(s) with ${hit.app.id}`);
-        this.emit('files-dropped', hit.app, uris);
-        this._launchApp(hit.app, uris);
+        switch (hit.kind) {
+        case 'app':
+            console.log(`turtle-dock-drop: opening ${uris.length} item(s) with ${hit.app.id}`);
+            this.emit('files-dropped', hit.app, uris);
+            this._launchApp(hit.app, uris);
+            break;
+        case 'folder':
+            // The helper copies or moves them.
+            console.log(`turtle-dock-drop: ${action} ${uris.length} item(s) into ${uri}`);
+            this.emit('folder-drop', uri, uris, action);
+            break;
+        case 'pin':
+            console.log(`turtle-dock-drop: pinning ${uris.length} folder(s)`);
+            this.emit('pin-drop', uris);
+            this._dock.folders?.pin(uris);
+            break;
+        }
     }
 
     // Tests replace this.
@@ -431,6 +520,7 @@ export class DockDrop extends Signals.EventEmitter {
     _onDragEnd() {
         this._setHover(null);
         this._dock.setExternalDrag(false);
+        this._dock.folders?.setDragHasFolders(false);
         if (this._lingerId)
             GLib.source_remove(this._lingerId);
         // The drop reaches the helper after dnd-leave; stay mapped for it.
@@ -511,19 +601,21 @@ export class DockDrop extends Signals.EventEmitter {
         if (!this._ready || !this._windowRect)
             return;
         const origin = this._windowRect;
-        const targets = this._dock.getAppItems()
-            .filter(({app}) => canOpenFiles(app))
-            .map(({rect}) => [
-                Math.round(rect.x - origin.x),
-                Math.round(rect.y - origin.y),
-                Math.round(rect.width),
-                Math.round(rect.height),
-            ]);
+        const targets = this._dock.getDropTargets()
+            .filter(({kind, app}) => kind !== 'app' || canOpenFiles(app))
+            .map(({kind, uri, rect}) => ({
+                x: Math.round(rect.x - origin.x),
+                y: Math.round(rect.y - origin.y),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+                kind,
+                ...uri ? {uri} : {},
+            }));
         const key = JSON.stringify(targets);
         if (key === this._sentTargets)
             return;
         this._sentTargets = key;
-        this._send({targets});
+        this.send({targets});
     }
 
     destroy() {
@@ -534,6 +626,7 @@ export class DockDrop extends Signals.EventEmitter {
         this._dndIds.forEach(id => this._dnd.disconnect(id));
         this._dock.disconnectObject(this);
         this._dock.dash.disconnectObject(this);
+        this._dock.dash._dashContainer.disconnectObject(this);
         Main.sessionMode.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         if (this._syncId)

@@ -407,6 +407,66 @@ export async function run() {
     'Text Editor to open the dropped file', 15000);
     await settle(1000);
     check(true, 'a file dragged from Files onto the dock opens in Text Editor');
+
+    // 9. Pinned folders with real Files: a file dragged from Files onto a
+    // folder icon moves there (Files does the move), and back out of the
+    // folder's popup into Files.
+    const pinned = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-pinned']);
+    GLib.spawn_command_line_sync(`rm -rf ${pinned}`);
+    GLib.mkdir_with_parents(pinned, 0o755);
+    const pinnedUri = Gio.File.new_for_path(pinned).get_uri();
+    const turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    turtleSettings.set_strv('dock-folders', [pinnedUri]);
+    const folderIcon = () => Main.dock.folders?.getIconItems()
+        .find(i => i.child.uri === pinnedUri)?.child;
+    await waitFor(() => folderIcon() && Main.dockFolders?.available, 'the pinned folder and its popup');
+    const folderAt = () => {
+        const r = Main.dock.itemRect(folderIcon().get_parent());
+        return [r.x + r.width / 2, r.y + r.height / 2];
+    };
+    const dragTo = async ([fx, fy], to, shotName = null) => {
+        await moveTo(fx, fy);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(150);
+        for (let i = 1; i <= 30; i++) {
+            const [x, y] = to();
+            pointer.notify_absolute_motion(now(), fx + (x - fx) * i / 30, fy + (y - fy) * i / 30);
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(30);
+        }
+        await Scripting.sleep(600);
+        if (shotName)
+            await screenshot(shotName);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    };
+    const moved = GLib.build_filenamev([pinned, 'turtle-drop.txt']);
+    files.activate(global.get_current_time());
+    await settle(1500);
+    await dragTo([sx, sy], folderAt);
+    await waitFor(() => GLib.file_test(moved, GLib.FileTest.EXISTS) &&
+        !GLib.file_test(dropFile, GLib.FileTest.EXISTS), 'Files to move the file into the folder', 15000);
+    check(true, 'a file dragged from Files onto a pinned folder moves into it');
+
+    await settle(1000);
+    await click(...folderAt());
+    await waitFor(() => Main.dockFolders._shown, 'the folder popup');
+    await settle(800);
+    await screenshot('folder-popup');
+    const popupFrame = Main.dockFolders.window.get_frame_rect();
+    // The only item: the first cell (see the helper's popup metrics).
+    const cellAt = [popupFrame.x + 12 + 52, popupFrame.y + 12 + 40 + 56];
+    const filesFrame = files.get_frame_rect();
+    // Onto "Home" in the Files sidebar (the empty view's status page
+    // doesn't take drops).
+    await dragTo(cellAt, () => [filesFrame.x + 60, filesFrame.y + 69], 'drag-out-of-popup');
+    // Files, as the drop target, chooses copy or move itself.
+    await waitFor(() => GLib.file_test(dropFile, GLib.FileTest.EXISTS),
+        'the file to arrive in Home', 15000);
+    await settle(500);
+    check(true, 'a file dragged from the popup into Files arrives there ' +
+        `(${GLib.file_test(moved, GLib.FileTest.EXISTS) ? 'copied' : 'moved'} by Files)`);
+    if (Main.dockFolders.isOpen)
+        Main.dockFolders.close();
     await screenshot('end');
 
     dumpState('end');

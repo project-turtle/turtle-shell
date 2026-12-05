@@ -17,6 +17,7 @@
 //    have a window on screen (on any monitor's current workspace). Pinned
 //    apps always stay; their dot is dimmed while all their windows are on
 //    other workspaces, and a click brings the most recent one here.
+//  - Pinned folders (dockFolders.js) sit in a section after Show Apps.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -83,6 +84,7 @@ class Dock extends St.Bin {
         this._externalDrag = false; // files dragged over us (dockDrop.js)
         this._fileDrag = false; // a drag is in progress anywhere (dockDrop.js)
         this._ignoredWindows = new Set();
+        this._holds = new Set(); // reasons to stay shown (hold())
         this._inOverview = Main.overview.visible;
         this._hideTimeoutId = 0;
 
@@ -124,6 +126,13 @@ class Dock extends St.Bin {
         return this._getDashRect();
     }
 
+    // An item's stage rect as if the dock were shown.
+    itemRect(item) {
+        const [x, y] = item.get_transformed_position();
+        const [width, height] = item.get_transformed_size();
+        return {x, y: y - this.translation_y, width, height};
+    }
+
     // The dash's app icons, with stage rects as if the dock were shown.
     getAppItems() {
         const items = [];
@@ -131,16 +140,43 @@ class Dock extends St.Bin {
             const app = item.child?._delegate?.app;
             if (!app || item.animatingOut || !item.visible)
                 continue;
-            const [x, y] = item.get_transformed_position();
-            const [width, height] = item.get_transformed_size();
-            items.push({
-                app,
-                item,
-                icon: item.child,
-                rect: {x, y: y - this.translation_y, width, height},
-            });
+            items.push({app, item, icon: item.child, rect: this.itemRect(item)});
         }
         return items;
+    }
+
+    // Everything files can be dropped on: app icons ({kind: 'app', app}),
+    // then pinned folders ({kind: 'folder', uri}) and the pin slot
+    // ({kind: 'pin'}), each with item, icon and rect.
+    getDropTargets() {
+        return [
+            ...this.getAppItems().map(target => ({kind: 'app', ...target})),
+            ...this.folders?.getDropTargets() ?? [],
+        ];
+    }
+
+    // The pinned folders section (dockFolders.js).
+    useFolders(folders) {
+        this.folders = folders;
+        folders.connectObject('destroy', () => {
+            if (this.folders === folders)
+                this.folders = null;
+        }, this);
+        this.dash.setTrailingSection(folders);
+    }
+
+    // Keeps the dock shown while a reason (any string) holds.
+    hold(reason, active) {
+        if (this._holds.has(reason) === active)
+            return;
+        if (active) {
+            this._holds.add(reason);
+            this._removeHideTimeout();
+            this._updateVisibility();
+        } else {
+            this._holds.delete(reason);
+            this._scheduleHide(HIDE_DELAY);
+        }
     }
 
     // Keeps the dock shown while files are dragged over it.
@@ -353,6 +389,7 @@ class Dock extends St.Bin {
     _updateVisibility() {
         const shown = this._inOverview || this._revealed || this.dash.hover ||
             this._menuOpen || this._dragging || this._externalDrag || this._fileDrag ||
+            this._holds.size > 0 ||
             !this._windowOverlapsDash();
         this._setShown(shown);
     }
