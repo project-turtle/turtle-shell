@@ -51,6 +51,17 @@ class OsdWindow extends Clutter.Actor {
         this._hideTimeoutId = 0;
         this._reset();
         Main.uiGroup.add_child(this);
+
+        // turtle-shell: destroyed when its monitor goes away, possibly while
+        // shown: the hide timeout would touch a disposed object, and
+        // unredirection would stay disabled.
+        this.connect('destroy', () => {
+            if (this._hideTimeoutId)
+                GLib.source_remove(this._hideTimeoutId);
+            this._hideTimeoutId = 0;
+            if (this.visible)
+                global.compositor.enable_unredirect();
+        });
     }
 
     _updateBoxVisibility() {

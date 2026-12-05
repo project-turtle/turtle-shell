@@ -594,7 +594,6 @@ export class FolderPopup {
         window.set_type(Meta.WindowType.UTILITY);
         window.hide_from_window_list();
         window.stick();
-        window.make_above();
         this._dock.ignoreWindow(window);
 
         const actor = window.get_compositor_private();
@@ -609,6 +608,9 @@ export class FolderPopup {
             'shown', () => {
                 if (this._ready)
                     return;
+                // Only now is it in mutter's stack (raising it earlier fails
+                // an assertion in meta_window_set_stack_position_no_sync).
+                window.make_above();
                 // Mapped once (it has a buffer); hidden until opened. Not
                 // from inside 'shown': mutter would show it after that.
                 this._ready = true;

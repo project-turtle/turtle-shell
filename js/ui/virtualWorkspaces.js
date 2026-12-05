@@ -13,6 +13,13 @@
 //    notify::user-time, which mutter emits before it raises and focuses the
 //    window: the window's monitor switches to its virtual workspace first.
 //  - Switch order: show the new windows, focus one, then hide the old ones.
+//  - Like GNOME's dynamic workspaces, an empty workspace disappears once the
+//    monitor shows another one; there is always one empty workspace at the
+//    end of each monitor.
+//  - Monitors are known by name (vendor, product and serial, else the
+//    connector). When a monitor is unplugged, its workspaces are added after
+//    the workspaces of the monitor its windows land on; when it comes back,
+//    it gets its windows and its current workspace back.
 //  - New windows are left where mutter puts them (STAGE, or their parent's
 //    workspace for dialogs) and join their monitor's current virtual
 //    workspace at their first map.
@@ -139,9 +146,14 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._externalMoves = new Set();
         this._externalId = 0;
         this._parkLost = false;
+        this._keys = [];                // monitor index -> monitor key
+        this._savedActive = new Map();  // monitor key -> shown virtual workspace
+        this._where = new WeakMap();    // window -> key of the monitor it was on
+        this._home = new Map();         // root moved off an unplugged monitor -> {key, ws}
 
         this._pinSettings();
         this._ensureWorkspaces(true);
+        this._keys = this._computeKeys();
         this._syncMonitors();
 
         const wm = global.workspace_manager;
@@ -157,16 +169,14 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             if (focus && !this._backend.isHidden(focus))
                 this._lastFocus = focus;
         });
-        Main.layoutManager.connect('monitors-changed', () => {
-            this._syncMonitors();
-            this._reconcileAll('monitors-changed');
-            this._queueChanged();
-        });
+        Main.layoutManager.connect('monitors-changed', () => this._onMonitorsChanged());
 
         // Existing windows (X11 windows on startup) start on each monitor's
         // first virtual workspace.
-        for (const actor of global.get_window_actors())
+        for (const actor of global.get_window_actors()) {
+            this._rememberMonitor(actor.meta_window);
             this._adopt(actor.meta_window, false);
+        }
         this._reconcileAll('startup');
 
         // Stock shell code that would switch real workspaces activates the
@@ -217,13 +227,15 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         return this._ws.get(rootOf(window));
     }
 
+    // The used workspaces plus one empty one at the end (which may be the
+    // one shown).
     getCount(monitor) {
-        let last = this.getActive(monitor);
+        let last = -1;
         for (const [root, ws] of this._ws) {
-            if (this._monitorOf(root) === monitor)
+            if (this._monitorOf(root) === monitor && this._isManaged(root))
                 last = Math.max(last, ws);
         }
-        return Math.min(last + 2, MAX_WORKSPACES);
+        return Math.min(Math.max(last + 2, this.getActive(monitor) + 1), MAX_WORKSPACES);
     }
 
     activateWindow(window, time) {
@@ -237,7 +249,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const {animate = true, time = global.get_current_time(), osd = true} = params;
         this._finishAnimation();
         const from = this.getActive(monitor);
-        index = Math.max(0, Math.min(index, MAX_WORKSPACES - 1));
+        index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
         if (index === from)
             return;
 
@@ -270,9 +282,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         if (!this._isManaged(root))
             return;
         const monitor = this._monitorOf(root);
-        index = Math.max(0, Math.min(index, MAX_WORKSPACES - 1));
+        index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
         vwsLog(`move ${describe(root)} m${monitor}: ${this._ws.get(root)} -> ${index}`);
         this._ws.set(root, index);
+        this._home.delete(root); // placed by the user now
         this._queueChanged();
         // Follow the window, like dragging it to another Space on macOS.
         this._switch(monitor, index, {time: params.time, focus: false});
@@ -294,6 +307,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // Before the next frame, so indicators never lag a switch.
         this._changedId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
             this._changedId = 0;
+            this._compact();
             this.emit('changed');
             return GLib.SOURCE_REMOVE;
         });
@@ -351,6 +365,157 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._active.length = n;
         for (let i = 0; i < n; i++)
             this._active[i] ??= 0;
+    }
+
+    // Drops the empty workspaces of each monitor, except the one it shows:
+    // the windows above them move down one. Only renumbers; nothing is shown
+    // or hidden.
+    _compact() {
+        // Swipes and switch animations hold snap points and clones per index;
+        // they queue 'changed' when they end.
+        if (this._switchAnimation || this._overviewSwipe)
+            return;
+        for (let monitor = 0; monitor < this._active.length; monitor++) {
+            const roots = [...this._ws.keys()].filter(r =>
+                this._monitorOf(r) === monitor && this._isManaged(r));
+            const kept = new Set(roots.map(r => this._ws.get(r)));
+            kept.add(this.getActive(monitor));
+            const order = [...kept].sort((a, b) => a - b);
+            if (order.every((ws, i) => ws === i))
+                continue;
+            const renumber = new Map(order.map((ws, i) => [ws, i]));
+            for (const root of roots)
+                this._ws.set(root, renumber.get(this._ws.get(root)));
+            const active = renumber.get(this.getActive(monitor));
+            vwsLog(`compact m${monitor}: [${order.join(',')}] -> 0..${order.length - 1}, ` +
+                `showing ${this._active[monitor]} -> ${active}`);
+            this._active[monitor] = active;
+        }
+    }
+
+    // --- monitors ----------------------------------------------------------
+
+    // A stable name for a monitor (Meta.LogicalMonitor). Tests replace it.
+    monitorKey(logicalMonitor) {
+        const monitor = logicalMonitor.get_monitors()[0];
+        if (!monitor)
+            return `#${logicalMonitor.get_number()}`;
+        const serial = monitor.get_serial();
+        if (serial)
+            return `${monitor.get_vendor()}|${monitor.get_product()}|${serial}`;
+        return `connector|${monitor.get_connector()}`;
+    }
+
+    _computeKeys() {
+        const keys = [];
+        const manager = global.backend.get_monitor_manager();
+        for (const logicalMonitor of manager.get_logical_monitors()) {
+            const number = logicalMonitor.get_number();
+            let key = this.monitorKey(logicalMonitor);
+            // Two monitors with the same EDID (and serial): tell them apart
+            // by connector.
+            if (keys.includes(key))
+                key = `${key}|${logicalMonitor.get_monitors()[0]?.get_connector()}`;
+            keys[number] = key;
+        }
+        return keys;
+    }
+
+    // While mutter moves windows for a new monitor layout (before the
+    // shell's monitors-changed), monitor indices mean something else.
+    _monitorsChanging() {
+        const keys = this._computeKeys();
+        return keys.length !== this._keys.length || keys.some((k, i) => k !== this._keys[i]);
+    }
+
+    _rememberMonitor(window) {
+        const key = this._keys[window.get_monitor()];
+        if (key)
+            this._where.set(window, key);
+    }
+
+    _onMonitorsChanged() {
+        this._cancelAnimation();
+        const oldKeys = this._keys;
+        oldKeys.forEach((key, i) => this._savedActive.set(key, this.getActive(i)));
+        const keys = this._computeKeys();
+        this._keys = keys;
+        this._active = keys.map(key => this._savedActive.get(key) ?? 0);
+        this._syncMonitors();
+
+        // Windows mutter moved off an unplugged monitor, by the monitor they
+        // landed on.
+        const orphans = new Map();
+        for (const root of [...this._ws.keys()]) {
+            if (!this._isManaged(root))
+                continue;
+            const oldKey = this._where.get(root);
+            const monitor = this._monitorOf(root);
+            const key = keys[monitor];
+            this._where.set(root, key);
+            if (oldKey === undefined || oldKey === key)
+                continue;
+            const home = this._home.get(root);
+            if (home?.key === key) {
+                // Back on its own monitor (mutter remembers where it was).
+                this._ws.set(root, home.ws);
+                this._home.delete(root);
+            } else if (!keys.includes(oldKey)) {
+                if (!home)
+                    this._home.set(root, {key: oldKey, ws: this._ws.get(root)});
+                if (!orphans.has(monitor))
+                    orphans.set(monitor, []);
+                orphans.get(monitor).push(root);
+            }
+            // Otherwise it moved between two monitors that are both still
+            // here (a layout change): it keeps its workspace number.
+        }
+
+        // Each unplugged monitor's workspaces go after the workspaces
+        // already on the monitor, in order. Nothing jumps onto the
+        // workspace you are looking at.
+        for (const [monitor, roots] of orphans) {
+            const moving = new Set(roots);
+            let last = this.getActive(monitor);
+            for (const root of this._ws.keys()) {
+                if (!moving.has(root) && this._monitorOf(root) === monitor && this._isManaged(root))
+                    last = Math.max(last, this._ws.get(root));
+            }
+            const groups = [...new Set(roots.map(r => `${this._home.get(r).key}\n${this._ws.get(r)}`))]
+                .sort();
+            for (const root of roots) {
+                const group = groups.indexOf(`${this._home.get(root).key}\n${this._ws.get(root)}`);
+                this._ws.set(root, Math.min(last + 1 + group, MAX_WORKSPACES - 1));
+            }
+            vwsLog(`m${monitor}: ${roots.length} windows from unplugged monitors ` +
+                `on workspaces ${last + 1}..${last + groups.length}`);
+        }
+
+        // Before anything is renumbered: until its windows are back, the
+        // returning monitor's workspaces look empty.
+        this._restoreHomes();
+        this._reconcileAll(`monitors-changed [${keys.join(' ; ')}]`);
+        this._queueChanged();
+    }
+
+    // A monitor came back but mutter didn't move some of its windows back
+    // (it usually does): move them ourselves.
+    _restoreHomes() {
+        for (const [root, home] of [...this._home]) {
+            const monitor = this._keys.indexOf(home.key);
+            if (monitor < 0 || !this._isManaged(root))
+                continue;
+            vwsLog(`${describe(root)} back to m${monitor} ws ${home.ws}`);
+            this._home.delete(root);
+            this._changing++;
+            try {
+                root.move_to_monitor(monitor);
+            } finally {
+                this._changing--;
+            }
+            this._where.set(root, home.key);
+            this._ws.set(root, home.ws);
+        }
     }
 
     _monitorOf(window) {
@@ -432,6 +597,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         if (this._ws.delete(window))
             this._queueChanged();
         this._lastUserTime.delete(window);
+        this._home.delete(window);
         const timeoutId = this._pending.get(window);
         if (timeoutId)
             GLib.source_remove(timeoutId);
@@ -567,7 +733,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     _showOsd(monitor, index) {
         const icon = Gio.ThemedIcon.new('view-grid-symbolic');
         Main.osdWindowManager.showOne(monitor, icon,
-            `Workspace ${index + 1} / ${this.getCount(monitor) - 1}`);
+            `Workspace ${index + 1} / ${Math.max(this.getCount(monitor) - 1, index + 1)}`);
     }
 
     // --- signals -----------------------------------------------------------
@@ -577,9 +743,16 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _onWindowEnteredMonitor(monitor, window) {
+        // mutter moving windows for a new monitor layout: handled once the
+        // layout is known (_onMonitorsChanged).
+        if (this._monitorsChanging())
+            return;
+        this._rememberMonitor(window);
+        // Not created yet (it enters its monitor before window-created).
+        if (!this._windowSignals.has(window))
+            return;
         // Workspace counts are per monitor.
-        if (this._windowSignals.has(window))
-            this._queueChanged();
+        this._queueChanged();
         if (this._changing || !this._isManaged(window))
             return;
         const root = rootOf(window);
@@ -588,6 +761,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // A visible window moved (dragged) to another monitor joins that
         // monitor's current virtual workspace.
         const ws = this.getActive(monitor);
+        this._home.delete(window); // placed by the user now
         if (this._ws.get(window) !== ws) {
             vwsLog(`${describe(window)} entered m${monitor}: ws ${this._ws.get(window)} -> ${ws}`);
             this._ws.set(window, ws);
@@ -809,10 +983,16 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         for (const dir of ['right', 'down'])
             Main.wm.setCustomKeybindingHandler(`move-to-workspace-${dir}`, modes, moveRelative(1));
         for (let i = 1; i <= 12; i++) {
-            Main.wm.setCustomKeybindingHandler(`switch-to-workspace-${i}`, modes,
-                () => this.switchMonitor(this._targetMonitor(), i - 1));
-            Main.wm.setCustomKeybindingHandler(`move-to-workspace-${i}`, modes,
-                (_display, window) => window && this.moveWindow(window, i - 1));
+            // Like stock dynamic workspaces: nothing past the empty one at the end.
+            Main.wm.setCustomKeybindingHandler(`switch-to-workspace-${i}`, modes, () => {
+                const monitor = this._targetMonitor();
+                if (i - 1 < this.getCount(monitor))
+                    this.switchMonitor(monitor, i - 1);
+            });
+            Main.wm.setCustomKeybindingHandler(`move-to-workspace-${i}`, modes, (_display, window) => {
+                if (window && i - 1 < this.getCount(this._monitorOf(window)))
+                    this.moveWindow(window, i - 1);
+            });
         }
         Main.wm.setCustomKeybindingHandler('switch-to-workspace-last', modes, () => {
             const monitor = this._targetMonitor();
@@ -1019,6 +1199,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const index = Math.round(endProgress);
             vwsLog(`swipe end (overview) m${monitor} -> ${index}`);
             this.switchMonitor(monitor, index, {animate: false});
+            this._queueChanged(); // compaction waited for the swipe
             return;
         }
         const data = this._switchAnimation;

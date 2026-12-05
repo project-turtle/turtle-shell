@@ -281,7 +281,6 @@ export class DockDrop extends Signals.EventEmitter {
         window.set_type(this._windowType);
         window.hide_from_window_list();
         window.stick();
-        window.make_above();
         this._dock.ignoreWindow(window);
 
         const actor = window.get_compositor_private();
@@ -295,6 +294,9 @@ export class DockDrop extends Signals.EventEmitter {
             if (this._shownOnce)
                 return;
             this._shownOnce = true;
+            // Only now is it in mutter's stack (raising it earlier fails
+            // an assertion in meta_window_set_stack_position_no_sync).
+            window.make_above();
             this._queueSync();
         }, 'unmanaged', () => {
             window.disconnectObject(this);

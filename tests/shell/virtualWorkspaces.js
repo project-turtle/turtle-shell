@@ -130,7 +130,7 @@ async function openWindow(name, monitor) {
 const visible = w => !w.is_hidden() && w.get_workspace()?.index() === 0;
 
 function state(tag) {
-    const parts = ['A', 'B', 'C', 'D'].map(n => {
+    const parts = ['A', 'B', 'C', 'D', 'E'].map(n => {
         const w = find(n);
         return w ? `${n}[m${w.get_monitor()} vws=${vws.getWorkspaceOf(w)} ws=${w.get_workspace()?.index()} hid=${w.is_hidden() ? 1 : 0}]` : '';
     });
@@ -331,6 +331,99 @@ async function testAnimationAndSwipe() {
     check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
 }
 
+// Empty workspaces disappear once the monitor shows another one.
+async function testCompaction() {
+    const B = find('B');
+    const C = find('C');
+    vws.switchMonitor(1, 1, {animate: false});
+    await settle();
+    check(vws.getCount(1) === 3, `m1 has B, C and one empty workspace (${vws.getCount(1)})`);
+    vws.switchMonitor(1, 9, {animate: false});
+    await settle();
+    check(vws.getActive(1) === 2, `a switch past the empty workspace at the end stops there (${vws.getActive(1)})`);
+    check(vws.getCount(1) === 3, `showing the empty workspace adds no other one (${vws.getCount(1)})`);
+    const D = await openWindow('D', 1);
+    state('D on m1 ws 2');
+    check(vws.getWorkspaceOf(D) === 2 && visible(D), 'D opens on m1 workspace 2');
+
+    C.delete(rt());
+    await waitFor(() => !find('C'), 'C to close');
+    await settle();
+    state('C closed');
+    check(vws.getWorkspaceOf(D) === 1 && vws.getActive(1) === 1 && visible(D) && B.is_hidden(),
+        'the emptied middle workspace disappears and D moves down to workspace 1');
+    check(vws.getCount(1) === 3, `m1: B, D and one empty workspace (${vws.getCount(1)})`);
+    checkDots(1, 1, 'the dots follow the renumbering');
+
+    // A workspace that becomes empty while it is shown stays until the
+    // monitor shows another one.
+    vws.switchMonitor(1, 2, {animate: false});
+    await settle();
+    const E = await openWindow('E', 1);
+    vws.switchMonitor(1, 1, {animate: false});
+    await settle();
+    D.delete(rt());
+    await waitFor(() => !find('D'), 'D to close');
+    await settle();
+    state('D closed while shown');
+    check(vws.getActive(1) === 1 && vws.getWorkspaceOf(E) === 2,
+        'the shown workspace is kept while it is empty');
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    state('m1 -> 0');
+    check(vws.getWorkspaceOf(E) === 1 && vws.getCount(1) === 3,
+        'and disappears once another workspace is shown');
+    vws.switchMonitor(1, 1, {animate: false});
+    await settle();
+    check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
+}
+
+// Unplugging a monitor keeps its workspaces (after the others) and plugging
+// it back in restores them.
+async function testHotplug() {
+    const A = find('A');
+    const B = find('B');
+    const E = find('E');
+    state('before unplug');
+    check(vws.getActive(1) === 1 && visible(E) && B.is_hidden(), 'm1 shows E (B on workspace 0)');
+
+    const monitorsChanged = () => new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+    let changed = monitorsChanged();
+    globalThis.turtleTestMonitor.destroy();
+    globalThis.turtleTestMonitor = null;
+    await changed;
+    await Scripting.sleep(300);
+    await settle();
+    state('unplugged');
+    check(display.get_n_monitors() === 1, 'one monitor left');
+    check(B.get_monitor() === 0 && E.get_monitor() === 0, 'mutter moved B and E to monitor 0');
+    check(vws.getWorkspaceOf(A) === 0 && visible(A), 'monitor 0 still shows A');
+    check(vws.getWorkspaceOf(B) === 1 && vws.getWorkspaceOf(E) === 2,
+        `the unplugged monitor's workspaces come after monitor 0's (B ${vws.getWorkspaceOf(B)}, E ${vws.getWorkspaceOf(E)})`);
+    check(B.is_hidden() && E.is_hidden(), 'and nothing lands on the workspace being shown');
+    check(vws.getCount(0) === 4, `monitor 0: A, B, E and one empty (${vws.getCount(0)})`);
+
+    changed = monitorsChanged();
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0);
+    await changed;
+    await Scripting.sleep(300);
+    await settle();
+    state('plugged back in');
+    check(display.get_n_monitors() === 2, 'two monitors again');
+    check(B.get_monitor() === 1 && E.get_monitor() === 1, 'B and E are back on monitor 1');
+    check(vws.getWorkspaceOf(B) === 0 && vws.getWorkspaceOf(E) === 1 && vws.getActive(1) === 1,
+        'with their workspaces, and monitor 1 shows the workspace it showed before');
+    check(visible(E) && B.is_hidden() && visible(A), 'E is on screen again');
+    check(vws.getCount(0) === 2, `monitor 0 is back to A and one empty (${vws.getCount(0)})`);
+    checkDots(1, 1, 'the returning monitor gets its dots');
+    check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
+}
+
 async function hideOverview() {
     if (Main.overview.visible) {
         const hidden = new Promise(resolve => {
@@ -357,6 +450,12 @@ export async function run() {
     await hideOverview();
     vws = Main.virtualWorkspaces;
     check(vws, 'per-monitor workspaces are enabled');
+    // Test monitors get a new serial each time; let the one this test
+    // unplugs and plugs back in keep its name, like a real monitor.
+    const monitorKey = vws.monitorKey.bind(vws);
+    vws.monitorKey = lm => lm.get_monitors()[0]?.get_vendor() === 'MetaTestVendor'
+        ? 'test|external' : monitorKey(lm);
+    vws._keys = vws._computeKeys();
 
     const monitorsChanged = new Promise(resolve => {
         const id = Main.layoutManager.connect('monitors-changed', () => {
@@ -385,6 +484,8 @@ export async function run() {
     await testActivation();
     await testGuards();
     await testAnimationAndSwipe();
+    await testCompaction();
+    await testHotplug();
 
     for (const w of display.list_all_windows()) {
         if (w.get_title()?.startsWith('VwsTest-'))
