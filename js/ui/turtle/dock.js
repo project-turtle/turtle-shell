@@ -94,6 +94,7 @@ class Dock extends St.Bin {
         this._fullscreen = 0; // how much the primary shows a fullscreen window (0..1)
         this._unredirectDisabled = false;
         this._revealed = false;
+        this._pushed = false; // revealed by the edge push until away again
         this._menuOpen = false;
         this._dragging = false;
         this._externalDrag = false; // files dragged over us (dockDrop.js)
@@ -377,6 +378,7 @@ class Dock extends St.Bin {
 
     _reveal() {
         this._revealed = true;
+        this._pushed = true;
         this._updateVisibility();
         // If the pointer never reaches the dash, hide again.
         this._scheduleHide(REVEAL_TIMEOUT);
@@ -453,14 +455,16 @@ class Dock extends St.Bin {
         const index = Main.layoutManager.primaryIndex;
         if (index < 0)
             return;
-        // Over a fullscreen window only the edge push and what follows from
-        // it (hover, the menu, a drag from the dock, a folder popup, files
-        // dragged onto it) keep it; a drag elsewhere in the fullscreen app
-        // doesn't.
-        const kept = this._revealed || this.dash.hover ||
-            this._menuOpen || this._dragging || this._externalDrag ||
-            this._holds.size > 0;
-        const keptOnDesktop = kept || this._fileDrag;
+        // A fullscreen window pushes it away: there only the edge push and
+        // what follows from it (hover after a push, the menu, a drag from
+        // the dock, a folder popup, files dragged onto it) keep it. A
+        // pointer resting where the dock was, or a drag elsewhere in the
+        // fullscreen app, doesn't.
+        const used = this._menuOpen || this._dragging ||
+            this._externalDrag || this._holds.size > 0;
+        const lingering = this._revealed || this.dash.hover;
+        const kept = used || (lingering && this._pushed);
+        const keptOnDesktop = used || lingering || this._fileDrag;
         const fullscreenOn = ws => Main.sessionMode.hasWindows &&
             SwitchProgress.fullscreenOn(index, ws);
         const desktop = 1 - SwitchProgress.overviewProgress();
@@ -494,6 +498,9 @@ class Dock extends St.Bin {
             if (this.visible !== visible)
                 this.visible = visible;
             inhibit = this._fullscreen > 0 && this._shown;
+            // Away again: hover needs a new push over a fullscreen window.
+            if (!this._shown && !sliding)
+                this._pushed = false;
         }
         if (inhibit === this._unredirectDisabled)
             return;

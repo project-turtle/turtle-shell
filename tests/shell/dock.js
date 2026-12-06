@@ -244,9 +244,14 @@ export async function run() {
     // them, keeping mutter compositing (no direct scanout) only while it is
     // shown or sliding.
     const unredirect = trackUnredirect();
+    // Even with the pointer resting on it (as after clicking an icon).
+    dock.dash.hover = true;
+    await Scripting.sleep(500);
+    check(isShown(), 'a hovered dock stays over a maximized window');
     maximized.make_fullscreen();
     await Scripting.sleep(800);
-    check(!dock.visible, 'dock hides for a fullscreen window');
+    check(!dock.visible, 'a fullscreen window pushes the dock away, even hovered');
+    dock.dash.hover = false;
     check(unredirect.depth === 0, 'the slid away dock leaves direct scanout alone');
     await screenshot('05-fullscreen');
     dock.setFileDrag(true);
@@ -259,6 +264,11 @@ export async function run() {
     await Scripting.sleep(500);
     check(isShown() && unredirect.depth === 1,
         `the revealed dock keeps compositing at rest (holds ${unredirect.depth})`);
+    dock.dash.hover = true;
+    await Scripting.sleep(2000);
+    check(isShown(), 'after a push, hovering keeps the dock over the fullscreen window');
+    dock.dash.hover = false;
+    dock._scheduleHide(0);
     await screenshot('05b-fullscreen-revealed');
     await Scripting.sleep(2000);
     check(!dock.visible && unredirect.depth === 0,
