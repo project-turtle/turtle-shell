@@ -473,7 +473,7 @@ def main(argv: List[str] | None = None) -> int:
         elif cmd == "ref":
             _run_ref(rest)
         elif cmd == "tests":
-            specs = load_tests()
+            specs = load_tests(source_dir(g["src"]))
             for s in specs.values():
                 env_s = " ".join(f"{k}={v}" for k, v in s.env.items()) or "-"
                 print(f"{s.name:<24} scope={s.scope:<4} mode={s.mode:<6} fatal={int(s.fatal)}  env={env_s}")

@@ -20,10 +20,13 @@
 //    dash, which is hidden. ControlsManagerLayout keeps the dock's height
 //    free (see overviewControls.js). Its "Show Apps" button drives the
 //    overview's hidden one, so the overview's state machine is untouched.
-//  - With per-monitor workspaces, running apps are listed only while they
-//    have a window on screen (on any monitor's current workspace). Pinned
-//    apps always stay; their dot is dimmed while all their windows are on
-//    other workspaces, and a click brings the most recent one here.
+//  - It lists every running app, wherever its windows are. With per-monitor
+//    workspaces an app's dot is dimmed while none of its windows is on
+//    screen (all on other workspaces of their monitors, or minimized), and
+//    a click brings the most recent one here.
+//  - Icons grow in and shrink out as apps are pinned, open or close, and the
+//    dock's width follows (Dash animates outside the overview here). The
+//    icons there at startup don't animate.
 //  - Pinned folders (dockFolders.js) sit in a section after Show Apps.
 
 import Clutter from 'gi://Clutter';
@@ -71,6 +74,7 @@ class Dock extends St.Bin {
         });
 
         this.dash = new Dash.Dash();
+        this.dash.animateOutsideOverview = true;
         this.dash.add_style_class_name('turtle-dock-dash');
         this.dash.set({reactive: true, track_hover: true});
         this.set_child(this.dash);
@@ -220,15 +224,16 @@ class Dock extends St.Bin {
             this._reveal();
     }
 
-    // Lists only apps with a window on screen (see the header).
+    // Dims the dot of running apps with no window on screen (see the header).
     useVirtualWorkspaces(vws) {
-        this.dash.setAppFilter(app => {
-            const windows = app.get_windows();
+        this.dash.setAppShownCheck(app => {
+            const windows = app.get_windows().filter(w => !w.is_skip_taskbar());
             // Still starting (no window yet): it was just launched here.
-            return windows.length === 0 || windows.some(w => vws.isWindowShown(w));
+            return windows.length === 0 ||
+                windows.some(w => !w.minimized && vws.isWindowShown(w));
         });
         vws.connectObject(
-            'changed', () => this.dash.refreshAppFilter(),
+            'changed', () => this._queueUpdateDots(),
             'progress', (_vws, monitor) => {
                 if (monitor === Main.layoutManager.primaryIndex)
                     this._updateVisibility();
@@ -318,18 +323,36 @@ class Dock extends St.Bin {
 
     _trackWindow(window) {
         const queue = () => this._queueUpdateVisibility();
+        // Whether a window is on screen changes the app's dot.
+        const queueAll = () => {
+            queue();
+            this._queueUpdateDots();
+        };
         window.connectObject(
             'position-changed', queue,
             'size-changed', queue,
-            'shown', queue,
-            'workspace-changed', queue,
-            'notify::minimized', queue,
+            'shown', queueAll,
+            'workspace-changed', queueAll,
+            'notify::minimized', queueAll,
+            'notify::skip-taskbar', queueAll,
             'unmanaged', () => {
                 window.disconnectObject(this);
-                queue();
+                queueAll();
             },
             this);
-        queue();
+        queueAll();
+    }
+
+    _queueUpdateDots() {
+        if (this._updateDotsId)
+            return;
+
+        const laters = global.compositor.get_laters();
+        this._updateDotsId = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+            delete this._updateDotsId;
+            this.dash.refreshRunningDots();
+            return false;
+        });
     }
 
     _endDrag() {
@@ -534,8 +557,11 @@ class Dock extends St.Bin {
             laters.remove(this._updatePositionId);
         if (this._updateVisibilityId)
             laters.remove(this._updateVisibilityId);
+        if (this._updateDotsId)
+            laters.remove(this._updateDotsId);
         delete this._updatePositionId;
         delete this._updateVisibilityId;
+        delete this._updateDotsId;
         this._removeHideTimeout();
 
         global.get_window_actors().forEach(a => a.meta_window.disconnectObject(this));

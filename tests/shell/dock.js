@@ -4,6 +4,7 @@
 // shell and saves screenshots to $TURTLE_SCREENSHOT_DIR (if set).
 
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -59,6 +60,71 @@ function isHidden() {
     return !Main.dock._shown && Main.dock.translation_y === Main.dock.height;
 }
 
+// The dash's app items (DashItemContainers), including ones animating out.
+function appItems() {
+    return Main.dock.dash._box.get_children().filter(item => item.child?._delegate?.app);
+}
+
+function itemFor(app) {
+    return appItems().find(item => item.child._delegate.app === app) ?? null;
+}
+
+// Calls sample() every few ms until the returned function is called, which
+// returns the samples.
+function startSampling(sample) {
+    const samples = [];
+    const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+        samples.push(sample());
+        return GLib.SOURCE_CONTINUE;
+    });
+    return () => {
+        GLib.source_remove(id);
+        return samples;
+    };
+}
+
+// What an add or remove animation of item looks like over time.
+function sampleItem(findItem) {
+    const dash = Main.dock.dash;
+    return () => {
+        const item = findItem();
+        return {
+            present: item !== null,
+            scale: item?.scale_x ?? 0,
+            opacity: item?.opacity ?? 0,
+            width: dash._background.width,
+        };
+    };
+}
+
+function checkAnimated(samples, what, fromWidth, toWidth) {
+    const shown = samples.filter(s => s.present);
+    const frames = samples.map(s => `${s.scale.toFixed(2)}/${s.opacity}/${s.width}`)
+        .filter((f, i, all) => f !== all[i - 1]);
+    console.log(`dock test: ${what} (scale/opacity/width): ${frames.join(' ')}`);
+    check(shown.some(s => s.scale > 0.05 && s.scale < 0.95),
+        `${what}: the icon scales part-way (mid-animation)`);
+    check(shown.some(s => s.opacity > 10 && s.opacity < 245),
+        `${what}: the icon fades part-way (mid-animation)`);
+    const [lo, hi] = [Math.min(fromWidth, toWidth), Math.max(fromWidth, toWidth)];
+    check(samples.some(s => s.width > lo + 2 && s.width < hi - 2),
+        `${what}: the dock background passes widths between ${fromWidth} and ${toWidth}`);
+}
+
+function dotOf(app) {
+    return itemFor(app)?.child._delegate._dot ?? null;
+}
+
+function dotDimmed(app) {
+    const dot = dotOf(app);
+    return dot !== null && dot.visible && dot.opacity < 255;
+}
+
+function dotOpaque(app) {
+    const dot = dotOf(app);
+    return dot !== null && dot.visible && dot.opacity === 255;
+}
+
 function testWindows() {
     // The headless shell only has the windows this test creates.
     return global.get_window_actors().map(a => a.meta_window);
@@ -68,6 +134,9 @@ function testWindows() {
 export async function run() {
     /* eslint-disable no-await-in-loop */
     console.log(`dock test: start (overview visible: ${Main.overview.visible})`);
+    // The icons there at startup don't animate in.
+    check(appItems().every(item => !item.get_transition('scale-x')),
+        'the startup icons don\'t animate in');
     // Let the startup animation (which ends in the overview) settle first.
     if (Main.layoutManager._startingUp)
         await waitForSignal(Main.layoutManager, 'startup-complete', 10000);
@@ -191,7 +260,85 @@ export async function run() {
     await Scripting.sleep(300);
     check(dock.dash.visible, 'dock dash returns after unlocking');
 
+    // Running apps: all listed, wherever their windows are; the dot is dimmed
+    // while none of the app's windows is on screen. Icons grow in and shrink
+    // out, and the dock's width follows.
     await Scripting.destroyTestWindows();
+    await Scripting.sleep(1000);
+    const vws = Main.virtualWorkspaces;
+    check(vws !== null, 'per-monitor workspaces are on');
+    check(isShown(), 'dock is shown without windows');
+    const tracker = Shell.WindowTracker.get_default();
+    const oldApps = new Set(appItems().map(item => item.child._delegate.app));
+    const emptyWidth = dock.dash._background.width;
+
+    let stop = startSampling(sampleItem(() => appItems().find(
+        item => !oldApps.has(item.child._delegate.app)) ?? null));
+    await Scripting.createTestWindow({width: 400, height: 300});
+    await Scripting.waitTestWindows();
+    await Scripting.sleep(800);
+    let samples = stop();
+    const win = testWindows().find(w => tracker.get_window_app(w));
+    const app = tracker.get_window_app(win);
+    check(app && !oldApps.has(app), `the test window's app (${app?.get_id()}) is new to the dock`);
+    check(itemFor(app)?.scale_x === 1 && itemFor(app)?.opacity === 255,
+        'the new icon ends fully grown');
+    const fullWidth = dock.dash._background.width;
+    check(fullWidth > emptyWidth, `the dock grew (${emptyWidth} -> ${fullWidth})`);
+    checkAnimated(samples, 'opening an app', emptyWidth, fullWidth);
+    check(dotOpaque(app), 'an app with a window on screen has an opaque dot');
+    await screenshot('06-app-opened');
+
+    const primary = Main.layoutManager.primaryIndex;
+    check(vws.moveWindowTo(win, primary, 1), 'the window moves to workspace 2');
+    await Scripting.sleep(500);
+    check(vws.getActive(primary) === 0 && win.is_hidden(), 'the window is hidden on workspace 2');
+    check(itemFor(app) !== null && !itemFor(app).animatingOut,
+        'an unpinned app with windows only on another workspace stays in the dock');
+    check(dotDimmed(app), 'its running dot is dimmed');
+    await screenshot('07-app-elsewhere');
+
+    // (Workspace 1, now empty, goes away: the window's is workspace 1 again.)
+    vws.switchMonitor(primary, 1, {animate: false});
+    await Scripting.sleep(500);
+    check(!win.is_hidden(), 'switching to workspace 2 shows the window');
+    check(dotOpaque(app), 'the dot is opaque once its window is on screen');
+    await screenshot('08-app-here');
+
+    win.minimize();
+    await Scripting.sleep(300);
+    check(dotDimmed(app), 'minimizing its only window dims the dot');
+    win.unminimize();
+    await Scripting.sleep(300);
+    check(dotOpaque(app), 'unminimizing it makes the dot opaque again');
+
+    const home = vws.getWorkspaceOf(win);
+    vws.switchMonitor(primary, home + 1, {animate: false});
+    await Scripting.sleep(500);
+    check(vws.getActive(primary) === home + 1 && win.is_hidden(),
+        'switching to the empty workspace hides the window');
+    check(dotDimmed(app), 'switching away dims the dot again');
+    check(itemFor(app) !== null, 'and the app is still in the dock');
+
+    // Clicking it brings its window back (activation reveals its workspace).
+    // As DashIcon.activate() (app.activate()), with a fresh timestamp like a
+    // real click's: a stale one loses to the last user time.
+    app.activate_full(-1, global.display.get_current_time_roundtrip());
+    await Scripting.sleep(500);
+    check(!win.is_hidden() && vws.getActive(primary) === home,
+        'clicking the dimmed app shows its window');
+    check(dotOpaque(app), 'and its dot is opaque');
+
+    // Closing it shrinks the icon out.
+    stop = startSampling(sampleItem(() => itemFor(app)));
+    await Scripting.destroyTestWindows();
+    await Scripting.sleep(800);
+    samples = stop();
+    check(itemFor(app) === null, 'the closed app left the dock');
+    const closedWidth = dock.dash._background.width;
+    check(closedWidth === emptyWidth, `the dock shrank back (${closedWidth})`);
+    checkAnimated(samples, 'closing an app', fullWidth, emptyWidth);
+    vws.switchMonitor(primary, 0, {animate: false});
     await Scripting.sleep(500);
     console.log('dock test: all checks passed');
 }

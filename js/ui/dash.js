@@ -29,13 +29,13 @@ class DashIcon extends AppDisplay.AppIcon {
         });
     }
 
-    // turtle-shell: a running app whose windows are all on other workspaces
-    // gets a dimmed dot (clicking it brings its most recent window here).
+    // turtle-shell: a running app with no window on screen (all on other
+    // workspaces, or minimized) gets a dimmed dot (see setAppShownCheck()).
     _updateRunningStyle() {
         super._updateRunningStyle();
-        const filter = this._dash?._appFilter;
-        const elsewhere = filter && this.app.state !== Shell.AppState.STOPPED &&
-            !filter(this.app);
+        const shown = this._dash?._appShownCheck;
+        const elsewhere = shown && this.app.state !== Shell.AppState.STOPPED &&
+            !shown(this.app);
         this._dot.opacity = elsewhere ? 90 : 255;
         if (elsewhere)
             this._dot.add_style_class_name('turtle-running-elsewhere');
@@ -301,6 +301,20 @@ class EmptyDropTargetItem extends DashItemContainer {
     }
 });
 
+// turtle-shell: the separator between favorites and running apps, in a
+// DashItemContainer so it grows in and shrinks out with the icons.
+const SeparatorItem = GObject.registerClass(
+class SeparatorItem extends DashItemContainer {
+    _init(height) {
+        super._init();
+        this.setChild(new St.Widget({
+            style_class: 'dash-separator',
+            y_align: Clutter.ActorAlign.CENTER,
+            height,
+        }));
+    }
+});
+
 const DashIconsLayout = GObject.registerClass(
 class DashIconsLayout extends Clutter.BoxLayout {
     _init() {
@@ -347,6 +361,8 @@ export const Dash = GObject.registerClass({
         this._showLabelTimeoutId = 0;
         this._resetHoverTimeoutId = 0;
         this._labelShowing = false;
+        // turtle-shell: the dock's dash is on screen outside the overview.
+        this.animateOutsideOverview = false;
 
         super._init({
             name: 'dash',
@@ -488,6 +504,14 @@ export const Dash = GObject.registerClass({
         });
     }
 
+    // turtle-shell: whether icons animate in, out and between sizes. Upstream
+    // only while the overview is shown and still.
+    _canAnimateItems() {
+        if (this.animateOutsideOverview)
+            return this.mapped && !Main.layoutManager._startingUp;
+        return Main.overview.visible && !Main.overview.animationInProgress;
+    }
+
     _appIdListToHash(apps) {
         const ids = {};
         for (let i = 0; i < apps.length; i++)
@@ -542,16 +566,15 @@ export const Dash = GObject.registerClass({
         this._queueRedisplay();
     }
 
-    // turtle-shell: limits which running (non-favorite) apps are listed, and
-    // dims the dot of running apps it rejects. Call refreshAppFilter() when
-    // its result may have changed.
-    setAppFilter(filter) {
-        this._appFilter = filter;
-        this.refreshAppFilter();
+    // turtle-shell: dims the dot of running apps the check rejects (e.g. no
+    // window on screen); every running app is still listed. Call
+    // refreshRunningDots() when its result may have changed.
+    setAppShownCheck(check) {
+        this._appShownCheck = check;
+        this.refreshRunningDots();
     }
 
-    refreshAppFilter() {
-        this._queueRedisplay();
+    refreshRunningDots() {
         for (const actor of this._box.get_children()) {
             const icon = actor.child?._delegate;
             if (icon instanceof DashIcon)
@@ -706,8 +729,7 @@ export const Dash = GObject.registerClass({
             // Don't animate the icon size change when the overview
             // is transitioning, not visible or when initially filling
             // the dash
-            if (!Main.overview.visible || Main.overview.animationInProgress ||
-                !this._shownInitially)
+            if (!this._canAnimateItems() || !this._shownInitially)
                 continue;
 
             const [targetWidth, targetHeight] = icon.icon.get_size();
@@ -727,7 +749,7 @@ export const Dash = GObject.registerClass({
         }
 
         if (this._separator) {
-            this._separator.ease({
+            this._separator.child.ease({
                 height: this.iconSize,
                 duration: DASH_ANIMATION_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
@@ -757,10 +779,16 @@ export const Dash = GObject.registerClass({
             const app = running[i];
             if (app.get_id() in favorites)
                 continue;
-            // turtle-shell: e.g. only apps with a window on screen.
-            if (this._appFilter && !this._appFilter(app))
-                continue;
             newApps.push(app);
+        }
+
+        // turtle-shell: an app that comes back while its icon still animates
+        // out keeps that icon (it counts as present below).
+        for (const actor of children) {
+            if (actor.animatingOut && newApps.includes(actor.child._delegate.app)) {
+                actor.animatingOut = false;
+                actor.show(this._canAnimateItems());
+            }
         }
 
         // Figure out the actual changes to the list of items; we iterate
@@ -844,10 +872,13 @@ export const Dash = GObject.registerClass({
 
         for (let i = 0; i < removedActors.length; i++) {
             const item = removedActors[i];
+            // turtle-shell: already on its way out
+            if (item.animatingOut)
+                continue;
 
             // Don't animate item removal when the overview is transitioning
             // or hidden
-            if (Main.overview.visible && !Main.overview.animationInProgress)
+            if (this._canAnimateItems())
                 item.animateOutAndDestroy();
             else
                 item.destroy();
@@ -858,8 +889,7 @@ export const Dash = GObject.registerClass({
         // Skip animations on first run when adding the initial set
         // of items, to avoid all items zooming in at once
 
-        const animate = this._shownInitially && Main.overview.visible &&
-            !Main.overview.animationInProgress;
+        const animate = this._shownInitially && this._canAnimateItems();
 
         if (!this._shownInitially)
             this._shownInitially = true;
@@ -872,12 +902,9 @@ export const Dash = GObject.registerClass({
         const nIcons = children.length + addedItems.length - removedActors.length;
         if (nFavorites > 0 && nFavorites < nIcons) {
             if (!this._separator) {
-                this._separator = new St.Widget({
-                    style_class: 'dash-separator',
-                    y_align: Clutter.ActorAlign.CENTER,
-                    height: this.iconSize,
-                });
+                this._separator = new SeparatorItem(this.iconSize);
                 this._box.add_child(this._separator);
+                this._separator.show(animate);
             }
             let pos = nFavorites;
             let itemsBeforeSeparator = 0;
@@ -894,7 +921,10 @@ export const Dash = GObject.registerClass({
                 pos++;
             this._box.set_child_at_index(this._separator, pos);
         } else if (this._separator) {
-            this._separator.destroy();
+            if (this._canAnimateItems())
+                this._separator.animateOutAndDestroy();
+            else
+                this._separator.destroy();
             this._separator = null;
         }
 

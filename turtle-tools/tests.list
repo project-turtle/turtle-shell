@@ -9,7 +9,7 @@
 #   vm   - runs in VM only (e.g. needs real desktop apps + D-Bus services)
 #
 # Turtle feature tests
-dock                  | all | user   | 1 | 120 | -         | -
+dock                  | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1
 dockDrop              | all | user   | 1 | 150 | -         | -
 dockFolders           | all | user   | 1 | 150 | -         | -
 spotlight             | all | user   | 1 | 120 | -         | TURTLE_SPOTLIGHT=1

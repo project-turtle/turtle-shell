@@ -52,6 +52,8 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     - `getIconItems()` returns creation order, not visual order — compute reorder indices from on-screen positions excluding the dragged icon's gap.
     - Keep the dock revealed for the entire duration of an external file drag (`intellihide` otherwise hides it mid-drag when the pointer leaves).
     - Resync drop targets when the inner dash container's children change (the outer dash allocation may not change).
+    - Stock `Dash` only animates icons in/out (and icon-size changes) while the overview is visible and still; elsewhere it shows/destroys them instantly. The dock sets `dash.animateOutsideOverview` (`Dash._canAnimateItems()`). Each `DashItemContainer` scales its preferred size, so the dash background width eases with it; the favorites separator is a `DashItemContainer` too so it doesn't pop.
+    - `Scripting.waitLeisure()` (and harness `settle()`) waits for running animations to finish — sample mid-animation state with plain `Scripting.sleep()` / timeouts.
 
 ## Headless test & build traps
 

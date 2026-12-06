@@ -54,7 +54,8 @@ This creates a Btrfs CoW reflink `clean` snapshot in `_work/vms/snapshots/clean.
 # Full suite (all 16 headless tests + turtleSession). --parallel shards across vm1 & vm2!
 ./turtle vm suite --parallel
 
-# Worktree support (run from inside a worktree or pass --src)
+# Worktree support (run from inside a worktree or pass --src); the test's
+# mode/env/timeout come from the --src tree's turtle-tools/tests.list
 ./turtle --src /path/to/worktree vm test dockFolders
 ```
 

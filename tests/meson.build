@@ -106,6 +106,7 @@ shell_tests = [
   },
   {
     'name': 'dock',
+    'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
   {
     # turtle-shell: Wayland-only here; see the file for the X11 part

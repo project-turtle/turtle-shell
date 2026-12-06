@@ -39,7 +39,8 @@ macOS-like, mouse- and keyboard-friendly GNOME Shell fork with fluid 1:1 trackpa
 ## Dock & pinned folders
 
 - Native bottom dock on the primary monitor, no strut, intellihide (stays visible during external file drags, clips to its own monitor when stacked above another).
-- **Workspace-filtered apps:** unpinned running apps appear only while they have a window on screen; pinned apps stay with dimmed running dots when all their windows are on other workspaces (clicking jumps to the existing window).
+- **Running apps:** every running app is listed, pinned or not, wherever its windows are (changed by the user on 2026-12-06; previously unpinned apps showed only while on screen). The running dot is opaque while the app has a window on screen (on a monitor's current workspace, not minimized) and dimmed while it doesn't; clicking a dimmed app jumps to its existing window.
+- **Icon animations:** icons grow/fade in and shrink out as apps are pinned, open, close or are unpinned, and the dock's width eases with them (the favorites separator too). The icons present at startup don't animate.
 - **Pinned folders:** right end of the dock after a separator (`Downloads` pinned by default). Drag folder from Files to reveal "Pin to Dock" slot; right-click for Open in Files / Remove from Dock; drag to reorder; click opens GTK4 **folder popup** (newest-first grid with async thumbnails, bidirectional Wayland DnD with Files/apps; file ops go through Nautilus `FileOperations2`).
 
 ## Deferred (not built yet — do not sneak in unasked)

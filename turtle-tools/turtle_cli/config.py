@@ -81,8 +81,11 @@ class TestSpec:
     env: Dict[str, str]
 
 
-def load_tests() -> Dict[str, TestSpec]:
-    path = repo_root() / "turtle-tools" / "tests.list"
+def load_tests(src: Optional[Path] = None) -> Dict[str, TestSpec]:
+    # The tested tree's list (a worktree may register or change tests).
+    path = (src or repo_root()) / "turtle-tools" / "tests.list"
+    if not path.is_file():
+        path = repo_root() / "turtle-tools" / "tests.list"
     specs: Dict[str, TestSpec] = {}
     with path.open("r", encoding="utf-8") as fh:
         for raw in fh:

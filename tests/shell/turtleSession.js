@@ -419,29 +419,34 @@ export async function run() {
         'a dock click to focus Text Editor');
     check(true, 'the dock takes clicks');
 
-    // 7b. The dock lists running apps only while they have a window on
-    // screen; pinned apps stay, with a dimmed dot, and a click brings them here.
+    // 7b. The dock lists every running app; its dot is dimmed while none of
+    // its windows is on screen, and a click brings the app here (pinned or not).
     const dockItem = id => Main.dock.getAppItems().find(i => i.app.get_id() === `${id}.desktop`);
     const dimmed = id => dockItem(id)?.icon._dot.has_style_class_name('turtle-running-elsewhere');
     global.settings.set_strv('favorite-apps', [`${FILES}.desktop`]);
     await settle(800);
-    check(dockItem(EDITOR) && !dimmed(FILES), 'unpinned Text Editor is listed while on screen');
+    check(dockItem(EDITOR) && !dimmed(EDITOR) && !dimmed(FILES),
+        'unpinned Text Editor is listed while on screen, with a normal dot');
     vws.switchMonitor(1, 1, {animate: false});
     await settle(800);
-    check(!dockItem(EDITOR), 'it leaves the dock when its workspace is switched away');
+    check(dockItem(EDITOR) && dimmed(EDITOR),
+        'it stays in the dock with a dimmed dot when its workspace is switched away');
     vws.switchMonitor(0, 1, {animate: false});
     await settle(800);
     dumpState('both monitors on ws 2');
-    await screenshot('dock-filtered');
+    await screenshot('dock-dimmed');
     check(dockItem(FILES) && dimmed(FILES), 'pinned Files stays, with a dimmed dot');
     await clickDockIcon(`${FILES}.desktop`);
     await waitFor(() => painted(files) && display.focus_window === files,
         'a dock click to bring Files back');
     await settle(800);
     check(vws.getActive(0) === 0 && !dimmed(FILES), 'the click jumps to Files and its dot is normal again');
-    vws.switchMonitor(1, 0, {animate: false});
+    await clickDockIcon(`${EDITOR}.desktop`);
+    await waitFor(() => painted(editor) && display.focus_window === editor,
+        'a dock click to bring unpinned Text Editor back');
     await settle(800);
-    check(dockItem(EDITOR), 'Text Editor is listed again when its workspace is back');
+    check(vws.getActive(1) === 0 && !dimmed(EDITOR),
+        'the click jumps to Text Editor and its dot is normal again');
     global.settings.set_strv('favorite-apps', [`${FILES}.desktop`, `${EDITOR}.desktop`]);
     await settle(800);
 

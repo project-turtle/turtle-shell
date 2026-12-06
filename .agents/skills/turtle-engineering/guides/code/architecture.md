@@ -16,7 +16,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `data/modes/turtle.json` | Session mode: `allowUserExtensions: false`, panel layout (`clock` left, `workspaceIndicator` center, right unchanged), enables Turtle features |
 | `data/org.gnome.shell.turtle.gschema.xml` | Fork-only GSettings schema (pinned dock folders, etc.), compiled at build time (`build_by_default: true`) and published in `session-data/glib-2.0/schemas/` |
 | `data/turtle-dock-drop-helper.js` | Standalone GTK4 subprocess spawned via `Meta.WaylandClient`. Hosts two titled toplevels: (1) invisible dock file-drop target, (2) pinned folder popup grid with async thumbnails and bidirectional Wayland DnD |
-| `js/ui/turtle/dock.js` | Native bottom dock wrapping stock `Dash.Dash` (no strut, intellihide, edge pressure reveal, workspace-filtered running apps, monitor-clipped slide) |
+| `js/ui/turtle/dock.js` | Native bottom dock wrapping stock `Dash.Dash` (no strut, intellihide, edge pressure reveal, all running apps with dimmed dots for apps with no window on screen, animated icon add/remove, monitor-clipped slide) |
 | `js/ui/turtle/dockDrop.js` | Coordinates shell-side dock file drops with `turtle-dock-drop-helper.js`, keeps dock revealed during drags, hides helper reliably on end |
 | `js/ui/turtle/dockFolders.js` | Pinned folders section at the right end of the dock (separator, pin-to-dock slot, reorder, right-click menu, Nautilus `FileOperations2` D-Bus copy/move, popup placement) |
 | `js/ui/turtle/virtualWorkspaces.js` | Per-monitor workspace engine: visible windows on Mutter workspace `0` (`STAGE`), hidden windows parked on workspace `1` (`PARK`); monitor identity by vendor/product/serial across hotplug; empty-middle cleanup (also in the overview, held per monitor by `holdCompaction()` while a drag is over its strip); inserting a workspace at an index (`moveWindowTo(..., {insert: true})`, `canInsert()`); `renumbered` (synchronous old→new index map) and `window-moved` signals so overview views move per-workspace actors instead of rebuilding; accidental-switch undo; per-monitor swipe (no workspace-switch OSD) |
@@ -26,7 +26,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/windowDrop.js` | Polls pointer during Mutter `MOVING` grabs, drops `WorkspaceStrip` below indicator/pill after 150 ms hover (thumbnail or gap targets via `strip.targetAt()`), shrinks translucent window clone to cursor, undoes unwanted top-edge maximize on strip drop, skips mid-screen bar/seam edge resistance |
 | `js/ui/turtle/workspacePills.js` | Floating dock-style workspace indicator pill at the top of non-primary monitors (intellihide, click → overview, scroll → switch, drag target) |
 | `src/shell-util.c` | Recognizes `turtle-shell@*` systemd unit names alongside `org.gnome.Shell*` so X11 settings (`gsd-xsettings`) and IBus start properly |
-| `src/shell-app.c` | Exposes helpers for workspace-aware dock window ordering/filtering |
+| `src/shell-app.c` | Workspace-aware app window ordering (windows on screen first) and activation without a real workspace switch |
 
 ## Reference repos (`ref/`, read-only)
 

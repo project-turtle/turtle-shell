@@ -858,7 +858,7 @@ def cmd_test(
     owner: Optional[str],
     keep_lock: bool,
 ) -> None:
-    specs = load_tests()
+    specs = load_tests(source_dir(src_override))
     src = source_dir(src_override)
     locks = LockManager()
     who = _resolve_owner_or_die(owner)
@@ -936,7 +936,7 @@ def cmd_suite(
     wait_secs: int,
     owner: Optional[str],
 ) -> None:
-    specs = load_tests()
+    specs = load_tests(source_dir(src_override))
     headless = [s for s in specs.values() if s.scope == "all"]
     src = source_dir(src_override)
     locks = LockManager()
@@ -1117,7 +1117,7 @@ def cmd_negative_test(
 
     Never touches ~/gnome-shell so the rsync/ninja mtime stale-build trap cannot happen.
     """
-    specs = load_tests()
+    specs = load_tests(source_dir(src_override))
     if test_name not in specs:
         raise TurtleError(f"unknown test '{test_name}'", 2)
     spec = specs[test_name]
