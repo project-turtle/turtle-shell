@@ -19,9 +19,9 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-export var METRICS = {};
+import {createTestHelpers, now} from './turtleHelpers.js';
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+export var METRICS = {};
 
 const FILES = 'org.gnome.Nautilus';
 const EDITOR = 'org.gnome.TextEditor';
@@ -30,17 +30,6 @@ const display = global.display;
 const wm = global.workspace_manager;
 let vws, pointer, keyboard;
 let realSwitches = 0;
-let shot = 0;
-
-const now = () => GLib.get_monotonic_time();
-
-function check(condition, message) {
-    if (!condition) {
-        dumpState('failure');
-        throw new Error(`session test failed: ${message}`);
-    }
-    console.log(`session test ok: ${message}`);
-}
 
 function windowOf(wmClass) {
     return display.list_all_windows().find(w => w.get_wm_class() === wmClass &&
@@ -71,39 +60,13 @@ function dumpState(tag) {
         `focus=${display.focus_window?.get_wm_class()} overview=${Main.overview.visible} ${parts.join(' ')}`);
 }
 
-function waitFor(pred, what, ms = 10000) {
-    return new Promise((resolve, reject) => {
-        const start = now();
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
-            if (pred()) {
-                resolve();
-                return GLib.SOURCE_REMOVE;
-            }
-            if (now() - start > ms * 1000) {
-                dumpState('timeout');
-                reject(new Error(`session test failed: timed out waiting for ${what}`));
-                return GLib.SOURCE_REMOVE;
-            }
-            return GLib.SOURCE_CONTINUE;
-        });
-    });
-}
-
-async function settle(ms = 300) {
-    await Scripting.sleep(ms);
-    await Scripting.waitLeisure();
-}
-
-async function screenshot(name) {
-    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-    if (!dir)
-        return;
-    shot++;
-    const file = Gio.File.new_for_path(`${dir}/session-${String(shot).padStart(2, '0')}-${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-}
+const {check, waitFor, settle, screenshot} = createTestHelpers('session test', {
+    shotPrefix: 'session',
+    pollMs: 50,
+    defaultSettleMs: 300,
+    defaultTimeoutMs: 10000,
+    onFailure: dumpState,
+});
 
 async function moveTo(x, y) {
     pointer.notify_absolute_motion(now(), x, y);

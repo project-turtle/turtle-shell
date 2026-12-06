@@ -16,9 +16,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
 
-export var METRICS = {};
+import {createTestHelpers} from './turtleHelpers.js';
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+export var METRICS = {};
 
 const APP_ID = 'org.turtle.OverviewTest';
 const CLIENT = `
@@ -42,39 +42,11 @@ app.run([]);
 
 const display = global.display;
 let vws, controls, input;
-let shot = 0;
 
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`overview test failed: ${message}`);
-    console.log(`overview test ok: ${message}`);
-}
-
-async function waitFor(predicate, message, timeoutMs = 5000) {
-    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
-    while (!predicate()) {
-        if (GLib.get_monotonic_time() > end)
-            throw new Error(`overview test failed: timed out waiting for ${message}`);
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(30);
-    }
-}
-
-async function settle() {
-    await Scripting.sleep(150);
-    await Scripting.waitLeisure();
-}
-
-async function screenshot(name) {
-    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-    if (!dir)
-        return;
-    shot++;
-    const file = Gio.File.new_for_path(`${dir}/overview-${String(shot).padStart(2, '0')}-${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-}
+const {check, waitFor, settle, screenshot} = createTestHelpers('overview test', {
+    shotPrefix: 'overview',
+    pollMs: 30,
+});
 
 function find(name) {
     return display.list_all_windows().find(w => w.get_title() === `OvTest-${name}`);

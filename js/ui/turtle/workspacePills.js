@@ -22,9 +22,9 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import * as Layout from './layout.js';
-import * as Main from './main.js';
-import {createMonitorDots} from './panel.js';
+import * as Layout from '../layout.js';
+import * as Main from '../main.js';
+import {createMonitorDots} from '../panel.js';
 
 const MARGIN = 4; // px between the pill and the top edge
 const ANIMATION_TIME = 200; // ms

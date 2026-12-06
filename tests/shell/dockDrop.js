@@ -15,9 +15,11 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
-import * as DockDrop from 'resource:///org/gnome/shell/ui/dockDrop.js';
+import * as DockDrop from 'resource:///org/gnome/shell/ui/turtle/dockDrop.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import {createTestHelpers} from './turtleHelpers.js';
 
 export var METRICS = {};
 
@@ -28,21 +30,7 @@ const REJECT_ID = 'turtle-drop-reject.desktop';
 const TEST_FILE = '/tmp/turtle-dock-drop-test.txt';
 const TEST_URI = Gio.File.new_for_path(TEST_FILE).get_uri();
 
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`dockDrop test failed: ${message}`);
-    console.log(`dockDrop test ok: ${message}`);
-}
-
-async function waitFor(predicate, message, timeoutMs = 5000) {
-    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
-    while (!predicate()) {
-        if (GLib.get_monotonic_time() > end)
-            throw new Error(`dockDrop test failed: timed out waiting for ${message}`);
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(50);
-    }
-}
+const {check, waitFor} = createTestHelpers('dockDrop test', {pollMs: 50});
 
 function describe(actor) {
     return actor ? `${actor.constructor.$gtype?.name ?? actor.constructor.name}(${actor.name ?? ''})` : 'null';

@@ -1,38 +1,18 @@
 /* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
 
-// turtle-shell: checks the native dock (js/ui/dock.js) in a headless shell
-// and saves screenshots to $TURTLE_SCREENSHOT_DIR (if set).
+// turtle-shell: checks the native dock (js/ui/turtle/dock.js) in a headless
+// shell and saves screenshots to $TURTLE_SCREENSHOT_DIR (if set).
 
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+import {createTestHelpers} from './turtleHelpers.js';
 
 export var METRICS = {};
 
-const screenshotDir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`dock test failed: ${message}`);
-    console.log(`dock test ok: ${message}`);
-}
-
-async function screenshot(name) {
-    if (!screenshotDir)
-        return;
-
-    await Scripting.waitLeisure();
-    const file = Gio.File.new_for_path(`${screenshotDir}/${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-    console.log(`dock test: saved ${file.get_path()}`);
-}
+const {check, screenshot} = createTestHelpers('dock test', {waitLeisureBeforeShot: true});
 
 function waitForSignal(object, signal, timeoutMs = 5000) {
     return new Promise((resolve, reject) => {

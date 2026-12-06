@@ -4,7 +4,7 @@ import St from 'gi://St';
 
 import * as Main from './main.js';
 import * as Search from './search.js';
-import * as Spotlight from './spotlight.js';
+import * as Spotlight from './turtle/spotlight.js';
 import * as ShellEntry from './shellEntry.js';
 
 const FocusTrap = GObject.registerClass(

@@ -12,7 +12,7 @@ import * as Signals from '../../misc/signals.js';
 import * as IBusManager from '../../misc/ibusManager.js';
 import * as KeyboardManager from '../../misc/keyboardManager.js';
 import * as Main from '../main.js';
-import * as Spotlight from '../spotlight.js';
+import * as Spotlight from '../turtle/spotlight.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as PanelMenu from '../panelMenu.js';
 import * as SwitcherPopup from '../switcherPopup.js';

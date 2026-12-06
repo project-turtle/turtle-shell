@@ -24,9 +24,10 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
+import {createTestHelpers, now, rectStr} from './turtleHelpers.js';
+
 export var METRICS = {};
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
 Gio._promisify(Gio.DBusConnection.prototype, 'call');
 
 const TITLE = 'LayoutTest';
@@ -42,42 +43,11 @@ app.run([]);
 
 const display = global.display;
 let pointer;
-let shot = 0;
 
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`layout test failed: ${message}`);
-    console.log(`layout test ok: ${message}`);
-}
-
-async function waitFor(predicate, message, timeoutMs = 5000) {
-    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
-    while (!predicate()) {
-        if (GLib.get_monotonic_time() > end)
-            throw new Error(`layout test failed: timed out waiting for ${message}`);
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(10);
-    }
-}
-
-async function settle(ms = 150) {
-    await Scripting.sleep(ms);
-    await Scripting.waitLeisure();
-}
-
-async function screenshot(name) {
-    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-    if (!dir)
-        return;
-    shot++;
-    const file = Gio.File.new_for_path(`${dir}/layout-${String(shot).padStart(2, '0')}-${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-}
-
-const now = () => GLib.get_monotonic_time();
-const rectStr = r => `${r.x},${r.y} ${r.width}x${r.height}`;
+const {check, waitFor, settle, screenshot} = createTestHelpers('layout test', {
+    shotPrefix: 'layout',
+    pollMs: 10,
+});
 
 function monitorsChanged() {
     return new Promise(resolve => {

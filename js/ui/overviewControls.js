@@ -12,11 +12,11 @@ import * as Main from './main.js';
 import * as Overview from './overview.js';
 import * as Search from './search.js';
 import * as SearchController from './searchController.js';
-import * as Spotlight from './spotlight.js';
+import * as Spotlight from './turtle/spotlight.js';
 import * as Util from '../misc/util.js';
-import * as VirtualWorkspaces from './virtualWorkspaces.js';
+import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import * as WindowManager from './windowManager.js';
-import * as WorkspaceStrip from './workspaceStrip.js';
+import * as WorkspaceStrip from './turtle/workspaceStrip.js';
 import * as WorkspaceThumbnail from './workspaceThumbnail.js';
 import * as WorkspacesView from './workspacesView.js';
 

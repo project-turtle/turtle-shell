@@ -14,6 +14,8 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
+import {createTestHelpers} from './turtleHelpers.js';
+
 export var METRICS = {};
 
 const APP_ID = 'org.turtle.VwsTest';
@@ -54,40 +56,22 @@ const rt = () => display.get_current_time_roundtrip();
 let vws;
 let realSwitches = 0;
 
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`vws test failed: ${message}`);
-    console.log(`vws test ok: ${message}`);
+function dumpWindowsOnTimeout(kind) {
+    if (kind !== 'timeout')
+        return;
+    for (const w of display.list_all_windows()) {
+        console.log(`vws test timeout: ${w.get_title()} type=${w.get_window_type()} ws=${w.get_workspace()?.index()} ` +
+            `hidden=${w.is_hidden()} mapped=${w.mapped} showing=${w.showing_on_its_workspace?.()} mon=${w.get_monitor()}`);
+    }
 }
+
+const {check, waitFor, settle} = createTestHelpers('vws test', {
+    pollMs: 20,
+    onFailure: dumpWindowsOnTimeout,
+});
 
 function find(name) {
     return display.list_all_windows().find(w => w.get_title() === `VwsTest-${name}`);
-}
-
-function waitFor(pred, what, ms = 5000) {
-    return new Promise((resolve, reject) => {
-        const start = GLib.get_monotonic_time();
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
-            if (pred()) {
-                resolve();
-                return GLib.SOURCE_REMOVE;
-            }
-            if (GLib.get_monotonic_time() - start > ms * 1000) {
-                for (const w of display.list_all_windows()) {
-                    console.log(`vws test timeout: ${w.get_title()} type=${w.get_window_type()} ws=${w.get_workspace()?.index()} ` +
-                        `hidden=${w.is_hidden()} mapped=${w.mapped} showing=${w.showing_on_its_workspace?.()} mon=${w.get_monitor()}`);
-                }
-                reject(new Error(`vws test failed: timed out waiting for ${what}`));
-                return GLib.SOURCE_REMOVE;
-            }
-            return GLib.SOURCE_CONTINUE;
-        });
-    });
-}
-
-async function settle() {
-    await Scripting.sleep(150);
-    await Scripting.waitLeisure();
 }
 
 function clientAction(name, arg, platform = {}) {

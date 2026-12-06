@@ -30,11 +30,11 @@ import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import * as Dash from './dash.js';
-import * as DND from './dnd.js';
-import * as IconGrid from './iconGrid.js';
-import * as Main from './main.js';
-import * as PopupMenu from './popupMenu.js';
+import * as Dash from '../dash.js';
+import * as DND from '../dnd.js';
+import * as IconGrid from '../iconGrid.js';
+import * as Main from '../main.js';
+import * as PopupMenu from '../popupMenu.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY = 'dock-folders';

@@ -22,9 +22,9 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import * as Main from './main.js';
-import * as ParentalControlsManager from '../misc/parentalControlsManager.js';
-import * as ShellEntry from './shellEntry.js';
+import * as Main from '../main.js';
+import * as ParentalControlsManager from '../../misc/parentalControlsManager.js';
+import * as ShellEntry from '../shellEntry.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
 const MAX_RESULTS = 8;

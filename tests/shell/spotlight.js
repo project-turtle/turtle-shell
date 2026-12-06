@@ -12,9 +12,9 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-export var METRICS = {};
+import {createTestHelpers} from './turtleHelpers.js';
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+export var METRICS = {};
 
 const ROOT = '/tmp/turtle-spotlight-test';
 const TEST_ID = 'org.turtle.SpotlightTest';
@@ -33,34 +33,10 @@ app.connect('activate', () => {
 app.run([]);
 `;
 
-let shot = 0;
-
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`spotlight test failed: ${message}`);
-    console.log(`spotlight test ok: ${message}`);
-}
-
-async function waitFor(predicate, message, timeoutMs = 5000) {
-    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
-    while (!predicate()) {
-        if (GLib.get_monotonic_time() > end)
-            throw new Error(`spotlight test failed: timed out waiting for ${message}`);
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(50);
-    }
-}
-
-async function screenshot(name) {
-    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-    if (!dir)
-        return;
-    shot++;
-    const file = Gio.File.new_for_path(`${dir}/spotlight-${String(shot).padStart(2, '0')}-${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-}
+const {check, waitFor, screenshot} = createTestHelpers('spotlight test', {
+    shotPrefix: 'spotlight',
+    pollMs: 50,
+});
 
 function writeApp(id, name) {
     GLib.mkdir_with_parents(ROOT, 0o755);

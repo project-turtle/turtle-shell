@@ -14,7 +14,7 @@ import * as SwipeTracker from './swipeTracker.js';
 import * as Util from '../misc/util.js';
 import * as Workspace from './workspace.js';
 import {ThumbnailsBox} from './workspaceThumbnail.js';
-import {WorkspaceStrip} from './workspaceStrip.js';
+import {WorkspaceStrip} from './turtle/workspaceStrip.js';
 
 const WORKSPACE_SWITCH_TIME = 250;
 

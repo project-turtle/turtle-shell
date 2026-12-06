@@ -18,8 +18,8 @@ import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import * as Layout from './layout.js';
-import * as Main from './main.js';
+import * as Layout from '../layout.js';
+import * as Main from '../main.js';
 
 const SLIDE_TIME = 250;
 // Gaps allowed between tiled windows and at the work area's edges.

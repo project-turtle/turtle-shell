@@ -32,8 +32,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 
-import * as Signals from '../misc/signals.js';
-import * as Main from './main.js';
+import * as Signals from '../../misc/signals.js';
+import * as Main from '../main.js';
 
 const HELPER_NAME = 'turtle-dock-drop-helper.js';
 const DROP_TITLE = 'turtle-dock-drop';

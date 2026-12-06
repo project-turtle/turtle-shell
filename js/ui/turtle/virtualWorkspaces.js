@@ -54,10 +54,10 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import * as Background from './background.js';
-import * as Main from './main.js';
-import * as Signals from '../misc/signals.js';
-import * as SwipeTracker from './swipeTracker.js';
+import * as Background from '../background.js';
+import * as Main from '../main.js';
+import * as Signals from '../../misc/signals.js';
+import * as SwipeTracker from '../swipeTracker.js';
 
 const STAGE_INDEX = 0;
 const PARK_INDEX = 1;

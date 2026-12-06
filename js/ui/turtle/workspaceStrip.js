@@ -19,9 +19,9 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import * as Background from './background.js';
-import * as DND from './dnd.js';
-import * as Main from './main.js';
+import * as Background from '../background.js';
+import * as DND from '../dnd.js';
+import * as Main from '../main.js';
 
 // Upper bound of the strip's height, as a fraction of the height it is
 // laid out in (see ControlsManagerLayout).

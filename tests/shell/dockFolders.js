@@ -18,14 +18,14 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
-import * as DockDrop from 'resource:///org/gnome/shell/ui/dockDrop.js';
-import * as DockFolders from 'resource:///org/gnome/shell/ui/dockFolders.js';
+import * as DockDrop from 'resource:///org/gnome/shell/ui/turtle/dockDrop.js';
+import * as DockFolders from 'resource:///org/gnome/shell/ui/turtle/dockFolders.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-export var METRICS = {};
+import {createTestHelpers} from './turtleHelpers.js';
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+export var METRICS = {};
 
 const SOURCE_SCRIPT = GLib.filename_from_uri(
     GLib.Uri.resolve_relative(import.meta.url, 'dockDropSource.js', GLib.UriFlags.NONE))[0];
@@ -43,34 +43,10 @@ const CELL_HEIGHT = 112;
 const FRAME_PADDING = 12;
 const HEADER_HEIGHT = 40;
 
-let shot = 0;
-
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`dockFolders test failed: ${message}`);
-    console.log(`dockFolders test ok: ${message}`);
-}
-
-async function waitFor(predicate, message, timeoutMs = 5000) {
-    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
-    while (!predicate()) {
-        if (GLib.get_monotonic_time() > end)
-            throw new Error(`dockFolders test failed: timed out waiting for ${message}`);
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(50);
-    }
-}
-
-async function screenshot(name) {
-    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-    if (!dir)
-        return;
-    shot++;
-    const file = Gio.File.new_for_path(`${dir}/folders-${String(shot).padStart(2, '0')}-${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-}
+const {check, waitFor, screenshot} = createTestHelpers('dockFolders test', {
+    shotPrefix: 'folders',
+    pollMs: 50,
+});
 
 const exists = path => GLib.file_test(path, GLib.FileTest.EXISTS);
 

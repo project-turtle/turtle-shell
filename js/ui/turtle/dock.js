@@ -28,9 +28,9 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import * as Dash from './dash.js';
-import * as Layout from './layout.js';
-import * as Main from './main.js';
+import * as Dash from '../dash.js';
+import * as Layout from '../layout.js';
+import * as Main from '../main.js';
 
 // Limits the dock's height relative to the monitor height. Dash picks the
 // largest icon size that fits.

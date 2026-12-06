@@ -73,15 +73,15 @@
     <file>ui/closeDialog.js</file>
     <file>ui/ctrlAltTab.js</file>
     <file>ui/dash.js</file>
-    <file>ui/dock.js</file>
-    <file>ui/dockDrop.js</file>
-    <file>ui/dockFolders.js</file>
-    <file>ui/spotlight.js</file>
-    <file>ui/panelLook.js</file>
-    <file>ui/workspaceStrip.js</file>
-    <file>ui/virtualWorkspaces.js</file>
-    <file>ui/windowDrop.js</file>
-    <file>ui/workspacePills.js</file>
+    <file>ui/turtle/dock.js</file>
+    <file>ui/turtle/dockDrop.js</file>
+    <file>ui/turtle/dockFolders.js</file>
+    <file>ui/turtle/spotlight.js</file>
+    <file>ui/turtle/panelLook.js</file>
+    <file>ui/turtle/workspaceStrip.js</file>
+    <file>ui/turtle/virtualWorkspaces.js</file>
+    <file>ui/turtle/windowDrop.js</file>
+    <file>ui/turtle/workspacePills.js</file>
     <file>ui/dateMenu.js</file>
     <file>ui/dialog.js</file>
     <file>ui/dnd.js</file>

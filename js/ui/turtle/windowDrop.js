@@ -36,8 +36,8 @@ import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import * as Signals from '../misc/signals.js';
-import * as Main from './main.js';
+import * as Signals from '../../misc/signals.js';
+import * as Main from '../main.js';
 import {WorkspaceStrip} from './workspaceStrip.js';
 
 const POLL_INTERVAL = 16; // ms

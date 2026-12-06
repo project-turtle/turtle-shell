@@ -14,9 +14,14 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-export var METRICS = {};
+import {
+    actorCenter as center,
+    actorRect as rect,
+    createTestHelpers,
+    now,
+} from './turtleHelpers.js';
 
-Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+export var METRICS = {};
 
 const TITLE = 'DropTest';
 const CLIENT = `
@@ -31,54 +36,11 @@ app.run([]);
 
 const display = global.display;
 let vws, drop, pointer, keyboard;
-let shot = 0;
 
-function check(condition, message) {
-    if (!condition)
-        throw new Error(`drop test failed: ${message}`);
-    console.log(`drop test ok: ${message}`);
-}
-
-async function waitFor(predicate, message, timeoutMs = 5000) {
-    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
-    while (!predicate()) {
-        if (GLib.get_monotonic_time() > end)
-            throw new Error(`drop test failed: timed out waiting for ${message}`);
-        // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(10);
-    }
-}
-
-async function settle(ms = 150) {
-    await Scripting.sleep(ms);
-    await Scripting.waitLeisure();
-}
-
-async function screenshot(name) {
-    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
-    if (!dir)
-        return;
-    shot++;
-    const file = Gio.File.new_for_path(`${dir}/drop-${String(shot).padStart(2, '0')}-${name}.png`);
-    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    await new Shell.Screenshot().screenshot(false, stream);
-    stream.close(null);
-}
-
-function now() {
-    return GLib.get_monotonic_time();
-}
-
-function rect(actor) {
-    const [x, y] = actor.get_transformed_position();
-    const [w, h] = actor.get_transformed_size();
-    return {x, y, w, h};
-}
-
-function center(actor) {
-    const {x, y, w, h} = rect(actor);
-    return [x + w / 2, y + h / 2];
-}
+const {check, waitFor, settle, screenshot} = createTestHelpers('drop test', {
+    shotPrefix: 'drop',
+    pollMs: 10,
+});
 
 let pointerAt = [0, 0];
 
