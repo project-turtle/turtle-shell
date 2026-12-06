@@ -14,8 +14,9 @@
 //    window: the window's monitor switches to its virtual workspace first.
 //  - Switch order: show the new windows, focus one, then hide the old ones.
 //  - Like GNOME's dynamic workspaces, an empty workspace disappears once the
-//    monitor shows another one; there is always one empty workspace at the
-//    end of each monitor.
+//    monitor shows another one (in the overview too); there is always one
+//    empty workspace at the end of each monitor. A window can also be
+//    dropped between two workspaces, making a new one there (insert).
 //  - Monitors are known by name (vendor, product and serial, else the
 //    connector). When a monitor is unplugged, its workspaces are added after
 //    the workspaces of the monitor its windows land on; when it comes back,
@@ -37,12 +38,19 @@
 //    getProgress(monitor). Chrome that depends on a workspace's windows
 //    (the top bar's look, the dock) follows it 1:1 (switchProgress.js),
 //    using isSwitching() and isWindowOnWorkspace().
+//  - 'window-moved' (window): moveWindow() or moveWindowTo() moved it to
+//    another workspace (the overview drops its preview there right away).
 //  - 'swipe-end' (monitor, index, duration): a swipe in the overview ended;
 //    the monitor switches to index (its views ease there over duration).
+//  - 'renumbered' (monitor, map): workspaces of the monitor were removed or
+//    inserted; map[old index] is the new index, or -1 for a removed one.
+//    Emitted as it happens (before any window moves into an inserted
+//    workspace), so views can move their per-workspace actors along
+//    (workspacesView.js, workspaceStrip.js) instead of rebuilding them.
 //
-// While the overview is open, empty workspaces stay until it closes, so the
-// overview's per-monitor views and strips (workspacesView.js,
-// workspaceStrip.js) never renumber under the pointer.
+// A workspace strip with a drag over it holds off the removal of its
+// monitor's empty workspaces (holdCompaction()) until the drag leaves, so
+// thumbnails never renumber under the pointer.
 //
 // Log lines are prefixed with "turtle-vws:" so they are easy to find with
 // `turtlectl logs`.
@@ -167,6 +175,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._savedActive = new Map();  // monitor key -> shown virtual workspace
         this._where = new WeakMap();    // window -> key of the monitor it was on
         this._home = new Map();         // root moved off an unplugged monitor -> {key, ws}
+        this._compactionHolds = new Map(); // holder -> monitor whose compaction waits
+        this._compactionDeferred = false;  // a held monitor has empty workspaces to drop
 
         this._pinSettings();
         this._ensureWorkspaces(true);
@@ -326,6 +336,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._ws.set(root, index);
         this._home.delete(root); // placed by the user now
         this._queueChanged();
+        this.emit('window-moved', root);
         // Follow the window, like dragging it to another Space on macOS.
         this._switch(monitor, index, {time: params.time, focus: false});
         this._changing++;
@@ -337,13 +348,43 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         root.activate(params.time ?? global.get_current_time());
     }
 
+    // Whether a window can be dropped between two workspaces of a monitor,
+    // making a new one at index (before the workspace there). Not where that
+    // changes nothing (next to its own workspace, which only it is on), nor
+    // past the workspace limit.
+    canInsert(window, monitor, index) {
+        const root = rootOf(window);
+        if (!this._isManaged(root) || this._pending.has(root) || this._overviewSwipe ||
+            !Main.layoutManager.monitors[monitor] ||
+            index < 0 || index >= this.getCount(monitor))
+            return false;
+        let last = this.getActive(monitor);
+        for (const r of this._rootsOn(monitor)) {
+            if (r !== root)
+                last = Math.max(last, this._ws.get(r));
+        }
+        if (last >= MAX_WORKSPACES - 1)
+            return false;
+        const ws = this._ws.get(root);
+        if (this._monitorOf(root) === monitor && (ws === index || ws === index - 1))
+            return this._rootsOn(monitor).some(r => r !== root && this._ws.get(r) === ws);
+        return true;
+    }
+
     // Moves a window to a workspace of any monitor without switching to it
-    // (overview drag and drop). Returns whether it moved.
-    moveWindowTo(window, monitor, index) {
+    // (overview drag and drop). With insert, a new workspace is made at index
+    // first (the ones from index on move up one). Returns whether it moved.
+    moveWindowTo(window, monitor, index, params = {}) {
+        const {insert = false} = params;
         const root = rootOf(window);
         if (!this._isManaged(root) || this._pending.has(root) ||
             !Main.layoutManager.monitors[monitor])
             return false;
+        if (insert) {
+            if (!this.canInsert(window, monitor, index))
+                return false;
+            this._insert(monitor, index);
+        }
         const from = this._monitorOf(root);
         index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
         if (from === monitor && this._ws.get(root) === index)
@@ -377,7 +418,20 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._changing--;
         }
         this._queueChanged();
+        this.emit('window-moved', root);
         return true;
+    }
+
+    // Holds off removing the empty workspaces of a monitor (a drag is over
+    // its strip), or lets them go (monitor -1).
+    holdCompaction(holder, monitor) {
+        if (monitor >= 0) {
+            this._compactionHolds.set(holder, monitor);
+            return;
+        }
+        // Compact what waited for it.
+        if (this._compactionHolds.delete(holder) && this._compactionDeferred)
+            this._queueChanged();
     }
 
     // --- model -------------------------------------------------------------
@@ -387,11 +441,35 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         // Before the next frame, so indicators never lag a switch.
         this._changedId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+            this._compact(); // shown with this 'changed'
             this._changedId = 0;
-            this._compact();
             this.emit('changed');
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    // A monitor's workspaces were renumbered (map: old index -> new index
+    // or -1).
+    _renumbered(monitor, map) {
+        this.emit('renumbered', monitor, map);
+        this._queueChanged();
+    }
+
+    // Makes a new, empty workspace at index on a monitor: the windows from
+    // there on move up one, and the monitor keeps showing the same windows.
+    _insert(monitor, index) {
+        // Switch animations hold clones per index.
+        this._finishAnimation();
+        this._cancelAnimation();
+        const count = this.getCount(monitor);
+        for (const [root, ws] of this._ws) {
+            if (ws >= index && this._monitorOf(root) === monitor && this._isManaged(root))
+                this._ws.set(root, ws + 1);
+        }
+        if (this.getActive(monitor) >= index)
+            this._active[monitor]++;
+        vwsLog(`insert m${monitor} ws ${index}, showing ${this._active[monitor]}`);
+        this._renumbered(monitor, [...Array(count).keys()].map(i => i >= index ? i + 1 : i));
     }
 
     _pinSettings() {
@@ -456,10 +534,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // they queue 'changed' when they end.
         if (this._switchAnimation || this._overviewSwipe)
             return;
-        // The overview keeps them until it closes (see the header).
-        if (Main.overview.visible)
-            return;
+        const held = new Set(this._compactionHolds.values());
+        this._compactionDeferred = false;
         for (let monitor = 0; monitor < this._active.length; monitor++) {
+            const count = this.getCount(monitor);
             const roots = [...this._ws.keys()].filter(r =>
                 this._monitorOf(r) === monitor && this._isManaged(r));
             const kept = new Set(roots.map(r => this._ws.get(r)));
@@ -467,6 +545,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const order = [...kept].sort((a, b) => a - b);
             if (order.every((ws, i) => ws === i))
                 continue;
+            // A drag is over its strip (see the header).
+            if (held.has(monitor)) {
+                this._compactionDeferred = true;
+                continue;
+            }
             const renumber = new Map(order.map((ws, i) => [ws, i]));
             for (const root of roots)
                 this._ws.set(root, renumber.get(this._ws.get(root)));
@@ -474,6 +557,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             vwsLog(`compact m${monitor}: [${order.join(',')}] -> 0..${order.length - 1}, ` +
                 `showing ${this._active[monitor]} -> ${active}`);
             this._active[monitor] = active;
+            // The empty workspace at the end stays the one at the end.
+            const map = [...Array(count).keys()].map(ws => renumber.get(ws) ?? -1);
+            const end = this.getCount(monitor) - 1;
+            if (map[count - 1] < 0 && !map.includes(end))
+                map[count - 1] = end;
+            this._renumbered(monitor, map);
         }
     }
 
@@ -1110,8 +1199,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         global.display.bind_property('compositor-modifiers',
             tracker, 'scroll-modifiers', GObject.BindingFlags.SYNC_CREATE);
         Main.overview.connect('showing', () => this._cancelAnimation());
-        // Empty workspaces wait for the overview to close (_compact).
-        Main.overview.connect('hidden', () => this._queueChanged());
         const controls = Main.overview._overview?.controls;
         const sync = () => {
             tracker.enabled = !Main.overview.visible || this._overviewInWindowPicker();

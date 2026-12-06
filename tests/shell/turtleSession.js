@@ -328,13 +328,14 @@ export async function run() {
         await settle(300);
         check(pill.isShown, 'the pill on m1 is shown during the drag');
         const thumbnails = drop.strip._thumbnails;
-        const plus = thumbnails[thumbnails.length - 1];
-        const [px, py] = plus.get_transformed_position();
-        const [pw, ph] = plus.get_transformed_size();
-        await glide(at, [px + pw / 2, py + ph / 2]);
-        await waitFor(() => plus.has_style_pseudo_class('drop'), 'the empty workspace to light up');
-        await screenshot('window-drag-strip');
+        const empty = thumbnails[thumbnails.length - 1];
         const newWs = thumbnails.length - 1;
+        const [px, py] = empty.get_transformed_position();
+        const [pw, ph] = empty.get_transformed_size();
+        await glide(at, [px + pw / 2, py + ph / 2]);
+        await waitFor(() => drop.strip.dropTarget?.index === newWs && !drop.strip.dropTarget.gap,
+            'the empty workspace to be the drop target');
+        await screenshot('window-drag-strip');
         pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
         await waitFor(() => vws.getWorkspaceOf(files) === newWs && !vws.isWindowShown(files),
             'Files to move to the new workspace', 3000);

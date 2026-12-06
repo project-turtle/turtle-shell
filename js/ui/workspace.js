@@ -1517,6 +1517,12 @@ class VirtualWorkspaceHandle {
         return this._index;
     }
 
+    // Workspaces were inserted or removed before it (virtualWorkspaces.js
+    // 'renumbered').
+    setIndex(index) {
+        this._index = index;
+    }
+
     activate(time) {
         this.vws.switchMonitor(this._monitorIndex, this._index, {time});
     }
@@ -1532,7 +1538,12 @@ class VirtualWorkspace extends Workspace {
     _init(vws, monitorIndex, index, overviewAdjustment) {
         super._init(new VirtualWorkspaceHandle(vws, monitorIndex, index),
             monitorIndex, overviewAdjustment);
-        vws.connectObject('changed', () => this._sync(), this);
+        // Like a Meta.Workspace's window-removed, right away: a preview
+        // dragged onto another workspace goes before its drag ends.
+        vws.connectObject(
+            'window-moved', () => this.removeMovedWindows(),
+            'changed', () => this._sync(),
+            this);
     }
 
     _isMyWindow(window) {
@@ -1543,15 +1554,22 @@ class VirtualWorkspace extends Workspace {
 
     // Windows moved between virtual workspaces or monitors.
     _sync() {
+        this.removeMovedWindows();
         if (!Main.overview.closing) {
             for (const actor of global.get_window_actors())
                 this._doAddWindow(actor.meta_window);
         }
+        this._container.layout_manager.syncOverlays();
+    }
+
+    // Drops the previews of windows no longer on it (before another
+    // workspace adds them: a window has one preview at a time, its
+    // _delegate).
+    removeMovedWindows() {
         for (const preview of [...this._windows]) {
             if (!this._isMyWindow(preview.metaWindow))
                 this._doRemoveWindow(preview.metaWindow);
         }
-        this._container.layout_manager.syncOverlays();
     }
 
     handleDragOver(source, _actor, _x, _y, _time) {

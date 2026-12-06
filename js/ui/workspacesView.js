@@ -562,6 +562,7 @@ class VirtualWorkspacesView extends WorkspacesView {
         scrollAdjustment.actor = this;
 
         vws.connectObject(
+            'renumbered', (_vws, monitor, map) => this._onRenumbered(monitor, map),
             'changed', () => this._sync(),
             'progress', (_vws, monitor) => this._onProgress(monitor),
             'swipe-end', (_vws, monitor, index, duration) =>
@@ -595,6 +596,45 @@ class VirtualWorkspacesView extends WorkspacesView {
         this._updateWorkspaces();
         if (!this._gestureActive)
             this._scrollToActive();
+    }
+
+    // Workspaces were removed or inserted: each workspace keeps its actor
+    // (and its window previews), and the view stays on the one it shows.
+    _onRenumbered(monitor, map) {
+        if (monitor !== this._monitorIndex)
+            return;
+        const count = this._vws.getCount(monitor);
+        const workspaces = new Array(count).fill(null);
+        this._workspaces.forEach((workspace, i) => {
+            const index = map[i] ?? i;
+            if (index >= 0 && index < count && !workspaces[index]) {
+                workspaces[index] = workspace;
+                workspace.metaWorkspace.setIndex(index);
+            } else {
+                workspace.destroy();
+            }
+        });
+        // Windows that moved leave their old workspace before a new one
+        // shows them.
+        workspaces.forEach(workspace => workspace?.removeMovedWindows());
+        for (let i = 0; i < count; i++) {
+            if (!workspaces[i]) {
+                workspaces[i] = new Workspace.VirtualWorkspace(this._vws,
+                    this._monitorIndex, i, this._overviewAdjustment);
+                this.add_child(workspaces[i]);
+            }
+        }
+        this._workspaces = workspaces;
+        this._scrollAdjustment.upper = count;
+        if (!this._gestureActive) {
+            this._scrollAdjustment.remove_transition('value');
+            this._animating = false;
+            this._scrollAdjustment.value = this._vws.getActive(monitor);
+        }
+        this._updateWorkspacesState();
+        this._updateVisibility();
+        this._raiseActiveWorkspace();
+        this.queue_relayout();
     }
 
     _onProgress(monitor) {

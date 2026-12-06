@@ -17,7 +17,9 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 6. **App window order goes stale under parking.**
    Clicking a dock icon or Alt-Tabbing can pick a parked window first unless window lists prioritize visible windows on the active workspace.
 7. **Empty-workspace cleanup vs overview & hotplug.**
-   Defer empty-middle removal while the overview is open so thumbnails don't jump under the cursor; on monitor replug, move windows back *before* running empty-workspace cleanup.
+   Empty middle workspaces are removed in the overview too (user request 2026-12-06), so nothing may assume indices are stable while it is open: `virtualWorkspaces.js` emits `renumbered` (old→new map) synchronously, `VirtualWorkspacesView` permutes its workspace actors (keeping window previews, jumping the scroll to the shown workspace) and `WorkspaceStrip` collapses/grows thumbnails. Only a drag over a monitor's strip holds its removal off (`holdCompaction()`), so thumbnails don't renumber under the cursor; a release only re-queues `changed` if something was deferred (an extra `changed` mid-drag rebuilds thumbnails, so rebuilt clones of a window dragged out of a thumbnail must stay hidden). On monitor replug, move windows back *before* running empty-workspace cleanup.
+   - **Overview window previews must leave a workspace synchronously when the window moves** (`window-moved` → `VirtualWorkspace.removeMovedWindows()`), like stock `window-removed`. Removing a dragged preview later (in the idle `changed`, or from `syncStacking`) destroys it mid restore-animation: DnD re-parents it and `WindowPreview._restack()` stacks it against a sibling in another parent (`clutter_actor_set_child_above_sibling: assertion 'sibling->priv->parent == self'`). A newly inserted workspace must also not add a window before the old workspace dropped it (one preview per window: `metaWindow._delegate`).
+   - Stock bug kept as is: a window *entering* a monitor's workspace while another preview of that workspace is being dragged hits the same assertion (`_addWindowClone` → `setStackAbove` on the dragged preview).
 8. **Rapid swipes during a switch animation.**
    Starting a new 3-finger swipe while an ease animation is running cancels the ease; the stop handler must not tear down the overlay without adopting its current progress, or the next swipe jumps from a stale offset.
 
@@ -67,3 +69,8 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     Mutter scans out the top window directly, skipping the whole stage paint, whenever its paint box equals the monitor (`meta-compositor-view-native.c` `find_candidate()`); it ignores shell actors above it. On non-primary monitors (no top bar strut) a *maximized* window qualifies, so a revealed workspace pill vanished on real KMS hardware. Chrome shown over such a window must `global.compositor.disable_unredirect()` (as OSDs/boxpointers do; `workspacePills.js` `_syncUnredirect()`). Headless VMs never scan out, so this can't be reproduced there.
 26. **St `box-shadow` changes weight with actor size.**
     Below `2 × (border-radius + blur) + 1` px St blurs the actual shape; above it, it 9-slices a min-size prerender laid out for 1.5 × blur while the texture holds 1 × (`st-theme-node-drawing.c`), giving a visibly heavier, wider shadow. For boxes that grow (Spotlight), paint the shadow with `St.ShadowHelper` from the actual shape (`spotlight.js` `Frame`).
+
+## Overview drag and drop
+
+27. **DnD picks with `Clutter.PickMode.ALL`.**
+    `dnd.js` picks drop targets including non-reactive actors, so a decoration drawn over a target (the strip's current-workspace frame over its thumbnail) swallows drops unless an ancestor has a `_delegate` with `handleDragOver`/`acceptDrop`. That made the current workspace's thumbnail undroppable; the strip itself is now the drop target and hit-tests thumbnails and gaps geometrically.

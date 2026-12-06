@@ -395,6 +395,57 @@ async function testCompaction() {
     check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
 }
 
+// A window dropped between two workspaces makes a new one there; the
+// workspaces after it move up one and nothing shows or hides on screen.
+async function testInsert() {
+    const [A, B, E] = ['A', 'B', 'E'].map(find);
+    state('before insert');
+    check(vws.getWorkspaceOf(B) === 0 && vws.getWorkspaceOf(E) === 1 && vws.getActive(1) === 1 &&
+        vws.getCount(1) === 3 && A.get_monitor() === 0 && visible(A),
+    'm1: B, E (shown) and an empty workspace; A on m0');
+    const maps = [];
+    const id = vws.connect('renumbered', (_vws, monitor, map) => maps.push([monitor, map]));
+
+    // Before the first workspace of another monitor.
+    check(vws.canInsert(A, 1, 0), 'A can go before m1\'s first workspace');
+    check(vws.moveWindowTo(A, 1, 0, {insert: true}), 'A goes to a new first workspace of m1');
+    await settle();
+    state('A inserted at m1 0');
+    check(A.get_monitor() === 1 && vws.getWorkspaceOf(A) === 0 && vws.getWorkspaceOf(B) === 1 &&
+        vws.getWorkspaceOf(E) === 2 && vws.getCount(1) === 4,
+    'A is on m1 workspace 0, B and E move up one');
+    check(vws.getActive(1) === 2 && visible(E) && A.is_hidden() && B.is_hidden(),
+        'm1 still shows E: no switch, A parked');
+    check(JSON.stringify(maps) === '[[1,[1,2,3]]]',
+        `'renumbered' tells the views (${JSON.stringify(maps)})`);
+    check(vws.getCount(0) === 1, 'm0 is left with its empty workspace');
+
+    // Next to its own workspace, which only it is on: nothing would change.
+    check(!vws.canInsert(A, 1, 0) && !vws.canInsert(A, 1, 1) && vws.canInsert(A, 1, 2),
+        'no insert next to a window\'s own workspace when it is alone there');
+
+    // Between two workspaces: its old one, now empty, goes.
+    maps.length = 0;
+    check(vws.moveWindowTo(A, 1, 2, {insert: true}), 'A goes between B and E');
+    await settle();
+    state('A inserted at m1 2');
+    check(vws.getWorkspaceOf(B) === 0 && vws.getWorkspaceOf(A) === 1 && vws.getWorkspaceOf(E) === 2 &&
+        vws.getActive(1) === 2 && visible(E) && A.is_hidden() && vws.getCount(1) === 4,
+    'A is between B and E, its emptied workspace is gone');
+    check(JSON.stringify(maps) === '[[1,[0,1,3,4]],[1,[-1,0,1,2,3]]]',
+        `'renumbered' for the insert and the removal (${JSON.stringify(maps)})`);
+    vws.disconnect(id);
+
+    // Back where it was.
+    check(vws.moveWindowTo(A, 0, 0), 'A goes back to m0');
+    await settle();
+    state('A back');
+    check(visible(A) && A.get_monitor() === 0 && vws.getWorkspaceOf(B) === 0 &&
+        vws.getWorkspaceOf(E) === 1 && vws.getActive(1) === 1 && visible(E),
+    'm1 is back to B and E (shown)');
+    check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
+}
+
 // Unplugging a monitor keeps its workspaces (after the others) and plugging
 // it back in restores them.
 async function testHotplug() {
@@ -511,6 +562,7 @@ export async function run() {
     await testGuards();
     await testAnimationAndSwipe();
     await testCompaction();
+    await testInsert();
     await testHotplug();
     check(osds.length === 0, `no OSD popup on workspace switches (${osds})`);
 

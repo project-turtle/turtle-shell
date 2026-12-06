@@ -7,9 +7,11 @@
 //    that monitor's workspace strip (workspaceStrip.js) below it.
 //  - Releasing on a thumbnail moves the window to that workspace, back
 //    where it was before the drag. The last thumbnail is the empty
-//    workspace at the end, so dropping there makes a new one. The monitor
-//    stays on its workspace, like drops in the overview. The window never
-//    shows on the current workspace meanwhile.
+//    workspace at the end, so dropping there makes a new one; so does
+//    releasing between two thumbnails (or before the first), where the
+//    strip opens a slot for it. The monitor stays on its workspace, like
+//    drops in the overview. The window never shows on the current
+//    workspace meanwhile.
 //  - Releasing anywhere else is mutter's: in the top bar it still
 //    maximizes the window. Esc cancels as usual.
 //  - The strip goes away when the pointer leaves it and the indicator.
@@ -250,12 +252,14 @@ export class WindowDrop extends Signals.EventEmitter {
         let target = null;
         if (this._shown && released) {
             const [x, y] = event.get_coords();
-            const thumbnail = this._shown.strip.thumbnailAt(x, y);
-            if (thumbnail && this._shown.strip.canDrop(window, thumbnail.index)) {
+            const {strip} = this._shown;
+            const at = strip.targetAt(x, y, window);
+            if (at) {
                 target = {
                     monitor: this._shown.monitor,
-                    index: thumbnail.index,
-                    rect: stageRect(thumbnail),
+                    index: at.index,
+                    insert: at.gap,
+                    rect: strip.targetRect(at),
                 };
             }
         }
@@ -285,7 +289,7 @@ export class WindowDrop extends Signals.EventEmitter {
         // again in the same later would paint it for a frame where it was.
         this._dropGhost(ghost, target.rect);
         laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
-            this._drop(drag, target.monitor, target.index);
+            this._drop(drag, target.monitor, target.index, target.insert);
             if (ghost) {
                 laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
                     ghost.restore();
@@ -312,7 +316,7 @@ export class WindowDrop extends Signals.EventEmitter {
         }
     }
 
-    _drop(drag, monitor, index) {
+    _drop(drag, monitor, index, insert = false) {
         const {window, rect} = drag;
         if (window.get_compositor_private() === null)
             return; // gone meanwhile
@@ -327,8 +331,9 @@ export class WindowDrop extends Signals.EventEmitter {
                 window.unmaximize();
             window.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
         }
-        const moved = Main.virtualWorkspaces?.moveWindowTo(window, monitor, index);
-        console.log(`turtle-window-drop: ${window.get_title()} -> m${monitor} ws ${index}${moved ? '' : ' (not moved)'}`);
+        const moved = Main.virtualWorkspaces?.moveWindowTo(window, monitor, index, {insert});
+        console.log(`turtle-window-drop: ${window.get_title()} -> m${monitor} ` +
+            `${insert ? 'new ' : ''}ws ${index}${moved ? '' : ' (not moved)'}`);
         if (moved)
             this.emit('dropped', window, monitor, index);
     }
@@ -393,9 +398,7 @@ export class WindowDrop extends Signals.EventEmitter {
         const keep = union(stripRect, stageRect(shown.trigger));
         if (contains(keep, x, y, KEEP_MARGIN)) {
             this._leaveSince = 0;
-            const thumbnail = shown.strip.thumbnailAt(x, y);
-            const canDrop = thumbnail && shown.strip.canDrop(this._drag.window, thumbnail.index);
-            shown.strip.setDropTarget(canDrop ? thumbnail : null, false);
+            shown.strip.setDropTarget(shown.strip.targetAt(x, y, this._drag.window), false);
             return;
         }
         shown.strip.setDropTarget(null, false);

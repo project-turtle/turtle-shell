@@ -103,6 +103,17 @@ function near(a, b, slack = 2) {
     return Math.abs(a - b) <= slack;
 }
 
+// No highlight or border on the thumbnail under the pointer.
+function unlit(strip) {
+    return strip._thumbnails.every(t => !t.has_style_pseudo_class('drop') &&
+        t.get_children().every(c => c === t._contents || !c.visible));
+}
+
+function isTarget(strip, index, gap = false) {
+    const target = strip.dropTarget;
+    return target?.index === index && target.gap === gap;
+}
+
 // Thumbnails draw only windows: the empty workspace at the end has no "+".
 function plainThumbnails(strip) {
     return strip._thumbnails.every(t => t.get_children().every(c => !(c instanceof St.Icon)));
@@ -164,13 +175,11 @@ async function testIndicatorDrop(window) {
         'it hangs at the pointer');
     await screenshot('strip-down');
 
-    // Onto the empty workspace: highlighted, and the drop moves the window
-    // there, never showing it on the current workspace.
+    // Onto the empty workspace: the drop moves the window there, never
+    // showing it on the current workspace.
     await moveTo(...thumbnailCenter(1), 15);
-    await waitFor(() => strip._thumbnails[1].has_style_pseudo_class('drop'),
-        'the empty workspace to light up');
-    check(!strip._thumbnails[0].has_style_pseudo_class('drop'),
-        'its own workspace doesn\'t light up');
+    await waitFor(() => isTarget(strip, 1), 'the empty workspace to be the drop target');
+    check(unlit(strip) && !strip.slot, 'no thumbnail lights up, no slot opens');
     check(strip._thumbnails[0]._windows.get_children().every(c => c.source !== actor),
         'the held window stays out of its workspace\'s thumbnail');
     await screenshot('over-empty');
@@ -371,8 +380,9 @@ async function testPill(window) {
         'the strip drops below the pill');
     const count = drop.strip._thumbnails.length;
     await moveTo(...thumbnailCenter(count - 1), 15);
-    await waitFor(() => drop.strip._thumbnails[count - 1].has_style_pseudo_class('drop'),
-        'the other monitor\'s empty workspace to light up');
+    await waitFor(() => isTarget(drop.strip, count - 1),
+        'the other monitor\'s empty workspace to be the drop target');
+    check(unlit(drop.strip), 'it doesn\'t light up');
     check(plainThumbnails(drop.strip), 'no "+" on the pill\'s strip either');
     await screenshot('pill-strip');
     const pillFlashes = watchFlashes(window);
@@ -386,6 +396,68 @@ async function testPill(window) {
         `dropped on the pill's empty workspace: on the other monitor's workspace ${count - 1}, which isn't shown`);
     await settle(500);
     await screenshot('after-pill-drop');
+    other.delete(display.get_current_time_roundtrip());
+    await settle(300);
+}
+
+// Releasing between two thumbnails (here before the first) makes a new
+// workspace there; the strip opens a slot for it.
+async function testGapDrop(window) {
+    const primary = Main.layoutManager.primaryIndex;
+    const m = Main.layoutManager.primaryMonitor;
+    const indicator = Main.panel.statusArea.workspaceIndicator;
+    check(vws.moveWindowTo(window, primary, vws.getActive(primary)),
+        'the window comes back to the primary monitor\'s current workspace');
+    window.move_frame(true, m.x + 300, m.y + 250);
+    await settle(300);
+    const other = await startClient(globalThis.turtleDropDir);
+    other.move_frame(true, m.x + 700, m.y + 300);
+    await settle(300);
+    const active = vws.getActive(primary);
+    const count = vws.getCount(primary);
+    check(vws.getWorkspaceOf(window) === active && vws.getWorkspaceOf(other) === active &&
+        vws.isWindowShown(window) && vws.isWindowShown(other),
+    'two windows on the shown workspace');
+    window.activate(global.get_current_time());
+    await settle(300);
+
+    await startDrag(window);
+    await moveTo(...center(indicator), 20);
+    await waitFor(() => drop.stripMonitor === primary, 'the strip to drop', 2000);
+    await settle(300);
+    const strip = drop.strip;
+    const first = rect(strip._thumbnails[0]);
+    await moveTo(first.x - 6, first.y + first.h / 2, 15);
+    await waitFor(() => isTarget(strip, 0, true),
+        'the gap before the first workspace to be the drop target', 2000);
+    await settle(400);
+    const slot = strip.slot;
+    const moved = rect(strip._thumbnails[0]);
+    check(slot?.mapped && Math.abs(rect(slot).w - first.w / 2) <= 2 && rect(slot).x < moved.x,
+        `a slot opens there (${slot ? Math.round(rect(slot).w) : 0} px wide)`);
+    check(moved.x - first.x > first.w / 4,
+        `the thumbnails part for it (${Math.round(moved.x - first.x)} px)`);
+    check(unlit(strip), 'no thumbnail lights up');
+    await screenshot('gap-hover');
+
+    const dropped = new Promise(resolve => {
+        const id = drop.connect('dropped', () => {
+            drop.disconnect(id);
+            resolve();
+        });
+    });
+    const flashes = watchFlashes(window);
+    button(Clutter.ButtonState.RELEASED);
+    await dropped;
+    await settle(300);
+    const flashed = flashes.stop();
+    check(flashed === 0, `the window never shows on the current workspace (${flashed} frames)`);
+    check(vws.getWorkspaceOf(window) === 0 && vws.getWorkspaceOf(other) === active + 1 &&
+        vws.getCount(primary) === count + 1,
+    'released before the first workspace: the window is on a new first workspace');
+    check(vws.getActive(primary) === active + 1 && !vws.isWindowShown(window) &&
+        vws.isWindowShown(other), 'the monitor still shows the other window (no switch)');
+    await screenshot('gap-dropped');
     other.delete(display.get_current_time_roundtrip());
     await settle(300);
 }
@@ -444,6 +516,7 @@ export async function run() {
 
     await testIndicatorDrop(window);
     await testPill(window);
+    await testGapDrop(window);
 
     for (const w of clientWindows())
         w.delete(display.get_current_time_roundtrip());
