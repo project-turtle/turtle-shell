@@ -69,6 +69,10 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 
 25. **Direct scanout hides chrome over monitor-covering windows.**
     Mutter scans out the top window directly, skipping the whole stage paint, whenever its paint box equals the monitor (`meta-compositor-view-native.c` `find_candidate()`); it ignores shell actors above it. On non-primary monitors (no top bar strut) a *maximized* window qualifies, so a revealed workspace pill vanished on real KMS hardware. Chrome shown over such a window must `global.compositor.disable_unredirect()` (as OSDs/boxpointers do; `workspacePills.js` `_syncUnredirect()`). Headless VMs never scan out, so this can't be reproduced there.
+    - The same hit the per-monitor workspace swipe over a fullscreen window: the overlay was drawn but never shown until the switch committed (a sudden jump on release). `virtualWorkspaces.js` holds `disable_unredirect()` for the overlay's lifetime, as stock `workspaceAnimation.js` does; the dock holds it while shown over a fullscreen window (`dock.js` `_syncFullscreen()`).
+    - Every animated `actor.ease()` already holds it for its duration (`environment.js` `_makeEasePrepareAndCleanup`), so only chrome *at rest* over a monitor-covering window needs its own hold.
+    - The hold is compositor-wide (all monitors) and also turns off VRR (`meta_onscreen_native_allow_vrr` follows the same `find_candidate()`), so take it only while something is actually drawn over such a window.
+    - Tests can't query mutter's count; `turtleHelpers.js` `trackUnredirect()` counts the shell's calls.
 26. **St `box-shadow` changes weight with actor size.**
     Below `2 × (border-radius + blur) + 1` px St blurs the actual shape; above it, it 9-slices a min-size prerender laid out for 1.5 × blur while the texture holds 1 × (`st-theme-node-drawing.c`), giving a visibly heavier, wider shadow. For boxes that grow (Spotlight), paint the shadow with `St.ShadowHelper` from the actual shape (`spotlight.js` `Frame`).
 

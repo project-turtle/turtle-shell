@@ -10,7 +10,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {createTestHelpers} from './turtleHelpers.js';
+import {createTestHelpers, trackUnredirect} from './turtleHelpers.js';
 
 export var METRICS = {};
 
@@ -240,11 +240,30 @@ export async function run() {
     await Scripting.sleep(500);
     check(isHidden(), 'dock hides again after leaving the overview');
 
-    // Fullscreen windows hide the dock.
+    // Fullscreen windows hide the dock; pushing the edge brings it back over
+    // them, keeping mutter compositing (no direct scanout) only while it is
+    // shown or sliding.
+    const unredirect = trackUnredirect();
     maximized.make_fullscreen();
     await Scripting.sleep(800);
     check(!dock.visible, 'dock hides for a fullscreen window');
+    check(unredirect.depth === 0, 'the slid away dock leaves direct scanout alone');
     await screenshot('05-fullscreen');
+    dock.setFileDrag(true);
+    await Scripting.sleep(500);
+    check(!dock.visible, 'a drag elsewhere doesn\'t bring the dock over a fullscreen window');
+    dock.setFileDrag(false);
+    dock._reveal();
+    check(dock.visible && unredirect.depth > 0,
+        `edge pressure shows the dock over the fullscreen window, compositing from its first frame (holds ${unredirect.depth})`);
+    await Scripting.sleep(500);
+    check(isShown() && unredirect.depth === 1,
+        `the revealed dock keeps compositing at rest (holds ${unredirect.depth})`);
+    await screenshot('05b-fullscreen-revealed');
+    await Scripting.sleep(2000);
+    check(!dock.visible && unredirect.depth === 0,
+        `it slides away again without the pointer and gives direct scanout back (holds ${unredirect.depth})`);
+    unredirect.stop();
     maximized.unmake_fullscreen();
     await Scripting.sleep(800);
     check(dock.visible, 'dock actor is visible again after leaving fullscreen');

@@ -11,7 +11,9 @@
 //    (PressureBarrier, like the hot corner) and while it is hovered. Where
 //    another monitor is below, the pointer crosses there instead (no
 //    barrier), and the dock doesn't slide onto that monitor.
-//  - Fullscreen windows hide it (as trackFullscreen chrome).
+//  - Over a fullscreen window it is slid away (and hidden), and only the
+//    edge push brings it back; then it keeps mutter compositing while shown
+//    (_syncFullscreen()).
 //  - Dodging windows, fullscreen and the overview follow workspace switches
 //    of the primary monitor and the overview 1:1 (switchProgress.js): mid
 //    swipe the dock is part-way between where the two workspaces want it,
@@ -89,6 +91,8 @@ class Dock extends St.Bin {
 
         this._shown = true;
         this._hiddenTo = 0; // how far slid away (0..1), set or easing to
+        this._fullscreen = 0; // how much the primary shows a fullscreen window (0..1)
+        this._unredirectDisabled = false;
         this._revealed = false;
         this._menuOpen = false;
         this._dragging = false;
@@ -449,22 +453,55 @@ class Dock extends St.Bin {
         const index = Main.layoutManager.primaryIndex;
         if (index < 0)
             return;
+        // Over a fullscreen window only the edge push and what follows from
+        // it (hover, the menu, a drag from the dock, a folder popup, files
+        // dragged onto it) keep it; a drag elsewhere in the fullscreen app
+        // doesn't.
         const kept = this._revealed || this.dash.hover ||
-            this._menuOpen || this._dragging || this._externalDrag || this._fileDrag ||
+            this._menuOpen || this._dragging || this._externalDrag ||
             this._holds.size > 0;
+        const keptOnDesktop = kept || this._fileDrag;
         const fullscreenOn = ws => Main.sessionMode.hasWindows &&
             SwitchProgress.fullscreenOn(index, ws);
         const desktop = 1 - SwitchProgress.overviewProgress();
-        const fullscreen = desktop * SwitchProgress.blend(index,
+        this._fullscreen = desktop * SwitchProgress.blend(index,
             ws => fullscreenOn(ws) ? 1 : 0);
-        const hidden = desktop * SwitchProgress.blend(index, ws =>
-            fullscreenOn(ws) || (!kept && this._windowOverlapsDash(index, ws)) ? 1 : 0);
+        const hidden = desktop * SwitchProgress.blend(index, ws => {
+            if (fullscreenOn(ws))
+                return kept ? 0 : 1;
+            return !keptOnDesktop && this._windowOverlapsDash(index, ws) ? 1 : 0;
+        });
+        // Shown before it slides in: unmapped actors don't animate.
+        if (hidden < 1 && !this.visible)
+            this.visible = true;
         this._setHidden(hidden, !SwitchProgress.driven(index));
-        // Hidden outright on a fullscreen window's workspace, so nothing
-        // reveals it there.
-        const visible = fullscreen < 1;
-        if (this.visible !== visible)
-            this.visible = visible;
+        this._syncFullscreen();
+    }
+
+    // Slid away on a fullscreen window's workspace, the dock is hidden
+    // outright, so it takes no input. Shown over a fullscreen window, it
+    // keeps mutter compositing: mutter scans a window covering the monitor
+    // out directly, skipping the stage, so the dock wouldn't be drawn (or
+    // would flicker, drawn only on frames something else composites).
+    // Slides already composite (every ease does, environment.js), as do
+    // switches and the overview. Mutter only allows it for all monitors at
+    // once (and VRR with it), so only while shown.
+    _syncFullscreen() {
+        let inhibit = false;
+        if (!this._destroyed) {
+            const sliding = !!this.get_transition('translation-y');
+            const visible = this._fullscreen < 1 || this._shown || sliding;
+            if (this.visible !== visible)
+                this.visible = visible;
+            inhibit = this._fullscreen > 0 && this._shown;
+        }
+        if (inhibit === this._unredirectDisabled)
+            return;
+        this._unredirectDisabled = inhibit;
+        if (inhibit)
+            global.compositor.disable_unredirect();
+        else
+            global.compositor.enable_unredirect();
     }
 
     // Slides the dock down by value (0..1) of its height.
@@ -479,9 +516,14 @@ class Dock extends St.Bin {
                 translation_y: target,
                 duration: ANIMATION_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                // Translation doesn't notify allocation; refresh the X11
-                // input region ourselves.
-                onStopped: () => Main.layoutManager._queueUpdateRegions(),
+                onStopped: finished => {
+                    // Translation doesn't notify allocation; refresh the
+                    // X11 input region ourselves.
+                    Main.layoutManager._queueUpdateRegions();
+                    // When replaced, whoever replaced it syncs.
+                    if (finished)
+                        this._syncFullscreen();
+                },
             });
             return;
         }
@@ -562,6 +604,8 @@ class Dock extends St.Bin {
     }
 
     _onDestroy() {
+        this._destroyed = true;
+        this._syncFullscreen();
         SwitchProgress.overviewAdjustment()?.disconnectObject(this);
         const laters = global.compositor.get_laters();
         if (this._updatePositionId)

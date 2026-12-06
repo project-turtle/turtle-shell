@@ -23,6 +23,31 @@ export function actorCenter(actor) {
     return [x + w / 2, y + h / 2];
 }
 
+// Counts the shell's holds on mutter compositing (disable_unredirect(),
+// which keeps a window covering its monitor from being scanned out
+// directly) taken through global.compositor from now on. Mutter doesn't
+// expose its count. stop() restores the methods.
+export function trackUnredirect() {
+    const compositor = global.compositor;
+    const tracker = {
+        depth: 0,
+        stop() {
+            delete compositor.disable_unredirect;
+            delete compositor.enable_unredirect;
+        },
+    };
+    const proto = Object.getPrototypeOf(compositor);
+    compositor.disable_unredirect = function () {
+        tracker.depth++;
+        return proto.disable_unredirect.call(this);
+    };
+    compositor.enable_unredirect = function () {
+        tracker.depth--;
+        return proto.enable_unredirect.call(this);
+    };
+    return tracker;
+}
+
 export function createTestHelpers(label, {
     shotPrefix = null,
     pollMs = 20,

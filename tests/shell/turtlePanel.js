@@ -26,6 +26,7 @@ import {
     actorCenter as center,
     actorRect as rect,
     createTestHelpers,
+    trackUnredirect,
 } from './turtleHelpers.js';
 
 export var METRICS = {};
@@ -623,6 +624,9 @@ async function testFollow(first) {
     await settle();
     const fullscreen = {solid: [0, 0], away: [1, 0], dock: [1, 0]};
     watch = watchFollow(fullscreen);
+    // Mutter scans the fullscreen window out directly unless the shell
+    // keeps it compositing; then the swipe wouldn't be drawn.
+    const unredirect = trackUnredirect();
     await sideSwipe(repeat(12, 20), async () => {
         const [, height] = box.get_preferred_height(-1);
         mid = {
@@ -630,6 +634,8 @@ async function testFollow(first) {
             away: -box.translation_y / height,
             dock: dock.translation_y / dock.height,
             visible: box.visible && dock.visible,
+            // Besides the dock's own (dock.js _syncFullscreen()).
+            unredirect: unredirect.depth - (dock._unredirectDisabled ? 1 : 0),
         };
         await screenshot('fullscreen-swipe-middle');
     });
@@ -639,6 +645,9 @@ async function testFollow(first) {
         `bar ${mid.away.toFixed(2)}, dock ${mid.dock.toFixed(2)} away)`);
     check(box.visible && box.translation_y === 0 && dock.visible && dock.translation_y === 0,
         'on the empty workspace both are back');
+    check(mid.unredirect > 0 && unredirect.depth === 0,
+        `the swipe keeps mutter compositing while it runs (holds ${mid.unredirect} mid-swipe, ${unredirect.depth} after)`);
+    unredirect.stop();
     vws.switchMonitor(primary, 0);
     await settled(0, 'the switch back to the fullscreen window');
     await waitFor(() => !box.visible && !dock.visible, 'both to go again');

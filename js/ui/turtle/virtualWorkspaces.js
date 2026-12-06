@@ -1230,6 +1230,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         container.add_child(strip);
         strip.connect('notify::translation-x', () => this.emit('progress', monitor));
         Main.layoutManager.uiGroup.insert_child_above(container, global.window_group);
+        // mutter scans a window covering the monitor (fullscreen) out
+        // directly, skipping the stage, so the overlay wouldn't be drawn
+        // until the switch commits. As the stock workspace animation does,
+        // keep it compositing while the overlay is up.
+        global.compositor.disable_unredirect();
 
         const count = this.getCount(monitor);
         const bgManagers = [];
@@ -1283,6 +1288,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         data.bgManagers.forEach(m => m.destroy());
         data.container.destroy();
+        global.compositor.enable_unredirect();
     }
 
     _finishAnimation() {
