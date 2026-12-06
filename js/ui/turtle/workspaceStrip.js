@@ -3,16 +3,20 @@
 // ThumbnailsBox (same layout interface: should-show, expand-fraction,
 // maxThumbnailScale, setMonitorIndex).
 //
-//  - One thumbnail per virtual workspace of the monitor. The empty one at
-//    the end shows a "+".
+//  - One thumbnail per virtual workspace of the monitor, the last one the
+//    empty workspace at the end (drawn plain: a drop there makes a new one).
 //  - Click a thumbnail to switch the monitor to it; clicking the current one
 //    leaves the overview (like stock thumbnails).
 //  - Drop a window on a thumbnail to move it there, from any monitor. The
 //    monitor stays where it is.
+//  - Drag a window out of a thumbnail onto another thumbnail (of any strip)
+//    or onto a monitor's workspace in the overview to move it there (like
+//    stock thumbnails).
 //  - The frame around the current workspace follows swipes 1:1.
 //
 // windowDrop.js also shows one below the top bar while a window is dragged
-// onto the workspace indicator (fitWidth: as wide as its thumbnails).
+// onto the workspace indicator (fitWidth: as wide as its thumbnails). The
+// window held there is left out of the thumbnails (heldWindow).
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -31,12 +35,72 @@ const THUMBNAIL_SCALE = 0.1;
 
 const SWITCH_TIME = 250;
 
+// A window dragged out of a thumbnail, as for stock thumbnails
+// (workspaceThumbnail.js, windowPreview.js).
+const DRAG_MAX_SIZE = 256; // px
+const DRAG_OPACITY = 100;
+
 const WINDOW_TYPES = [
     Meta.WindowType.NORMAL,
     Meta.WindowType.DIALOG,
     Meta.WindowType.MODAL_DIALOG,
     Meta.WindowType.UTILITY,
 ];
+
+// A window in a thumbnail, at its place on the monitor. It can be dragged
+// onto another workspace; what is dragged is a copy of it, so the
+// thumbnail can rebuild meanwhile.
+const StripWindow = GObject.registerClass(
+class StripWindow extends Clutter.Clone {
+    _init(actor, x, y, draggable) {
+        super._init({source: actor, x, y, reactive: draggable});
+        this.metaWindow = actor.meta_window;
+        if (!draggable)
+            return;
+
+        // DND source
+        this._delegate = this;
+        this._draggable = DND.makeDraggable(this, {
+            restoreOnSuccess: false,
+            dragActorMaxSize: DRAG_MAX_SIZE,
+            dragActorOpacity: DRAG_OPACITY,
+        });
+        // The drag goes on if the thumbnail rebuilds meanwhile (this
+        // clone destroyed): not tied to it.
+        const window = this.metaWindow;
+        let destroyed = false;
+        this.connect('destroy', () => (destroyed = true));
+        this._draggable.connect('drag-begin', () => {
+            this.opacity = 0; // the copy is dragged instead
+            Main.overview.beginWindowDrag(window);
+        });
+        this._draggable.connect('drag-cancelled',
+            () => Main.overview.cancelledWindowDrag(window));
+        this._draggable.connect('drag-end', () => {
+            if (!destroyed)
+                this.opacity = 255;
+            Main.overview.endWindowDrag(window);
+        });
+    }
+
+    // A copy as large as this one is on screen, so the drag starts where
+    // the window is in the thumbnail.
+    getDragActor() {
+        const [width] = this.get_transformed_size();
+        const scale = this.width > 0 ? width / this.width : 1;
+        return new Clutter.Clone({
+            source: this.source,
+            width: this.width,
+            height: this.height,
+            scale_x: scale,
+            scale_y: scale,
+        });
+    }
+
+    getDragActorSource() {
+        return this;
+    }
+});
 
 const StripThumbnail = GObject.registerClass(
 class StripThumbnail extends St.Widget {
@@ -81,13 +145,6 @@ class StripThumbnail extends St.Widget {
         });
         this.add_child(this._dropHighlight);
 
-        this._plus = new St.Icon({
-            style_class: 'turtle-workspace-thumbnail-plus',
-            icon_name: 'list-add-symbolic',
-            visible: false,
-        });
-        this.add_child(this._plus);
-
         const click = new Clutter.ClickGesture({
             required_button: Clutter.BUTTON_PRIMARY,
         });
@@ -103,10 +160,6 @@ class StripThumbnail extends St.Widget {
         });
     }
 
-    set showPlus(show) {
-        this._plus.visible = show;
-    }
-
     set dropTarget(target) {
         this._dropHighlight.visible = target;
         if (target)
@@ -116,8 +169,9 @@ class StripThumbnail extends St.Widget {
     }
 
     // Clones of the windows of this workspace, at their place on the
-    // monitor, in stacking order.
-    rebuild(vws) {
+    // monitor, in stacking order. Leaves out a window held over the strip
+    // (and its dialogs), which isn't where mutter has it.
+    rebuild(vws, {held = null, draggable = false} = {}) {
         this._windows.destroy_all_children();
         const monitor = Main.layoutManager.monitors[this._monitorIndex];
         if (!monitor)
@@ -130,11 +184,10 @@ class StripThumbnail extends St.Widget {
                 continue;
             if (vws.getWorkspaceOf(window) !== this.index)
                 continue;
-            this._windows.add_child(new Clutter.Clone({
-                source: actor,
-                x: actor.x - monitor.x,
-                y: actor.y - monitor.y,
-            }));
+            if (held && (window === held || held.is_ancestor_of_transient(window)))
+                continue;
+            this._windows.add_child(new StripWindow(actor,
+                actor.x - monitor.x, actor.y - monitor.y, draggable));
         }
         this.empty = this._windows.get_n_children() === 0;
     }
@@ -153,15 +206,6 @@ class StripThumbnail extends St.Widget {
         this._dropHighlight.allocate(new Clutter.ActorBox({
             x1: 0, y1: 0, x2: width, y2: height,
         }));
-        if (this._plus.visible) {
-            const [, iconWidth] = this._plus.get_preferred_width(-1);
-            const [, iconHeight] = this._plus.get_preferred_height(-1);
-            const x1 = Math.round((width - iconWidth) / 2);
-            const y1 = Math.round((height - iconHeight) / 2);
-            this._plus.allocate(new Clutter.ActorBox({
-                x1, y1, x2: x1 + iconWidth, y2: y1 + iconHeight,
-            }));
-        }
     }
 
     // Draggable target interface: windows only.
@@ -207,6 +251,7 @@ export const WorkspaceStrip = GObject.registerClass({
         this._vws = null;
         this._dropTarget = null;
         this._swiping = false;
+        this._heldWindow = null;
 
         // Where the frame is, in workspaces (fractional while it moves).
         this._position = new St.Adjustment({
@@ -240,6 +285,19 @@ export const WorkspaceStrip = GObject.registerClass({
     // Nothing to show if per-monitor workspaces failed to start.
     get shouldShow() {
         return !!Main.virtualWorkspaces;
+    }
+
+    // A window held over the strip (windowDrop.js), left out of the
+    // thumbnails while it is.
+    get heldWindow() {
+        return this._heldWindow;
+    }
+
+    set heldWindow(window) {
+        if (this._heldWindow === window)
+            return;
+        this._heldWindow = window;
+        this._sync(false);
     }
 
     get expandFraction() {
@@ -298,10 +356,12 @@ export const WorkspaceStrip = GObject.registerClass({
         }
         while (this._thumbnails.length > count)
             this._thumbnails.pop().destroy();
+        // Windows can be dragged out of the overview's strips; the drop
+        // strip (fitWidth) shows while mutter moves a window.
+        const params = {held: this._heldWindow, draggable: !this._fitWidth};
         this._thumbnails.forEach((thumbnail, i) => {
             thumbnail.index = i;
-            thumbnail.rebuild(vws);
-            thumbnail.showPlus = i === count - 1 && i !== active && thumbnail.empty;
+            thumbnail.rebuild(vws, params);
         });
         this.set_child_above_sibling(this._indicator, null);
 

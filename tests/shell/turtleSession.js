@@ -293,7 +293,7 @@ export async function run() {
     }
 
     // Drag Files by its titlebar onto the workspace indicator: a strip
-    // drops below it, and releasing on "+" moves Files to a new workspace
+    // drops below it, and releasing on the empty workspace moves Files to a new one
     // of m0. The pill on m1 stays shown for the whole drag.
     {
         const drop = Main.windowDrop;
@@ -332,7 +332,7 @@ export async function run() {
         const [px, py] = plus.get_transformed_position();
         const [pw, ph] = plus.get_transformed_size();
         await glide(at, [px + pw / 2, py + ph / 2]);
-        await waitFor(() => plus.has_style_pseudo_class('drop'), 'the "+" to light up');
+        await waitFor(() => plus.has_style_pseudo_class('drop'), 'the empty workspace to light up');
         await screenshot('window-drag-strip');
         const newWs = thumbnails.length - 1;
         pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
@@ -340,7 +340,7 @@ export async function run() {
             'Files to move to the new workspace', 3000);
         await settle(600);
         check(vws.getActive(0) === 0 && notPainted(files) && drop.stripMonitor === -1,
-            'Files dropped on "+" moves to a new workspace; m0 stays');
+            'Files dropped on the empty workspace moves to a new workspace; m0 stays');
         await screenshot('window-dropped');
         vws.switchMonitor(0, newWs, {animate: false});
         await waitFor(() => painted(files) && vws.getActive(0) === 0 && vws.getCount(0) === 2,
@@ -368,7 +368,7 @@ export async function run() {
         strips.every(s => s.mapped && s.constructor.name === 'WorkspaceStrip'),
     'one-state overview with a workspace strip on each monitor');
     check(strips[0]._thumbnails.length === 2 && strips[1]._thumbnails.length === 2,
-        'each strip shows its monitor\'s workspace and a "+"');
+        'each strip shows its monitor\'s workspace and an empty one');
     await screenshot('overview');
     await swipe(0, 1);
     dumpState('overview swipe m0');

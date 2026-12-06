@@ -10,6 +10,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -102,6 +103,28 @@ function near(a, b, slack = 2) {
     return Math.abs(a - b) <= slack;
 }
 
+// Thumbnails draw only windows: the empty workspace at the end has no "+".
+function plainThumbnails(strip) {
+    return strip._thumbnails.every(t => t.get_children().every(c => !(c instanceof St.Icon)));
+}
+
+// Frames painted with the window showing although it is parked on another
+// workspace, until stop() is called.
+function watchFlashes(window) {
+    const actor = window.get_compositor_private();
+    let flashes = 0;
+    const id = global.stage.connect('before-paint', () => {
+        if (actor.visible && actor.opacity > 0 && !vws.isWindowShown(window))
+            flashes++;
+    });
+    return {
+        stop() {
+            global.stage.disconnect(id);
+            return flashes;
+        },
+    };
+}
+
 async function testIndicatorDrop(window) {
     const primary = Main.layoutManager.primaryIndex;
     const indicator = Main.panel.statusArea.workspaceIndicator;
@@ -120,9 +143,12 @@ async function testIndicatorDrop(window) {
     check(box.y >= panelBottom, `the strip is below the bar (${box.y} >= ${panelBottom})`);
     check(near(box.x + box.w / 2, center(indicator)[0], 3),
         'the strip is centered under the indicator');
-    check(strip._thumbnails.length === 2 && strip._thumbnails[1]._plus.visible,
-        'a thumbnail per workspace, the last one a "+"');
+    check(strip._thumbnails.length === 2 && strip._thumbnails[1].empty && plainThumbnails(strip),
+        'a thumbnail per workspace, the last one empty and without a "+"');
     const actor = window.get_compositor_private();
+    check(strip.heldWindow === window && strip._thumbnails[0].empty &&
+        strip._thumbnails[0]._windows.get_children().every(c => c.source !== actor),
+    'the held window is left out of its workspace\'s thumbnail');
     const ghost = drop.ghost;
     const uiChildren = Main.layoutManager.uiGroup.get_children();
     check(ghost && actor.opacity === 0,
@@ -138,27 +164,33 @@ async function testIndicatorDrop(window) {
         'it hangs at the pointer');
     await screenshot('strip-down');
 
-    // Onto "+": highlighted, and the drop moves the window there.
+    // Onto the empty workspace: highlighted, and the drop moves the window
+    // there, never showing it on the current workspace.
     await moveTo(...thumbnailCenter(1), 15);
     await waitFor(() => strip._thumbnails[1].has_style_pseudo_class('drop'),
-        'the "+" to light up');
+        'the empty workspace to light up');
     check(!strip._thumbnails[0].has_style_pseudo_class('drop'),
         'its own workspace doesn\'t light up');
-    await screenshot('over-plus');
+    check(strip._thumbnails[0]._windows.get_children().every(c => c.source !== actor),
+        'the held window stays out of its workspace\'s thumbnail');
+    await screenshot('over-empty');
     const dropped = new Promise(resolve => {
         const id = drop.connect('dropped', () => {
             drop.disconnect(id);
             resolve();
         });
     });
+    const flashes = watchFlashes(window);
     button(Clutter.ButtonState.RELEASED);
     await dropped;
     await settle(300);
+    const flashed = flashes.stop();
+    check(flashed === 0, `the window never shows on the current workspace (${flashed} frames)`);
     check(drop.stripMonitor === -1, 'the strip goes away after the drop');
     check(!drop.ghost && actor.opacity === 255,
         'the copy is gone and the window (now parked) is no longer hidden');
     check(vws.getWorkspaceOf(window) === 1 && !vws.isWindowShown(window),
-        'dropped on "+": the window moved to a new workspace');
+        'dropped on the empty workspace: the window moved to a new workspace');
     check(vws.getActive(primary) === 0, 'the monitor stays on its workspace');
     check(vws.getCount(primary) === 3, 'another empty workspace at the end');
     const after = window.get_frame_rect();
@@ -198,7 +230,7 @@ async function testIndicatorDrop(window) {
     check(near(restored.x, free.x) && near(restored.y, free.y) && near(restored.width, free.width),
         `a drop undoes a maximize mutter did at the release (${restored.x},${restored.y})`);
 
-    // Esc over "+": cancelled, nothing moves.
+    // Esc over the empty workspace: cancelled, nothing moves.
     await startDrag(window);
     await moveTo(...center(indicator), 20);
     await waitFor(() => drop.stripMonitor === primary, 'the strip to drop again', 2000);
@@ -210,16 +242,23 @@ async function testIndicatorDrop(window) {
     button(Clutter.ButtonState.RELEASED);
     await settle(300);
     check(vws.getWorkspaceOf(window) === ws && vws.isWindowShown(window),
-        'Esc over "+": the window stays');
+        'Esc over the empty workspace: the window stays');
 
-    // Leaving the strip puts it away, mid-drag.
+    // Leaving the strip puts it away, mid-drag; the window is back in the
+    // strip's thumbnail as it goes.
     await startDrag(window);
     await moveTo(...center(indicator), 20);
     await waitFor(() => drop.stripMonitor === primary, 'the strip to drop again', 2000);
+    const leaving = drop.strip;
+    check(leaving.heldWindow === window, 'held again');
+    let heldAtHide;
+    const hiddenId = drop.connect('strip-hidden', () => (heldAtHide = leaving.heldWindow));
     const m = Main.layoutManager.primaryMonitor;
     await moveTo(m.x + m.width / 2, m.y + m.height * 0.7, 15);
     await waitFor(() => drop.stripMonitor === -1, 'the strip to go away', 2000);
     check(drop.dragging, 'leaving the strip puts it away while the drag goes on');
+    drop.disconnect(hiddenId);
+    check(heldAtHide === null, 'the window is no longer held out of the strip');
     await waitFor(() => !drop.ghost, 'the copy to grow back into the window', 2000);
     check(window.get_compositor_private().opacity === 255, 'the window shows again');
     button(Clutter.ButtonState.RELEASED);
@@ -333,13 +372,18 @@ async function testPill(window) {
     const count = drop.strip._thumbnails.length;
     await moveTo(...thumbnailCenter(count - 1), 15);
     await waitFor(() => drop.strip._thumbnails[count - 1].has_style_pseudo_class('drop'),
-        'the other monitor\'s "+" to light up');
+        'the other monitor\'s empty workspace to light up');
+    check(plainThumbnails(drop.strip), 'no "+" on the pill\'s strip either');
     await screenshot('pill-strip');
+    const pillFlashes = watchFlashes(window);
     button(Clutter.ButtonState.RELEASED);
     await waitFor(() => window.get_monitor() === m1i && vws.getWorkspaceOf(window) === count - 1,
         'the window to move to the other monitor\'s new workspace', 3000);
+    await settle(300);
+    const pillFlashed = pillFlashes.stop();
+    check(pillFlashed === 0, `the window never shows meanwhile (${pillFlashed} frames)`);
     check(!vws.isWindowShown(window) && vws.getActive(m1i) === 0,
-        `dropped on the pill's "+": on the other monitor's workspace ${count - 1}, which isn't shown`);
+        `dropped on the pill's empty workspace: on the other monitor's workspace ${count - 1}, which isn't shown`);
     await settle(500);
     await screenshot('after-pill-drop');
     other.delete(display.get_current_time_roundtrip());

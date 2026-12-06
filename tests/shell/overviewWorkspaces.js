@@ -11,6 +11,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -163,6 +164,18 @@ function clones(monitor) {
     return stripOf(monitor)._thumbnails.map(t => t._windows.get_n_children());
 }
 
+// A window's copy in its monitor's strip.
+function stripWindowOf(window) {
+    const thumbnail = stripOf(window.get_monitor())._thumbnails[vws.getWorkspaceOf(window)];
+    return thumbnail?._windows.get_children().find(c => c.metaWindow === window) ?? null;
+}
+
+// Thumbnails draw only windows: the empty workspace at the end has no "+".
+function plainThumbnails(monitor) {
+    return stripOf(monitor)._thumbnails.every(
+        t => t.get_children().every(c => !(c instanceof St.Icon)));
+}
+
 function state(tag) {
     const parts = ['A', 'B', 'C'].map(n => {
         const w = find(n);
@@ -249,6 +262,7 @@ async function testStrips() {
     state('strips');
     const primary = Main.layoutManager.primaryIndex;
     check(primary === 0, 'monitor 0 is the primary');
+    const tops = [];
     for (const monitor of [0, 1]) {
         const strip = stripOf(monitor);
         const geometry = Main.layoutManager.monitors[monitor];
@@ -258,12 +272,15 @@ async function testStrips() {
             x >= geometry.x && x < geometry.x + geometry.width &&
             y >= geometry.y && y < geometry.y + geometry.height / 4,
         `monitor ${monitor} has a strip at its top (y=${y - geometry.y}, height ${height})`);
+        // Below the top bar on the primary, at the very top elsewhere.
+        tops.push(y - Main.layoutManager.getWorkAreaForMonitor(monitor).y);
     }
-    check(JSON.stringify(clones(0)) === '[1,1,0]' && stripOf(0)._thumbnails[2]._plus.visible &&
-        !stripOf(0)._thumbnails[0]._plus.visible,
-    `monitor 0 shows A, B and a "+" (${JSON.stringify(clones(0))})`);
-    check(JSON.stringify(clones(1)) === '[1,0]' && stripOf(1)._thumbnails[1]._plus.visible,
-        `monitor 1 shows C and a "+" (${JSON.stringify(clones(1))})`);
+    check(tops.every(top => top >= 0 && top <= 16),
+        `no empty space above the strips (${tops.join(', ')} px)`);
+    check(JSON.stringify(clones(0)) === '[1,1,0]' && plainThumbnails(0),
+        `monitor 0 shows A, B and an empty workspace without a "+" (${JSON.stringify(clones(0))})`);
+    check(JSON.stringify(clones(1)) === '[1,0]' && plainThumbnails(1),
+        `monitor 1 shows C and an empty workspace without a "+" (${JSON.stringify(clones(1))})`);
 
     const view0 = viewOf(0);
     const view1 = viewOf(1);
@@ -328,7 +345,8 @@ async function testSwipe() {
 async function testDrop() {
     const [A, B, C] = ['A', 'B', 'C'].map(find);
     await showOverview();
-    // Monitor 0 shows A (workspace 0). Drag A onto monitor 1's "+".
+    // Monitor 0 shows A (workspace 0). Drag A onto monitor 1's empty
+    // workspace.
     A.activate(display.get_current_time_roundtrip());
     await waitFor(() => display.focus_window === A, 'A to have the focus');
     const target = () => center(stripOf(1)._thumbnails[1]);
@@ -361,7 +379,7 @@ async function testDrop() {
     'a window dropped on another monitor\'s view joins its current workspace');
 
     // Switch monitor 0 to B, leaving workspace 0 with only C; move C to the
-    // "+" of its own strip: workspace 0 empties in the middle.
+    // empty workspace of its own strip: workspace 0 empties in the middle.
     await input.click(center(stripOf(0)._thumbnails[1]));
     await waitFor(() => vws.getActive(0) === 1, 'monitor 0 to show B');
     check(vws.moveWindowTo(C, 0, 2), 'moves C to monitor 0\'s last workspace');
@@ -371,6 +389,69 @@ async function testDrop() {
     state('after overview');
     check(vws.getWorkspaceOf(B) === 0 && vws.getWorkspaceOf(C) === 1 && vws.getActive(0) === 0 &&
         vws.getCount(0) === 3, 'empty workspaces go away when the overview closes');
+}
+
+// Windows dragged out of the strips' thumbnails, like stock thumbnails.
+async function testDragOut() {
+    const [A, B, C] = ['A', 'B', 'C'].map(find);
+    await showOverview();
+    state('drag out');
+
+    // From a hidden workspace's thumbnail onto another monitor's empty
+    // workspace.
+    const fromWs = vws.getWorkspaceOf(C);
+    check(C.get_monitor() === 0 && fromWs !== vws.getActive(0) && stripWindowOf(C)?.reactive,
+        'C is in a thumbnail of a workspace monitor 0 doesn\'t show');
+    let last = stripOf(1)._thumbnails.length - 1;
+    let target = () => center(stripOf(1)._thumbnails[last]);
+    await input.drag(center(stripWindowOf(C)), target, {
+        atTarget: () => {
+            check(Main.overview._inWindowDrag && stripWindowOf(C)?.opacity === 0,
+                'dragging a window out of a thumbnail is a window drag in the overview');
+            check(stripOf(1)._thumbnails[last].has_style_pseudo_class('drop'),
+                'the thumbnail under it lights up');
+        },
+    });
+    await settle();
+    state('C to m1 empty');
+    check(C.get_monitor() === 1 && vws.getWorkspaceOf(C) === last && C.is_hidden() &&
+        vws.getActive(0) === 0 && vws.getActive(1) === 0,
+    'a window dragged out of a thumbnail onto another strip moves there, no monitor switches');
+    check(!Main.overview._inWindowDrag && Main.overview.visible, 'the drag is over');
+    check(clones(0)[fromWs] === 0 && clones(1)[last] === 1 && stripWindowOf(C)?.opacity === 255,
+        `both strips show the move (${JSON.stringify(clones(0))} ${JSON.stringify(clones(1))})`);
+    await screenshot('dragged-out');
+
+    // From a thumbnail onto a monitor's workspace in the overview: it joins
+    // the workspace that monitor shows.
+    await input.drag(center(stripWindowOf(C)), () => monitorCenter(0));
+    await settle();
+    state('C to m0 view');
+    check(C.get_monitor() === 0 && vws.getWorkspaceOf(C) === vws.getActive(0) && !C.is_hidden() &&
+        viewOf(0).getActiveWorkspace().containsMetaWindow(C),
+    'a window dragged out of a thumbnail onto another monitor\'s view joins its workspace');
+
+    // From the current workspace's thumbnail to an empty one of the same
+    // strip.
+    const ws = vws.getWorkspaceOf(B);
+    check(B.get_monitor() === 0 && ws === vws.getActive(0), 'B is on monitor 0\'s current workspace');
+    last = stripOf(0)._thumbnails.length - 1;
+    target = () => center(stripOf(0)._thumbnails[last]);
+    await input.drag(center(stripWindowOf(B)), target);
+    await settle();
+    state('B to m0 empty');
+    check(vws.getWorkspaceOf(B) === last && B.is_hidden() && vws.getActive(0) === ws,
+        'a window dragged to another thumbnail of its strip moves there');
+
+    // Dropped back on its own thumbnail: nothing moves, its copy returns.
+    const where = vws.getWorkspaceOf(B);
+    await input.drag(center(stripWindowOf(B)), () => center(stripOf(0)._thumbnails[where]));
+    await Scripting.sleep(400);
+    check(vws.getWorkspaceOf(B) === where && B.get_monitor() === 0 &&
+        stripWindowOf(B)?.opacity === 255 && !Main.overview._inWindowDrag,
+    'dropped on its own workspace, it stays');
+    check(A.get_monitor() === 1, 'A didn\'t move');
+    await hideOverview();
 }
 
 /** @returns {void} */
@@ -429,6 +510,7 @@ export async function run() {
     await testClick();
     await testSwipe();
     await testDrop();
+    await testDragOut();
 
     for (const w of display.list_all_windows()) {
         if (w.get_title()?.startsWith('OvTest-'))

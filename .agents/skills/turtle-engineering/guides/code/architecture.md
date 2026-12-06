@@ -21,7 +21,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/dockFolders.js` | Pinned folders section at the right end of the dock (separator, pin-to-dock slot, reorder, right-click menu, Nautilus `FileOperations2` D-Bus copy/move, popup placement) |
 | `js/ui/turtle/virtualWorkspaces.js` | Per-monitor workspace engine: visible windows on Mutter workspace `0` (`STAGE`), hidden windows parked on workspace `1` (`PARK`); monitor identity by vendor/product/serial across hotplug; empty-middle cleanup; accidental-switch undo; per-monitor swipe & OSD |
 | `js/ui/turtle/spotlight.js` | App-search overlay replacing the app grid & overview search (`Super+Space`, `Super+A`, 3-finger swipe down, typing in overview) |
-| `js/ui/turtle/workspaceStrip.js` | Per-monitor live workspace thumbnail strip with trailing `+`, used in overview and window-drag drop strip |
+| `js/ui/turtle/workspaceStrip.js` | Per-monitor live workspace thumbnail strip (trailing empty workspace, no `+`; windows draggable out of thumbnails in the overview), used in overview and window-drag drop strip |
 | `js/ui/turtle/panelLook.js` | Clear top bar with text shadow, solid black only for maximized or full-width-tiled windows on primary, 1:1 fullscreen slide-away |
 | `js/ui/turtle/windowDrop.js` | Polls pointer during Mutter `MOVING` grabs, drops `WorkspaceStrip` below indicator/pill after 150 ms hover, shrinks translucent window clone to cursor, undoes unwanted top-edge maximize on strip drop, skips mid-screen bar/seam edge resistance |
 | `js/ui/turtle/workspacePills.js` | Floating dock-style workspace indicator pill at the top of non-primary monitors (intellihide, click → overview, scroll → switch, drag target) |

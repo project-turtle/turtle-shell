@@ -795,19 +795,26 @@ class SecondaryMonitorDisplay extends St.Widget {
             height * this._thumbnails.maxThumbnailScale);
     }
 
+    // turtle-shell: the workspace strip sits at the top of the monitor, as
+    // on the primary below the top bar, not inset by the padding.
+    _getThumbnailsTop(padding, spacing) {
+        return Main.virtualWorkspaces ? Math.round(spacing / 2) : padding;
+    }
+
     _getWorkspacesBoxForState(state, box, padding, thumbnailsHeight, spacing) {
         const {ControlsState} = OverviewControls;
         const workspaceBox = box.copy();
         const [width, height] = workspaceBox.get_size();
+        const top = this._getThumbnailsTop(padding, spacing);
 
         switch (state) {
         case ControlsState.HIDDEN:
             break;
         case ControlsState.WINDOW_PICKER:
-            workspaceBox.set_origin(0, padding + thumbnailsHeight + spacing);
+            workspaceBox.set_origin(0, top + thumbnailsHeight + spacing);
             workspaceBox.set_size(
                 width,
-                height - 2 * padding - thumbnailsHeight - spacing);
+                height - top - padding - thumbnailsHeight - spacing);
             break;
         case ControlsState.APP_GRID:
             workspaceBox.set_origin(0, padding);
@@ -835,7 +842,7 @@ class SecondaryMonitorDisplay extends St.Widget {
 
         if (this._thumbnails.visible) {
             const childBox = new Clutter.ActorBox();
-            childBox.set_origin(0, padding);
+            childBox.set_origin(0, this._getThumbnailsTop(padding, spacing));
             childBox.set_size(width, thumbnailsHeight);
             this._thumbnails.allocate(childBox);
         }

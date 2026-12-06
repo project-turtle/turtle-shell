@@ -6,16 +6,18 @@
 //    indicator, or on a monitor's workspace pill (workspacePills.js), drops
 //    that monitor's workspace strip (workspaceStrip.js) below it.
 //  - Releasing on a thumbnail moves the window to that workspace, back
-//    where it was before the drag. The last thumbnail ("+") is the empty
+//    where it was before the drag. The last thumbnail is the empty
 //    workspace at the end, so dropping there makes a new one. The monitor
-//    stays on its workspace, like drops in the overview.
+//    stays on its workspace, like drops in the overview. The window never
+//    shows on the current workspace meanwhile.
 //  - Releasing anywhere else is mutter's: in the top bar it still
 //    maximizes the window. Esc cancels as usual.
 //  - The strip goes away when the pointer leaves it and the indicator.
 //  - While the strip is down, the window shrinks to a translucent copy at
 //    the pointer, above the strip (like a window dragged in the overview),
 //    and grows back when the strip goes. Dropped, the copy shrinks into the
-//    workspace it went to.
+//    workspace it went to. The strip's thumbnails leave the window out
+//    while it is held (mutter still has it where the drag took it).
 //  - mutter maximizes a window released at the top edge by where its last
 //    pointer motion was, so a quick release on the strip can maximize it:
 //    the drop undoes that.
@@ -259,7 +261,9 @@ export class WindowDrop extends Signals.EventEmitter {
         }
         const ghost = this._ghost;
         this._ghost = null;
-        this._stop();
+        // Dropped: the strip fades out without the window, which the copy
+        // takes into its thumbnail.
+        this._stop({keepHeld: !!target});
 
         const laters = global.compositor.get_laters();
         if (!target) {
@@ -274,11 +278,20 @@ export class WindowDrop extends Signals.EventEmitter {
             return;
         }
 
-        // The window stays hidden until it is on its new workspace.
+        // The window stays hidden until it is on its new workspace. mutter
+        // hides a window moved off the shown workspace in its calc-showing
+        // phase, which comes before the before-redraw laters of a frame: for
+        // a move made in one, that's the next frame's. Showing the window
+        // again in the same later would paint it for a frame where it was.
         this._dropGhost(ghost, target.rect);
         laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
             this._drop(drag, target.monitor, target.index);
-            ghost?.restore();
+            if (ghost) {
+                laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+                    ghost.restore();
+                    return false;
+                });
+            }
             return false;
         });
     }
@@ -320,7 +333,7 @@ export class WindowDrop extends Signals.EventEmitter {
             this.emit('dropped', window, monitor, index);
     }
 
-    _stop() {
+    _stop({keepHeld = false} = {}) {
         if (this._pollId) {
             GLib.source_remove(this._pollId);
             this._pollId = 0;
@@ -335,7 +348,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this._drag = null;
         this._dwell = null;
         this._leaveSince = 0;
-        this._hide();
+        this._hide({keepHeld});
     }
 
     // Where a strip can be dropped from: the top bar's indicator for the
@@ -399,6 +412,8 @@ export class WindowDrop extends Signals.EventEmitter {
             return;
 
         const strip = new WorkspaceStrip(trigger.monitor, {fitWidth: true});
+        // Held at the pointer: not where mutter has it.
+        strip.heldWindow = this._drag.window;
         const box = new St.Bin({
             style_class: 'turtle-drop-strip',
             x_align: Clutter.ActorAlign.CENTER,
@@ -433,7 +448,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this.emit('strip-shown', trigger.monitor);
     }
 
-    _hide() {
+    _hide({keepHeld = false} = {}) {
         const shown = this._shown;
         if (!shown)
             return;
@@ -441,6 +456,9 @@ export class WindowDrop extends Signals.EventEmitter {
         if (this._ghost)
             this._ghost.direction = -1;
         shown.strip.setDropTarget(null, false);
+        // The window grows back where it is.
+        if (!keepHeld)
+            shown.strip.heldWindow = null;
         shown.box.remove_all_transitions();
         shown.box.ease({
             opacity: 0,
