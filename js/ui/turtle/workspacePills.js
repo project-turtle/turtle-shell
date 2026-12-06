@@ -9,7 +9,12 @@
 //    window overlaps it, and comes back when the pointer pushes against the
 //    top edge, while it is hovered, and for the whole of a window drag.
 //    Where another monitor is above, the pointer crosses there instead (no
-//    barrier), and the pill doesn't slide onto that monitor.
+//    barrier), and the pill doesn't slide onto that monitor. Like the
+//    dock's, its hover area reaches the screen edge: a pointer still
+//    pressing the edge keeps it.
+//  - Shown over a window that covers its whole monitor (maximized: there is
+//    no top bar here), it keeps mutter from scanning that window out
+//    directly, which would skip drawing the pill (like the OSDs do).
 //  - It is hidden in the overview (each monitor has its strip there), on
 //    monitors showing a fullscreen window, and on the lock screen.
 //
@@ -59,7 +64,9 @@ class WorkspacePill extends St.Bin {
         this._manager = manager;
         this.monitorIndex = monitorIndex;
         this._shown = true;
+        this._sliding = false;
         this._revealed = false;
+        this._unredirectDisabled = false;
         this._hideTimeoutId = 0;
         this._laterId = 0;
 
@@ -76,8 +83,18 @@ class WorkspacePill extends St.Bin {
         });
         this.button.connect('scroll-event',
             (_actor, event) => Main.wm.handleWorkspaceScroll(event));
-        this.button.connect('notify::hover', () => {
-            if (this.button.hover) {
+        // The pill and the gap above it, up to the screen edge, where the
+        // pointer stops after pushing the pill in.
+        this._hoverArea = new St.Bin({
+            reactive: true,
+            track_hover: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+            style: `padding-top: ${MARGIN}px;`,
+            child: this.button,
+        });
+        this._hoverArea.connect('notify::hover', () => {
+            if (this.hovered) {
                 this._revealed = true;
                 this._removeHideTimeout();
                 this.updateVisibility();
@@ -85,7 +102,7 @@ class WorkspacePill extends St.Bin {
                 this.scheduleHide(HIDE_DELAY);
             }
         });
-        this.set_child(this.button);
+        this.set_child(this._hoverArea);
 
         Main.layoutManager.addChrome(this, {
             affectsStruts: false,
@@ -104,10 +121,12 @@ class WorkspacePill extends St.Bin {
             () => Main.layoutManager.monitors[this.monitorIndex] ?? null);
 
         this.connect('notify::height', () => this.queueUpdateVisibility());
+        this.connect('notify::mapped', () => this._syncUnredirect());
+        this.button.connect('notify::visible', () => this._syncUnredirect());
         this.connect('destroy', () => this._onDestroy());
 
         const monitor = Main.layoutManager.monitors[monitorIndex];
-        this.set_position(monitor.x, monitor.y + MARGIN);
+        this.set_position(monitor.x, monitor.y);
         this.width = monitor.width;
         this._updateBarrier(monitor);
         this.sync();
@@ -147,6 +166,11 @@ class WorkspacePill extends St.Bin {
         return this._shown;
     }
 
+    // Whether the pointer is on the pill or in the gap above it.
+    get hovered() {
+        return this._hoverArea.hover;
+    }
+
     _reveal() {
         this._revealed = true;
         this.updateVisibility();
@@ -157,7 +181,7 @@ class WorkspacePill extends St.Bin {
         this._removeHideTimeout();
         this._hideTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hideTimeoutId = 0;
-            if (!this.button.hover)
+            if (!this.hovered)
                 this._revealed = false;
             this.updateVisibility();
             return GLib.SOURCE_REMOVE;
@@ -174,10 +198,11 @@ class WorkspacePill extends St.Bin {
 
     // Where the pill is when shown, in stage coordinates.
     _pillRect() {
+        const area = this._hoverArea.get_allocation_box();
         const box = this.button.get_allocation_box();
         return {
-            x: this.x + box.x1,
-            y: this.y + box.y1,
+            x: this.x + area.x1 + box.x1,
+            y: this.y + area.y1 + box.y1,
             width: box.get_width(),
             height: box.get_height(),
         };
@@ -215,17 +240,41 @@ class WorkspacePill extends St.Bin {
     updateVisibility() {
         if (this._destroyed)
             return;
-        const shown = this._revealed || this.button.hover ||
-            this._manager.held || !this._windowOverlaps();
-        if (this._shown === shown)
+        const overlapped = this._windowOverlaps();
+        const shown = this._revealed || this.hovered ||
+            this._manager.held || !overlapped;
+        if (this._shown !== shown) {
+            this._shown = shown;
+            this._sliding = true;
+            this.ease({
+                translation_y: shown ? 0 : -this.height,
+                duration: ANIMATION_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onStopped: () => {
+                    this._sliding = false;
+                    this._syncUnredirect();
+                    Main.layoutManager._queueUpdateRegions();
+                },
+            });
+        }
+        this._syncUnredirect(overlapped);
+    }
+
+    // mutter scans a window covering the whole monitor out directly, without
+    // drawing the stage (meta-compositor-view-native.c): nothing of the
+    // shell above it shows. Here, unlike under the top bar, a maximized
+    // window does cover it, so while the pill is drawn over a window
+    // (shown or sliding), keep mutter compositing.
+    _syncUnredirect(overlapped = this._windowOverlaps()) {
+        const disable = !this._destroyed && this.mapped && this.button.visible &&
+            (this._shown || this._sliding) && overlapped;
+        if (disable === this._unredirectDisabled)
             return;
-        this._shown = shown;
-        this.ease({
-            translation_y: shown ? 0 : -(this.height + MARGIN),
-            duration: ANIMATION_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onStopped: () => Main.layoutManager._queueUpdateRegions(),
-        });
+        this._unredirectDisabled = disable;
+        if (disable)
+            global.compositor.disable_unredirect();
+        else
+            global.compositor.enable_unredirect();
     }
 
     // Along the top edge around the pill, blocking upward motion, but not
@@ -242,6 +291,7 @@ class WorkspacePill extends St.Bin {
     // manager forgets this pill and nothing updates it.
     _onDestroy() {
         this._destroyed = true;
+        this._syncUnredirect(false);
         this._manager.forget(this);
         this._removeHideTimeout();
         if (this._laterId)

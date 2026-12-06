@@ -1,10 +1,22 @@
-// turtle-shell: Spotlight (js/ui/spotlight.js)
+// turtle-shell: Spotlight (js/ui/turtle/spotlight.js)
+
+// The box's shadow, drawn by the frame from the box's actual shape at any
+// height (a box-shadow on the box itself looks heavier once it is taller
+// than 2 x (radius + blur): St then 9-slices it). The frame's padding
+// makes room for it.
+$_spotlight_shadow_y: 8px;
+$_spotlight_shadow_blur: 28px;
+.turtle-spotlight-frame {
+  -turtle-box-shadow: 0 $_spotlight_shadow_y $_spotlight_shadow_blur rgba(0, 0, 0, 0.45);
+  padding: ($_spotlight_shadow_blur - $_spotlight_shadow_y) $_spotlight_shadow_blur
+    ($_spotlight_shadow_blur + $_spotlight_shadow_y);
+}
+
 .turtle-spotlight {
   @extend %osd_panel;
   border-radius: 20px;
   padding: 6px;
   width: 38em;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 }
 
 .turtle-spotlight-entry,
@@ -42,8 +54,8 @@
   padding: 6px 10px;
   text-align: left;
 
-  &:hover { background-color: transparentize($osd_fg_color, 0.92); }
-
+  // No hover style: only the keyboard selects, and a hovered row must not
+  // look like a second selection.
   &:selected {
     background-color: -st-accent-color;
     color: -st-accent-fg-color;

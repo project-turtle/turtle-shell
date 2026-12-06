@@ -60,3 +60,10 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 22. **`PerfHelper` auto-exits after 30 s idle.** Any test taking >30 s fails at shutdown with "Failed to exit helper" unless it calls `Scripting.disableHelperAutoExit()` at startup.
 23. **Stale-build rsync mtime trap.** Editing a file inside the VM and syncing an older host copy back without `--checksum` leaves ninja skipping the gresource rebuild. `./turtle vm sync` uses `--checksum`, and `./turtle vm negative-test` uses an isolated `~/gnome-shell-neg` copy.
 24. **Checking `metaWindow.is_hidden()` is not enough.** A stuck Mutter workspace switch updates bookkeeping without repainting. Always verify `actor.visible` (`painted()`) and inspect screenshots.
+
+## Chrome rendering
+
+25. **Direct scanout hides chrome over monitor-covering windows.**
+    Mutter scans out the top window directly, skipping the whole stage paint, whenever its paint box equals the monitor (`meta-compositor-view-native.c` `find_candidate()`); it ignores shell actors above it. On non-primary monitors (no top bar strut) a *maximized* window qualifies, so a revealed workspace pill vanished on real KMS hardware. Chrome shown over such a window must `global.compositor.disable_unredirect()` (as OSDs/boxpointers do; `workspacePills.js` `_syncUnredirect()`). Headless VMs never scan out, so this can't be reproduced there.
+26. **St `box-shadow` changes weight with actor size.**
+    Below `2 × (border-radius + blur) + 1` px St blurs the actual shape; above it, it 9-slices a min-size prerender laid out for 1.5 × blur while the texture holds 1 × (`st-theme-node-drawing.c`), giving a visibly heavier, wider shadow. For boxes that grow (Spotlight), paint the shadow with `St.ShadowHelper` from the actual shape (`spotlight.js` `Frame`).

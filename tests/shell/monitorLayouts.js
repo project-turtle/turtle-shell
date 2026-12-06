@@ -9,6 +9,10 @@
 //    bar moves below it.
 //  - primary above: no barrier along the shared edge (the pointer crosses
 //    both ways), and the hidden dock doesn't show on the monitor below.
+//  - the pill over a maximized window: pushed in, it stays while the
+//    pointer rests against the edge above it, keeps mutter compositing
+//    (no direct scanout of the window under it), and goes once the
+//    pointer leaves.
 // Also checks that the wallpaper slides with a workspace switch. Run with
 // TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
@@ -117,6 +121,46 @@ function clientWindow() {
     return display.list_all_windows().find(w => w.get_title() === TITLE);
 }
 
+// A maximized window covers the whole monitor (no top bar there): the pill
+// slides away; pushing the top edge brings it back, and it stays while the
+// pointer rests against the edge (in the gap above the pill), like the
+// dock at the bottom edge.
+async function pillOverMaximized(window, pill, p, other) {
+    pointer.notify_absolute_motion(now(), other.x + other.width / 2, other.y + other.height / 2);
+    window.move_to_monitor(other.index);
+    await settle(300);
+    window.maximize();
+    await waitFor(() => {
+        const f = window.get_frame_rect();
+        return f.x === other.x && f.y === other.y && f.width === other.width &&
+            f.height === other.height;
+    }, 'the window to cover the monitor above');
+    await waitFor(() => !pill.isShown && !pill.get_transition('translation-y'),
+        'the pill to slide away');
+    check(!pill._unredirectDisabled, 'slid away, the pill lets mutter scan the window out');
+    const [cx] = pill.button.get_transformed_position();
+    const x = Math.round(cx + pill.button.width / 2);
+    pointer.notify_absolute_motion(now(), x, other.y + other.height / 2);
+    await settle(100);
+    // At the edge, as after a push (the barrier holds the pointer there).
+    pointer.notify_absolute_motion(now(), x, other.y);
+    pill._pressureBarrier.emit('trigger');
+    await waitFor(() => pill.isShown && !pill.get_transition('translation-y'),
+        'the pill to come back');
+    check(pill._unredirectDisabled, 'shown over the window, the pill keeps mutter compositing');
+    await Scripting.sleep(2200); // past the reveal timeout
+    check(pill.isShown && pill.hovered && pill.translation_y === 0,
+        `the pointer resting at the edge keeps the pill (shown ${pill.isShown}, hovered ${pill.hovered})`);
+    await screenshot('pill-over-maximized');
+    pointer.notify_absolute_motion(now(), x, other.y + other.height / 2);
+    await waitFor(() => !pill.isShown && !pill.get_transition('translation-y'),
+        'the pill to go once the pointer leaves', 3000);
+    check(!pill._unredirectDisabled, 'slid away again, mutter may scan the window out');
+    window.unmaximize();
+    window.move_to_monitor(p.index);
+    await settle(500);
+}
+
 async function primaryBelow(window) {
     const {p, other} = await stack(false);
     const area = Main.layoutManager.getWorkAreaForMonitor(p.index);
@@ -149,6 +193,7 @@ async function primaryBelow(window) {
     // The pill on the monitor above has its barrier: its top is a screen edge.
     const pill = Main.workspacePills.getPill(other.index);
     check(pill._barriers.length === 1, 'the pill above keeps its barrier');
+    await pillOverMaximized(window, pill, p, other);
 
     // Moved up: one stop at the bar's bottom edge, none at the monitors'
     // shared edge, then into the monitor above with the pointer. Pressed low

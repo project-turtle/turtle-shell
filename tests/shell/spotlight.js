@@ -4,6 +4,7 @@
 // $TURTLE_SCREENSHOT_DIR.
 
 import Clutter from 'gi://Clutter';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import MetaTest from 'gi://MetaTest';
@@ -11,6 +12,8 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+Gio._promisify(Shell.Screenshot.prototype, 'screenshot_area');
 
 import {createTestHelpers} from './turtleHelpers.js';
 
@@ -114,11 +117,12 @@ async function waitClosed(spotlight, what) {
     await waitFor(() => !spotlight.isOpen && !spotlight.visible, what);
 }
 
-// A 3-finger vertical swipe, through the overview's swipe tracker.
+// A 3-finger vertical swipe, through the overview's swipe tracker (or
+// another one: Spotlight's own, while it is open and grabs the input).
 // steps < 0 swipes down (towards Spotlight). With `stop`, the fingers rest
 // before lifting (no fling).
-async function swipe(steps, stop = false) {
-    const gesture = Main.overview._swipeTracker._touchpadGesture;
+async function swipe(steps, stop = false, tracker = Main.overview._swipeTracker) {
+    const gesture = tracker._touchpadGesture;
     const monitor = Main.layoutManager.primaryMonitor;
     let time = Math.round(GLib.get_monotonic_time() / 1000);
     gesture.emit('begin', time, monitor.x + monitor.width / 2, monitor.y + monitor.height / 2);
@@ -128,7 +132,7 @@ async function swipe(steps, stop = false) {
         gesture.emit('update', time, Math.sign(steps) * 20, 400);
         await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
         if (i === Math.floor(Math.abs(steps) / 2))
-            mid.opacity = Main.spotlight._box.opacity;
+            mid.opacity = Main.spotlight._frame.opacity;
     }
     // Resting fingers: a real touchpad keeps sending updates with no motion.
     for (let i = 0; stop && i < 20; i++) {
@@ -139,6 +143,28 @@ async function swipe(steps, stop = false) {
     time += 16;
     gesture.emit('end', time, 400);
     return mid;
+}
+
+// How much darker than the background the shadow makes the screen, every
+// 4 px from just below the box's bottom edge down, at its center.
+async function shadowProfile(spotlight) {
+    await Scripting.sleep(300);
+    const box = spotlight._box.get_transformed_extents();
+    const x = Math.round(box.get_x() + box.get_width() / 2);
+    const y = Math.round(box.get_y() + box.get_height());
+    const stream = Gio.MemoryOutputStream.new_resizable();
+    await new Shell.Screenshot().screenshot_area(x, y + 1, 1, 64, stream);
+    stream.close(null);
+    const pixbuf = GdkPixbuf.Pixbuf.new_from_stream(
+        Gio.MemoryInputStream.new_from_bytes(stream.steal_as_bytes()), null);
+    const pixels = pixbuf.get_pixels();
+    const stride = pixbuf.get_rowstride();
+    const lum = row => pixels[row * stride] + pixels[row * stride + 1] + pixels[row * stride + 2];
+    const bg = lum(pixbuf.get_height() - 1); // far below: the bare background
+    const profile = [];
+    for (let row = 0; row < 48; row += 4)
+        profile.push(Math.round((bg - lum(row)) / 3));
+    return profile;
 }
 
 /** @returns {void} */
@@ -181,7 +207,7 @@ export async function run() {
 
     // Super+Space
     await input.tap(Clutter.KEY_space, [Clutter.KEY_Super_L]);
-    await waitFor(() => spotlight.isOpen && spotlight._box.opacity === 255, 'Super+Space to open Spotlight');
+    await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255, 'Super+Space to open Spotlight');
     check(Main.actionMode === Shell.ActionMode.POPUP, 'Spotlight is modal');
     const box = spotlight._box.get_transformed_extents();
     check(box.get_x() >= monitor.x && box.get_x() + box.get_width() <= monitor.x + monitor.width &&
@@ -207,6 +233,63 @@ export async function run() {
     check(names(spotlight)[0] === `${TEST_ID}.desktop` && spotlight._selected === 0,
         `more text narrows the results (${names(spotlight)})`);
 
+    // The pointer doesn't select: not when results appear under a resting
+    // pointer, not when it moves over them.
+    for (let i = 0; i < 5; i++)
+        await input.tap(Clutter.KEY_BackSpace);
+    check(names(spotlight).length === 2, `two results again (${spotlight._text.text})`);
+    const rowCenter = i => {
+        const r = spotlight._results[i].get_transformed_extents();
+        return [r.get_x() + r.get_width() / 2, r.get_y() + r.get_height() / 2];
+    };
+    const [rx, ry] = rowCenter(1);
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(), rx, ry - 4);
+    await Scripting.sleep(100);
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(), rx, ry);
+    await Scripting.sleep(200);
+    check(spotlight._selected === 0, `moving over the second result doesn't select it (${spotlight._selected})`);
+    await input.type('x'); // no results: the rows go away under the pointer
+    check(names(spotlight).length === 0, 'no results for "turtle spotlightx"');
+    await input.tap(Clutter.KEY_BackSpace); // and come back under it
+    await Scripting.sleep(200);
+    check(names(spotlight).length === 2 && spotlight._selected === 0,
+        `results appearing under the pointer keep the top one selected (${spotlight._selected})`);
+    check(spotlight._results.every(r => !r.hover && !r.has_style_pseudo_class('hover')),
+        'the result under the pointer isn\'t highlighted');
+    await screenshot('pointer-over-results');
+    await input.tap(Clutter.KEY_Down);
+    check(spotlight._selected === 1, 'the keyboard still selects');
+    await input.tap(Clutter.KEY_Up);
+
+    // Its shadow keeps its weight however tall the box is.
+    check(!spotlight._box.get_theme_node().get_box_shadow(),
+        'the box has no CSS box-shadow (St 9-slices it once the box is tall)');
+    const withResults = await shadowProfile(spotlight);
+    for (let i = 0; i < 16; i++)
+        await input.tap(Clutter.KEY_BackSpace);
+    check(spotlight._text.text === '' && !spotlight._list.visible, 'cleared');
+    const empty = await shadowProfile(spotlight);
+    const diff = Math.max(...empty.map((d, i) => Math.abs(d - withResults[i])));
+    check(withResults[0] > 4 && diff <= 3,
+        `the shadow below the box looks the same with results (${withResults}) and without (${empty})`);
+
+    // A click on a result opens that one.
+    await input.type('turtle spotlight');
+    const clicked = spotlight._results[1].app.get_id();
+    const clickedId = clicked.replace(/\.desktop$/, '');
+    await input.click(...rowCenter(1));
+    await waitClosed(spotlight, 'a click on a result to close Spotlight');
+    await waitFor(() => windowsOf(clickedId).length === 1, `a click to open ${clicked}`, 15000);
+    check(true, 'a click on the second result opens it');
+    windowsOf(clickedId).forEach(w => w.delete(global.display.get_current_time_roundtrip()));
+    await waitFor(() => windowsOf(clickedId).length === 0, 'the clicked app\'s window to close');
+    // Off the box again.
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
+        monitor.x + monitor.width / 2, monitor.y + monitor.height - 100);
+    await Scripting.sleep(200);
+
+    await input.tap(Clutter.KEY_space, [Clutter.KEY_Super_L]);
+    await waitFor(() => spotlight.isOpen, 'Spotlight to open');
     await input.tap(Clutter.KEY_Escape);
     await waitClosed(spotlight, 'Escape to close Spotlight');
     check(Main.actionMode === Shell.ActionMode.NORMAL, `Escape closes it (action mode ${Main.actionMode}, modals ${Main.modalCount})`);
@@ -298,14 +381,43 @@ export async function run() {
     // A 3-finger swipe down opens it, following the fingers.
     const mid = await swipe(-30);
     check(mid.opacity > 0 && mid.opacity < 255, `Spotlight fades in with the swipe (${mid.opacity})`);
-    await waitFor(() => spotlight.isOpen && spotlight._box.opacity === 255, 'a swipe down to open Spotlight');
+    await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255, 'a swipe down to open Spotlight');
     check(!Main.overview.visible, 'a swipe down opens Spotlight, not the overview');
     await screenshot('swiped');
-    await input.tap(Clutter.KEY_Escape);
-    await waitClosed(spotlight, 'Spotlight to close');
+
+    // While it is open, a swipe up closes it, following the fingers, and
+    // doesn't open the overview.
+    check(global.stage.get_grab_actor() === spotlight &&
+        Main.actionMode === Shell.ActionMode.POPUP,
+    'open, Spotlight grabs the input (the overview\'s swipe tracker doesn\'t get it)');
+    await swipe(4, true, spotlight._swipeTracker);
+    await Scripting.sleep(600);
+    check(spotlight.isOpen && spotlight._frame.opacity === 255,
+        `a short swipe up snaps back open (open ${spotlight.isOpen}, opacity ${spotlight._frame.opacity})`);
+    const up = await swipe(30, false, spotlight._swipeTracker);
+    check(up.opacity > 0 && up.opacity < 255, `Spotlight fades out with a swipe up (${up.opacity})`);
+    await waitClosed(spotlight, 'a swipe up to close Spotlight');
+    await Scripting.sleep(400);
+    check(!Main.overview.visible && Main.actionMode === Shell.ActionMode.NORMAL,
+        `a swipe up closes Spotlight and doesn't open the overview (overview ${Main.overview.visible}, mode ${Main.actionMode})`);
+
+    // Opened from the overview, a swipe up closes it and the overview stays.
+    Main.overview.show();
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'the overview');
+    await Scripting.sleep(300);
+    await input.type('t');
+    await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255, 'typing in the overview to open Spotlight');
+    await swipe(30, false, spotlight._swipeTracker);
+    await waitClosed(spotlight, 'a swipe up to close Spotlight in the overview');
+    await Scripting.sleep(400);
+    check(Main.overview.visible && Main.actionMode === Shell.ActionMode.OVERVIEW,
+        'a swipe up closes Spotlight over the overview, which stays');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'the overview to hide');
+
     await swipe(-4, true);
     await Scripting.sleep(600);
-    check(!spotlight.isOpen && !spotlight.visible, `a short swipe down snaps back (open ${spotlight.isOpen}, visible ${spotlight.visible}, opacity ${spotlight._box.opacity}, gesture ${spotlight._gesture})`);
+    check(!spotlight.isOpen && !spotlight.visible, `a short swipe down snaps back (open ${spotlight.isOpen}, visible ${spotlight.visible}, opacity ${spotlight._frame.opacity}, gesture ${spotlight._gesture})`);
     await swipe(30);
     await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'a swipe up to open the overview');
     check(!spotlight.isOpen && !spotlight.visible, 'a swipe up still opens the overview');
@@ -341,7 +453,7 @@ export async function run() {
         other.x + other.width / 2, other.y + other.height / 2);
     await Scripting.sleep(300);
     await swipe(-30);
-    await waitFor(() => spotlight.isOpen && spotlight._box.opacity === 255, 'a swipe down on the other monitor');
+    await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255, 'a swipe down on the other monitor');
     check(onMonitor(other), 'a swipe opens it on the monitor with the pointer');
     await screenshot('swiped-other-monitor');
     await input.tap(Clutter.KEY_Escape);

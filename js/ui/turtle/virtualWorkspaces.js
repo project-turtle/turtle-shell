@@ -287,7 +287,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     switchMonitor(monitor, index, params = {}) {
-        const {animate = true, time = global.get_current_time(), osd = true} = params;
+        const {animate = true, time = global.get_current_time()} = params;
         this._finishAnimation();
         const from = this.getActive(monitor);
         index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
@@ -295,12 +295,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
 
         if (animate && this._canAnimate()) {
-            this._animateSwitch(monitor, from, index, time, osd);
+            this._animateSwitch(monitor, from, index, time);
             return;
         }
         this._switch(monitor, index, {time, focus: true});
-        if (osd)
-            this._showOsd(monitor, index);
     }
 
     // Switches the monitor by delta (-1 / +1) within its workspace count.
@@ -337,7 +335,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._changing--;
         }
         root.activate(params.time ?? global.get_current_time());
-        this._showOsd(monitor, index);
     }
 
     // Moves a window to a workspace of any monitor without switching to it
@@ -817,12 +814,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             `${ms.toFixed(1)} ms, focus=${describe(global.display.focus_window)})`);
     }
 
-    _showOsd(monitor, index) {
-        const icon = Gio.ThemedIcon.new('view-grid-symbolic');
-        Main.osdWindowManager.showOne(monitor, icon,
-            `Workspace ${index + 1} / ${Math.max(this.getCount(monitor) - 1, index + 1)}`);
-    }
-
     // --- signals -----------------------------------------------------------
 
     _onWindowCreated(window) {
@@ -893,12 +884,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         vwsLog(`reveal ${describe(root)}: m${monitor} ws ${ws}`);
         this._cancelAnimation();
-        const switched = ws !== this.getActive(monitor);
         this._switch(monitor, ws, {focus: false});
         // Already the current workspace, but the window was hidden anyway.
         this._reconcile(root);
-        if (switched)
-            this._showOsd(monitor, ws);
     }
 
     _finishPending(window) {
@@ -1231,7 +1219,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         data.strip.translation_x = -progress * data.width;
     }
 
-    _animateTo(data, index, duration, time, osd) {
+    _animateTo(data, index, duration, time) {
         data.target = index;
         data.time = time;
         // A new swipe can take over a running ease (_swipeBegin()); then
@@ -1248,18 +1236,16 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 this._destroyAnimation();
                 if (finished)
                     this._switch(data.monitor, index, {time, focus: true});
-                if (finished && osd)
-                    this._showOsd(data.monitor, index);
             },
         });
     }
 
-    _animateSwitch(monitor, from, to, time, osd) {
+    _animateSwitch(monitor, from, to, time) {
         this._cancelAnimation();
         const data = this._buildAnimation(monitor);
         this._switchAnimation = data;
         this._setProgress(data, from);
-        this._animateTo(data, to, SWITCH_DURATION, time, osd);
+        this._animateTo(data, to, SWITCH_DURATION, time);
     }
 
     _swipeBegin(tracker, gestureMonitor) {
@@ -1332,6 +1318,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         const index = Math.round(endProgress);
         vwsLog(`swipe end m${data.monitor} -> ${index} (${duration} ms)`);
-        this._animateTo(data, index, duration, Clutter.get_current_event_time(), true);
+        this._animateTo(data, index, duration, Clutter.get_current_event_time());
     }
 }

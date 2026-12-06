@@ -4,9 +4,11 @@
 // overview.js), Super+A and the dock's Show Apps button, or by typing in the
 // overview (searchController.js). From the keyboard it shows on the monitor
 // of the focused window; from the swipe or the dock, on the monitor with the
-// pointer. Type to search apps; the top result is selected, Up/Down choose
-// another, Enter opens it (Ctrl+Enter opens a new window), Escape or a click
-// outside closes it. Apps only for now.
+// pointer. Type to search apps; the top result is selected, Up/Down/Tab
+// choose another (only the keyboard selects; the pointer doesn't), Enter
+// opens it (Ctrl+Enter opens a new window), a click on a result opens that
+// one. Escape, a click outside or a 3-finger swipe up (followed 1:1) closes
+// it. Apps only for now.
 //
 // On in the turtle session mode ("spotlight": true) and in tests with
 // TURTLE_SPOTLIGHT=1. Needs the org.gnome.shell.turtle schema for its
@@ -25,6 +27,7 @@ import St from 'gi://St';
 import * as Main from '../main.js';
 import * as ParentalControlsManager from '../../misc/parentalControlsManager.js';
 import * as ShellEntry from '../shellEntry.js';
+import * as SwipeTracker from '../swipeTracker.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
 const MAX_RESULTS = 8;
@@ -50,7 +53,9 @@ class SpotlightResult extends St.Button {
             style_class: 'turtle-spotlight-result',
             x_expand: true,
             can_focus: false,
-            track_hover: true,
+            // Only the keyboard selects (Spotlight._select()): a result
+            // appearing under a resting pointer must not take the selection.
+            track_hover: false,
         });
         this.app = app;
 
@@ -88,6 +93,46 @@ class SpotlightResult extends St.Button {
     }
 });
 
+// The box, with its shadow around it.
+//
+// Not a CSS box-shadow on the box: St draws that from the box's actual
+// shape only while the box is smaller than 2 × (border radius + blur) + 1
+// (97 px here); taller, it 9-slices a shadow prerendered at that minimum
+// size, laying the slices out for 1.5 × the blur around the box while the
+// texture holds 1 × (st-theme-node-drawing.c, st-private.c): a wider,
+// heavier shadow, so it changed as soon as results made the box taller. Here it is always made from the box's actual shape
+// (StShadowHelper, as St does for text and icon shadows), whatever its
+// size. The frame's padding (_spotlight.scss) holds the shadow, so its
+// allocation, and so its paint volume, covers it.
+const Frame = GObject.registerClass(
+class SpotlightFrame extends St.Widget {
+    constructor(box) {
+        super({
+            style_class: 'turtle-spotlight-frame',
+            layout_manager: new Clutter.BinLayout(),
+        });
+        this._shadowBox = box;
+        this._shadowHelper = null;
+        this.add_child(box);
+    }
+
+    vfunc_style_changed() {
+        super.vfunc_style_changed();
+        const shadow = this.get_theme_node().get_shadow('-turtle-box-shadow');
+        this._shadowHelper = shadow ? St.ShadowHelper.new(shadow) : null;
+    }
+
+    vfunc_paint_node(node, paintContext) {
+        const box = this._shadowBox;
+        if (this._shadowHelper && box.has_allocation()) {
+            this._shadowHelper.update(box, paintContext);
+            this._shadowHelper.paint(node, box.get_allocation_box(),
+                this.get_paint_opacity());
+        }
+        super.vfunc_paint_node(node, paintContext);
+    }
+});
+
 export const Spotlight = GObject.registerClass({
     Signals: {
         'opened': {},
@@ -121,8 +166,10 @@ export const Spotlight = GObject.registerClass({
             orientation: Clutter.Orientation.VERTICAL,
             reactive: true,
         });
-        this._box.set_pivot_point(0.5, 0);
-        this.add_child(this._box);
+        // The frame (the box and its shadow) fades, scales and moves.
+        this._frame = new Frame(this._box);
+        this._frame.set_pivot_point(0.5, 0);
+        this.add_child(this._frame);
 
         this._entry = new St.Entry({
             style_class: 'turtle-spotlight-entry',
@@ -150,6 +197,19 @@ export const Spotlight = GObject.registerClass({
             visible: false,
         });
         this._box.add_child(this._list);
+
+        // A 3-finger swipe up closes it, following the fingers. Spotlight's
+        // grab keeps touchpad events from reaching the stage, and its
+        // action mode (POPUP) from the overview's swipe tracker (overview.js),
+        // so the swipe can't open the overview as well.
+        const swipeTracker = new SwipeTracker.SwipeTracker(this,
+            Clutter.Orientation.VERTICAL,
+            Shell.ActionMode.POPUP,
+            {allowDrag: false, allowScroll: false, name: 'Spotlight swipe tracker'});
+        swipeTracker.connect('begin', this._swipeBegin.bind(this));
+        swipeTracker.connect('update', this._swipeUpdate.bind(this));
+        swipeTracker.connect('end', this._swipeEnd.bind(this));
+        this._swipeTracker = swipeTracker;
 
         this.connect('button-press-event', (_actor, event) => this._onOutsidePress(event));
         this.connect('touch-event', (_actor, event) => {
@@ -252,6 +312,34 @@ export const Spotlight = GObject.registerClass({
         this._animateTo(1, duration);
     }
 
+    // A swipe up while open: progress -1 (open) .. 0 (closed), the overview
+    // gesture's scale (overviewControls.js gestureBegin(): Spotlight is -1).
+    _swipeBegin(tracker) {
+        if (!this.isOpen)
+            return;
+        this._frame.remove_all_transitions();
+        tracker.confirmSwipe(global.screen_height, [-1, 0],
+            -this._frame.opacity / 255, -1);
+    }
+
+    _swipeUpdate(_tracker, progress) {
+        if (this.isOpen)
+            this._setProgress(-progress);
+    }
+
+    _swipeEnd(_tracker, duration, endProgress) {
+        // Closed some other way meanwhile (Escape): close() took over.
+        if (!this.isOpen)
+            return;
+        if (endProgress < 0) {
+            this._animateTo(1, duration);
+            return;
+        }
+        Main.popModal(this._grab);
+        this._grab = null;
+        this._animateTo(0, duration, () => this._finishClose());
+    }
+
     // --- internals ---------------------------------------------------------
 
     // With atPointer, the monitor with the pointer (swipes and clicks).
@@ -275,13 +363,17 @@ export const Spotlight = GObject.registerClass({
         const monitor = this._monitor(atPointer);
         if (!monitor)
             return false;
-        this._box.remove_all_transitions();
+        this._frame.remove_all_transitions();
         this.get_parent().set_child_above_sibling(this, null);
         this.show();
+        // The frame's padding around the box holds its shadow.
+        const node = this._frame.get_theme_node();
+        const left = node.get_padding(St.Side.LEFT);
+        const top = node.get_padding(St.Side.TOP);
         const [, width] = this._box.get_preferred_width(-1);
-        this._box.set_position(
-            Math.round(monitor.x + (monitor.width - width) / 2),
-            Math.round(monitor.y + monitor.height * TOP_RATIO));
+        this._frame.set_position(
+            Math.round(monitor.x + (monitor.width - width) / 2 - left),
+            Math.round(monitor.y + monitor.height * TOP_RATIO) - top);
         this._setProgress(0);
         return true;
     }
@@ -294,14 +386,14 @@ export const Spotlight = GObject.registerClass({
     }
 
     _setProgress(progress) {
-        this._box.opacity = Math.round(255 * Math.clamp(progress, 0, 1));
+        this._frame.opacity = Math.round(255 * Math.clamp(progress, 0, 1));
         const scale = CLOSED_SCALE + (1 - CLOSED_SCALE) * Math.clamp(progress, 0, 1);
-        this._box.set_scale(scale, scale);
+        this._frame.set_scale(scale, scale);
     }
 
     _animateTo(progress, duration, onComplete) {
         const scale = CLOSED_SCALE + (1 - CLOSED_SCALE) * progress;
-        this._box.ease({
+        this._frame.ease({
             opacity: Math.round(255 * progress),
             scale_x: scale,
             scale_y: scale,
@@ -315,7 +407,7 @@ export const Spotlight = GObject.registerClass({
     }
 
     _finishClose() {
-        this._box.remove_all_transitions();
+        this._frame.remove_all_transitions();
         this.hide();
         this._setText('');
         this.emit('closed');
@@ -334,10 +426,6 @@ export const Spotlight = GObject.registerClass({
         this._results = apps.map(app => {
             const row = new Result(app);
             row.connect('clicked', () => this._activate(app, false));
-            row.connect('notify::hover', () => {
-                if (row.hover)
-                    this._select(this._results.indexOf(row));
-            });
             this._list.add_child(row);
             return row;
         });

@@ -489,6 +489,15 @@ export async function run() {
 
     wm.connect('active-workspace-changed', () => realSwitches++);
 
+    // Switching shows no "Workspace n / m" popup (the indicator and the
+    // pills show the workspace).
+    const osds = [];
+    const showOne = Main.osdWindowManager.showOne.bind(Main.osdWindowManager);
+    Main.osdWindowManager.showOne = (monitor, icon, label, ...rest) => {
+        osds.push(label);
+        showOne(monitor, icon, label, ...rest);
+    };
+
     const dir = GLib.dir_make_tmp('turtle-vws-XXXXXX');
     const clientPath = `${dir}/client.js`;
     GLib.file_set_contents(clientPath, CLIENT);
@@ -503,6 +512,7 @@ export async function run() {
     await testAnimationAndSwipe();
     await testCompaction();
     await testHotplug();
+    check(osds.length === 0, `no OSD popup on workspace switches (${osds})`);
 
     for (const w of display.list_all_windows()) {
         if (w.get_title()?.startsWith('VwsTest-'))
