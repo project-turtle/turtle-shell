@@ -209,6 +209,9 @@ async function pillOverMaximized(window, pill, p, other) {
     const mid = pill.backdropOpacity;
     check(vws.isSwitching(other.index) && Math.abs(mid - (1 - progress)) < 0.05,
         `mid-switch the black follows the switch (${mid.toFixed(2)} at ${progress.toFixed(2)})`);
+    const slid = -pill.translation_y / pill.height;
+    check(Math.abs(slid - (1 - progress)) < 0.05,
+        `mid-switch the pill slides in with the switch (${slid.toFixed(2)} away at ${progress.toFixed(2)})`);
     await screenshot('pill-mid-switch');
     settings.slow_down_factor = 1;
     await waitFor(() => !vws.isSwitching(other.index) && vws.getActive(other.index) === 1,

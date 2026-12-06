@@ -254,7 +254,8 @@ export class WindowDrop extends Signals.EventEmitter {
             const [x, y] = event.get_coords();
             const {strip} = this._shown;
             const at = strip.targetAt(x, y, window);
-            if (at) {
+            // (a gap whose slot hasn't opened yet isn't a target)
+            if (at && !at.pending) {
                 target = {
                     monitor: this._shown.monitor,
                     index: at.index,

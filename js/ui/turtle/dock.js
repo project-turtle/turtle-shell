@@ -225,16 +225,27 @@ class Dock extends St.Bin {
     }
 
     // Dims the dot of running apps with no window on screen (see the header).
+    // While a monitor switches workspaces, its windows' share follows the
+    // switch 1:1 (switchProgress.js), so dots dim and light with it.
     useVirtualWorkspaces(vws) {
+        const shownAmount = window => {
+            const monitor = window.get_monitor();
+            if (monitor < 0 || !vws.isSwitching(monitor))
+                return vws.isWindowShown(window) ? 1 : 0;
+            return SwitchProgress.blend(monitor,
+                ws => SwitchProgress.isWindowOn(window, monitor, ws) ? 1 : 0);
+        };
         this.dash.setAppShownCheck(app => {
             const windows = app.get_windows().filter(w => !w.is_skip_taskbar());
             // Still starting (no window yet): it was just launched here.
-            return windows.length === 0 ||
-                windows.some(w => !w.minimized && vws.isWindowShown(w));
+            if (windows.length === 0)
+                return 1;
+            return Math.max(0, ...windows.filter(w => !w.minimized).map(shownAmount));
         });
         vws.connectObject(
             'changed', () => this._queueUpdateDots(),
             'progress', (_vws, monitor) => {
+                this.dash.refreshRunningDots();
                 if (monitor === Main.layoutManager.primaryIndex)
                     this._updateVisibility();
             }, this);

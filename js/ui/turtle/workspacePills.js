@@ -77,6 +77,7 @@ class WorkspacePill extends St.Bin {
         this._revealed = false;
         this._unredirectDisabled = false;
         this._backdropTo = 0; // backdrop opacity (0..255) set or easing to
+        this._hiddenTo = 0; // how far slid away (0..1), set or easing to
         this._hideTimeoutId = 0;
         this._laterId = 0;
 
@@ -268,17 +269,34 @@ class WorkspacePill extends St.Bin {
             });
     }
 
+    // Slid away while a window is under it, unless kept (revealed, hovered,
+    // a window drag). Like the dock (dock.js) and the bar's look, it follows
+    // a switch on its monitor and the overview 1:1 (switchProgress.js); at
+    // rest changes ease.
     updateVisibility() {
         if (this._destroyed)
             return;
-        const overlapped = this._windowOverlaps();
-        const shown = this._revealed || this.hovered ||
-            this._manager.held || !overlapped;
-        if (this._shown !== shown) {
-            this._shown = shown;
+        const index = this.monitorIndex;
+        const kept = this._revealed || this.hovered || this._manager.held;
+        const desktop = 1 - SwitchProgress.overviewProgress();
+        const hidden = kept ? 0
+            : desktop * SwitchProgress.blend(index, ws => this._windowOverlaps(ws) ? 1 : 0);
+        this._setHidden(hidden, !SwitchProgress.driven(index));
+        this._syncUnredirect();
+        this.syncBackdrop();
+    }
+
+    // Slides the pill up by value (0..1) of its height.
+    _setHidden(value, ease) {
+        this._shown = value < 1;
+        const target = -value * this.height;
+        if (ease && St.Settings.get().enable_animations) {
+            if (value === this._hiddenTo)
+                return;
+            this._hiddenTo = value;
             this._sliding = true;
             this.ease({
-                translation_y: shown ? 0 : -this.height,
+                translation_y: target,
                 duration: ANIMATION_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 onStopped: () => {
@@ -287,9 +305,15 @@ class WorkspacePill extends St.Bin {
                     Main.layoutManager._queueUpdateRegions();
                 },
             });
+            return;
         }
-        this._syncUnredirect(overlapped);
-        this.syncBackdrop();
+        this._hiddenTo = value;
+        this.remove_transition('translation-y');
+        this._sliding = value > 0 && value < 1;
+        if (this.translation_y !== target) {
+            this.translation_y = target;
+            Main.layoutManager._queueUpdateRegions();
+        }
     }
 
     // How opaque the black backdrop is right now, 0..1.
@@ -396,14 +420,14 @@ export class WorkspacePills {
             'window-left-monitor', queue,
             this);
         global.workspace_manager.connectObject('active-workspace-changed', queue, this);
-        // A switch's and the overview's steps: the backdrops follow them in
-        // the same step.
+        // A switch's and the overview's steps: the pills (slide and
+        // backdrop) follow them in the same step.
         vws.connectObject(
             'changed', queue,
-            'progress', (_vws, monitor) => this.getPill(monitor)?.syncBackdrop(),
+            'progress', (_vws, monitor) => this.getPill(monitor)?.updateVisibility(),
             this);
         SwitchProgress.overviewAdjustment()?.connectObject('notify::value',
-            () => this._pills.forEach(p => p.syncBackdrop()), this);
+            () => this._pills.forEach(p => p.updateVisibility()), this);
         for (const window of global.display.list_all_windows())
             this._watchWindow(window);
         this._rebuild();

@@ -18,6 +18,9 @@ const DASH_ITEM_LABEL_SHOW_TIME = 150;
 const DASH_ITEM_LABEL_HIDE_TIME = 100;
 const DASH_ITEM_HOVER_TIMEOUT = 300;
 
+// turtle-shell: the dot of a running app with no window on screen.
+const DIMMED_DOT_OPACITY = 90;
+
 export const DashIcon = GObject.registerClass(
 class DashIcon extends AppDisplay.AppIcon {
     _init(app, dash = null) {
@@ -30,13 +33,15 @@ class DashIcon extends AppDisplay.AppIcon {
     }
 
     // turtle-shell: a running app with no window on screen (all on other
-    // workspaces, or minimized) gets a dimmed dot (see setAppShownCheck()).
+    // workspaces, or minimized) gets a dimmed dot (see setAppShownCheck());
+    // the check may answer part-way (0..1) while a workspace switch moves.
     _updateRunningStyle() {
         super._updateRunningStyle();
-        const shown = this._dash?._appShownCheck;
-        const elsewhere = shown && this.app.state !== Shell.AppState.STOPPED &&
-            !shown(this.app);
-        this._dot.opacity = elsewhere ? 90 : 255;
+        const check = this._dash?._appShownCheck;
+        const shown = check && this.app.state !== Shell.AppState.STOPPED
+            ? Math.clamp(Number(check(this.app)), 0, 1) : 1;
+        const elsewhere = shown < 0.5;
+        this._dot.opacity = Math.round(DIMMED_DOT_OPACITY + (255 - DIMMED_DOT_OPACITY) * shown);
         if (elsewhere)
             this._dot.add_style_class_name('turtle-running-elsewhere');
         else
@@ -567,7 +572,8 @@ export const Dash = GObject.registerClass({
     }
 
     // turtle-shell: dims the dot of running apps the check rejects (e.g. no
-    // window on screen); every running app is still listed. Call
+    // window on screen; a number 0..1 dims part-way); every running app is
+    // still listed. Call
     // refreshRunningDots() when its result may have changed.
     setAppShownCheck(check) {
         this._appShownCheck = check;

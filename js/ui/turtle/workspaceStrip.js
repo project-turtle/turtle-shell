@@ -24,6 +24,7 @@
 // window held there is left out of the thumbnails (heldWindow).
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
@@ -48,6 +49,9 @@ const GAP_EDGE = 0.15;
 // less than half a thumbnail, so moving from the slot onto a neighbour's
 // center stays on that neighbour as the slot closes.
 const SLOT_SCALE = 0.5;
+// How long a drag rests over a gap before its slot opens (and the gap
+// becomes a drop target), so passing between thumbnails doesn't part them.
+const SLOT_DELAY = 300; // ms
 
 // A window dragged out of a thumbnail, as for stock thumbnails
 // (workspaceThumbnail.js, windowPreview.js).
@@ -241,6 +245,8 @@ export const WorkspaceStrip = GObject.registerClass({
         this._thumbnails = []; // the thumbnails of the workspaces, in order
         this._vws = null;
         this._dropTarget = null; // {index, gap}
+        this._pendingGap = -1; // the gap whose slot opens after SLOT_DELAY
+        this._pendingGapId = 0;
         this._slot = null; // the open slot's item
         this._insertSlot = null; // the slot a window was just dropped in
         this._swiping = false;
@@ -271,6 +277,7 @@ export const WorkspaceStrip = GObject.registerClass({
     }
 
     _onDestroy() {
+        this._cancelPendingGap();
         this._vws?.holdCompaction(this, -1);
         if (this._dragMonitor) {
             DND.removeDragMonitor(this._dragMonitor);
@@ -567,7 +574,7 @@ export const WorkspaceStrip = GObject.registerClass({
     // the gap before one ({index, gap: true}), which makes a new workspace.
     canDrop(window, target) {
         const vws = this._vws;
-        if (!vws || !window || !target)
+        if (!vws || !window || !target || target.pending)
             return false;
         if (target.gap)
             return vws.canInsert(window, this._monitorIndex, target.index);
@@ -618,7 +625,16 @@ export const WorkspaceStrip = GObject.registerClass({
     // first, a new workspace there. Hit against where the thumbnails and
     // the open slot are once done moving, so the target doesn't flip back
     // and forth as the slot opens.
+    // A gap whose slot isn't open yet comes back as {index, gap: true,
+    // pending: true}: no drop target until the slot opens (setDropTarget()).
     _targetAt(x, y, window) {
+        const target = this._hitAt(x, y, window);
+        if (target?.gap && this._slot?.gap !== target.index)
+            return {index: target.index, gap: true, pending: true};
+        return target;
+    }
+
+    _hitAt(x, y, window) {
         // Any x: the gap before the first thumbnail reaches past the end.
         const [width, height] = this.get_size();
         const n = this._thumbnails.length;
@@ -699,11 +715,29 @@ export const WorkspaceStrip = GObject.registerClass({
     // stay meanwhile. Shell drags (trackDrag) clear it when they leave the
     // strip; window moves (windowDrop.js) clear it themselves.
     setDropTarget(target, trackDrag = true) {
+        // Over a gap: its slot opens (and it becomes the target) after a
+        // rest; meanwhile nothing is the target.
+        const pending = target?.pending ? target.index : -1;
+        if (pending !== this._pendingGap) {
+            this._cancelPendingGap();
+            if (pending >= 0) {
+                this._pendingGap = pending;
+                this._pendingGapId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SLOT_DELAY, () => {
+                    this._pendingGapId = 0;
+                    this._pendingGap = -1;
+                    this._dropTarget = {index: pending, gap: true};
+                    this._openSlot(pending);
+                    return GLib.SOURCE_REMOVE;
+                });
+                GLib.Source.set_name_by_id(this._pendingGapId, '[gnome-shell] turtle strip slot');
+            }
+        }
+        const shown = pending >= 0 ? null : target;
         const current = this._dropTarget;
-        if (current?.index === target?.index && !!current?.gap === !!target?.gap)
-            return;
-        this._dropTarget = target ? {index: target.index, gap: !!target.gap} : null;
-        this._openSlot(target?.gap ? target.index : -1);
+        if (current?.index !== shown?.index || !!current?.gap !== !!shown?.gap) {
+            this._dropTarget = shown ? {index: shown.index, gap: !!shown.gap} : null;
+            this._openSlot(shown?.gap ? shown.index : -1);
+        }
         this._vws?.holdCompaction(this, target ? this._monitorIndex : -1);
         if (target && trackDrag) {
             if (!this._dragMonitor) {
@@ -723,11 +757,19 @@ export const WorkspaceStrip = GObject.registerClass({
         }
     }
 
+    _cancelPendingGap() {
+        if (this._pendingGapId)
+            GLib.source_remove(this._pendingGapId);
+        this._pendingGapId = 0;
+        this._pendingGap = -1;
+    }
+
     // Draggable target interface: windows only.
     handleDragOver(source, _actor, x, y) {
         const target = this._targetAt(x, y, source.metaWindow);
         this.setDropTarget(target);
-        return target ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.CONTINUE;
+        return target && !target.pending
+            ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.CONTINUE;
     }
 
     acceptDrop(source, _actor, x, y) {

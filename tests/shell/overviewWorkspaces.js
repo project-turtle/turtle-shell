@@ -524,6 +524,8 @@ async function testGapDrop() {
     const [thumbWidth] = strip._thumbnails[0].get_transformed_size();
     await input.drag(center(previewOf(A)), () => gapCenter(0, 0), {
         atTarget: async () => {
+            // (drag() rested 400 ms at the gap: past the slot's 300 ms delay,)
+            // then the slot eases open.
             await Scripting.sleep(300);
             check(isTarget(0, 0, true), 'before the first thumbnail, it would make a new workspace');
             const slot = strip.slot;

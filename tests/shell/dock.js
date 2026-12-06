@@ -5,6 +5,7 @@
 
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -312,9 +313,24 @@ export async function run() {
     await Scripting.sleep(300);
     check(dotOpaque(app), 'unminimizing it makes the dot opaque again');
 
+    // Switching away dims the dot along with the switch (1:1).
     const home = vws.getWorkspaceOf(win);
-    vws.switchMonitor(primary, home + 1, {animate: false});
-    await Scripting.sleep(500);
+    const settings = St.Settings.get();
+    settings.slow_down_factor = 8;
+    vws.switchMonitor(primary, home + 1);
+    const start = Date.now();
+    while (!(vws.isSwitching(primary) && vws.getProgress(primary) - home > 0.3) &&
+        Date.now() - start < 3000)
+        await Scripting.sleep(10);
+    const part = vws.getProgress(primary) - home;
+    const midOpacity = dotOf(app)?.opacity ?? -1;
+    const expected = 90 + (255 - 90) * (1 - part);
+    check(vws.isSwitching(primary) && Math.abs(midOpacity - expected) < 15,
+        `mid-switch the dot dims with the switch (${midOpacity} at ${part.toFixed(2)}, ~${Math.round(expected)})`);
+    settings.slow_down_factor = 1;
+    while (vws.isSwitching(primary) && Date.now() - start < 6000)
+        await Scripting.sleep(50);
+    await Scripting.sleep(300);
     check(vws.getActive(primary) === home + 1 && win.is_hidden(),
         'switching to the empty workspace hides the window');
     check(dotDimmed(app), 'switching away dims the dot again');
