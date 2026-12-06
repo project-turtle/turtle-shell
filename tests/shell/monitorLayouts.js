@@ -3,8 +3,10 @@
 // orders:
 //  - primary below: a fullscreen window fills its monitor (the bar's strut
 //    stays on the primary monitor while the bar is slid away), the bar
-//    doesn't slide onto the monitor above, and a window released with its
-//    top behind the bar moves below it.
+//    doesn't slide onto the monitor above, a window moved up stops once at
+//    the bar and then moves into the monitor above (not again at the
+//    monitors' shared edge), and a window released with its top behind the
+//    bar moves below it.
 //  - primary above: no barrier along the shared edge (the pointer crosses
 //    both ways), and the hidden dock doesn't show on the monitor below.
 // Also checks that the wallpaper slides with a workspace switch. Run with
@@ -149,6 +151,9 @@ async function primaryBelow(window) {
     const {p, other} = await stack(false);
     const area = Main.layoutManager.getWorkAreaForMonitor(p.index);
     check(area.y > p.y, `the bar reserves its height on the primary monitor (${rectStr(area)})`);
+    const otherArea = Main.layoutManager.getWorkAreaForMonitor(other.index);
+    check(otherArea.y === other.y && otherArea.height === other.height,
+        `the monitor above keeps all of its height (${rectStr(otherArea)})`);
 
     // Fullscreen: fills its monitor, while the bar is slid away.
     window.move_to_monitor(p.index);
@@ -175,26 +180,82 @@ async function primaryBelow(window) {
     const pill = Main.workspacePills.getPill(other.index);
     check(pill._barriers.length === 1, 'the pill above keeps its barrier');
 
-    // Released with its top behind the bar: moved below it.
+    // Moved up: one stop at the bar's bottom edge, none at the monitors'
+    // shared edge, then into the monitor above with the pointer. Pressed low
+    // on the titlebar, so the pointer can be below the bar while the
+    // window's top is behind it.
     window.move_frame(true, p.x + 300, p.y + 250);
     await waitFor(() => window.get_frame_rect().y === p.y + 250, 'the window to move');
     await settle(300);
     const r = window.get_frame_rect();
-    const [x, y0] = [r.x + Math.round(r.width / 2), r.y + 16];
+    const [x, y0] = [r.x + Math.round(r.width / 2), r.y + 36];
     const y = await startMove(window, x, y0, -4);
-    for (let py = y; py >= p.y - 10; py -= 4) {
+    await settle(100);
+    const offset = y - window.get_frame_rect().y;
+    const tops = [];
+    let py;
+    for (py = y; py >= p.y + offset - 26; py -= 4) {
         pointer.notify_absolute_motion(now(), x, py);
         // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(12);
+        await Scripting.sleep(20);
+        tops.push(window.get_frame_rect().y);
     }
-    await Scripting.sleep(200);
+    await settle(200);
+    const atBar = tops.filter(t => t === area.y).length;
+    const atSeam = tops.filter(t => t === p.y).length;
+    check(atBar >= 4, `the window stops at the bar's bottom edge (${atBar} motions)`);
+    check(atSeam <= 1, `the window doesn't stop at the monitors' shared edge (${atSeam} motions)`);
+    const above = window.get_frame_rect().y;
+    check(above === py + 4 - offset && above < p.y,
+        `then it follows the pointer into the monitor above (top ${above - p.y}, pointer ${py + 4 - p.y}, offset ${offset})`);
+    await screenshot('below-crossing');
+
+    // Back down and released with its top behind the bar: moved below it.
+    for (py += 4; py <= p.y + offset + 10; py += 4) {
+        pointer.notify_absolute_motion(now(), x, py);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(20);
+    }
+    await settle(200);
     const behind = window.get_frame_rect().y;
-    check(behind >= p.y && behind < area.y,
-        `mutter holds the window's top behind the bar (${behind - p.y} below the monitor's top)`);
+    check(behind > p.y && behind < area.y,
+        `the window's top can be behind the bar while moving (${behind - p.y} below the monitor's top)`);
     pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     await waitFor(() => window.get_frame_rect().y === area.y, 'the window to move below the bar', 2000);
     check(true, 'released there, it moves below the bar');
     await screenshot('below-released');
+
+    // On up into the monitor above: the window's bottom doesn't stop at the
+    // bar's bottom edge, but does at the monitors' shared edge.
+    window.move_frame(true, p.x + 300, area.y + 100);
+    await waitFor(() => window.get_frame_rect().y === area.y + 100, 'the window to move');
+    await settle(300);
+    const s = window.get_frame_rect();
+    const [sx, sy0] = [s.x + Math.round(s.width / 2), s.y + 16];
+    const sy = await startMove(window, sx, sy0, -4);
+    await settle(100);
+    const sOffset = sy - window.get_frame_rect().y;
+    const bottoms = [];
+    for (py = sy; py >= p.y + sOffset - s.height - 40; py -= 4) {
+        pointer.notify_absolute_motion(now(), sx, py);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(20);
+        const f = window.get_frame_rect();
+        bottoms.push(f.y + f.height);
+    }
+    await settle(200);
+    const bottomAtBar = bottoms.filter(b => b === area.y).length;
+    const bottomAtSeam = bottoms.filter(b => b === p.y).length;
+    check(bottomAtBar <= 1, `the window's bottom doesn't stop at the bar's bottom edge (${bottomAtBar} motions)`);
+    check(bottomAtSeam >= 4, `the window's bottom stops at the monitors' shared edge (${bottomAtSeam} motions)`);
+    const last = window.get_frame_rect();
+    check(last.y + last.height < p.y && last.y === py + 4 - sOffset,
+        `then it follows the pointer (bottom ${last.y + last.height - p.y})`);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await waitFor(() => !Main.windowDrop.dragging, 'the move to end');
+    await settle(200);
+    check(window.get_monitor() === other.index, 'released, it is on the monitor above');
+    await screenshot('below-moved-up');
 }
 
 async function primaryAbove(window) {

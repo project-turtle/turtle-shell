@@ -19,9 +19,9 @@
 //  - mutter maximizes a window released at the top edge by where its last
 //    pointer motion was, so a quick release on the strip can maximize it:
 //    the drop undoes that.
-//  - With a monitor above the top bar's monitor, mutter lets a moved
-//    window stop with its top behind the bar (its strut is then in the
-//    middle of the screen). Released there, it moves down below the bar.
+//  - With a monitor above the top bar's monitor, a moved window passes
+//    behind the bar without stopping there (BarPass). Released with its top
+//    behind the bar, it moves down below the bar.
 //
 // mutter holds an input grab during the move, so nothing in the shell sees
 // the pointer: it is polled while a move runs. The pills stay shown for the
@@ -54,6 +54,9 @@ const GHOST_OPACITY = 100;
 const GHOST_SCALE_TIME = 200; // ms
 const GHOST_DROP_TIME = 200; // ms
 
+// How far past an edge mutter holds a moved window (edge-resistance.c).
+const EDGE_RESISTANCE = 32; // px
+
 const MOVE_OPS = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED];
 const DROP_TYPES = [
     Meta.WindowType.NORMAL,
@@ -83,6 +86,90 @@ function union(a, b) {
     };
 }
 
+// With a monitor above the top bar's monitor, a window can be moved between
+// the two, passing behind the bar. mutter's edge resistance holds a moved
+// window for 32 px of pointer motion at each edge it reaches, and each
+// horizontal edge holds both the window's top and its bottom: the bar's
+// bottom edge (its strut), the monitors' shared edge (kept by mutter, as a
+// monitor touches it there) and the bar's top edge. Moving up, the window
+// then stops with its top at the bar's bottom, with its top at the shared
+// edge, with its bottom at the bar's bottom and with its bottom at the
+// shared edge; moving down, with its bottom and then its top at the bar's
+// top. A stop that leaves the window behind the bar is skipped: right after
+// mutter moved the window in a frame (the stage's before-update runs after
+// mutter's laters), the window goes where the pointer puts it, so the
+// stop is never painted. mutter resists only the edges between where a
+// window is and where the pointer takes it, so it moves freely from there.
+// The stops that keep the window clear of the bar stay.
+//
+// mutter places the window at the pointer minus a fixed offset (from where
+// the button was pressed, which the shell doesn't see). The offset is
+// learned from motions that moved the window as far as the pointer.
+class BarPass {
+    constructor() {
+        this._drag = null; // {window, offset, x, y, px, py}
+        global.display.connectObject(
+            'grab-op-begin', (_display, window, op) => this._begin(window, op),
+            'grab-op-end', () => this._end(),
+            this);
+    }
+
+    // The bar's monitor and work area, while a monitor is above it.
+    _bar() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor || !Main.layoutManager.monitors.some(m =>
+            m.y + m.height === monitor.y &&
+            m.x < monitor.x + monitor.width && m.x + m.width > monitor.x))
+            return null;
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        return area.y > monitor.y ? {monitor, area} : null;
+    }
+
+    _begin(window, op) {
+        this._end();
+        if (op !== Meta.GrabOp.MOVING || !window ||
+            !Main.sessionMode.usesTurtlePanel || !this._bar())
+            return;
+        const frame = window.get_frame_rect();
+        const [px, py] = global.get_pointer();
+        this._drag = {window, offset: py - frame.y, x: frame.x, y: frame.y, px, py};
+        global.stage.connectObject('before-update', () => this._update(), this);
+    }
+
+    _end() {
+        global.stage.disconnectObject(this);
+        this._drag = null;
+    }
+
+    _update() {
+        const drag = this._drag;
+        const {window} = drag;
+        const bar = this._bar();
+        if (window.get_compositor_private() === null || !bar) {
+            this._end();
+            return;
+        }
+        const frame = window.get_frame_rect();
+        const [px, py] = global.get_pointer();
+        if ((frame.x !== drag.x || frame.y !== drag.y) &&
+            frame.x - drag.x === px - drag.px && frame.y - drag.y === py - drag.py)
+            drag.offset = py - frame.y;
+        // Where mutter put it, for the next frame's comparison.
+        Object.assign(drag, {x: frame.x, y: frame.y, px, py});
+
+        // The pointer can be a motion ahead of mutter (input has its own
+        // thread): the window doesn't skip a stop that keeps it clear of the
+        // bar (its top at the bar's bottom, its bottom at the bar's top).
+        const {monitor, area} = bar;
+        const y = Math.clamp(py - drag.offset, monitor.y - frame.height, area.y);
+        const behindBar = frame.y < area.y && frame.y + frame.height > monitor.y &&
+            frame.x < monitor.x + monitor.width && frame.x + frame.width > monitor.x;
+        if (behindBar && y !== frame.y && Math.abs(y - frame.y) <= EDGE_RESISTANCE &&
+            !window.maximized_vertically)
+            window.move_frame(true, frame.x, y);
+    }
+}
+
 // Signals: 'strip-shown' (monitor), 'strip-hidden', 'dropped' (window,
 // monitor, index).
 export class WindowDrop extends Signals.EventEmitter {
@@ -95,6 +182,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this._leaveSince = 0;
         this._shown = null; // {monitor, trigger, holder, box, strip}
         this._ghost = null; // see _updateGhost()
+        this._barPass = new BarPass();
 
         global.display.connectObject(
             'grab-op-begin', (_display, window, op) => this._onGrabBegin(window, op),
