@@ -67,7 +67,11 @@ Never `sed` a file inside `~/gnome-shell` on a VM to test without your fix — s
 ./turtle vm negative-test windowDrop --patch /tmp/disable-fix.diff
 ```
 
-This copies `~/gnome-shell` into an isolated `~/gnome-shell-neg` inside the VM, applies the reverse diff, touches modified files so ninja always rebuilds, confirms the test FAILS, and deletes `~/gnome-shell-neg`.
+This copies `~/gnome-shell` into an isolated `~/gnome-shell-neg` inside the VM, applies the patch with `git apply` (the VMs have no `patch`), touches the patched files so ninja always rebuilds, confirms the test FAILS, and deletes `~/gnome-shell-neg` (even on errors).
+
+- `--revert <ref>` reverts everything between `<ref>` and your working tree (committed and uncommitted tracked changes), except `tests/`, `turtle-tools/`, `.agents/`, `*.md` and `subprojects/`, so the current tests run against the old code. New untracked files are not removed.
+- Reliable for JS, CSS and data. The copied build dir still reaches some C sources through absolute `~/gnome-shell` paths (rewriting them breaks GIR generation), so the tool warns when a patch touches `.c`/`.h` files.
+- Check the log shows your test's own assertion failing, not a startup crash.
 
 ## Snapshots
 

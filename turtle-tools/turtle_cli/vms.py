@@ -1133,6 +1133,7 @@ def cmd_negative_test(
     try:
         sync_vm(target, src)
         step(f"preparing isolated ~/gnome-shell-neg on {target}")
+        tpl = _template_cfg()
         ssh_run(
             target,
             "rm -rf ~/gnome-shell-neg && cp -a --reflink=auto ~/gnome-shell ~/gnome-shell-neg",
@@ -1142,42 +1143,53 @@ def cmd_negative_test(
             p = Path(patch_file)
             if not p.is_file():
                 raise TurtleError(f"patch file not found: {p}", 2)
-            tpl = _template_cfg()
-            subprocess.run(
-                ["rsync", "-a", "-e", _ssh_rsh(target), str(p), f"{tpl['user']}@127.0.0.1:/tmp/neg.patch"],
-                check=True,
-            )
-            ssh_run(target, "cd ~/gnome-shell-neg && patch -p1 < /tmp/neg.patch", capture=True)
-        elif revert_ref:
-            # Generate reverse diff of working tree / ref relative to revert_ref (excluding tests/).
+            patch_bytes = p.read_bytes()
+            apply_flags = ""
+        else:
+            # `git diff <ref>` is ref -> working tree (committed and
+            # uncommitted tracked changes); applying it in reverse takes the
+            # synced tree back to the ref (only what sync_vm copies).
             diff = subprocess.run(
-                ["git", "-C", str(src), "diff", "HEAD", revert_ref, "--", ":(exclude)tests/"],
+                ["git", "-C", str(src), "diff", "--binary", revert_ref, "--", ".",
+                 # tests stay as they are now; tooling and docs aren't synced
+                 ":(exclude)tests/", ":(exclude)turtle-tools/", ":(exclude).agents/",
+                 ":(exclude)*.md", ":(exclude)subprojects/"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=False,
             )
-            if not diff.stdout:
-                diff = subprocess.run(
-                    ["git", "-C", str(src), "diff", revert_ref, "--", ":(exclude)tests/"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    check=False,
-                )
-            tmp_patch = work_dir() / "neg.patch"
-            tmp_patch.write_bytes(diff.stdout)
-            tpl = _template_cfg()
-            subprocess.run(
-                ["rsync", "-a", "-e", _ssh_rsh(target), str(tmp_patch), f"{tpl['user']}@127.0.0.1:/tmp/neg.patch"],
-                check=True,
-            )
-            ssh_run(target, "cd ~/gnome-shell-neg && patch -R -p1 < /tmp/neg.patch || patch -p1 < /tmp/neg.patch", capture=True)
-
-        # Touch all JS/C files touched by patch so ninja is guaranteed to rebuild gresource!
-        ssh_run(
-            target,
-            "cd ~/gnome-shell-neg && find js src data -type f -mmin -5 -exec touch {} + && ninja -C build >/dev/null",
-            capture=True,
+            if diff.returncode != 0:
+                raise TurtleError(f"git diff {revert_ref} failed: {diff.stderr.decode().strip()}", 2)
+            patch_bytes = diff.stdout
+            apply_flags = "-R "
+        if not patch_bytes.strip():
+            raise TurtleError("nothing to revert: the patch/diff is empty (outside tests/)", 2)
+        # The copied build dir reaches some C sources/headers through absolute
+        # ~/gnome-shell paths (and rewriting them breaks GIR generation), so
+        # only JS/CSS/data changes are reliably reverted.
+        if re.search(rb"^diff --git a/\S+\.(c|h) ", patch_bytes, re.M):
+            print(warn("negative-test: the patch touches C sources; the scratch build may still "
+                       "compile parts of them from ~/gnome-shell (JS/CSS/data are reliable)"))
+        tmp_patch = work_dir() / "neg.patch"
+        tmp_patch.write_bytes(patch_bytes)
+        subprocess.run(
+            ["rsync", "-a", "-e", _ssh_rsh(target), str(tmp_patch), f"{tpl['user']}@127.0.0.1:/tmp/neg.patch"],
+            check=True,
         )
+        # The VMs have no `patch`; `git apply` works outside a repository too.
+        # Then touch exactly the patched files so ninja always rebuilds them
+        # (and the JS gresource).
+        res = ssh_run(
+            target,
+            f"cd ~/gnome-shell-neg && git apply {apply_flags}--verbose /tmp/neg.patch && "
+            f"git apply {apply_flags}--numstat /tmp/neg.patch | cut -f3- | "
+            "while IFS= read -r f; do if [ -e \"$f\" ]; then touch \"$f\"; fi; done && "
+            "ninja -C build >/dev/null",
+            capture=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise TurtleError(f"could not apply the negative patch or rebuild:\n{(res.stdout or '')[-3000:]}", 1)
         step(f"running {info(test_name)} against unfixed scratch build (expecting FAIL)")
         passed, log_path, _, summary = run_one_test(
             target,
@@ -1185,12 +1197,12 @@ def cmd_negative_test(
             spec=spec,
             src_subdir="gnome-shell-neg",
         )
-        ssh_run(target, "rm -rf ~/gnome-shell-neg /tmp/neg.patch", capture=True, check=False)
         if passed:
             print(summary)
             raise TurtleError(f"negative-test UNEXPECTEDLY PASSED ({test_name} did not catch the missing fix!)", 1)
         print(ok(f"CONFIRMED FAIL without fix") + f" ({test_name}, log: {log_path})")
         print(summary)
     finally:
+        ssh_run(target, "rm -rf ~/gnome-shell-neg /tmp/neg.patch", capture=True, check=False)
         if target not in already_held:
             locks.release(target, who)
