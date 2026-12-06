@@ -329,6 +329,39 @@ async function testAnimationAndSwipe() {
         'a swipe on monitor 1 switches only monitor 1');
     checkDots(1, 1, 'the dots follow a swipe');
     check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
+
+    // A swipe that starts while the previous one still animates takes it
+    // over where it is (it used to drop the animation and jump).
+    const overlays = () => Main.layoutManager.uiGroup.get_children()
+        .filter(a => a.name === 'turtle-vws-switch').length;
+    const scroll = async (dx, n) => {
+        for (let i = 0; i < n; i++) {
+            pointer.notify_scroll_continuous(now(), dx, 0, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(16);
+        }
+        pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+            Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
+    };
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+    await Scripting.sleep(50);
+    await scroll(10, 20);
+    await waitFor(() => vws._switchAnimation?.target === 2, 'the first swipe to animate on', 1000);
+    await Scripting.sleep(40);
+    const before = vws.getProgress(1);
+    await scroll(-4, 1);
+    await Scripting.sleep(30);
+    const after = vws.getProgress(1);
+    check(overlays() === 1 && before > 1.05 && Math.abs(after - before) < 0.15,
+        `a second swipe takes the animation over where it is (${before.toFixed(2)} -> ${after.toFixed(2)})`);
+    await scroll(-10, 20);
+    keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+    await Scripting.sleep(700);
+    await settle();
+    check(vws.getActive(1) === 1 && visible(C) && overlays() === 0,
+        `and ends where it was swiped back to (${vws.getActive(1)})`);
 }
 
 // Empty workspaces disappear once the monitor shows another one.

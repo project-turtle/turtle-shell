@@ -8,6 +8,8 @@
 //  - Like the dock it reserves no space. It slides up out of the way while a
 //    window overlaps it, and comes back when the pointer pushes against the
 //    top edge, while it is hovered, and for the whole of a window drag.
+//    Where another monitor is above, the pointer crosses there instead (no
+//    barrier), and the pill doesn't slide onto that monitor.
 //  - It is hidden in the overview (each monitor has its strip there), on
 //    monitors showing a fullscreen window, and on the lock screen.
 //
@@ -96,7 +98,10 @@ class WorkspacePill extends St.Bin {
         this._pressureBarrier = new Layout.PressureBarrier(
             PRESSURE_THRESHOLD, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
         this._pressureBarrier.connect('trigger', () => this._reveal());
-        this._barrier = null;
+        this._barriers = [];
+        // Slid away, it stays off a monitor above.
+        Layout.clipSlideToMonitor(this,
+            () => Main.layoutManager.monitors[this.monitorIndex] ?? null);
 
         this.connect('notify::height', () => this.queueUpdateVisibility());
         this.connect('destroy', () => this._onDestroy());
@@ -223,18 +228,14 @@ class WorkspacePill extends St.Bin {
         });
     }
 
-    // Along the top edge around the pill, blocking upward motion.
+    // Along the top edge around the pill, blocking upward motion, but not
+    // where another monitor is above: the pointer goes there.
     _updateBarrier(monitor) {
         const center = monitor.x + monitor.width / 2;
-        this._barrier = new Meta.Barrier({
-            backend: global.backend,
-            x1: Math.max(monitor.x + 1, Math.round(center - BARRIER_HALF_WIDTH)),
-            x2: Math.min(monitor.x + monitor.width - 1, Math.round(center + BARRIER_HALF_WIDTH)),
-            y1: monitor.y,
-            y2: monitor.y,
-            directions: Meta.BarrierDirection.POSITIVE_Y,
-        });
-        this._pressureBarrier.addBarrier(this._barrier);
+        this._barriers = Main.layoutManager.createEdgeBarriers(monitor,
+            Meta.Side.TOP, Math.round(center - BARRIER_HALF_WIDTH),
+            Math.round(center + BARRIER_HALF_WIDTH));
+        this._barriers.forEach(b => this._pressureBarrier.addBarrier(b));
     }
 
     // At shutdown the chrome goes before the manager: from then on the
@@ -246,11 +247,11 @@ class WorkspacePill extends St.Bin {
         if (this._laterId)
             global.compositor.get_laters().remove(this._laterId);
         this._laterId = 0;
-        if (this._barrier) {
-            this._pressureBarrier.removeBarrier(this._barrier);
-            this._barrier.destroy();
-            this._barrier = null;
+        for (const barrier of this._barriers) {
+            this._pressureBarrier.removeBarrier(barrier);
+            barrier.destroy();
         }
+        this._barriers = [];
         this._pressureBarrier.destroy();
     }
 });

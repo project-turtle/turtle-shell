@@ -1057,6 +1057,49 @@ export const LayoutManager = GObject.registerClass({
         this._queueUpdateRegions();
     }
 
+    // turtle-shell: the parts of a monitor's top or bottom edge (side) that
+    // are a screen edge, as [x1, x2] spans. Barriers go only there: on the
+    // rest, the pointer crosses to the monitor beyond.
+    getFreeEdgeSpans(monitor, side) {
+        const y = side === Meta.Side.TOP ? monitor.y : monitor.y + monitor.height;
+        let spans = [[monitor.x, monitor.x + monitor.width]];
+        for (const other of this.monitors) {
+            if (other === monitor)
+                continue;
+            const touches = side === Meta.Side.TOP
+                ? other.y + other.height === y : other.y === y;
+            if (!touches)
+                continue;
+            const [ox1, ox2] = [other.x, other.x + other.width];
+            spans = spans.flatMap(([x1, x2]) => {
+                if (ox2 <= x1 || ox1 >= x2)
+                    return [[x1, x2]];
+                return [[x1, ox1], [ox2, x2]].filter(([a, b]) => b > a);
+            });
+        }
+        return spans;
+    }
+
+    // turtle-shell: barriers along the top or bottom edge (side) of a
+    // monitor between x1 and x2, blocking motion off the monitor, but only
+    // where that edge is a screen edge.
+    createEdgeBarriers(monitor, side, x1, x2) {
+        const y = side === Meta.Side.TOP ? monitor.y : monitor.y + monitor.height;
+        return this.getFreeEdgeSpans(monitor, side)
+            .map(([a, b]) => [Math.max(a + 1, x1), Math.min(b - 1, x2)])
+            .filter(([a, b]) => b > a)
+            .map(([a, b]) => new Meta.Barrier({
+                backend: global.backend,
+                x1: a,
+                x2: b,
+                y1: y,
+                y2: y,
+                directions: side === Meta.Side.TOP
+                    ? Meta.BarrierDirection.POSITIVE_Y
+                    : Meta.BarrierDirection.NEGATIVE_Y,
+            }));
+    }
+
     _updateRegions() {
         if (this._updateRegionIdle) {
             const laters = global.compositor.get_laters();
@@ -1071,16 +1114,21 @@ export const LayoutManager = GObject.registerClass({
             if (!actorData.affectsStruts)
                 continue;
 
-            const monitor = this.findMonitorForActor(actorData.actor);
+            let monitor = this.findMonitorForActor(actorData.actor);
             if (!monitor)
                 continue;
 
             let [x, y] = actorData.actor.get_transformed_position();
             let [w, h] = actorData.actor.get_transformed_size();
             // turtle-shell: the turtle panel keeps its strut while it is
-            // slid away for a fullscreen window (panelLook.js).
-            if (actorData.actor === this.panelBox && this.panelVisibilityHandler)
+            // slid away for a fullscreen window (panelLook.js). Its monitor
+            // too: slid up into a monitor above, it would otherwise become
+            // a bottom strut of that monitor, which mutter stretches over
+            // the whole primary monitor.
+            if (actorData.actor === this.panelBox && this.panelVisibilityHandler) {
                 y -= this.panelBox.translation_y;
+                monitor = this.monitors[this._findIndexForRect(x, y, w, h)] ?? monitor;
+            }
             x = Math.round(x);
             y = Math.round(y);
             w = Math.round(w);
@@ -1255,6 +1303,30 @@ class HotCorner extends Clutter.Actor {
         return DND.DragMotionResult.CONTINUE;
     }
 });
+
+// turtle-shell: keeps a chrome actor that slides off an edge of its monitor
+// (translation_y) drawn only on that monitor; with another monitor beyond
+// that edge it would otherwise slide onto it. getMonitor() returns the
+// monitor (or null).
+export function clipSlideToMonitor(actor, getMonitor) {
+    const update = () => {
+        const monitor = getMonitor();
+        const ty = actor.translation_y;
+        if (!monitor || ty === 0) {
+            if (actor.has_clip)
+                actor.remove_clip();
+            return;
+        }
+        const [x, y] = [actor.x + actor.translation_x, actor.y + ty];
+        actor.set_clip(monitor.x - x, monitor.y - y, monitor.width, monitor.height);
+    };
+    actor.connectObject(
+        'notify::translation-y', update,
+        'notify::x', update,
+        'notify::y', update,
+        actor);
+    update();
+}
 
 export class PressureBarrier extends Signals.EventEmitter {
     constructor(threshold, timeout, actionMode) {

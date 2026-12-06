@@ -160,6 +160,20 @@ async function testIndicatorDrop(window) {
         'the strip is centered under the indicator');
     check(strip._thumbnails.length === 2 && strip._thumbnails[1]._plus.visible,
         'a thumbnail per workspace, the last one a "+"');
+    const actor = window.get_compositor_private();
+    const ghost = drop.ghost;
+    const uiChildren = Main.layoutManager.uiGroup.get_children();
+    check(ghost && actor.opacity === 0,
+        'the window is hidden behind a copy of it');
+    check(uiChildren.indexOf(ghost) > uiChildren.indexOf(strip.get_parent().get_parent()),
+        'the copy is above the strip');
+    const [gx, gy] = ghost.get_transformed_position();
+    const [gw, gh] = ghost.get_transformed_size();
+    const [px, py] = global.get_pointer();
+    check(Math.max(gw, gh) <= 260 && ghost.opacity < 255,
+        `it shrank and turned translucent (${Math.round(gw)}x${Math.round(gh)}, opacity ${ghost.opacity})`);
+    check(px >= gx && px <= gx + gw && py >= gy - 1 && py <= gy + gh,
+        'it hangs at the pointer');
     await screenshot('strip-down');
 
     // Onto "+": highlighted, and the drop moves the window there.
@@ -179,6 +193,8 @@ async function testIndicatorDrop(window) {
     await dropped;
     await settle(300);
     check(drop.stripMonitor === -1, 'the strip goes away after the drop');
+    check(!drop.ghost && actor.opacity === 255,
+        'the copy is gone and the window (now parked) is no longer hidden');
     check(vws.getWorkspaceOf(window) === 1 && !vws.isWindowShown(window),
         'dropped on "+": the window moved to a new workspace');
     check(vws.getActive(primary) === 0, 'the monitor stays on its workspace');
@@ -198,6 +214,7 @@ async function testIndicatorDrop(window) {
 
     // Released in the bar: mutter still maximizes it, and nothing moves.
     const ws = vws.getWorkspaceOf(window);
+    const free = window.get_frame_rect();
     await startDrag(window);
     await moveTo(...center(indicator), 20);
     await waitFor(() => drop.stripMonitor === primary, 'the strip to drop again', 2000);
@@ -208,8 +225,16 @@ async function testIndicatorDrop(window) {
     await settle(300);
     check(drop.stripMonitor === -1 && vws.getWorkspaceOf(window) === ws,
         'released in the bar: maximized, on the same workspace');
-    window.unmaximize();
+
+    // mutter maximizes by where the last pointer motion was, so a quick
+    // release on the strip can maximize too: a drop undoes it.
+    drop._drop({window, rect: free, maximized: false, tiled: false}, primary, ws);
+    await waitFor(() => !window.maximized_horizontally && !window.maximized_vertically,
+        'the drop to unmaximize it', 3000);
     await settle(500);
+    const restored = window.get_frame_rect();
+    check(near(restored.x, free.x) && near(restored.y, free.y) && near(restored.width, free.width),
+        `a drop undoes a maximize mutter did at the release (${restored.x},${restored.y})`);
 
     // Esc over "+": cancelled, nothing moves.
     await startDrag(window);
@@ -233,6 +258,8 @@ async function testIndicatorDrop(window) {
     await moveTo(m.x + m.width / 2, m.y + m.height * 0.7, 15);
     await waitFor(() => drop.stripMonitor === -1, 'the strip to go away', 2000);
     check(drop.dragging, 'leaving the strip puts it away while the drag goes on');
+    await waitFor(() => !drop.ghost, 'the copy to grow back into the window', 2000);
+    check(window.get_compositor_private().opacity === 255, 'the window shows again');
     button(Clutter.ButtonState.RELEASED);
     await settle(300);
     check(vws.getWorkspaceOf(window) === ws, 'released outside: the window stays');

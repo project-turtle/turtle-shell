@@ -955,6 +955,8 @@ class WorkspaceBackground extends Shell.WorkspaceBackground {
         this._stateAdjustment = stateAdjustment;
         this._stateAdjustment.connectObject('notify::value', () => {
             this._updateBorderRadius();
+            if (Main.sessionMode.usesTurtlePanel)
+                this._updateRoundedClipBounds();
             this.queue_relayout();
         }, this);
         this._stateAdjustment.bind_property(
@@ -1017,7 +1019,54 @@ class WorkspaceBackground extends Shell.WorkspaceBackground {
         rect.size.width = this._workarea.width;
         rect.size.height = this._workarea.height;
 
+        // turtle-shell: from the whole monitor on the desktop to the work
+        // area in the overview (see vfunc_allocate()).
+        const k = this._fullMonitorFraction();
+        if (k > 0) {
+            rect.origin.x *= 1 - k;
+            rect.origin.y *= 1 - k;
+            rect.size.width += (monitor.width - this._workarea.width) * k;
+            rect.size.height += (monitor.height - this._workarea.height) * k;
+        }
+
         this._bgManager.backgroundActor.content.set_rounded_clip_bounds(rect);
+    }
+
+    // turtle-shell: with the clear turtle top bar the wallpaper shows behind
+    // the bar on the desktop. Entering the overview, it starts as the whole
+    // monitor (behind the bar) and shrinks into the workspace, rather than
+    // losing the part behind the bar at once. 1 on the desktop, 0 in the
+    // overview.
+    _fullMonitorFraction() {
+        if (!Main.sessionMode.usesTurtlePanel)
+            return 0;
+        return 1 - Math.clamp(this._stateAdjustment.value, 0, 1);
+    }
+
+    vfunc_allocate(box) {
+        super.vfunc_allocate(box);
+
+        // The work area part of the wallpaper fills the bin; the rest of
+        // the monitor's wallpaper hangs outside it, clipped. Uncover it.
+        const k = this._fullMonitorFraction();
+        if (k === 0) {
+            if (!this._bin.clip_to_allocation) {
+                this._bin.remove_clip();
+                this._bin.clip_to_allocation = true;
+            }
+            return;
+        }
+        const monitor = Main.layoutManager.monitors[this._monitorIndex];
+        const area = this._workarea;
+        const [width, height] = this._bin.allocation.get_size();
+        const xScale = width / area.width;
+        const yScale = height / area.height;
+        const left = (area.x - monitor.x) * xScale * k;
+        const top = (area.y - monitor.y) * yScale * k;
+        const right = (monitor.x + monitor.width - area.x - area.width) * xScale * k;
+        const bottom = (monitor.y + monitor.height - area.y - area.height) * yScale * k;
+        this._bin.clip_to_allocation = false;
+        this._bin.set_clip(-left, -top, width + left + right, height + top + bottom);
     }
 
     _onDestroy() {

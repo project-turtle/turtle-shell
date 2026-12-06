@@ -1,0 +1,340 @@
+// turtle-shell: checks the top bar, dock and workspace pills with two
+// monitors stacked vertically (headless, a real GTK4 client), in both
+// orders:
+//  - primary below: a fullscreen window fills its monitor (the bar's strut
+//    stays on the primary monitor while the bar is slid away), the bar
+//    doesn't slide onto the monitor above, and a window released with its
+//    top behind the bar moves below it.
+//  - primary above: no barrier along the shared edge (the pointer crosses
+//    both ways), and the hidden dock doesn't show on the monitor below.
+// Also checks that the wallpaper slides with a workspace switch. Run with
+// TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
+// Screenshots go to $TURTLE_SCREENSHOT_DIR.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import MetaTest from 'gi://MetaTest';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+export var METRICS = {};
+
+Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+Gio._promisify(Gio.DBusConnection.prototype, 'call');
+
+const TITLE = 'LayoutTest';
+const CLIENT = `
+import Gtk from 'gi://Gtk?version=4.0';
+const app = new Gtk.Application({application_id: 'org.turtle.LayoutTest'});
+app.connect('activate', () => {
+    new Gtk.ApplicationWindow({application: app, title: '${TITLE}',
+        default_width: 480, default_height: 320}).present();
+});
+app.run([]);
+`;
+
+const display = global.display;
+let pointer;
+let shot = 0;
+
+function check(condition, message) {
+    if (!condition)
+        throw new Error(`layout test failed: ${message}`);
+    console.log(`layout test ok: ${message}`);
+}
+
+async function waitFor(predicate, message, timeoutMs = 5000) {
+    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
+    while (!predicate()) {
+        if (GLib.get_monotonic_time() > end)
+            throw new Error(`layout test failed: timed out waiting for ${message}`);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(10);
+    }
+}
+
+async function settle(ms = 150) {
+    await Scripting.sleep(ms);
+    await Scripting.waitLeisure();
+}
+
+async function screenshot(name) {
+    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
+    if (!dir)
+        return;
+    shot++;
+    const file = Gio.File.new_for_path(`${dir}/layout-${String(shot).padStart(2, '0')}-${name}.png`);
+    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
+    await new Shell.Screenshot().screenshot(false, stream);
+    stream.close(null);
+}
+
+const now = () => GLib.get_monotonic_time();
+const rectStr = r => `${r.x},${r.y} ${r.width}x${r.height}`;
+
+function monitorsChanged() {
+    return new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+}
+
+// Stacks the two monitors, the primary one (the first) above or below.
+async function stack(primaryAbove) {
+    const bus = Gio.DBus.session;
+    const call = (method, params) => bus.call('org.gnome.Mutter.DisplayConfig',
+        '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig',
+        method, params, null, Gio.DBusCallFlags.NONE, -1, null);
+    const [serial, monitors] = (await call('GetCurrentState', null)).deepUnpack();
+    const [a, b] = monitors.map(([spec, modes]) => {
+        const mode = modes.find(m => m[6]['is-current']?.deepUnpack()) ?? modes[0];
+        return {connector: spec[0], mode: mode[0], height: mode[2]};
+    });
+    const logical = primaryAbove
+        ? [[0, 0, 1.0, 0, true, [[a.connector, a.mode, {}]]],
+            [0, a.height, 1.0, 0, false, [[b.connector, b.mode, {}]]]]
+        : [[0, b.height, 1.0, 0, true, [[a.connector, a.mode, {}]]],
+            [0, 0, 1.0, 0, false, [[b.connector, b.mode, {}]]]];
+    const changed = monitorsChanged();
+    await call('ApplyMonitorsConfig',
+        new GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', [serial, 1, logical, {}]));
+    await changed;
+    await settle(500);
+    const {primaryMonitor: p, monitors: all} = Main.layoutManager;
+    const other = all.find(m => m !== p);
+    check(primaryAbove ? other.y === p.y + p.height : p.y === other.y + other.height,
+        `the primary monitor is ${primaryAbove ? 'above' : 'below'} the other one`);
+    return {p, other};
+}
+
+// Presses on the window's titlebar at (x, y) and moves the pointer a little
+// so mutter moves the window. GTK sometimes misses a press right after the
+// window changed (fullscreen, moved): then the move starts the way the
+// window menu's Move does.
+async function startMove(window, x, y, dy) {
+    window.activate(display.get_current_time_roundtrip());
+    await waitFor(() => display.focus_window === window, 'the window to have focus');
+    pointer.notify_absolute_motion(now(), x, y);
+    await Scripting.sleep(500);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(100);
+    for (let i = 1; i <= 5; i++) {
+        pointer.notify_absolute_motion(now(), x, y + dy * i);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(16);
+    }
+    await Scripting.sleep(200);
+    if (!Main.windowDrop.dragging) {
+        console.log('layout test: no move from the titlebar press; starting it directly');
+        const backend = global.stage.get_context().get_backend();
+        window.begin_grab_op(Meta.GrabOp.MOVING, backend.get_pointer_sprite(global.stage),
+            display.get_current_time_roundtrip(), null);
+    }
+    await waitFor(() => Main.windowDrop.dragging, 'mutter to move the window', 2000);
+    return y + dy * 5;
+}
+
+function clientWindow() {
+    return display.list_all_windows().find(w => w.get_title() === TITLE);
+}
+
+async function primaryBelow(window) {
+    const {p, other} = await stack(false);
+    const area = Main.layoutManager.getWorkAreaForMonitor(p.index);
+    check(area.y > p.y, `the bar reserves its height on the primary monitor (${rectStr(area)})`);
+
+    // Fullscreen: fills its monitor, while the bar is slid away.
+    window.move_to_monitor(p.index);
+    await settle(300);
+    window.make_fullscreen();
+    await waitFor(() => Main.panelLook.slidAway &&
+        !Main.layoutManager.panelBox.get_transition('translation-y'), 'the bar to slide away');
+    await settle(500);
+    const f = window.get_frame_rect();
+    check(f.x === p.x && f.y === p.y && f.width === p.width && f.height === p.height,
+        `the fullscreen window fills its monitor (${rectStr(f)})`);
+    const areaNow = Main.layoutManager.getWorkAreaForMonitor(p.index);
+    check(areaNow.y === area.y && areaNow.height === area.height,
+        `the bar keeps its strut on its own monitor (${rectStr(areaNow)})`);
+    const box = Main.layoutManager.panelBox;
+    check(box.has_clip && box.y + box.translation_y + box.get_clip()[1] >= p.y,
+        'the slid-away bar is clipped to its monitor');
+    await screenshot('below-fullscreen');
+    window.unmake_fullscreen();
+    await waitFor(() => !window.is_fullscreen() && !Main.panelLook.slidAway, 'fullscreen to end');
+    await settle(500);
+
+    // The pill on the monitor above has its barrier: its top is a screen edge.
+    const pill = Main.workspacePills.getPill(other.index);
+    check(pill._barriers.length === 1, 'the pill above keeps its barrier');
+
+    // Released with its top behind the bar: moved below it.
+    window.move_frame(true, p.x + 300, p.y + 250);
+    await waitFor(() => window.get_frame_rect().y === p.y + 250, 'the window to move');
+    await settle(300);
+    const r = window.get_frame_rect();
+    const [x, y0] = [r.x + Math.round(r.width / 2), r.y + 16];
+    const y = await startMove(window, x, y0, -4);
+    for (let py = y; py >= p.y - 10; py -= 4) {
+        pointer.notify_absolute_motion(now(), x, py);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(12);
+    }
+    await Scripting.sleep(200);
+    const behind = window.get_frame_rect().y;
+    check(behind >= p.y && behind < area.y,
+        `mutter holds the window's top behind the bar (${behind - p.y} below the monitor's top)`);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await waitFor(() => window.get_frame_rect().y === area.y, 'the window to move below the bar', 2000);
+    check(true, 'released there, it moves below the bar');
+    await screenshot('below-released');
+}
+
+async function primaryAbove(window) {
+    const {p, other} = await stack(true);
+    const dock = Main.dock;
+    check(dock._barriers.length === 0, 'no dock barrier along the shared bottom edge');
+    const pill = Main.workspacePills.getPill(other.index);
+    check(pill._barriers.length === 0, 'no pill barrier along the shared top edge');
+
+    // The pointer crosses both ways (it used to be stopped by the dock's
+    // and the pill's barriers).
+    const cx = p.x + p.width / 2;
+    pointer.notify_absolute_motion(now(), cx, p.y + p.height - 100);
+    await Scripting.sleep(100);
+    for (let i = 0; i < 40; i++) {
+        pointer.notify_relative_motion(now(), 0, 5);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(10);
+    }
+    await Scripting.sleep(100);
+    let [, py] = global.get_pointer();
+    check(py >= other.y + 50, `the pointer moves down onto the lower monitor (${py})`);
+    for (let i = 0; i < 40; i++) {
+        pointer.notify_relative_motion(now(), 0, -5);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(10);
+    }
+    await Scripting.sleep(100);
+    [, py] = global.get_pointer();
+    check(py <= p.y + p.height - 50, `and back up onto the primary one (${py})`);
+    pointer.notify_absolute_motion(now(), cx, p.y + p.height / 3);
+    await settle(300);
+
+    // A window dragged down by its titlebar lands on the lower monitor as
+    // it is (it used to get stuck at the edge, or maximize).
+    window.move_to_monitor(p.index);
+    await settle(300);
+    window.move_frame(true, p.x + 300, p.y + 200);
+    await waitFor(() => window.get_frame_rect().y === p.y + 200, 'the window to move');
+    await settle(300);
+    const r = window.get_frame_rect();
+    const [x, y0] = [r.x + Math.round(r.width / 2), r.y + 16];
+    const y = await startMove(window, x, y0, 4);
+    for (let py = y; py <= other.y + 300; py += 6) {
+        pointer.notify_absolute_motion(now(), x, py);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(12);
+    }
+    await Scripting.sleep(300);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await settle(500);
+    const landed = window.get_frame_rect();
+    check(window.get_monitor() === other.index && !window.maximized_vertically &&
+        landed.width === r.width && landed.y > other.y,
+    `a window dragged down lands on the lower monitor, unmaximized (${rectStr(landed)})`);
+    await screenshot('above-dragged-down');
+
+    // A window over the dock: it slides away, but not onto the lower monitor.
+    window.move_to_monitor(p.index);
+    await settle(300);
+    window.move_resize_frame(true, p.x + 100, p.y + p.height - 300, 600, 300);
+    await waitFor(() => !dock.isShown && !dock.get_transition('translation-y'), 'the dock to slide away');
+    const [, clipY, , clipH] = dock.get_clip();
+    const top = dock.y + dock.translation_y + clipY;
+    check(dock.has_clip && top >= p.y && top + clipH <= p.y + p.height,
+        'the hidden dock is clipped to its monitor');
+    await screenshot('above-dock-away');
+}
+
+async function wallpaperSlides(window) {
+    const vws = Main.virtualWorkspaces;
+    const p = Main.layoutManager.primaryIndex;
+    window.move_to_monitor(p);
+    await settle(300);
+    vws.moveWindowTo(window, p, 1);
+    await settle(300);
+    check(vws.getActive(p) === 0 && !vws.isWindowShown(window), 'the window is on the next workspace');
+    const settings = St.Settings.get();
+    settings.slow_down_factor = 8;
+    vws.switchMonitor(p, 1);
+    await Scripting.sleep(500);
+    const overlay = Main.layoutManager.uiGroup.get_children()
+        .find(a => a.name === 'turtle-vws-switch');
+    const strip = overlay?.get_first_child();
+    const backgrounds = strip?.get_children().filter(c => c instanceof Meta.BackgroundGroup) ?? [];
+    check(backgrounds.length === vws.getCount(p) &&
+        backgrounds.every(b => b.get_n_children() > 0),
+        `each workspace slides in on its own wallpaper (${backgrounds.length})`);
+    await screenshot('wallpaper-slide');
+    settings.slow_down_factor = 1;
+    // (The empty first workspace then goes away.)
+    await waitFor(() => vws.isWindowShown(window) &&
+        !Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
+    'the switch to end', 5000);
+    await settle(300);
+}
+
+export async function run() {
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    await Scripting.disableHelperAutoExit();
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const m0 = Main.layoutManager.primaryMonitor;
+    pointer.notify_absolute_motion(now(), m0.x + m0.width / 2, m0.y + m0.height / 2);
+    // A new virtual pointer can start in the hot corner.
+    await Scripting.sleep(300);
+    if (Main.overview.visible) {
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'the overview to close');
+    }
+    check(Main.virtualWorkspaces && Main.windowDrop && Main.sessionMode.usesTurtlePanel,
+        'per-monitor workspaces and the turtle panel are on');
+
+    const dir = GLib.dir_make_tmp('turtle-layout-XXXXXX');
+    GLib.file_set_contents(`${dir}/client.js`, CLIENT);
+    Gio.Subprocess.new(['gjs', '-m', `${dir}/client.js`], Gio.SubprocessFlags.NONE);
+    await waitFor(() => clientWindow() &&
+        Main.virtualWorkspaces.getWorkspaceOf(clientWindow()) !== undefined, 'the test window', 10000);
+    const window = clientWindow();
+    await settle(500);
+
+    await wallpaperSlides(window);
+
+    const changed = monitorsChanged();
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0);
+    await changed;
+    await settle();
+    check(display.get_n_monitors() === 2, 'two monitors');
+
+    await primaryBelow(window);
+    await primaryAbove(window);
+
+    window.delete(display.get_current_time_roundtrip());
+    await settle(300);
+    console.log('layout test: all checks passed');
+}

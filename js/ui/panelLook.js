@@ -18,6 +18,7 @@ import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
+import * as Layout from './layout.js';
 import * as Main from './main.js';
 
 const SLIDE_TIME = 250;
@@ -40,6 +41,8 @@ export class PanelLook {
         this._laterId = 0;
 
         Main.sessionMode.connectObject('updated', () => this._syncEnabled(), this);
+        // Slid away, it stays off a monitor above.
+        Layout.clipSlideToMonitor(this._box, () => Main.layoutManager.primaryMonitor);
         // At shutdown the bar goes early, and what we follow may already be
         // gone: from then on every handler does nothing.
         this._box.connectObject('destroy', () => {

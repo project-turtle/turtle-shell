@@ -8,7 +8,9 @@
 //  - It reserves no screen space (no strut): maximized windows use the full
 //    height. On the desktop it slides away while a window overlaps it, and
 //    comes back when the pointer pushes against the bottom edge
-//    (PressureBarrier, like the hot corner) and while it is hovered.
+//    (PressureBarrier, like the hot corner) and while it is hovered. Where
+//    another monitor is below, the pointer crosses there instead (no
+//    barrier), and the dock doesn't slide onto that monitor.
 //  - It is always shown in the overview and replaces the overview's own
 //    dash, which is hidden. ControlsManagerLayout keeps the dock's height
 //    free (see overviewControls.js). Its "Show Apps" button drives the
@@ -91,7 +93,9 @@ class Dock extends St.Bin {
         this._pressureBarrier = new Layout.PressureBarrier(
             PRESSURE_THRESHOLD, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
         this._pressureBarrier.connect('trigger', () => this._reveal());
-        this._barrier = null;
+        this._barriers = [];
+        // Slid away, it stays off a monitor below.
+        Layout.clipSlideToMonitor(this, () => Main.layoutManager.primaryMonitor);
 
         this._setupOverviewIntegration();
         this._setupIntellihide();
@@ -427,28 +431,26 @@ class Dock extends St.Bin {
         this._updateBarrier();
     }
 
-    _updateBarrier() {
-        if (this._barrier) {
-            this._pressureBarrier.removeBarrier(this._barrier);
-            this._barrier.destroy();
-            this._barrier = null;
+    _removeBarriers() {
+        for (const barrier of this._barriers) {
+            this._pressureBarrier.removeBarrier(barrier);
+            barrier.destroy();
         }
+        this._barriers = [];
+    }
+
+    _updateBarrier() {
+        this._removeBarriers();
 
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
 
-        // Along the bottom edge, blocking downward motion (as dash-to-dock).
-        const y = monitor.y + monitor.height;
-        this._barrier = new Meta.Barrier({
-            backend: global.backend,
-            x1: monitor.x + 1,
-            x2: monitor.x + monitor.width - 1,
-            y1: y,
-            y2: y,
-            directions: Meta.BarrierDirection.NEGATIVE_Y,
-        });
-        this._pressureBarrier.addBarrier(this._barrier);
+        // Along the bottom edge, blocking downward motion (as dash-to-dock),
+        // but not where another monitor is below: the pointer goes there.
+        this._barriers = Main.layoutManager.createEdgeBarriers(monitor,
+            Meta.Side.BOTTOM, monitor.x, monitor.x + monitor.width);
+        this._barriers.forEach(b => this._pressureBarrier.addBarrier(b));
     }
 
     _queueUpdatePosition() {
@@ -497,11 +499,7 @@ class Dock extends St.Bin {
         this._removeHideTimeout();
 
         global.get_window_actors().forEach(a => a.meta_window.disconnectObject(this));
-        if (this._barrier) {
-            this._pressureBarrier.removeBarrier(this._barrier);
-            this._barrier.destroy();
-            this._barrier = null;
-        }
+        this._removeBarriers();
         this._pressureBarrier.destroy();
     }
 });

@@ -358,9 +358,21 @@ async function testLook(dir, first) {
     first.maximize();
     await waitSolid(true, 'a maximized window makes it solid black');
     await screenshot('solid');
+    // Entering the overview, the wallpaper starts as the whole monitor
+    // (behind the clear bar) and shrinks into the workspace.
+    const settings = St.Settings.get();
+    settings.slow_down_factor = 10;
     const shown = waitOverview('shown');
     Main.overview.show();
+    await Scripting.sleep(200);
+    const view = Main.overview._overview.controls._workspacesDisplay._workspacesViews[primary];
+    const bin = view._workspaces[vws.getActive(primary)]._background._bin;
+    const [, clipY] = bin.has_clip ? bin.get_clip() : [0, 0];
+    check(bin.has_clip && clipY < -10,
+        `early in the transition the wallpaper reaches up behind the bar (${Math.round(clipY)})`);
     await shown;
+    settings.slow_down_factor = 1;
+    check(bin.clip_to_allocation, 'in the overview it is clipped to the workspace');
     await waitSolid(false, 'the overview keeps it clear');
     await hideOverview();
     await waitSolid(true, 'solid again after the overview');

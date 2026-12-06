@@ -54,6 +54,7 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as Background from './background.js';
 import * as Main from './main.js';
 import * as Signals from '../misc/signals.js';
 import * as SwipeTracker from './swipeTracker.js';
@@ -1112,8 +1113,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
     // An overlay above the window group, clipped to one monitor, holding
     // clones of the windows of every virtual workspace of that monitor laid
-    // out side by side. The real windows of the current workspace are
-    // hidden meanwhile; other monitors keep running live.
+    // out side by side, each workspace on its own copy of the wallpaper (so
+    // the wallpaper slides too, as in stock GNOME). The real windows of the
+    // current workspace are hidden meanwhile; other monitors keep running
+    // live.
     _buildAnimation(monitor) {
         const geometry = Main.layoutManager.monitors[monitor];
         const container = new Clutter.Actor({
@@ -1131,6 +1134,20 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         Main.layoutManager.uiGroup.insert_child_above(container, global.window_group);
 
         const count = this.getCount(monitor);
+        const bgManagers = [];
+        for (let ws = 0; ws < count; ws++) {
+            const background = new Meta.BackgroundGroup({
+                x: ws * geometry.width,
+                width: geometry.width,
+                height: geometry.height,
+            });
+            strip.add_child(background);
+            bgManagers.push(new Background.BackgroundManager({
+                container: background,
+                monitorIndex: monitor,
+                controlPosition: false,
+            }));
+        }
         const roots = new Set(this._rootsOn(monitor));
         const hiddenActors = [];
         for (const actor of global.get_window_actors()) {
@@ -1152,7 +1169,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 actor.opacity = 0;
             }
         }
-        return {monitor, container, strip, count, hiddenActors, width: geometry.width};
+        return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
     }
 
     _destroyAnimation() {
@@ -1166,6 +1183,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             if (!actor.is_destroyed?.())
                 actor.opacity = 255;
         }
+        data.bgManagers.forEach(m => m.destroy());
         data.container.destroy();
     }
 
@@ -1193,11 +1211,14 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     _animateTo(data, index, duration, time, osd) {
         data.target = index;
         data.time = time;
+        // A new swipe can take over a running ease (_swipeBegin()); then
+        // this one's end must not commit or tear down anything.
+        const ease = data.ease = (data.ease ?? 0) + 1;
         data.strip.ease_property('translation-x', -index * data.width, {
             duration,
             mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             onStopped: finished => {
-                if (this._switchAnimation !== data)
+                if (this._switchAnimation !== data || data.ease !== ease)
                     return;
                 // Commit while the overlay still covers the monitor, then
                 // drop it: the real windows are already in place.
@@ -1242,8 +1263,15 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._overviewSwipe = null;
         let data = this._switchAnimation;
         if (data && data.monitor === monitor) {
+            // Catch the running switch where it is: the strip stays put and
+            // the swipe continues from there.
+            data.ease = (data.ease ?? 0) + 1;
             data.strip.remove_all_transitions();
+            data.target = undefined;
+            data.progress = -data.strip.translation_x / data.width;
         } else {
+            // Another monitor's switch finishes first.
+            this._finishAnimation();
             this._cancelAnimation();
             data = this._buildAnimation(monitor);
             this._switchAnimation = data;
