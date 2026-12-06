@@ -198,14 +198,16 @@ class WorkspaceIndicators extends St.BoxLayout {
 
 // turtle-shell: with per-monitor workspaces, one group of dots per monitor,
 // ordered like the monitors (left to right, then top to bottom). The dots
-// follow switch animations and swipes.
+// follow switch animations and swipes. `only` limits them to one monitor:
+// 'primary', or a monitor index (the pills on other monitors,
+// workspacePills.js).
 const VirtualWorkspaceIndicators = GObject.registerClass(
 class VirtualWorkspaceIndicators extends St.BoxLayout {
-    constructor(vws, primaryOnly = false) {
+    constructor(vws, only = null) {
         super({style: 'spacing: 12px;'});
 
         this._vws = vws;
-        this._primaryOnly = primaryOnly;
+        this._only = only;
         this._groups = [];
         this._rebuild();
 
@@ -220,10 +222,15 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
     _rebuild() {
         this.destroy_all_children();
         const monitors = Main.layoutManager.monitors;
-        const order = this._primaryOnly
-            ? [Main.layoutManager.primaryIndex].filter(i => monitors[i])
-            : [...monitors.keys()].sort((a, b) =>
+        let order;
+        if (this._only === null) {
+            order = [...monitors.keys()].sort((a, b) =>
                 monitors[a].x - monitors[b].x || monitors[a].y - monitors[b].y);
+        } else {
+            const only = this._only === 'primary'
+                ? Main.layoutManager.primaryIndex : this._only;
+            order = [only].filter(i => monitors[i]);
+        }
         this._groups = order.map(monitor => {
             const adjustment = new St.Adjustment({
                 actor: this,
@@ -336,12 +343,13 @@ class ActivitiesButton extends PanelMenu.Button {
             return;
         this._workspaceIndicators.destroy();
         this._workspaceIndicators =
-            new VirtualWorkspaceIndicators(vws, this._primaryOnly);
+            new VirtualWorkspaceIndicators(vws, this._dotsMonitor);
         this.add_child(this._workspaceIndicators);
     }
 
-    get _primaryOnly() {
-        return false;
+    // Whose workspaces the dots show (see VirtualWorkspaceIndicators).
+    get _dotsMonitor() {
+        return null;
     }
 
     handleDragOver(source, _actor, _x, _y, _time) {
@@ -398,9 +406,14 @@ class WorkspaceIndicatorButton extends ActivitiesButton {
         this.name = 'panelWorkspaces';
     }
 
-    get _primaryOnly() {
-        return true;
+    get _dotsMonitor() {
+        return 'primary';
     }
+}
+
+// turtle-shell: the dots of one monitor's workspaces (workspacePills.js).
+export function createMonitorDots(vws, monitor) {
+    return new VirtualWorkspaceIndicators(vws, monitor);
 }
 
 const UnsafeModeIndicator = GObject.registerClass(

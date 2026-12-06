@@ -1,0 +1,358 @@
+// turtle-shell: a floating workspace pill at the top of every monitor but
+// the primary one (which has the top bar's indicator).
+//
+//  - It shows that monitor's workspaces as dots, and works like the top
+//    bar's indicator: a click toggles the overview, scrolling switches the
+//    monitor's workspace, and a window dragged onto it drops the monitor's
+//    workspace strip (windowDrop.js).
+//  - Like the dock it reserves no space. It slides up out of the way while a
+//    window overlaps it, and comes back when the pointer pushes against the
+//    top edge, while it is hovered, and for the whole of a window drag.
+//  - It is hidden in the overview (each monitor has its strip there), on
+//    monitors showing a fullscreen window, and on the lock screen.
+//
+// On with the turtle panel layout and per-monitor workspaces.
+
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Layout from './layout.js';
+import * as Main from './main.js';
+import {createMonitorDots} from './panel.js';
+
+const MARGIN = 4; // px between the pill and the top edge
+const ANIMATION_TIME = 200; // ms
+const HIDE_DELAY = 500; // ms after the pointer leaves the pill
+const REVEAL_TIMEOUT = 1500; // ms a revealed pill waits for the pointer
+const OVERVIEW_FADE_TIME = 250; // ms
+
+const PRESSURE_THRESHOLD = 100; // px, same as the hot corner and the dock
+const PRESSURE_TIMEOUT = 1000; // ms
+const BARRIER_HALF_WIDTH = 200; // px each side of the pill's center
+
+// Windows the pill gets out of the way of (the dock's list).
+const DODGE_WINDOW_TYPES = [
+    Meta.WindowType.NORMAL,
+    Meta.WindowType.DIALOG,
+    Meta.WindowType.MODAL_DIALOG,
+    Meta.WindowType.TOOLBAR,
+    Meta.WindowType.UTILITY,
+    Meta.WindowType.SPLASHSCREEN,
+];
+
+const WorkspacePill = GObject.registerClass(
+class WorkspacePill extends St.Bin {
+    _init(manager, monitorIndex, vws) {
+        // Monitor-wide but not reactive: only the pill takes input.
+        super._init({
+            name: `turtleWorkspacePill${monitorIndex}`,
+            reactive: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+        });
+        this._manager = manager;
+        this.monitorIndex = monitorIndex;
+        this._shown = true;
+        this._revealed = false;
+        this._hideTimeoutId = 0;
+        this._laterId = 0;
+
+        this.button = new St.Button({
+            style_class: 'turtle-workspace-pill',
+            accessible_name: _('Workspaces'),
+            track_hover: true,
+            can_focus: false,
+            child: createMonitorDots(vws, monitorIndex),
+        });
+        this.button.connect('clicked', () => {
+            if (Main.overview.shouldToggleByCornerOrButton())
+                Main.overview.toggle();
+        });
+        this.button.connect('scroll-event',
+            (_actor, event) => Main.wm.handleWorkspaceScroll(event));
+        this.button.connect('notify::hover', () => {
+            if (this.button.hover) {
+                this._revealed = true;
+                this._removeHideTimeout();
+                this.updateVisibility();
+            } else {
+                this.scheduleHide(HIDE_DELAY);
+            }
+        });
+        this.set_child(this.button);
+
+        Main.layoutManager.addChrome(this, {
+            affectsStruts: false,
+            trackFullscreen: true,
+        });
+        // Below the lock screen, like the dock.
+        Main.layoutManager.uiGroup.set_child_below_sibling(this,
+            Main.layoutManager.screenShieldGroup);
+
+        this._pressureBarrier = new Layout.PressureBarrier(
+            PRESSURE_THRESHOLD, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
+        this._pressureBarrier.connect('trigger', () => this._reveal());
+        this._barrier = null;
+
+        this.connect('notify::height', () => this.queueUpdateVisibility());
+        this.connect('destroy', () => this._onDestroy());
+
+        const monitor = Main.layoutManager.monitors[monitorIndex];
+        this.set_position(monitor.x, monitor.y + MARGIN);
+        this.width = monitor.width;
+        this._updateBarrier(monitor);
+        this.sync();
+    }
+
+    // Overview, session mode or a window drag changed.
+    sync() {
+        const enabled = this._manager.enabled;
+        const visible = enabled && !Main.overview.visibleTarget;
+        this.button.remove_transition('opacity');
+        if (visible && !this.button.visible) {
+            this.button.show();
+            this.button.ease({
+                opacity: 255,
+                duration: OVERVIEW_FADE_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        } else if (!visible && this.button.visible) {
+            if (!enabled) {
+                this.button.hide();
+            } else {
+                this.button.ease({
+                    opacity: 0,
+                    duration: OVERVIEW_FADE_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onComplete: () => this.button.hide(),
+                });
+            }
+        } else if (visible) {
+            this.button.opacity = 255;
+        }
+        this.updateVisibility();
+    }
+
+    // Whether it is shown (or sliding in), rather than slid away.
+    get isShown() {
+        return this._shown;
+    }
+
+    _reveal() {
+        this._revealed = true;
+        this.updateVisibility();
+        this.scheduleHide(REVEAL_TIMEOUT);
+    }
+
+    scheduleHide(delay) {
+        this._removeHideTimeout();
+        this._hideTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._hideTimeoutId = 0;
+            if (!this.button.hover)
+                this._revealed = false;
+            this.updateVisibility();
+            return GLib.SOURCE_REMOVE;
+        });
+        GLib.Source.set_name_by_id(this._hideTimeoutId, '[gnome-shell] workspacePill hide');
+    }
+
+    _removeHideTimeout() {
+        if (this._hideTimeoutId) {
+            GLib.source_remove(this._hideTimeoutId);
+            this._hideTimeoutId = 0;
+        }
+    }
+
+    // Where the pill is when shown, in stage coordinates.
+    _pillRect() {
+        const box = this.button.get_allocation_box();
+        return {
+            x: this.x + box.x1,
+            y: this.y + box.y1,
+            width: box.get_width(),
+            height: box.get_height(),
+        };
+    }
+
+    _windowOverlaps() {
+        const pill = this._pillRect();
+        if (pill.width <= 0 || pill.height <= 0)
+            return false;
+        // Parked windows (other virtual workspaces) aren't on the active
+        // workspace.
+        const workspace = global.workspace_manager.get_active_workspace();
+        return workspace.list_windows().some(window => {
+            if (window.get_monitor() !== this.monitorIndex ||
+                !window.showing_on_its_workspace() ||
+                !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
+                return false;
+            const f = window.get_frame_rect();
+            return f.x < pill.x + pill.width && pill.x < f.x + f.width &&
+                f.y < pill.y + pill.height && pill.y < f.y + f.height;
+        });
+    }
+
+    queueUpdateVisibility() {
+        if (this._laterId || this._destroyed)
+            return;
+        this._laterId = global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW, () => {
+                this._laterId = 0;
+                this.updateVisibility();
+                return false;
+            });
+    }
+
+    updateVisibility() {
+        if (this._destroyed)
+            return;
+        const shown = this._revealed || this.button.hover ||
+            this._manager.held || !this._windowOverlaps();
+        if (this._shown === shown)
+            return;
+        this._shown = shown;
+        this.ease({
+            translation_y: shown ? 0 : -(this.height + MARGIN),
+            duration: ANIMATION_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onStopped: () => Main.layoutManager._queueUpdateRegions(),
+        });
+    }
+
+    // Along the top edge around the pill, blocking upward motion.
+    _updateBarrier(monitor) {
+        const center = monitor.x + monitor.width / 2;
+        this._barrier = new Meta.Barrier({
+            backend: global.backend,
+            x1: Math.max(monitor.x + 1, Math.round(center - BARRIER_HALF_WIDTH)),
+            x2: Math.min(monitor.x + monitor.width - 1, Math.round(center + BARRIER_HALF_WIDTH)),
+            y1: monitor.y,
+            y2: monitor.y,
+            directions: Meta.BarrierDirection.POSITIVE_Y,
+        });
+        this._pressureBarrier.addBarrier(this._barrier);
+    }
+
+    // At shutdown the chrome goes before the manager: from then on the
+    // manager forgets this pill and nothing updates it.
+    _onDestroy() {
+        this._destroyed = true;
+        this._manager.forget(this);
+        this._removeHideTimeout();
+        if (this._laterId)
+            global.compositor.get_laters().remove(this._laterId);
+        this._laterId = 0;
+        if (this._barrier) {
+            this._pressureBarrier.removeBarrier(this._barrier);
+            this._barrier.destroy();
+            this._barrier = null;
+        }
+        this._pressureBarrier.destroy();
+    }
+});
+
+export class WorkspacePills {
+    constructor(vws) {
+        this._vws = vws;
+        this._pills = [];
+        this._holds = new Set();
+
+        Main.layoutManager.connectObject('monitors-changed', () => this._rebuild(), this);
+        Main.sessionMode.connectObject('updated', () => this._sync(), this);
+        Main.overview.connectObject(
+            'showing', () => this._sync(),
+            'hiding', () => this._sync(),
+            'hidden', () => this._sync(),
+            this);
+        // Windows the pills may have to dodge.
+        const queue = () => this._queueUpdate();
+        this._windows = new Set();
+        global.display.connectObject(
+            'window-created', (_display, window) => this._watchWindow(window),
+            'restacked', queue,
+            'window-entered-monitor', queue,
+            'window-left-monitor', queue,
+            this);
+        global.workspace_manager.connectObject('active-workspace-changed', queue, this);
+        vws.connectObject('changed', queue, this);
+        for (const window of global.display.list_all_windows())
+            this._watchWindow(window);
+        this._rebuild();
+    }
+
+    _queueUpdate() {
+        this._pills.forEach(p => p.queueUpdateVisibility());
+    }
+
+    _watchWindow(window) {
+        if (this._windows.has(window))
+            return;
+        this._windows.add(window);
+        const queue = () => this._queueUpdate();
+        window.connectObject(
+            'position-changed', queue,
+            'size-changed', queue,
+            'shown', queue,
+            'workspace-changed', queue,
+            'notify::minimized', queue,
+            'unmanaged', () => {
+                window.disconnectObject(this);
+                this._windows.delete(window);
+                queue();
+            }, this);
+        queue();
+    }
+
+    get enabled() {
+        return !!Main.sessionMode.usesTurtlePanel;
+    }
+
+    // Whether something holds the pills shown (hold()).
+    get held() {
+        return this._holds.size > 0;
+    }
+
+    get pills() {
+        return [...this._pills];
+    }
+
+    getPill(monitor) {
+        return this._pills.find(p => p.monitorIndex === monitor) ?? null;
+    }
+
+    // Keeps every pill shown while a reason (any string) holds.
+    hold(reason, active) {
+        if (this._holds.has(reason) === active)
+            return;
+        if (active)
+            this._holds.add(reason);
+        else
+            this._holds.delete(reason);
+        this._pills.forEach(p => {
+            if (active)
+                p.updateVisibility();
+            else
+                p.scheduleHide(HIDE_DELAY);
+        });
+    }
+
+    forget(pill) {
+        this._pills = this._pills.filter(p => p !== pill);
+    }
+
+    _rebuild() {
+        [...this._pills].forEach(p => p.destroy());
+        const {monitors, primaryIndex} = Main.layoutManager;
+        this._pills = [...monitors.keys()]
+            .filter(i => i !== primaryIndex)
+            .map(i => new WorkspacePill(this, i, this._vws));
+    }
+
+    _sync() {
+        this._pills.forEach(p => p.sync());
+    }
+}

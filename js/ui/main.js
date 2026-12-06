@@ -19,6 +19,8 @@ import * as DockFolders from './dockFolders.js';
 import * as Spotlight from './spotlight.js';
 import * as PanelLook from './panelLook.js';
 import * as VirtualWorkspaces from './virtualWorkspaces.js';
+import * as WindowDrop from './windowDrop.js';
+import * as WorkspacePills from './workspacePills.js';
 import * as EndSessionDialog from './endSessionDialog.js';
 import * as ExtensionSystem from './extensionSystem.js';
 import * as ExtensionDownloader from './extensionDownloader.js';
@@ -71,6 +73,8 @@ export let dockFolders = null;
 export let spotlight = null;
 export let panelLook = null;
 export let virtualWorkspaces = null;
+export let workspacePills = null;
+export let windowDrop = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -353,6 +357,17 @@ async function _initializeUI() {
         panelLook = new PanelLook.PanelLook(panel);
     } catch (e) {
         logError(e, 'turtle-panel: the panel look is disabled');
+    }
+
+    // turtle-shell: workspace pills on the other monitors, and dragging
+    // windows onto the workspace indicators. Never fatal.
+    if (virtualWorkspaces && sessionMode.hasOverview) {
+        try {
+            workspacePills = new WorkspacePills.WorkspacePills(virtualWorkspaces);
+            windowDrop = new WindowDrop.WindowDrop();
+        } catch (e) {
+            logError(e, 'turtle-window-drop: disabled');
+        }
     }
 
     new PointerA11yTimeout.PointerA11yTimeout();

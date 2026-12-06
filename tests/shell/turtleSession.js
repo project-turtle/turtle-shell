@@ -329,6 +329,63 @@ export async function run() {
         check(true, 'leaving fullscreen brings the panel back');
     }
 
+    // Drag Files by its titlebar onto the workspace indicator: a strip
+    // drops below it, and releasing on "+" moves Files to a new workspace
+    // of m0. The pill on m1 stays shown for the whole drag.
+    {
+        const drop = Main.windowDrop;
+        const pill = Main.workspacePills?.getPill(1);
+        check(drop && pill?.button.mapped, 'window drops and a workspace pill on m1');
+        files.activate(global.get_current_time());
+        await settle();
+        const f = files.get_frame_rect();
+        const [sx, sy] = [f.x + 90, f.y + 20]; // the sidebar's "Files" title
+        await moveTo(sx, sy);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(150);
+        for (let i = 1; i <= 6; i++) {
+            pointer.notify_absolute_motion(now(), sx, sy + 5 * i);
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(30);
+        }
+        await waitFor(() => drop.dragging, 'mutter to move Files', 3000);
+        const glide = async ([fx, fy], [tx, ty]) => {
+            for (let i = 1; i <= 20; i++) {
+                pointer.notify_absolute_motion(now(), fx + (tx - fx) * i / 20, fy + (ty - fy) * i / 20);
+                // eslint-disable-next-line no-await-in-loop
+                await Scripting.sleep(20);
+            }
+        };
+        const indicator = Main.panel.statusArea.workspaceIndicator;
+        const [ix, iy] = indicator.get_transformed_position();
+        const [iw, ih] = indicator.get_transformed_size();
+        const at = [ix + iw / 2, iy + ih / 2];
+        await glide([sx, sy + 30], at);
+        await waitFor(() => drop.stripMonitor === 0, 'the strip to drop below the indicator', 2000);
+        await settle(300);
+        check(pill.isShown, 'the pill on m1 is shown during the drag');
+        const thumbnails = drop.strip._thumbnails;
+        const plus = thumbnails[thumbnails.length - 1];
+        const [px, py] = plus.get_transformed_position();
+        const [pw, ph] = plus.get_transformed_size();
+        await glide(at, [px + pw / 2, py + ph / 2]);
+        await waitFor(() => plus.has_style_pseudo_class('drop'), 'the "+" to light up');
+        await screenshot('window-drag-strip');
+        const newWs = thumbnails.length - 1;
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        await waitFor(() => vws.getWorkspaceOf(files) === newWs && !vws.isWindowShown(files),
+            'Files to move to the new workspace', 3000);
+        await settle(600);
+        check(vws.getActive(0) === 0 && notPainted(files) && drop.stripMonitor === -1,
+            'Files dropped on "+" moves to a new workspace; m0 stays');
+        await screenshot('window-dropped');
+        vws.switchMonitor(0, newWs, {animate: false});
+        await waitFor(() => painted(files) && vws.getActive(0) === 0 && vws.getCount(0) === 2,
+            'Files back on m0\'s first workspace');
+        await settle(600);
+        check(true, 'following it there, the empty workspace goes away');
+    }
+
     // 3. Swipe on m1 only.
     await swipe(1, 1);
     dumpState('swipe m1');

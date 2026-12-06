@@ -1,0 +1,419 @@
+// turtle-shell: checks dragging windows onto the workspace indicators
+// (windowDrop.js) and the workspace pills on other monitors
+// (workspacePills.js), headless with two monitors and a real GTK4 client
+// window moved by its titlebar with a virtual pointer. Run with
+// TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
+// Screenshots go to $TURTLE_SCREENSHOT_DIR.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import MetaTest from 'gi://MetaTest';
+import Shell from 'gi://Shell';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+export var METRICS = {};
+
+Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+
+const TITLE = 'DropTest';
+const CLIENT = `
+import Gtk from 'gi://Gtk?version=4.0';
+const app = new Gtk.Application({application_id: 'org.turtle.DropTest'});
+app.connect('activate', () => {
+    new Gtk.ApplicationWindow({application: app, title: '${TITLE}',
+        default_width: 480, default_height: 320}).present();
+});
+app.run([]);
+`;
+
+const display = global.display;
+let vws, drop, pointer, keyboard;
+let shot = 0;
+
+function check(condition, message) {
+    if (!condition)
+        throw new Error(`drop test failed: ${message}`);
+    console.log(`drop test ok: ${message}`);
+}
+
+async function waitFor(predicate, message, timeoutMs = 5000) {
+    const end = GLib.get_monotonic_time() + timeoutMs * 1000;
+    while (!predicate()) {
+        if (GLib.get_monotonic_time() > end)
+            throw new Error(`drop test failed: timed out waiting for ${message}`);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(10);
+    }
+}
+
+async function settle(ms = 150) {
+    await Scripting.sleep(ms);
+    await Scripting.waitLeisure();
+}
+
+async function screenshot(name) {
+    const dir = GLib.getenv('TURTLE_SCREENSHOT_DIR');
+    if (!dir)
+        return;
+    shot++;
+    const file = Gio.File.new_for_path(`${dir}/drop-${String(shot).padStart(2, '0')}-${name}.png`);
+    const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
+    await new Shell.Screenshot().screenshot(false, stream);
+    stream.close(null);
+}
+
+function now() {
+    return GLib.get_monotonic_time();
+}
+
+function rect(actor) {
+    const [x, y] = actor.get_transformed_position();
+    const [w, h] = actor.get_transformed_size();
+    return {x, y, w, h};
+}
+
+function center(actor) {
+    const {x, y, w, h} = rect(actor);
+    return [x + w / 2, y + h / 2];
+}
+
+let pointerAt = [0, 0];
+
+async function moveTo(x, y, steps = 12) {
+    const [fx, fy] = pointerAt;
+    for (let i = 1; i <= steps; i++) {
+        pointer.notify_absolute_motion(now(), fx + (x - fx) * i / steps, fy + (y - fy) * i / steps);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(16);
+    }
+    pointerAt = [x, y];
+    await Scripting.sleep(50);
+}
+
+function button(state) {
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, state);
+}
+
+async function key(keyval) {
+    keyboard.notify_keyval(now(), keyval, Clutter.KeyState.PRESSED);
+    await Scripting.sleep(30);
+    keyboard.notify_keyval(now(), keyval, Clutter.KeyState.RELEASED);
+    await Scripting.sleep(100);
+}
+
+// Starts moving the window by its titlebar (GTK asks mutter for the move).
+async function startDrag(window) {
+    const f = window.get_frame_rect();
+    const [x, y] = [f.x + f.width / 2, f.y + 16];
+    await moveTo(x, y, 1);
+    await Scripting.sleep(150);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(100);
+    await moveTo(x, y + 30, 6);
+    await waitFor(() => drop.dragging, 'mutter to start moving the window', 3000);
+}
+
+function clientWindows() {
+    return display.list_all_windows().filter(w => w.get_title() === TITLE);
+}
+
+async function startClient(dir) {
+    const before = clientWindows();
+    Gio.Subprocess.new(['gjs', '-m', `${dir}/client.js`], Gio.SubprocessFlags.NONE);
+    const fresh = () => clientWindows().find(w => !before.includes(w));
+    await waitFor(() => fresh() && vws.getWorkspaceOf(fresh()) !== undefined,
+        'the test window', 10000);
+    const window = fresh();
+    window.move_to_monitor(Main.layoutManager.primaryIndex);
+    await settle(300);
+    return window;
+}
+
+function thumbnailCenter(index) {
+    return center(drop.strip._thumbnails[index]);
+}
+
+function near(a, b, slack = 2) {
+    return Math.abs(a - b) <= slack;
+}
+
+async function testIndicatorDrop(window) {
+    const primary = Main.layoutManager.primaryIndex;
+    const indicator = Main.panel.statusArea.workspaceIndicator;
+    const panelBottom = rect(Main.layoutManager.panelBox).y + rect(Main.layoutManager.panelBox).h;
+    const before = window.get_frame_rect();
+    check(vws.getCount(primary) === 2 && vws.getWorkspaceOf(window) === 0,
+        'the window is on the first of two workspaces');
+
+    // Onto the indicator: the strip drops below the bar.
+    await startDrag(window);
+    await moveTo(...center(indicator), 20);
+    await waitFor(() => drop.stripMonitor === primary, 'the strip to drop', 2000);
+    await settle(300);
+    const strip = drop.strip;
+    const box = rect(strip.get_parent());
+    check(box.y >= panelBottom, `the strip is below the bar (${box.y} >= ${panelBottom})`);
+    check(near(box.x + box.w / 2, center(indicator)[0], 3),
+        'the strip is centered under the indicator');
+    check(strip._thumbnails.length === 2 && strip._thumbnails[1]._plus.visible,
+        'a thumbnail per workspace, the last one a "+"');
+    await screenshot('strip-down');
+
+    // Onto "+": highlighted, and the drop moves the window there.
+    await moveTo(...thumbnailCenter(1), 15);
+    await waitFor(() => strip._thumbnails[1].has_style_pseudo_class('drop'),
+        'the "+" to light up');
+    check(!strip._thumbnails[0].has_style_pseudo_class('drop'),
+        'its own workspace doesn\'t light up');
+    await screenshot('over-plus');
+    const dropped = new Promise(resolve => {
+        const id = drop.connect('dropped', () => {
+            drop.disconnect(id);
+            resolve();
+        });
+    });
+    button(Clutter.ButtonState.RELEASED);
+    await dropped;
+    await settle(300);
+    check(drop.stripMonitor === -1, 'the strip goes away after the drop');
+    check(vws.getWorkspaceOf(window) === 1 && !vws.isWindowShown(window),
+        'dropped on "+": the window moved to a new workspace');
+    check(vws.getActive(primary) === 0, 'the monitor stays on its workspace');
+    check(vws.getCount(primary) === 3, 'another empty workspace at the end');
+    const after = window.get_frame_rect();
+    check(near(after.x, before.x) && near(after.y, before.y),
+        `it is back where it was before the drag (${after.x},${after.y} vs ${before.x},${before.y})`);
+    await screenshot('dropped');
+
+    // Follow it there (the empty first workspace goes away).
+    vws.switchMonitor(primary, 1, {animate: false});
+    await settle(300);
+    await waitFor(() => vws.isWindowShown(window) && vws.getCount(primary) === 2,
+        'the window\'s workspace, two in all');
+    window.activate(global.get_current_time());
+    await settle(300);
+
+    // Released in the bar: mutter still maximizes it, and nothing moves.
+    const ws = vws.getWorkspaceOf(window);
+    await startDrag(window);
+    await moveTo(...center(indicator), 20);
+    await waitFor(() => drop.stripMonitor === primary, 'the strip to drop again', 2000);
+    await Scripting.sleep(300);
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => window.maximized_horizontally && window.maximized_vertically,
+        'the window to maximize', 3000);
+    await settle(300);
+    check(drop.stripMonitor === -1 && vws.getWorkspaceOf(window) === ws,
+        'released in the bar: maximized, on the same workspace');
+    window.unmaximize();
+    await settle(500);
+
+    // Esc over "+": cancelled, nothing moves.
+    await startDrag(window);
+    await moveTo(...center(indicator), 20);
+    await waitFor(() => drop.stripMonitor === primary, 'the strip to drop again', 2000);
+    await settle(300);
+    await moveTo(...thumbnailCenter(drop.strip._thumbnails.length - 1), 15);
+    await key(Clutter.KEY_Escape);
+    await settle(300);
+    check(!drop.dragging && drop.stripMonitor === -1, 'Esc ends the move and the strip goes');
+    button(Clutter.ButtonState.RELEASED);
+    await settle(300);
+    check(vws.getWorkspaceOf(window) === ws && vws.isWindowShown(window),
+        'Esc over "+": the window stays');
+
+    // Leaving the strip puts it away, mid-drag.
+    await startDrag(window);
+    await moveTo(...center(indicator), 20);
+    await waitFor(() => drop.stripMonitor === primary, 'the strip to drop again', 2000);
+    const m = Main.layoutManager.primaryMonitor;
+    await moveTo(m.x + m.width / 2, m.y + m.height * 0.7, 15);
+    await waitFor(() => drop.stripMonitor === -1, 'the strip to go away', 2000);
+    check(drop.dragging, 'leaving the strip puts it away while the drag goes on');
+    button(Clutter.ButtonState.RELEASED);
+    await settle(300);
+    check(vws.getWorkspaceOf(window) === ws, 'released outside: the window stays');
+
+    // Passing over the indicator quickly doesn't drop it.
+    let shown = false;
+    const id = drop.connect('strip-shown', () => (shown = true));
+    await startDrag(window);
+    const [ix, iy] = center(indicator);
+    await moveTo(ix - 150, iy + 40, 10);
+    await moveTo(ix + 150, iy + 40, 4);
+    pointer.notify_absolute_motion(now(), ix, iy);
+    await Scripting.sleep(40);
+    await moveTo(ix + 150, m.y + m.height / 2, 4);
+    button(Clutter.ButtonState.RELEASED);
+    await settle(300);
+    drop.disconnect(id);
+    check(!shown, 'a drag passing over the indicator doesn\'t drop the strip');
+}
+
+async function testPill(window) {
+    const pills = Main.workspacePills;
+    const m1i = Main.layoutManager.monitors.findIndex((_m, i) => i !== Main.layoutManager.primaryIndex);
+    const m1 = Main.layoutManager.monitors[m1i];
+    check(pills.pills.length === 1, 'one pill, for the other monitor');
+    const pill = pills.getPill(m1i);
+    check(pill && pill.button.mapped && pill.isShown, 'the pill is shown');
+    const r = rect(pill.button);
+    check(near(r.x + r.w / 2, m1.x + m1.width / 2, 1) && r.y >= m1.y && r.y - m1.y < 12,
+        `it floats at the top center of its monitor (${r.x},${r.y})`);
+    const dots = pill.button.child._groups;
+    check(dots.length === 1 && dots[0].monitor === m1i &&
+        dots[0].indicators._getActiveIndicators().length === vws.getCount(m1i),
+        'it shows a dot per workspace of its monitor');
+    check(!Main.panel.statusArea.workspaceIndicator._workspaceIndicators._groups
+        .some(g => g.monitor === m1i), 'the top bar shows only the primary monitor');
+    await screenshot('pill');
+
+    // A click enters the overview; the pill gives way to the strips there.
+    pointerAt = center(pill.button);
+    await moveTo(...pointerAt, 1);
+    await Scripting.sleep(200);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(80);
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress,
+        'the overview', 3000);
+    await settle(400);
+    check(!pill.button.visible, 'a click on the pill enters the overview, which hides it');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'the overview to close', 3000);
+    await settle(400);
+    check(pill.button.visible && pill.button.opacity === 255, 'back after the overview');
+
+    // Scrolling on it switches its monitor's workspace (it has one window
+    // there, so two workspaces).
+    window.move_to_monitor(m1i);
+    window.move_frame(true, m1.x + 100, m1.y + m1.height - 400);
+    await settle(400);
+    check(vws.getCount(m1i) === 2, 'the window gives the other monitor a second workspace');
+    await moveTo(...center(pill.button), 1);
+    await Scripting.sleep(200);
+    pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
+    await waitFor(() => vws.getActive(m1i) === 1, 'the scroll to switch', 3000);
+    check(true, 'scrolling on the pill switches its monitor\'s workspace');
+    pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.UP, Clutter.ScrollSource.WHEEL);
+    await waitFor(() => vws.getActive(m1i) === 0, 'the scroll back', 3000);
+    await settle(500);
+
+    // A window under it: it slides away, and comes back for pressure at the
+    // top edge and while hovered.
+    const m = Main.layoutManager.primaryMonitor;
+    await moveTo(m.x + m.width / 2, m.y + m.height / 2, 1);
+    window.move_frame(true, m1.x + m1.width / 2 - 200, m1.y);
+    await waitFor(() => !pill.isShown, 'the pill to slide away', 3000);
+    await settle(400);
+    check(pill.translation_y < -r.h, 'a window under the pill: it slides away');
+    await screenshot('pill-away');
+    pill._pressureBarrier.emit('trigger');
+    await waitFor(() => pill.isShown, 'the pill to come back', 2000);
+    check(true, 'pushing the top edge brings it back');
+    await waitFor(() => !pill.isShown, 'it to slide away again', 4000);
+    check(true, 'and it goes again when the pointer doesn\'t come');
+
+    // Shown for the whole of a window drag; the drag drops its strip.
+    window.move_frame(true, m1.x + 100, m1.y + m1.height - 400);
+    await settle(300);
+    await waitFor(() => pill.isShown, 'the pill to come back with the window gone', 2000);
+    window.move_to_monitor(Main.layoutManager.primaryIndex);
+    await settle(400);
+    check(vws.getCount(m1i) === 1, 'the other monitor is empty again');
+    window.move_frame(true, m.x + 200, m.y + 200);
+    await settle(300);
+    // Hide it under another window first: the drag must bring it back.
+    const other = await startClient(globalThis.turtleDropDir);
+    other.move_to_monitor(m1i);
+    other.move_frame(true, m1.x + m1.width / 2 - 200, m1.y);
+    await waitFor(() => !pill.isShown, 'the pill to slide away under the other window', 3000);
+    await startDrag(window);
+    await waitFor(() => pill.isShown, 'the pill to come back for the drag', 2000);
+    check(true, 'a window drag brings the pill back');
+    await settle(300);
+    await moveTo(...center(pill.button), 25);
+    await waitFor(() => drop.stripMonitor === m1i, 'the other monitor\'s strip', 2000);
+    await settle(300);
+    const stripBox = rect(drop.strip.get_parent());
+    check(stripBox.y >= rect(pill.button).y + rect(pill.button).h,
+        'the strip drops below the pill');
+    const count = drop.strip._thumbnails.length;
+    await moveTo(...thumbnailCenter(count - 1), 15);
+    await waitFor(() => drop.strip._thumbnails[count - 1].has_style_pseudo_class('drop'),
+        'the other monitor\'s "+" to light up');
+    await screenshot('pill-strip');
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => window.get_monitor() === m1i && vws.getWorkspaceOf(window) === count - 1,
+        'the window to move to the other monitor\'s new workspace', 3000);
+    check(!vws.isWindowShown(window) && vws.getActive(m1i) === 0,
+        `dropped on the pill's "+": on the other monitor's workspace ${count - 1}, which isn't shown`);
+    await settle(500);
+    await screenshot('after-pill-drop');
+    other.delete(display.get_current_time_roundtrip());
+    await settle(300);
+}
+
+export async function run() {
+    if (!Main.layoutManager._startingUp) {
+        await Scripting.sleep(0);
+    } else {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    await Scripting.disableHelperAutoExit();
+    if (Main.overview.visible) {
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'the overview to close');
+    }
+    // As in a real session (data/00_org.gnome.shell.gschema.override); the
+    // tests' memory settings backend doesn't apply it.
+    new Gio.Settings({schema_id: 'org.gnome.mutter'}).set_boolean('edge-tiling', true);
+    vws = Main.virtualWorkspaces;
+    drop = Main.windowDrop;
+    check(vws && drop && Main.workspacePills && Main.sessionMode.usesTurtlePanel,
+        'per-monitor workspaces, the turtle panel and window drops are on');
+
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const m0 = Main.layoutManager.primaryMonitor;
+    pointerAt = [m0.x + m0.width / 2, m0.y + m0.height / 2];
+    await moveTo(...pointerAt, 1);
+
+    check(Main.workspacePills.pills.length === 0, 'no pills with one monitor');
+    const monitorsChanged = new Promise(resolve => {
+        const id = Main.layoutManager.connect('monitors-changed', () => {
+            Main.layoutManager.disconnect(id);
+            resolve();
+        });
+    });
+    globalThis.turtleTestMonitor = MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0);
+    await monitorsChanged;
+    await settle();
+    check(display.get_n_monitors() === 2, 'two monitors');
+
+    const dir = GLib.dir_make_tmp('turtle-drop-XXXXXX');
+    GLib.file_set_contents(`${dir}/client.js`, CLIENT);
+    globalThis.turtleDropDir = dir;
+    const window = await startClient(dir);
+    window.move_frame(true, m0.x + 300, m0.y + 250);
+    await settle(300);
+    await waitFor(() => vws.getCount(Main.layoutManager.primaryIndex) === 2, 'two workspaces');
+    await screenshot('desktop');
+
+    await testIndicatorDrop(window);
+    await testPill(window);
+
+    for (const w of clientWindows())
+        w.delete(display.get_current_time_roundtrip());
+    await settle();
+    console.log('drop test: all checks passed');
+}

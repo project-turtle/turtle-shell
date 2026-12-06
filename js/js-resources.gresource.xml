@@ -80,6 +80,8 @@
     <file>ui/panelLook.js</file>
     <file>ui/workspaceStrip.js</file>
     <file>ui/virtualWorkspaces.js</file>
+    <file>ui/windowDrop.js</file>
+    <file>ui/workspacePills.js</file>
     <file>ui/dateMenu.js</file>
     <file>ui/dialog.js</file>
     <file>ui/dnd.js</file>

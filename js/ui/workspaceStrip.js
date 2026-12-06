@@ -10,6 +10,9 @@
 //  - Drop a window on a thumbnail to move it there, from any monitor. The
 //    monitor stays where it is.
 //  - The frame around the current workspace follows swipes 1:1.
+//
+// windowDrop.js also shows one below the top bar while a window is dragged
+// onto the workspace indicator (fitWidth: as wide as its thumbnails).
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -71,6 +74,13 @@ class StripThumbnail extends St.Widget {
         this._windows = new Clutter.Actor({x_expand: true, y_expand: true});
         this._contents.add_child(this._windows);
 
+        // Over the wallpaper, which hides the thumbnail's own background.
+        this._dropHighlight = new St.Widget({
+            style_class: 'turtle-workspace-thumbnail-drop',
+            visible: false,
+        });
+        this.add_child(this._dropHighlight);
+
         this._plus = new St.Icon({
             style_class: 'turtle-workspace-thumbnail-plus',
             icon_name: 'list-add-symbolic',
@@ -98,6 +108,7 @@ class StripThumbnail extends St.Widget {
     }
 
     set dropTarget(target) {
+        this._dropHighlight.visible = target;
         if (target)
             this.add_style_pseudo_class('drop');
         else
@@ -139,6 +150,9 @@ class StripThumbnail extends St.Widget {
                 x1: 0, y1: 0, x2: monitor.width, y2: monitor.height,
             }));
         }
+        this._dropHighlight.allocate(new Clutter.ActorBox({
+            x1: 0, y1: 0, x2: width, y2: height,
+        }));
         if (this._plus.visible) {
             const [, iconWidth] = this._plus.get_preferred_width(-1);
             const [, iconHeight] = this._plus.get_preferred_height(-1);
@@ -180,13 +194,14 @@ export const WorkspaceStrip = GObject.registerClass({
             true),
     },
 }, class WorkspaceStrip extends St.Widget {
-    _init(monitorIndex) {
+    _init(monitorIndex, params = {}) {
         super._init({
             style_class: 'turtle-workspace-strip',
-            reactive: true,
-            x_expand: true,
+            reactive: !params.fitWidth,
+            x_expand: !params.fitWidth,
         });
         this._monitorIndex = monitorIndex;
+        this._fitWidth = !!params.fitWidth;
         this._expandFraction = 1;
         this._thumbnails = [];
         this._vws = null;
@@ -212,6 +227,10 @@ export const WorkspaceStrip = GObject.registerClass({
                 this._sync(true);
         });
         this.connect('destroy', () => this.setDropTarget(null));
+    }
+
+    get monitorIndex() {
+        return this._monitorIndex;
     }
 
     get maxThumbnailScale() {
@@ -345,14 +364,27 @@ export const WorkspaceStrip = GObject.registerClass({
         return this._vws.moveWindowTo(window, this._monitorIndex, index);
     }
 
-    setDropTarget(thumbnail) {
+    // The thumbnail at a stage position, if any.
+    thumbnailAt(x, y) {
+        return this._thumbnails.find(thumbnail => {
+            const [tx, ty] = thumbnail.get_transformed_position();
+            const [width, height] = thumbnail.get_transformed_size();
+            return x >= tx && x < tx + width && y >= ty && y < ty + height;
+        }) ?? null;
+    }
+
+    // Highlights a thumbnail as the drop target. Shell drags (trackDrag)
+    // clear it when they leave the strip; window moves (windowDrop.js)
+    // clear it themselves.
+    setDropTarget(thumbnail, trackDrag = true) {
         if (this._dropTarget === thumbnail)
             return;
         if (this._dropTarget)
             this._dropTarget.dropTarget = false;
         this._dropTarget = thumbnail;
-        if (thumbnail) {
+        if (thumbnail)
             thumbnail.dropTarget = true;
+        if (thumbnail && trackDrag) {
             if (!this._dragMonitor) {
                 // Clear the highlight when the drag leaves the strip.
                 this._dragMonitor = {
@@ -371,7 +403,19 @@ export const WorkspaceStrip = GObject.registerClass({
     }
 
     vfunc_get_preferred_width(_forHeight) {
-        return [0, 0];
+        if (!this._fitWidth)
+            return [0, 0];
+        // Thumbnails at their preferred height, side by side.
+        const monitor = Main.layoutManager.monitors[this._monitorIndex];
+        const n = Main.virtualWorkspaces?.getCount(this._monitorIndex) ?? 1;
+        const themeNode = this.get_theme_node();
+        if (!monitor)
+            return themeNode.adjust_preferred_width(0, 0);
+        const height = Math.round(monitor.height * THUMBNAIL_SCALE);
+        const thumbWidth = height * monitor.width / monitor.height;
+        const spacing = themeNode.get_length('spacing');
+        const width = Math.round(n * thumbWidth + (n - 1) * spacing);
+        return themeNode.adjust_preferred_width(width, width);
     }
 
     vfunc_get_preferred_height(_forWidth) {
