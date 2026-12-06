@@ -1,0 +1,6 @@
+#!/bin/sh
+# turtle-shell developer & agent CLI. Run ./turtle help.
+root=$(cd "$(dirname "$0")" && pwd)
+export TURTLE_ROOT="$root"
+export PYTHONPATH="$root/turtle-tools${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m turtle_cli.cli "$@"

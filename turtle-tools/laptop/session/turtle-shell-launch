@@ -1,0 +1,25 @@
+#!/bin/sh
+# turtle-shell: launches the deployed fork for the "turtle" login session.
+# Installed as /opt/turtle-shell/builds/<id>/bin/turtle-shell-launch.
+#
+# Refuses to start if the host's mutter/gnome-shell no longer match the
+# versions this build was compiled against (e.g. after a dnf upgrade). The
+# session then ends and GDM comes back; stock GNOME is unaffected.
+PREFIX=/opt/turtle-shell/current
+
+expected_mutter=$(sed -n 's/^mutter=//p' "$PREFIX/BUILD-INFO")
+expected_shell=$(sed -n 's/^gnome-shell=//p' "$PREFIX/BUILD-INFO")
+host_mutter=$(rpm -q --qf '%{VERSION}-%{RELEASE}' mutter)
+host_shell=$(rpm -q --qf '%{VERSION}-%{RELEASE}' gnome-shell)
+
+if [ "$expected_mutter" != "$host_mutter" ] || [ "$expected_shell" != "$host_shell" ]; then
+    echo "turtle-shell: build $(sed -n 's/^id=//p' "$PREFIX/BUILD-INFO") expects" \
+         "mutter $expected_mutter / gnome-shell $expected_shell, host has" \
+         "mutter $host_mutter / gnome-shell $host_shell. Rebuild with 'turtlectl image && turtlectl build && turtlectl deploy'." >&2
+    exit 1
+fi
+
+# Only expose the session modes dir, not the whole prefix share/ (which would
+# shadow .desktop files and other system data for apps launched from the shell).
+export XDG_DATA_DIRS="$PREFIX/session-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+exec "$PREFIX/bin/gnome-shell" "$@"

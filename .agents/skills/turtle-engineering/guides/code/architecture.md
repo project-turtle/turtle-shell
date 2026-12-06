@@ -1,0 +1,40 @@
+# Architecture
+
+Turtle Shell is a **GNOME Shell 51.1 fork** (single unified repo, branch `main`, remote `upstream` → GNOME Shell `51.1`) running on **stock Fedora Mutter** (no Mutter fork).
+
+## Design principle: small upstream diff
+
+Rebasing onto a new GNOME release every 6 months stays cheap only if new functionality lives in dedicated Turtle modules and hooks into upstream files stay minimal.
+- New features live in dedicated `js/ui/*.js` files registered in `js/js-resources.gresource.xml`.
+- Upstream `js/ui/*` files get small, clearly marked hooks gated by session-mode flags (`hasPerMonitorWorkspaces`, `hasSpotlight`, `hasTurtlePanel`, `allowUserExtensions`).
+- Do **not** fork Mutter unless a feature is genuinely impossible without it; maintaining a custom Mutter means tracking ~5 Fedora security/point updates per cycle and fixing SONAME/rpath loading conflicts.
+
+## Module map
+
+| File | Responsibility |
+|---|---|
+| `data/modes/turtle.json` | Session mode: `allowUserExtensions: false`, panel layout (`clock` left, `workspaceIndicator` center, right unchanged), enables Turtle features |
+| `data/org.gnome.shell.turtle.gschema.xml` | Fork-only GSettings schema (pinned dock folders, etc.), compiled at build time (`build_by_default: true`) and published in `session-data/glib-2.0/schemas/` |
+| `data/turtle-dock-drop-helper.js` | Standalone GTK4 subprocess spawned via `Meta.WaylandClient`. Hosts two titled toplevels: (1) invisible dock file-drop target, (2) pinned folder popup grid with async thumbnails and bidirectional Wayland DnD |
+| `js/ui/turtle/dock.js` | Native bottom dock wrapping stock `Dash.Dash` (no strut, intellihide, edge pressure reveal, workspace-filtered running apps, monitor-clipped slide) |
+| `js/ui/turtle/dockDrop.js` | Coordinates shell-side dock file drops with `turtle-dock-drop-helper.js`, keeps dock revealed during drags, hides helper reliably on end |
+| `js/ui/turtle/dockFolders.js` | Pinned folders section at the right end of the dock (separator, pin-to-dock slot, reorder, right-click menu, Nautilus `FileOperations2` D-Bus copy/move, popup placement) |
+| `js/ui/turtle/virtualWorkspaces.js` | Per-monitor workspace engine: visible windows on Mutter workspace `0` (`STAGE`), hidden windows parked on workspace `1` (`PARK`); monitor identity by vendor/product/serial across hotplug; empty-middle cleanup; accidental-switch undo; per-monitor swipe & OSD |
+| `js/ui/turtle/spotlight.js` | App-search overlay replacing the app grid & overview search (`Super+Space`, `Super+A`, 3-finger swipe down, typing in overview) |
+| `js/ui/turtle/workspaceStrip.js` | Per-monitor live workspace thumbnail strip with trailing `+`, used in overview and window-drag drop strip |
+| `js/ui/turtle/panelLook.js` | Clear top bar with text shadow, solid black only for maximized or full-width-tiled windows on primary, 1:1 fullscreen slide-away |
+| `js/ui/turtle/windowDrop.js` | Polls pointer during Mutter `MOVING` grabs, drops `WorkspaceStrip` below indicator/pill after 150 ms hover, shrinks translucent window clone to cursor, undoes unwanted top-edge maximize on strip drop, skips mid-screen bar/seam edge resistance |
+| `js/ui/turtle/workspacePills.js` | Floating dock-style workspace indicator pill at the top of non-primary monitors (intellihide, click → overview, scroll → switch, drag target) |
+| `src/shell-util.c` | Recognizes `turtle-shell@*` systemd unit names alongside `org.gnome.Shell*` so X11 settings (`gsd-xsettings`) and IBus start properly |
+| `src/shell-app.c` | Exposes helpers for workspace-aware dock window ordering/filtering |
+
+## Reference repos (`ref/`, read-only)
+
+- `ref/mutter/` — Mutter 51.1 source (check before guessing compositor/grab/strut/DnD behavior!)
+- `ref/dash-to-dock/` — reference for dock behaviors (intellihide, workspace isolation)
+- `ref/paperwm/` — reference for per-monitor virtual workspaces and clones
+- `ref/desktop-icons-ng/` — reference for `Meta.WaylandClient` GTK4 DnD helpers
+
+## Session data & schemas on the laptop
+
+`turtle-tools/laptop/session/turtle-shell-launch` sets `XDG_DATA_DIRS="$PREFIX/session-data:..."` (NOT the full `$PREFIX/share`, which would shadow system `.desktop` files). Only `modes/` and `org.gnome.shell.turtle.gschema.xml` are exposed in `session-data/`. Any new Turtle GSchema must be added to `turtle-tools/laptop/turtlectl`'s `cmd_build` copy step as well as `data/meson.build`.

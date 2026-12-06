@@ -1,0 +1,30 @@
+{
+  "vm_template": {
+    "dir": "~/vms/turtle",
+    "disk": "disk.qcow2",
+    "seed": "seed.img",
+    "ssh_key": "vm_key",
+    "user": "dev"
+  },
+  "vms": {
+    "vm1": {
+      "port": 2222,
+      "cpus": 4,
+      "memory": "4G",
+      "unit": "turtle-vm-vm1"
+    },
+    "vm2": {
+      "port": 2223,
+      "cpus": 4,
+      "memory": "4G",
+      "unit": "turtle-vm-vm2"
+    }
+  },
+  "pools": {
+    "vm": ["vm1", "vm2"]
+  },
+  "laptop": {
+    "host": "ryly@rylys-laptop",
+    "remote_dir": "turtle-shell"
+  }
+}

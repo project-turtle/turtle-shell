@@ -1,3 +1,4 @@
+# Upstream gnome-shell ignores
 data/.osk-layout-workbench
 po/gnome-shell.pot
 subprojects/gvc
@@ -12,3 +13,13 @@ subprojects/libshew
 node_modules
 __pycache__
 .wraplock
+
+# Turtle Shell local / generated ignores
+_work/
+ref/
+.turtle.local.json
+.claude/worktrees/
+build/
+_build/
+*.pyc
+.DS_Store

@@ -1,0 +1,32 @@
+# Single source of truth for turtle-shell headless and session tests.
+# Read by both ./turtle (VM runs) and tools/laptop/turtlectl (laptop container runs).
+#
+# Format (pipe-separated, whitespace trimmed):
+#   name | scope | mode | fatal | timeout | opts | env
+#
+# scope:
+#   all  - runs in both VM and laptop container (turtlectl test)
+#   vm   - runs in VM only (e.g. needs real desktop apps + D-Bus services)
+#
+# Turtle feature tests
+dock                  | all | user   | 1 | 120 | -         | -
+dockDrop              | all | user   | 1 | 150 | -         | -
+dockFolders           | all | user   | 1 | 150 | -         | -
+spotlight             | all | user   | 1 | 120 | -         | TURTLE_SPOTLIGHT=1
+virtualWorkspaces     | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1
+overviewWorkspaces    | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1
+turtlePanel           | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
+windowDrop            | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
+monitorLayouts        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
+# Upstream regression tests
+minimal               | all | user   | 1 | 90  | -         | -
+basic                 | all | user   | 1 | 90  | -         | -
+closeWithActiveWindows| all | user   | 1 | 90  | -         | -
+multiMonitor          | all | user   | 1 | 90  | -         | -
+uiGroupSize           | all | user   | 1 | 90  | -         | -
+fittsy                | all | user   | 1 | 90  | -         | -
+headlessStart         | all | user   | 1 | 90  | --hotplug | -
+# End-to-end real-app session test (Nautilus + Text Editor in turtle mode).
+# fatal=0 because Nautilus inherits G_DEBUG=fatal-warnings and aborts on missing Tracker miner;
+# the runner checks the shell log for CRITICAL / JS ERROR / recursion instead.
+turtleSession         | vm  | turtle | 0 | 200 | -         | REAL_APPS=1

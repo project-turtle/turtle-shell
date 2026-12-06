@@ -1,0 +1,272 @@
+#!/bin/sh
+# turtlectl: the one entry point for building, testing and deploying turtle-shell
+# on a real machine. See AGENTS.md for the rules.
+#
+#   turtlectl image            build the turtle-dev container (pinned to host mutter/gnome-shell)
+#   turtlectl build            compile + stage a build (in the container)            -> prints build id
+#   turtlectl test [names...]  headless shell tests in the container (default: dock + upstream suite)
+#   turtlectl nested           run the latest staged build in a window (--devkit) on this desktop
+#   turtlectl deploy [id]      copy a staged build to /opt/turtle-shell and make it current
+#   turtlectl rollback [id]    point current at an older deployed build (default: the previous one)
+#   turtlectl builds           list deployed builds
+#   turtlectl prune [keep]     delete deployed builds except current and the newest <keep> (default 5)
+#   turtlectl status           versions, current build, turtle sessions, running containers
+#   turtlectl logs [args]      the turtle user's journal for this boot (extra args go to journalctl)
+#   turtlectl stop             stop any turtle-dev containers started by turtlectl
+#
+# Everything runs as the invoking (owner) user. Containers see only this repo
+# directory, have a private PID namespace and resource limits, and are removed
+# on exit, so nothing they start can outlive them or touch other processes.
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+SRC=$ROOT
+WORK=$ROOT/_work
+OPT=/opt/turtle-shell
+IMAGE=turtle-dev
+CPUS=${TURTLE_CPUS:-8}
+MEMORY=${TURTLE_MEMORY:-8g}
+TESTS_LIST="$ROOT/turtle-tools/tests.list"
+DEFAULT_TESTS="dock dockDrop dockFolders spotlight virtualWorkspaces overviewWorkspaces turtlePanel windowDrop monitorLayouts minimal basic closeWithActiveWindows multiMonitor uiGroupSize fittsy headlessStart"
+
+manifest_default_tests() {
+    [ -f "$TESTS_LIST" ] || { printf '%s\n' "$DEFAULT_TESTS"; return; }
+    awk -F'|' '
+        /^[[:space:]]*(#|$)/ { next }
+        {
+            name=$1; scope=$2
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", scope)
+            if (scope == "all") print name
+        }
+    ' "$TESTS_LIST"
+}
+
+manifest_field() {
+    [ -f "$TESTS_LIST" ] || return 0
+    awk -F'|' -v t="$1" -v col="$2" '
+        /^[[:space:]]*(#|$)/ { next }
+        {
+            name=$1; val=$col
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+            if (name == t && val != "-") { print val; exit }
+        }
+    ' "$TESTS_LIST"
+}
+
+die() { echo "turtlectl: $*" >&2; exit 1; }
+log() { echo "turtlectl: $*" >&2; }
+
+[ "$(id -u)" != 0 ] || die "do not run as root"
+[ -O "$ROOT" ] || die "$ROOT is not owned by $(id -un)"
+mkdir -p "$WORK/home" "$WORK/stage" "$WORK/logs" "$WORK/shots" "$WORK/sandbox"
+
+host_evr() { rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; }
+image_label() { podman image inspect "$IMAGE" --format "{{ index .Labels \"org.turtle-shell.$1\" }}" 2>/dev/null; }
+latest_stage() { ls -1t "$WORK/stage" 2>/dev/null | head -n1; }
+current_id() { readlink "$OPT/current" 2>/dev/null | sed 's|^builds/||'; }
+
+# Run a command in a throwaway container that only sees $ROOT.
+pod() {
+    podman run --rm --init --userns=keep-id --security-opt label=disable \
+        --memory "$MEMORY" --cpus "$CPUS" --pids-limit 8192 \
+        --label org.turtle-shell.managed=1 \
+        -v "$ROOT:$ROOT" -w "$ROOT" -e HOME="$WORK/home" \
+        "$@"
+}
+
+check_image() {
+    podman image exists "$IMAGE" || die "no $IMAGE image; run 'turtlectl image'"
+    [ "$(image_label mutter)" = "$(host_evr mutter)" ] &&
+    [ "$(image_label gnome-shell)" = "$(host_evr gnome-shell)" ] ||
+        die "image built for mutter $(image_label mutter)/gnome-shell $(image_label gnome-shell)," \
+            "host has $(host_evr mutter)/$(host_evr gnome-shell); run 'turtlectl image'"
+}
+
+cmd_image() {
+    podman build -t "$IMAGE" \
+        --build-arg MUTTER_EVR="$(host_evr mutter)" \
+        --build-arg GNOME_SHELL_EVR="$(host_evr gnome-shell)" \
+        -f "$ROOT/turtle-tools/laptop/Containerfile" "$ROOT/turtle-tools/laptop"
+}
+
+cmd_build() {
+    check_image
+    id=$(date +%Y%m%d-%H%M%S)
+    logf="$WORK/logs/$id-build.log"
+    source_rev="$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)+$(git -C "$SRC" diff HEAD 2>/dev/null | sha1sum | cut -c1-8)"
+    log "building $id (log: $logf)"
+    pod "$IMAGE" sh -euc '
+        WORK=$1 SRC=$2 ID=$3 SOURCE=$4 TOOLS=$5
+        B=$WORK/build
+        # If an existing build dir was configured for the pre-flatten gnome-shell/ layout, reconfigure cleanly.
+        if [ -f "$B/build.ninja" ] && grep -q "$SRC/gnome-shell" "$B/build.ninja" 2>/dev/null; then
+            rm -rf "$B"
+        fi
+        [ -f "$B/build.ninja" ] || meson setup "$B" "$SRC" --prefix=/opt/turtle-shell/current \
+            -Dtests=true -Dman=false -Dgtk_doc=false -Dextensions_tool=false
+        ninja -C "$B"
+        STAGE=$WORK/stage/$ID
+        DESTDIR=$STAGE meson install -C "$B" --no-rebuild --quiet
+        P=$STAGE/opt/turtle-shell/current
+        glib-compile-schemas "$P/share/glib-2.0/schemas"
+        install -m 755 "$TOOLS/session/turtle-shell-launch" "$P/bin/turtle-shell-launch"
+        mkdir -p "$P/session-data/gnome-shell" "$P/systemd"
+        ln -sfn ../../share/gnome-shell/modes "$P/session-data/gnome-shell/modes"
+        # The session uses the system schemas plus only the schema of the
+        # fork (found through XDG_DATA_DIRS, like the modes).
+        mkdir -p "$P/session-data/glib-2.0/schemas"
+        cp "$P/share/glib-2.0/schemas/org.gnome.shell.turtle.gschema.xml" "$P/session-data/glib-2.0/schemas/"
+        glib-compile-schemas --strict "$P/session-data/glib-2.0/schemas"
+        cp -r "$TOOLS/session/systemd-user" "$P/systemd/user"
+        install -D -m 644 "$TOOLS/session/turtle.session" "$P/gnome-session/sessions/turtle.session"
+        printf "id=%s\nsource=%s\nmutter=%s\ngnome-shell=%s\n" "$ID" "$SOURCE" \
+            "$(rpm -q --qf "%{VERSION}-%{RELEASE}" mutter)" \
+            "$(rpm -q --qf "%{VERSION}-%{RELEASE}" gnome-shell)" > "$P/BUILD-INFO"
+    ' sh "$WORK" "$SRC" "$id" "$source_rev" "$ROOT/turtle-tools/laptop" >"$logf" 2>&1 ||
+        { tail -n 30 "$logf" >&2; rm -rf "$WORK/stage/$id"; die "build failed (log: $logf)"; }
+    echo "$id"
+}
+
+cmd_test() {
+    check_image
+    [ -f "$WORK/build/build.ninja" ] || die "nothing built yet; run 'turtlectl build'"
+    tests=${*:-$(manifest_default_tests)}
+    run=$(date +%Y%m%d-%H%M%S)
+    shots="$WORK/shots/$run"
+    mkdir -p "$shots"
+    failed=""
+    for t in $tests; do
+        logf="$WORK/logs/$run-test-$t.log"
+        opt=$(manifest_field "$t" 6)
+        [ -z "$opt" ] && [ "$t" = headlessStart ] && opt=--hotplug
+        t_mode=$(manifest_field "$t" 3); t_mode=${t_mode:-user}
+        t_timeout=$(manifest_field "$t" 5); t_timeout=${t_timeout:-180}
+        t_env=$(manifest_field "$t" 7)
+        # --network none: tests need no network. The shell runs with --no-x11
+        # (libpulse otherwise syncs to the shell-hosted Xwayland and deadlocks
+        # startup) and the GTK4 perf helper with Vulkan disabled (its missing-
+        # driver warning is fatal under G_DEBUG=fatal-warnings).
+        if pod --network none "$IMAGE" timeout -s KILL "$t_timeout" sh -euc '
+            WORK=$1 SRC=$2 SHOTS=$3 OPT=$4 T=$5 MODE=$6 EXTRA_ENV=$7
+            B=$WORK/build
+            printf "#!/bin/sh\nexec \"\$@\" --no-x11\n" > "$WORK/no-x11-wrap.sh"
+            chmod +x "$WORK/no-x11-wrap.sh"
+            export SHELL_BACKGROUND_IMAGE=$SRC/tests/data/background.png \
+                GNOME_SHELL_DATADIR=$B/data GSETTINGS_BACKEND=memory \
+                GNOME_SHELL_BUILDDIR=$B/src GNOME_SHELL_SESSION_MODE=$MODE \
+                GI_TYPELIB_PATH=$B/subprojects/gvc \
+                LD_LIBRARY_PATH=$B/src/st:$B/src:$B/subprojects/gvc \
+                GSETTINGS_SCHEMA_DIR=$B/data XDG_CURRENT_DESKTOP= \
+                TURTLE_SCREENSHOT_DIR=$SHOTS GDK_DISABLE=vulkan \
+                MESA_SHADER_CACHE_DISABLE=1 G_DEBUG=fatal-warnings \
+                G_MESSAGES_DEBUG="GNOME Shell"
+            for kv in $EXTRA_ENV; do export "$kv"; done
+            "$B/tests/gnome-shell-dbus-runner.py" "$B/src/gnome-shell-test-tool" \
+                --headless --wrap "$WORK/no-x11-wrap.sh" $OPT "$SRC/tests/shell/$T.js"
+        ' sh "$WORK" "$SRC" "$shots" "$opt" "$t" "$t_mode" "$t_env" >"$logf" 2>&1; then
+            echo "PASS $t"
+        else
+            echo "FAIL $t (log: $logf)"
+            failed="$failed $t"
+        fi
+    done
+    echo "screenshots: $shots"
+    [ -z "$failed" ] || die "failed:$failed"
+}
+
+cmd_nested() {
+    check_image
+    id=${1:-$(latest_stage)}
+    [ -n "$id" ] || die "nothing staged; run 'turtlectl build'"
+    P="$WORK/stage/$id/opt/turtle-shell/current"
+    [ -d "$P" ] || die "no staged build $id"
+    [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-}/$WAYLAND_DISPLAY" ] ||
+        die "needs a Wayland desktop session (WAYLAND_DISPLAY/XDG_RUNTIME_DIR)"
+    sandbox="$WORK/sandbox/nested"
+    mkdir -p "$sandbox/config" "$sandbox/data" "$sandbox/cache" "$sandbox/state"
+    dri=""; [ -e /dev/dri ] && dri="--device /dev/dri"
+    log "running build $id nested (close the window or 'turtlectl stop' to end it)"
+    # shellcheck disable=SC2086
+    pod --name turtle-nested $dri \
+        -v "$P:/opt/turtle-shell/current:ro" \
+        -v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/tmp/host-wayland" \
+        -e WAYLAND_DISPLAY=/tmp/host-wayland \
+        -e XDG_CONFIG_HOME="$sandbox/config" -e XDG_DATA_HOME="$sandbox/data" \
+        -e XDG_CACHE_HOME="$sandbox/cache" -e XDG_STATE_HOME="$sandbox/state" \
+        -e GSETTINGS_BACKEND=keyfile \
+        "$IMAGE" sh -euc '
+            export XDG_RUNTIME_DIR=/tmp/xdg; mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+            exec dbus-run-session -- /opt/turtle-shell/current/bin/turtle-shell-launch \
+                --mode=turtle --devkit --no-x11
+        ' >"$WORK/logs/$(date +%Y%m%d-%H%M%S)-nested.log" 2>&1
+}
+
+cmd_deploy() {
+    [ -d "$OPT/builds" ] && [ -O "$OPT/builds" ] || die "$OPT/builds missing or not ours; run setup-root.sh first"
+    id=${1:-$(latest_stage)}
+    src="$WORK/stage/$id/opt/turtle-shell/current"
+    [ -n "$id" ] && [ -d "$src" ] || die "no staged build '$id'"
+    want=$(sed -n 's/^mutter=//p' "$src/BUILD-INFO")
+    [ "$want" = "$(host_evr mutter)" ] || die "build $id is for mutter $want, host has $(host_evr mutter)"
+    rsync -a --delete "$src/" "$OPT/builds/$id/"
+    ln -sfn "builds/$id" "$OPT/.current.new"
+    mv -Tf "$OPT/.current.new" "$OPT/current"
+    log "current -> $id (takes effect at the next turtle login)"
+}
+
+cmd_rollback() {
+    cur=$(current_id)
+    id=${1:-$(ls -1 "$OPT/builds" | sort | awk -v c="$cur" '$0 < c' | tail -n1)}
+    [ -n "$id" ] && [ -d "$OPT/builds/$id" ] || die "no build to roll back to"
+    ln -sfn "builds/$id" "$OPT/.current.new"
+    mv -Tf "$OPT/.current.new" "$OPT/current"
+    log "current: $cur -> $id"
+}
+
+cmd_builds() {
+    cur=$(current_id)
+    for b in $(ls -1 "$OPT/builds" 2>/dev/null | sort); do
+        mark=" "; [ "$b" = "$cur" ] && mark="*"
+        echo "$mark $b  $(sed -n 's/^source=//p' "$OPT/builds/$b/BUILD-INFO" 2>/dev/null)"
+    done
+}
+
+cmd_prune() {
+    keep=${1:-5}
+    cur=$(current_id)
+    ls -1 "$OPT/builds" | sort -r | tail -n +"$((keep + 1))" | while read -r b; do
+        [ "$b" = "$cur" ] && continue
+        log "removing deployed build $b"
+        rm -rf "${OPT:?}/builds/$b"
+    done
+    ls -1t "$WORK/stage" | tail -n +"$((keep + 1))" | while read -r s; do rm -rf "${WORK:?}/stage/$s"; done
+}
+
+cmd_status() {
+    echo "host:     mutter $(host_evr mutter), gnome-shell $(host_evr gnome-shell)"
+    echo "image:    mutter $(image_label mutter), gnome-shell $(image_label gnome-shell)"
+    echo "staged:   $(latest_stage)"
+    echo "current:  $(current_id) $(sed -n 's/^source=//p' "$OPT/current/BUILD-INFO" 2>/dev/null)"
+    echo "turtle sessions:"
+    loginctl list-sessions --no-legend 2>/dev/null | awk '$3 == "turtle"' | sed 's/^/  /'
+    echo "turtlectl containers:"
+    podman ps --filter label=org.turtle-shell.managed=1 --format '  {{.Names}} {{.Status}}'
+}
+
+cmd_logs() {
+    uid=$(id -u turtle) || die "no turtle user"
+    journalctl _UID="$uid" -b --no-pager "$@"
+}
+
+cmd_stop() {
+    podman ps -q --filter label=org.turtle-shell.managed=1 | xargs -r podman rm -f
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    image|build|test|nested|deploy|rollback|builds|prune|status|logs|stop) "cmd_$cmd" "$@" ;;
+    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

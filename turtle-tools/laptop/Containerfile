@@ -1,0 +1,19 @@
+# turtle-dev: build + headless-test environment for turtle-shell.
+# Pinned to the host's exact mutter/gnome-shell versions so the build runs
+# against the host libmutter when deployed for the real session.
+FROM registry.fedoraproject.org/fedora:45
+
+ARG MUTTER_EVR
+ARG GNOME_SHELL_EVR
+
+RUN test -n "$MUTTER_EVR" && test -n "$GNOME_SHELL_EVR" && \
+    dnf -y install dnf5-plugins \
+        "mutter-$MUTTER_EVR" "mutter-devel-$MUTTER_EVR" \
+        "mutter-tests-$MUTTER_EVR" "mutter-devkit-$MUTTER_EVR" \
+        "gnome-shell-$GNOME_SHELL_EVR" \
+        python3-dbusmock sassc git rsync dbus-daemon && \
+    dnf -y builddep gnome-shell && \
+    dnf clean all
+
+LABEL org.turtle-shell.mutter="$MUTTER_EVR" \
+      org.turtle-shell.gnome-shell="$GNOME_SHELL_EVR"

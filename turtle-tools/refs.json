@@ -1,0 +1,18 @@
+{
+  "mutter": {
+    "url": "https://gitlab.gnome.org/GNOME/mutter.git",
+    "ref": "51.1"
+  },
+  "dash-to-dock": {
+    "url": "https://github.com/micheleg/dash-to-dock.git",
+    "ref": "master"
+  },
+  "paperwm": {
+    "url": "https://github.com/paperwm/PaperWM.git",
+    "ref": "v51.0.0"
+  },
+  "desktop-icons-ng": {
+    "url": "https://gitlab.com/rastersoft/desktop-icons-ng.git",
+    "ref": "master"
+  }
+}

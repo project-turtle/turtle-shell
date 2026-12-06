@@ -1,0 +1,48 @@
+# Turtle Shell redesign spec (settled decisions)
+
+Approved by the user on 2026-12-05 (mockup: `docs/turtle/redesign-mockup.html`). Follow these choices without re-asking them.
+
+## Core direction
+
+macOS-like, mouse- and keyboard-friendly GNOME Shell fork with fluid 1:1 trackpad gestures.
+
+## Top bar (primary monitor)
+
+- **Layout:** clock on the left (stock calendar/notifications menu unchanged, opens from left edge), **workspace indicator** in the center (primary monitor's dots only), system menu on the right unchanged. Activities button removed; top-left hot corner kept.
+- **Notifications:** banners appear top-left under the clock and slide in/out from the left edge.
+- **Appearance:** fully clear by default with white text/icons/dots and a soft text shadow (not a full panel shadow). Turns solid black **only** when a maximized window or full-width tiled windows cover the primary monitor — never for windows that merely touch it. Always clear in the overview (wallpaper shrinks inward behind the clear bar from the first frame).
+- **Fullscreen:** slides up out of sight, no top-edge reveal; returns 1:1 with the overview gesture. Keeps its reserved strut anchored on the primary monitor so maximized windows behind fullscreen don't resize.
+- **Lock / login screens:** keep stock GNOME layout (clock centered).
+
+## Workspaces & workspace pills
+
+- **Per-monitor independent workspaces** (stock Mutter parking engine). Each monitor keeps its own workspaces across unplug/replug (identified by vendor/model/serial).
+- **Empty workspaces:** an empty middle workspace disappears when you leave it (deferred while the overview is open); each monitor always keeps one trailing empty workspace (`+`).
+- **Workspace indicator (primary):** clicking anywhere on it toggles the overview (individual dots aren't clickable); scrolling switches the primary monitor's workspace.
+- **Dragging windows to the indicator:** hovering a dragged window over the indicator for ~150 ms drops a `WorkspaceStrip` below the bar. While over the strip, the window shrinks to a translucent copy at the cursor above the strip. Dropping on a workspace or `+` moves the window there (restoring its pre-drag position, undoing Mutter's top-edge maximize) without switching; releasing in the bar still maximizes.
+- **Non-primary monitors:** floating dock-style **workspace pill** at the top with that monitor's dots, intellihide when covered, edge-push reveal (outer edges only), click → overview, scroll → switch, and drag-to-pill drop strip.
+- **Wallpaper slide:** switching workspaces slides each workspace on its own wallpaper copy (like stock GNOME).
+
+## Overview
+
+- **One state only:** the app grid is removed. A second swipe up does nothing; double Super only toggles the overview; overview's own search box is removed.
+- **Per-monitor workspace strips:** live thumbnails at the top of each monitor with a `+` for the trailing empty workspace; click switches that monitor (clicking current exits overview); dragging windows onto thumbnails or another monitor moves them.
+- **1:1 swipes:** workspaces sit side-by-side and follow fingers 1:1; rapid swipes during a switch animation pick up from the current animated position.
+
+## Spotlight
+
+- **Triggers:** `Super+Space` (overrides input-source switch, which moves to `Ctrl+Super+Space`), `Super+A`, dock Show Apps button, 3-finger swipe down on the desktop, and typing in the overview.
+- **Monitor choice:** pointer's monitor for 3-finger swipe and dock click; focused window's monitor for keyboard shortcuts and typing in the overview.
+- **Behavior:** apps only, ↑/↓/Tab to choose, `Enter` opens/focuses (switches workspace if already running), `Ctrl+Enter` opens new window (where supported), `Esc`/outside click closes.
+
+## Dock & pinned folders
+
+- Native bottom dock on the primary monitor, no strut, intellihide (stays visible during external file drags, clips to its own monitor when stacked above another).
+- **Workspace-filtered apps:** unpinned running apps appear only while they have a window on screen; pinned apps stay with dimmed running dots when all their windows are on other workspaces (clicking jumps to the existing window).
+- **Pinned folders:** right end of the dock after a separator (`Downloads` pinned by default). Drag folder from Files to reveal "Pin to Dock" slot; right-click for Open in Files / Remove from Dock; drag to reorder; click opens GTK4 **folder popup** (newest-first grid with async thumbnails, bidirectional Wayland DnD with Files/apps; file ops go through Nautilus `FileOperations2`).
+
+## Deferred (not built yet — do not sneak in unasked)
+
+- Native app tray (`StatusNotifierItem`, reusing AppIndicator logic).
+- Live compositor blur behind dock/panel/popups.
+- Quick settings 1×1 / 2×1 rearrangeable tile registry.

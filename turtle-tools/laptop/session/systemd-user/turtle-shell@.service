@@ -1,0 +1,31 @@
+# turtle-shell: copy of /usr/lib/systemd/user/org.gnome.Shell@.service (51.1)
+# that runs the fork. Differences:
+#  - ExecStart runs the deployed turtle-shell-launch wrapper.
+#  - OnFailure does NOT include org.gnome.Shell-disable-extensions.service,
+#    which would flip the user's disable-user-extensions key after an early
+#    crash. (Dependencies can't be removed by drop-ins, hence a separate unit.)
+[Unit]
+Description=Turtle Shell (gnome-shell fork)
+OnFailure=gnome-session-shutdown.target
+OnFailureJobMode=replace-irreversibly
+CollectMode=inactive-or-failed
+RefuseManualStart=on
+RefuseManualStop=on
+
+After=gnome-session-manager.target
+
+Requisite=gnome-session-initialized.target
+PartOf=gnome-session-initialized.target
+Before=gnome-session-initialized.target
+
+AssertEnvironment=XDG_SESSION_TYPE=wayland
+
+[Service]
+Slice=session.slice
+Type=notify
+ExecStart=/opt/turtle-shell/current/bin/turtle-shell-launch --mode=%i
+SuccessExitStatus=1
+ExecStopPost=-systemctl --user unset-environment GNOME_SETUP_DISPLAY WAYLAND_DISPLAY DISPLAY XAUTHORITY
+Restart=no
+TimeoutStopSec=5
+OOMScoreAdjust=-1000

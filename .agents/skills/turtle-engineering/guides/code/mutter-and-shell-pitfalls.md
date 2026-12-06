@@ -1,0 +1,62 @@
+# Mutter 51 & GNOME Shell 51 pitfalls
+
+Hard-won lessons from building and testing Turtle Shell. Check here before debugging a mysterious crash, hang, or visual glitch.
+
+## Per-monitor workspaces & parking
+
+1. **Never undo a Mutter workspace switch synchronously inside `active-workspace-changed`.**
+   Switching back immediately inside the signal triggers Mutter to switch again → `"too much recursion"` (20,000+ loops/sec), which throws before `_switchWorkspace` signals completion. Mutter then thinks a workspace switch is in progress *forever* and defers hiding/showing every window (breaking the whole desktop and leaving the invisible dock drop helper stuck swallowing clicks). Always undo on an idle/deferred callback and guard re-entrancy.
+2. **Never provisionally park new windows before their first map.**
+   An app launched from the dock with an activation token (e.g. Nautilus) tries to focus its window while parked, forcing Mutter onto `PARK`. Let new windows land where Mutter puts them and reconcile cleanly.
+3. **Why parking beats `inhibit_mapped()`.**
+   VM tests proved Mutter 51's `inhibit_mapped()` breaks three things the shell cannot fix: misses/falsely fires "needs attention" alerts, tells X11 apps they are minimized, and keeps tiled windows on different workspaces linked during resize. Parking on workspace `1` avoids all three on stock Mutter.
+4. **Workspace-switch order matters.**
+   Always show the new workspace's windows, focus one, *then* hide the old ones — otherwise focus jumps to another monitor.
+5. **Never react to window moves while Mutter is deleting a workspace.**
+   It crashes Mutter; defer reconciliation until deletion finishes.
+6. **App window order goes stale under parking.**
+   Clicking a dock icon or Alt-Tabbing can pick a parked window first unless window lists prioritize visible windows on the active workspace.
+7. **Empty-workspace cleanup vs overview & hotplug.**
+   Defer empty-middle removal while the overview is open so thumbnails don't jump under the cursor; on monitor replug, move windows back *before* running empty-workspace cleanup.
+8. **Rapid swipes during a switch animation.**
+   Starting a new 3-finger swipe while an ease animation is running cancels the ease; the stop handler must not tear down the overlay without adopting its current progress, or the next swipe jumps from a stale offset.
+
+## Mutter 51 struts, monitors, grabs & systemd
+
+9. **Mid-screen struts on stacked monitors cause two distinct bugs.**
+   - Sliding the top bar upward for fullscreen on a bottom primary monitor pushes its actor into the top monitor; if layout still tracks it as a strut, Mutter stretches the strut across the primary monitor and shifts the fullscreen window up ~75 px. Keep the strut anchored to the primary monitor and clip sliding actors (`dock`, `panel`, `pills`) to their own monitor.
+   - Mutter applies 32 px of edge resistance to *every* horizontal edge (panel bottom, monitor seam, panel top) for both window top and window bottom. Extending a strut 1 px over the seam breaks other stops; `windowDrop.js` instead detects Mutter holding a moved window behind the bar and nudges it to the pointer position pre-frame.
+10. **Edge barriers must skip shared monitor edges.**
+    A dock or pill barrier along a monitor boundary blocks the pointer from crossing into an adjacent stacked monitor. Only place barriers on outer spans with no neighboring monitor.
+11. **Mutter drop-maximize uses the last motion before release.**
+    Quickly moving a window from the top bar down onto the dropped workspace strip can still trigger Mutter's top-edge maximize on release. `windowDrop.js` explicitly unmaximizes on strip drop (unless the window was already maximized before the drag).
+12. **Systemd unit name check in `src/shell-util.c`.**
+    GNOME skips starting `gsd-xsettings` (making X11 apps tiny on HiDPI!) and system IBus unless the shell's systemd unit matches `org.gnome.Shell*` (patched in `shell-util.c` to also accept `turtle-shell@*`).
+13. **Upstream Mutter 51 bug: X11 → Wayland drops fail on scaled (HiDPI) screens.**
+    Mutter positions its hidden X11 drop proxy window in Wayland logical coordinates while X11 uses 2× pixels. Affects stock GNOME too; works at 100% scaling.
+14. **Stock GNOME bugs hit by Turtle features.**
+    - Unplugging a monitor while an OSD popup is open destroyed the actor while its hide timer kept running (fixed in `osdWindow.js`).
+    - A vertical swipe that never opens the overview still called overview hide (`HIDDEN -> HIDING`, fixed for Spotlight swipe-down).
+    - Shutdown destroys `uiGroup` children (`workspacePills`, `panelLook`) before manager teardown — always guard against disposed actors on destroy.
+
+## GTK4 drop/folder helper & dock UI
+
+15. **Never call `make_above()` or `inhibit_mapped()` before a helper window is in Mutter's stack.**
+    Calling `make_above()` too early logs a startup assertion warning; calling `inhibit_mapped()` synchronously inside `shown` leaves the window visible. Defer both to after first `shown` / next redraw.
+16. **Never create GTK tooltips or extra popups inside `turtle-dock-drop-helper.js`.**
+    An unexpected GTK popup toplevel from the `Meta.WaylandClient` helper crashes or confuses the shell's window management. Keep only its two titled toplevels.
+17. **Dock drag gotchas.**
+    - Do not copy `timeoutThreshold: 200` from the app grid onto dock folder icons (the dock doesn't scroll, so that blocks drags).
+    - `getIconItems()` returns creation order, not visual order — compute reorder indices from on-screen positions excluding the dragged icon's gap.
+    - Keep the dock revealed for the entire duration of an external file drag (`intellihide` otherwise hides it mid-drag when the pointer leaves).
+    - Resync drop targets when the inner dash container's children change (the outer dash allocation may not change).
+
+## Headless test & build traps
+
+18. **`meson test` hangs in the VM** (X11/libpulse deadlock); always run via `./turtle vm test` (`--no-x11`, `GDK_DISABLE=vulkan`, `MESA_SHADER_CACHE_DISABLE=1`, `PULSE_CLIENTCONFIG`).
+19. **Never pass `G_DEBUG=fatal-warnings` to `turtleSession.js`.** Nautilus inherits it and aborts on a harmless missing Tracker3 miner warning, causing "timed out waiting for Files to open from the dock". Use `./turtle vm session` (sets `FATAL=0` and runs strict shell log checks for `CRITICAL`/`JS ERROR`).
+20. **Missing GSettings overrides in tests.** `GSETTINGS_BACKEND=memory` lacks GNOME's schema overrides — e.g. `org.gnome.mutter edge-tiling` defaults to `false` in tests (`true` in real sessions). Set it explicitly in tests that rely on it (or use `harness.js`).
+21. **Virtual pointer starts at `(0, 0)`.** That triggers the top-left hot corner and opens the overview! Always move the pointer away from `(0, 0)` first.
+22. **`PerfHelper` auto-exits after 30 s idle.** Any test taking >30 s fails at shutdown with "Failed to exit helper" unless it calls `Scripting.disableHelperAutoExit()` at startup.
+23. **Stale-build rsync mtime trap.** Editing a file inside the VM and syncing an older host copy back without `--checksum` leaves ninja skipping the gresource rebuild. `./turtle vm sync` uses `--checksum`, and `./turtle vm negative-test` uses an isolated `~/gnome-shell-neg` copy.
+24. **Checking `metaWindow.is_hidden()` is not enough.** A stuck Mutter workspace switch updates bookkeeping without repainting. Always verify `actor.visible` (`painted()`) and inspect screenshots.

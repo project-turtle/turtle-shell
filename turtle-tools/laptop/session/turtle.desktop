@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Turtle Shell
+Comment=GNOME with the turtle-shell fork (test session)
+Exec=gnome-session --session=turtle
+TryExec=gnome-session
+Type=Application
+DesktopNames=Turtle;GNOME;
+X-GDM-SessionRegisters=true
+X-GDM-CanRunHeadless=true
