@@ -33,13 +33,14 @@
 }
 
 // The floating workspace pill on monitors without the top bar
-// (js/ui/workspacePills.js). Dock-style.
+// (js/ui/turtle/workspacePills.js). Looks like the clear top bar's
+// indicator: white dots with its soft shadow, no background...
 .turtle-workspace-pill {
-  background-color: $system_overlay_bg_color;
   border-radius: $forced_circular_radius;
   padding: 8px 12px;
+  transition-duration: 150ms;
 
-  &:hover { background-color: lighten($system_overlay_bg_color, 6%); }
+  &:hover { background-color: transparentize($light_1, 0.83); }
 
   StBoxLayout { spacing: 5px; }
 
@@ -47,6 +48,14 @@
     border-radius: $forced_circular_radius;
     min-width: $scalable_icon_size * 0.5;
     min-height: $scalable_icon_size * 0.5;
-    background-color: $system_fg_color;
+    background-color: $light_1;
+    box-shadow: $turtle_panel_shadow;
   }
+}
+
+// ...and solid black behind the dots while a window is under it, like the
+// bar behind a maximized window (its opacity fades in and out).
+.turtle-workspace-pill-backdrop {
+  background-color: black;
+  border-radius: $forced_circular_radius;
 }

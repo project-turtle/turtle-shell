@@ -12,6 +12,13 @@
 //    barrier), and the pill doesn't slide onto that monitor. Like the
 //    dock's, its hover area reaches the screen edge: a pointer still
 //    pressing the edge keeps it.
+//  - It looks like the top bar's indicator floating on the wallpaper: no
+//    background, white dots with the bar's soft shadow. While a window is
+//    under it (where it shows anyway: pushed in, hovered, a window drag) it
+//    has a solid black pill behind the dots, and it fades back to clear
+//    once the window is gone. Like the bar's black, that follows switches of
+//    its monitor's workspaces and the overview 1:1 (switchProgress.js);
+//    other changes ease.
 //  - Shown over a window that covers its whole monitor (maximized: there is
 //    no top bar here), it keeps mutter from scanning that window out
 //    directly, which would skip drawing the pill (like the OSDs do).
@@ -30,12 +37,14 @@ import St from 'gi://St';
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
 import {createMonitorDots} from '../panel.js';
+import * as SwitchProgress from './switchProgress.js';
 
 const MARGIN = 4; // px between the pill and the top edge
 const ANIMATION_TIME = 200; // ms
 const HIDE_DELAY = 500; // ms after the pointer leaves the pill
 const REVEAL_TIMEOUT = 1500; // ms a revealed pill waits for the pointer
 const OVERVIEW_FADE_TIME = 250; // ms
+const BACKDROP_FADE_TIME = 250; // ms, as the top bar's black
 
 const PRESSURE_THRESHOLD = 100; // px, same as the hot corner and the dock
 const PRESSURE_TIMEOUT = 1000; // ms
@@ -67,6 +76,7 @@ class WorkspacePill extends St.Bin {
         this._sliding = false;
         this._revealed = false;
         this._unredirectDisabled = false;
+        this._backdropTo = 0; // backdrop opacity (0..255) set or easing to
         this._hideTimeoutId = 0;
         this._laterId = 0;
 
@@ -83,6 +93,20 @@ class WorkspacePill extends St.Bin {
         });
         this.button.connect('scroll-event',
             (_actor, event) => Main.wm.handleWorkspaceScroll(event));
+        // Black behind the dots while a window is under the pill
+        // (syncBackdrop()). It fills the pill's box (BinLayout fills only
+        // expanding children), which the button sizes.
+        this._backdrop = new St.Widget({
+            style_class: 'turtle-workspace-pill-backdrop',
+            x_expand: true,
+            y_expand: true,
+            opacity: 0,
+        });
+        this.button.bind_property('visible', this._backdrop, 'visible',
+            GObject.BindingFlags.SYNC_CREATE);
+        this._pillBox = new St.Widget({layout_manager: new Clutter.BinLayout()});
+        this._pillBox.add_child(this._backdrop);
+        this._pillBox.add_child(this.button);
         // The pill and the gap above it, up to the screen edge, where the
         // pointer stops after pushing the pill in.
         this._hoverArea = new St.Bin({
@@ -91,7 +115,7 @@ class WorkspacePill extends St.Bin {
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.START,
             style: `padding-top: ${MARGIN}px;`,
-            child: this.button,
+            child: this._pillBox,
         });
         this._hoverArea.connect('notify::hover', () => {
             if (this.hovered) {
@@ -199,23 +223,30 @@ class WorkspacePill extends St.Bin {
     // Where the pill is when shown, in stage coordinates.
     _pillRect() {
         const area = this._hoverArea.get_allocation_box();
+        const pillBox = this._pillBox.get_allocation_box();
         const box = this.button.get_allocation_box();
         return {
-            x: this.x + area.x1 + box.x1,
-            y: this.y + area.y1 + box.y1,
+            x: this.x + area.x1 + pillBox.x1 + box.x1,
+            y: this.y + area.y1 + pillBox.y1 + box.y1,
             width: box.get_width(),
             height: box.get_height(),
         };
     }
 
-    _windowOverlaps() {
+    // Whether a window it dodges is under the pill: on screen, or (ws) when
+    // its monitor shows its virtual workspace ws.
+    _windowOverlaps(ws = null) {
         const pill = this._pillRect();
         if (pill.width <= 0 || pill.height <= 0)
             return false;
         // Parked windows (other virtual workspaces) aren't on the active
         // workspace.
-        const workspace = global.workspace_manager.get_active_workspace();
-        return workspace.list_windows().some(window => {
+        const windows = ws === null
+            ? global.workspace_manager.get_active_workspace().list_windows()
+            : global.display.list_all_windows().filter(window =>
+                !window.is_override_redirect() &&
+                SwitchProgress.isWindowOn(window, this.monitorIndex, ws));
+        return windows.some(window => {
             if (window.get_monitor() !== this.monitorIndex ||
                 !window.showing_on_its_workspace() ||
                 !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
@@ -258,6 +289,42 @@ class WorkspacePill extends St.Bin {
             });
         }
         this._syncUnredirect(overlapped);
+        this.syncBackdrop();
+    }
+
+    // How opaque the black backdrop is right now, 0..1.
+    get backdropOpacity() {
+        return this._backdrop.opacity / 255;
+    }
+
+    // Sets the black backdrop for the workspace the monitor shows (mixed
+    // while a switch runs on it) and the overview's progress, like the top
+    // bar's (panelLook.js): while either moves it follows directly; at rest
+    // changes ease.
+    syncBackdrop() {
+        if (this._destroyed)
+            return;
+        const index = this.monitorIndex;
+        const desktop = 1 - SwitchProgress.overviewProgress();
+        const covered = SwitchProgress.blend(index,
+            ws => this._windowOverlaps(ws) ? 1 : 0);
+        const opacity = Math.round(desktop * covered * 255);
+        if (!SwitchProgress.driven(index) &&
+            St.Settings.get().enable_animations) {
+            if (opacity === this._backdropTo)
+                return;
+            this._backdropTo = opacity;
+            this._backdrop.ease({
+                opacity,
+                duration: BACKDROP_FADE_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+            return;
+        }
+        this._backdropTo = opacity;
+        this._backdrop.remove_transition('opacity');
+        if (this._backdrop.opacity !== opacity)
+            this._backdrop.opacity = opacity;
     }
 
     // mutter scans a window covering the whole monitor out directly, without
@@ -329,7 +396,14 @@ export class WorkspacePills {
             'window-left-monitor', queue,
             this);
         global.workspace_manager.connectObject('active-workspace-changed', queue, this);
-        vws.connectObject('changed', queue, this);
+        // A switch's and the overview's steps: the backdrops follow them in
+        // the same step.
+        vws.connectObject(
+            'changed', queue,
+            'progress', (_vws, monitor) => this.getPill(monitor)?.syncBackdrop(),
+            this);
+        SwitchProgress.overviewAdjustment()?.connectObject('notify::value',
+            () => this._pills.forEach(p => p.syncBackdrop()), this);
         for (const window of global.display.list_all_windows())
             this._watchWindow(window);
         this._rebuild();

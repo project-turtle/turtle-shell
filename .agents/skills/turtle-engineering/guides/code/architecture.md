@@ -24,7 +24,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/workspaceStrip.js` | Per-monitor live workspace thumbnail strip (trailing empty workspace, no `+`; windows draggable out of thumbnails in the overview), used in overview and window-drag drop strip. The strip itself is the DnD target (`targetAt()`: thumbnail, or gap before thumbnail *i* → new workspace); no drop highlight; a half-width slot opens for gap drops; thumbnails grow/collapse on insert/removal (`renumbered`) |
 | `js/ui/turtle/panelLook.js` | Clear top bar with text shadow, solid black only for maximized or full-width-tiled windows on primary, 1:1 fullscreen slide-away |
 | `js/ui/turtle/windowDrop.js` | Polls pointer during Mutter `MOVING` grabs, drops `WorkspaceStrip` below indicator/pill after 150 ms hover (thumbnail or gap targets via `strip.targetAt()`), shrinks translucent window clone to cursor, undoes unwanted top-edge maximize on strip drop, skips mid-screen bar/seam edge resistance |
-| `js/ui/turtle/workspacePills.js` | Floating dock-style workspace indicator pill at the top of non-primary monitors (intellihide, click → overview, scroll → switch, drag target) |
+| `js/ui/turtle/workspacePills.js` | Floating workspace indicator pill at the top of non-primary monitors (clear like the top bar's indicator, black over a window, following switches/overview 1:1; intellihide, click → overview, scroll → switch, drag target) |
 | `src/shell-util.c` | Recognizes `turtle-shell@*` systemd unit names alongside `org.gnome.Shell*` so X11 settings (`gsd-xsettings`) and IBus start properly |
 | `src/shell-app.c` | Workspace-aware app window ordering (windows on screen first) and activation without a real workspace switch |
 

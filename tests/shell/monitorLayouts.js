@@ -9,10 +9,13 @@
 //    bar moves below it.
 //  - primary above: no barrier along the shared edge (the pointer crosses
 //    both ways), and the hidden dock doesn't show on the monitor below.
-//  - the pill over a maximized window: pushed in, it stays while the
-//    pointer rests against the edge above it, keeps mutter compositing
-//    (no direct scanout of the window under it), and goes once the
-//    pointer leaves.
+//  - the pill over a maximized window: clear (white dots with a shadow)
+//    with nothing under it, black once the window is under it; pushed in,
+//    it stays while the pointer rests against the edge above it, keeps
+//    mutter compositing (no direct scanout of the window under it), and
+//    goes once the pointer leaves. Its black follows a switch of its
+//    monitor's workspace and the overview 1:1, and fades back to clear
+//    once the window is gone.
 // Also checks that the wallpaper slides with a workspace switch. Run with
 // TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
@@ -121,14 +124,50 @@ function clientWindow() {
     return display.list_all_windows().find(w => w.get_title() === TITLE);
 }
 
+function findDot(actor) {
+    if (actor instanceof St.Widget && actor.has_style_class_name('workspace-dot'))
+        return actor;
+    for (const child of actor.get_children()) {
+        const dot = findDot(child);
+        if (dot)
+            return dot;
+    }
+    return null;
+}
+
+// Clear like the top bar's indicator: no background of its own, white dots
+// with the bar's soft shadow; black (behind the dots) by backdrop (0..1).
+function checkPillLook(pill, backdrop, what) {
+    const bg = pill.button.get_theme_node().get_background_color();
+    const dot = findDot(pill.button);
+    const dotNode = dot?.get_theme_node();
+    const dotColor = dotNode?.get_background_color();
+    check(bg.alpha === 0 && dotNode?.get_box_shadow() &&
+        dotColor.red === 255 && dotColor.green === 255 && dotColor.blue === 255,
+    `${what}: white dots with a shadow, no background of the pill's own (alpha ${bg.alpha})`);
+    check(pill.backdropOpacity === backdrop,
+        `${what}: the black behind it is at ${backdrop} (${pill.backdropOpacity})`);
+    const [bx, by] = pill._backdrop.get_transformed_position();
+    const [px, py] = pill.button.get_transformed_position();
+    check(bx === px && by === py && pill._backdrop.width === pill.button.width &&
+        pill._backdrop.height === pill.button.height,
+    `${what}: the black covers the pill (${pill._backdrop.width}x${pill._backdrop.height})`);
+}
+
 // A maximized window covers the whole monitor (no top bar there): the pill
 // slides away; pushing the top edge brings it back, and it stays while the
 // pointer rests against the edge (in the gap above the pill), like the
-// dock at the bottom edge.
+// dock at the bottom edge. Shown over the window it is black; clear
+// without it.
 async function pillOverMaximized(window, pill, p, other) {
     pointer.notify_absolute_motion(now(), other.x + other.width / 2, other.y + other.height / 2);
     window.move_to_monitor(other.index);
     await settle(300);
+    window.move_frame(true, other.x + 100, other.y + other.height - 400);
+    await waitFor(() => pill.isShown && !pill._backdrop?.get_transition('opacity') &&
+        !pill.get_transition('translation-y'), 'the pill to show, clear');
+    checkPillLook(pill, 0, 'nothing under the pill');
+    await screenshot('pill-clear');
     window.maximize();
     await waitFor(() => {
         const f = window.get_frame_rect();
@@ -151,13 +190,55 @@ async function pillOverMaximized(window, pill, p, other) {
     await Scripting.sleep(2200); // past the reveal timeout
     check(pill.isShown && pill.hovered && pill.translation_y === 0,
         `the pointer resting at the edge keeps the pill (shown ${pill.isShown}, hovered ${pill.hovered})`);
+    checkPillLook(pill, 1, 'shown over the maximized window');
     await screenshot('pill-over-maximized');
     pointer.notify_absolute_motion(now(), x, other.y + other.height / 2);
     await waitFor(() => !pill.isShown && !pill.get_transition('translation-y'),
         'the pill to go once the pointer leaves', 3000);
     check(!pill._unredirectDisabled, 'slid away again, mutter may scan the window out');
+    check(pill.backdropOpacity === 1, 'slid away over the window, it stays black');
+
+    // A switch to the monitor's empty workspace takes the black along 1:1,
+    // and back.
+    const vws = Main.virtualWorkspaces;
+    const settings = St.Settings.get();
+    settings.slow_down_factor = 8;
+    vws.switchMonitor(other.index, 1);
+    await waitFor(() => vws.getProgress(other.index) > 0.3, 'the switch to get going', 3000);
+    const progress = vws.getProgress(other.index);
+    const mid = pill.backdropOpacity;
+    check(vws.isSwitching(other.index) && Math.abs(mid - (1 - progress)) < 0.05,
+        `mid-switch the black follows the switch (${mid.toFixed(2)} at ${progress.toFixed(2)})`);
+    await screenshot('pill-mid-switch');
+    settings.slow_down_factor = 1;
+    await waitFor(() => !vws.isSwitching(other.index) && vws.getActive(other.index) === 1,
+        'the switch to end', 5000);
+    await settle(300);
+    checkPillLook(pill, 0, 'on the empty workspace');
+    vws.switchMonitor(other.index, 0);
+    await waitFor(() => !vws.isSwitching(other.index) && vws.getActive(other.index) === 0,
+        'the switch back', 5000);
+    await settle(300);
+    check(pill.backdropOpacity === 1, 'back on the window\'s workspace, black again');
+
+    // The overview takes it out (it is clear there, like the bar).
+    Main.overview.show();
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress,
+        'the overview', 3000);
+    check(pill.backdropOpacity === 0, 'no black in the overview');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'the overview to close', 3000);
+    await settle(300);
+    check(pill.backdropOpacity === 1, 'black again after the overview');
+
+    // The window gone, it fades back to clear.
     window.unmaximize();
     window.move_to_monitor(p.index);
+    await waitFor(() => pill.isShown && pill._backdrop?.get_transition('opacity'),
+        'the pill to come back, fading to clear', 3000);
+    await waitFor(() => !pill._backdrop?.get_transition('opacity') &&
+        !pill.get_transition('translation-y'), 'the fade to end', 3000);
+    checkPillLook(pill, 0, 'with the window gone');
     await settle(500);
 }
 
