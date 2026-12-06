@@ -4,7 +4,9 @@
 // notification banners that slide in from the left edge. Then the look
 // (panelLook.js): clear with shadowed text, solid black behind maximized or
 // screen-filling tiled windows, and slid away for fullscreen windows, coming
-// back 1:1 with the overview swipe. Run with
+// back 1:1 with the overview swipe. Last, the black, the slide and the
+// dock follow workspace switches (swipes, cancelled swipes, animations a
+// swipe takes over) and the overview 1:1 (switchProgress.js). Run with
 // TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -250,13 +252,17 @@ function background() {
     return panel.get_theme_node().get_background_color();
 }
 
+// The black is a backdrop (the panel's background color) under its clear
+// theme background.
 async function waitSolid(solid, message) {
-    await waitFor(() => Main.panelLook.solid === solid, message);
+    const look = Main.panelLook;
+    await waitFor(() => look.solid === solid && look.backdropOpacity === (solid ? 1 : 0), message);
     await settle();
     const bg = background();
-    check(Main.panelLook.solid === solid &&
-        (solid ? bg.alpha === 255 && bg.red === 0 : bg.alpha === 0),
-    `${message} (background ${bg.red},${bg.green},${bg.blue},${bg.alpha})`);
+    const backdrop = panel.background_color;
+    check(look.solid === solid && bg.alpha === 0 &&
+        (solid ? backdrop.alpha === 255 && backdrop.red === 0 : backdrop.alpha === 0),
+    `${message} (backdrop ${backdrop.red},${backdrop.green},${backdrop.blue},${backdrop.alpha})`);
 }
 
 function clientWindows() {
@@ -419,6 +425,233 @@ async function testLook(dir, first) {
     await settle();
 }
 
+// --- following switches and the overview 1:1 ------------------------------
+
+// Watches the black backdrop, the bar's slide and the dock on every step of
+// the primary monitor's switch progress and of the overview's state. Each
+// must be where its values on the two workspaces (want.solid[ws], ...,
+// for ws 0 and 1), mixed by the switch progress and faded out by the
+// overview's progress, put it: no lag, no own timing.
+function watchFollow(want) {
+    const primary = Main.layoutManager.primaryIndex;
+    const box = Main.layoutManager.panelBox;
+    const dock = Main.dock;
+    const adjustment = Main.overview._overview.controls._stateAdjustment;
+    const watch = {steps: 0, partial: 0, worst: 0, worstAt: '', min: {}, max: {}};
+    const expect = values => {
+        const p = Math.clamp(vws.getProgress(primary), 0, 1);
+        const o = Main.overview.visible ? Math.clamp(adjustment.value, 0, 1) : 0;
+        return (1 - o) * (values[0] + (values[1] - values[0]) * p);
+    };
+    const sample = () => {
+        const [, height] = box.get_preferred_height(-1);
+        const got = {
+            solid: Main.panelLook.backdropOpacity,
+            away: -box.translation_y / height,
+            dock: dock.translation_y / dock.height,
+        };
+        watch.steps++;
+        let partial = false;
+        for (const key of ['solid', 'away', 'dock']) {
+            const expected = expect(want[key]);
+            if (expected > 0.05 && expected < 0.95)
+                partial = true;
+            // The bar's slide is rounded to whole pixels.
+            const off = Math.abs(got[key] - expected) - (key === 'away' ? 1 / height : 0);
+            if (off > watch.worst) {
+                watch.worst = off;
+                watch.worstAt = `${key} ${got[key].toFixed(3)} for ${expected.toFixed(3)}`;
+            }
+            watch.min[key] = Math.min(watch.min[key] ?? 1, got[key]);
+            watch.max[key] = Math.max(watch.max[key] ?? 0, got[key]);
+        }
+        if (partial)
+            watch.partial++;
+    };
+    vws.connectObject('progress', (_vws, monitor) => {
+        if (monitor === primary)
+            sample();
+    }, watch);
+    adjustment.connectObject('notify::value', sample, watch);
+    watch.stop = () => {
+        vws.disconnectObject(watch);
+        adjustment.disconnectObject(watch);
+    };
+    watch.toString = () =>
+        `${watch.partial}/${watch.steps} steps part-way, off by ${watch.worst.toFixed(3)} at most` +
+        `${watch.worstAt ? ` (${watch.worstAt})` : ''}`;
+    return watch;
+}
+
+// A 3-finger horizontal swipe on the primary monitor through the per-monitor
+// workspace swipe: one update per delta (px over a 400 px distance, so 20 px
+// is 0.05 of a workspace; positive goes right), then resting fingers. Calls
+// atMiddle before lifting them.
+async function sideSwipe(deltas, atMiddle) {
+    const m = Main.layoutManager.primaryMonitor;
+    const [x, y] = [m.x + m.width / 2, m.y + m.height / 2];
+    await input.move(x, y, 100);
+    const gesture = vws._swipeTracker._touchpadGesture;
+    let time = Math.round(GLib.get_monotonic_time() / 1000);
+    gesture.emit('begin', time, x, y);
+    for (const delta of [...deltas, 0, 0, 0, 0, 0, 0]) {
+        time += 16;
+        gesture.emit('update', time, delta, 400);
+        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+    }
+    await atMiddle?.();
+    time += 16;
+    gesture.emit('end', time, 400);
+}
+
+const repeat = (n, delta) => Array(n).fill(delta);
+
+async function testFollow(first) {
+    const look = Main.panelLook;
+    const primary = Main.layoutManager.primaryIndex;
+    const dock = Main.dock;
+    const box = Main.layoutManager.panelBox;
+    const settings = St.Settings.get();
+    const adjustment = Main.overview._overview.controls._stateAdjustment;
+    const settled = async (index, what) => {
+        await waitFor(() => !vws.isSwitching(primary) && vws.getActive(primary) === index, what);
+        await settle();
+    };
+    const near = (a, b, tolerance = 0.04) => Math.abs(a - b) <= tolerance;
+
+    // The first workspace has a maximized window (solid, the dock away), the
+    // second is empty (clear, the dock shown).
+    first.activate(display.get_current_time_roundtrip());
+    first.maximize();
+    await waitSolid(true, 'a maximized window on the first workspace');
+    await waitFor(() => !dock.isShown && dock.translation_y === dock.height &&
+        !dock.get_transition('translation-y'), 'the dock to slide away');
+    check(vws.getActive(primary) === 0 && vws.getCount(primary) === 2,
+        'on the first of two workspaces');
+    const want = {solid: [1, 0], away: [0, 0], dock: [1, 0]};
+
+    // Mid-swipe, both are part-way, as far as the fingers.
+    let watch = watchFollow(want);
+    let mid = null;
+    await sideSwipe(repeat(12, 20), async () => {
+        mid = {
+            progress: vws.getProgress(primary),
+            solid: look.backdropOpacity,
+            dock: dock.translation_y / dock.height,
+        };
+        await screenshot('swipe-middle');
+    });
+    await settled(1, 'the swipe to the empty workspace to finish');
+    watch.stop();
+    console.log(`panel test: mid-swipe ${JSON.stringify(mid)}`);
+    check(near(mid.progress, 0.6, 0.06) && near(mid.solid, 1 - mid.progress) &&
+        near(mid.dock, 1 - mid.progress),
+    `mid-swipe the black and the dock are part-way (at ${mid.progress.toFixed(2)}: ` +
+        `black ${mid.solid.toFixed(2)}, dock ${mid.dock.toFixed(2)} away)`);
+    check(watch.partial > 5 && watch.worst <= 0.02,
+        `they follow the swipe and its end (${watch})`);
+    check(look.backdropOpacity === 0 && dock.isShown && dock.translation_y === 0,
+        'on the empty workspace the bar is clear and the dock shown');
+
+    // A cancelled swipe takes them back with it.
+    watch = watchFollow(want);
+    await sideSwipe(repeat(8, -20), async () => {
+        mid = {progress: vws.getProgress(primary), solid: look.backdropOpacity};
+        await screenshot('swipe-cancel-middle');
+    });
+    await settled(1, 'the cancelled swipe to snap back');
+    watch.stop();
+    check(near(mid.progress, 0.6, 0.06) && near(mid.solid, 1 - mid.progress),
+        `the black comes in with a swipe back (${mid.solid.toFixed(2)} at ${mid.progress.toFixed(2)})`);
+    check(watch.worst <= 0.02 && look.backdropOpacity === 0 && dock.translation_y === 0,
+        `and leaves again when it is cancelled (${watch})`);
+
+    // Fingers going back and forth in one swipe.
+    watch = watchFollow(want);
+    await sideSwipe([...repeat(14, -20), ...repeat(10, 20)]);
+    await settled(1, 'the back and forth swipe to finish');
+    watch.stop();
+    check(watch.worst <= 0.02 && watch.max.solid > 0.6 && watch.min.solid === 0,
+        `they follow fingers going back and forth (${watch}, black up to ${watch.max.solid.toFixed(2)})`);
+
+    // An animated switch (keyboard, scrolling), slowed down; a swipe picks it
+    // up mid-way and turns it back.
+    settings.slow_down_factor = 4;
+    watch = watchFollow(want);
+    vws.switchMonitor(primary, 0);
+    await waitFor(() => vws.getProgress(primary) < 0.5, 'the switch animation');
+    await screenshot('switch-middle');
+    await settled(0, 'the animated switch to finish');
+    check(look.backdropOpacity === 1 && dock.translation_y === dock.height,
+        'an animated switch ends solid with the dock away');
+    vws.switchMonitor(primary, 1);
+    await waitFor(() => vws.getProgress(primary) > 0.3, 'the switch animation');
+    await sideSwipe(repeat(6, -20));
+    await settled(0, 'the swipe to turn the switch back');
+    watch.stop();
+    settings.slow_down_factor = 1;
+    check(watch.partial > 5 && watch.worst <= 0.02 && look.backdropOpacity === 1,
+        `they follow animated switches, and a swipe taking one over (${watch})`);
+
+    // The overview fades the black out (and brings the dock in) with its
+    // progress, animated or 1:1 with the gesture.
+    settings.slow_down_factor = 4;
+    watch = watchFollow(want);
+    const shown = waitOverview('shown');
+    Main.overview.show();
+    await waitFor(() => adjustment.value > 0.4, 'the overview to be half open');
+    await screenshot('overview-middle');
+    await shown;
+    check(look.backdropOpacity === 0 && dock.translation_y === 0,
+        'the overview is clear, with the dock');
+    await hideOverview();
+    settings.slow_down_factor = 1;
+    await swipeUp(8);
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'the overview');
+    await hideOverview();
+    watch.stop();
+    check(watch.partial > 5 && watch.worst <= 0.02 && look.backdropOpacity === 1 &&
+        dock.translation_y === dock.height,
+    `they follow the overview in and out (${watch})`);
+
+    // A fullscreen window: the bar and the dock come back with a swipe to
+    // the empty workspace and leave with one back.
+    first.unmaximize();
+    first.make_fullscreen();
+    await waitFor(() => look.slidAway && !box.visible && !dock.visible,
+        'the bar and the dock to go for the fullscreen window');
+    await settle();
+    const fullscreen = {solid: [0, 0], away: [1, 0], dock: [1, 0]};
+    watch = watchFollow(fullscreen);
+    await sideSwipe(repeat(12, 20), async () => {
+        const [, height] = box.get_preferred_height(-1);
+        mid = {
+            progress: vws.getProgress(primary),
+            away: -box.translation_y / height,
+            dock: dock.translation_y / dock.height,
+            visible: box.visible && dock.visible,
+        };
+        await screenshot('fullscreen-swipe-middle');
+    });
+    await settled(1, 'the swipe away from the fullscreen window');
+    check(mid.visible && near(mid.away, 1 - mid.progress, 0.06) && near(mid.dock, 1 - mid.progress),
+        `mid-swipe the bar and the dock are part-way back (at ${mid.progress.toFixed(2)}: ` +
+        `bar ${mid.away.toFixed(2)}, dock ${mid.dock.toFixed(2)} away)`);
+    check(box.visible && box.translation_y === 0 && dock.visible && dock.translation_y === 0,
+        'on the empty workspace both are back');
+    vws.switchMonitor(primary, 0);
+    await settled(0, 'the switch back to the fullscreen window');
+    await waitFor(() => !box.visible && !dock.visible, 'both to go again');
+    watch.stop();
+    check(watch.partial > 5 && watch.worst <= 0.02,
+        `the bar's slide and the dock follow switches to and from fullscreen (${watch})`);
+
+    first.unmake_fullscreen();
+    await waitFor(() => !look.slidAway && box.visible && box.translation_y === 0,
+        'the bar to come back');
+    await settle();
+}
+
 function findIcon(actor) {
     if (actor instanceof St.Icon && actor.visible && actor.mapped)
         return actor;
@@ -482,6 +715,7 @@ export async function run() {
     await testClock();
     await testBanner();
     await testLook(dir, find());
+    await testFollow(find());
 
     find()?.delete(display.get_current_time_roundtrip());
     await settle();

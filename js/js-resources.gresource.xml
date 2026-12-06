@@ -78,6 +78,7 @@
     <file>ui/turtle/dockFolders.js</file>
     <file>ui/turtle/spotlight.js</file>
     <file>ui/turtle/panelLook.js</file>
+    <file>ui/turtle/switchProgress.js</file>
     <file>ui/turtle/workspaceStrip.js</file>
     <file>ui/turtle/virtualWorkspaces.js</file>
     <file>ui/turtle/windowDrop.js</file>

@@ -9,9 +9,10 @@ $system_panel_fg_color: $system_fg_color; // always light for lockscreen, overvi
 
 $panel_height: 2.2em;
 
-// turtle-shell: the clear turtle top bar (js/ui/panelLook.js)
+// turtle-shell: the clear turtle top bar (js/ui/turtle/panelLook.js; its
+// black backdrop is the actor's background color, following workspace
+// switches and the overview 1:1)
 $turtle_panel_shadow: 0 1px 3px transparentize(black, 0.45);
-$turtle_panel_solid_color: black;
 $panel_transition_duration: 250ms; // same as the overview transition duration
 
 #panel {
@@ -98,13 +99,6 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
         icon-size: $scalable_icon_size;
       }
     }
-  }
-
-  // turtle-shell: solid black behind maximized or screen-filling tiled
-  // windows (more specific than the clear state below). panelLook.js drops
-  // the class while the overview shows.
-  &.turtle-clear.turtle-solid {
-    background-color: $turtle_panel_solid_color;
   }
 
   // transparent panel on overview, lock & login screens

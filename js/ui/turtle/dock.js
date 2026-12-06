@@ -11,6 +11,11 @@
 //    (PressureBarrier, like the hot corner) and while it is hovered. Where
 //    another monitor is below, the pointer crosses there instead (no
 //    barrier), and the dock doesn't slide onto that monitor.
+//  - Fullscreen windows hide it (as trackFullscreen chrome).
+//  - Dodging windows, fullscreen and the overview follow workspace switches
+//    of the primary monitor and the overview 1:1 (switchProgress.js): mid
+//    swipe the dock is part-way between where the two workspaces want it,
+//    and it slides in as the overview opens. Other changes ease.
 //  - It is always shown in the overview and replaces the overview's own
 //    dash, which is hidden. ControlsManagerLayout keeps the dock's height
 //    free (see overviewControls.js). Its "Show Apps" button drives the
@@ -31,6 +36,7 @@ import St from 'gi://St';
 import * as Dash from '../dash.js';
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
+import * as SwitchProgress from './switchProgress.js';
 
 // Limits the dock's height relative to the monitor height. Dash picks the
 // largest icon size that fits.
@@ -69,10 +75,8 @@ class Dock extends St.Bin {
         this.dash.set({reactive: true, track_hover: true});
         this.set_child(this.dash);
 
-        Main.layoutManager.addChrome(this, {
-            affectsStruts: false,
-            trackFullscreen: true,
-        });
+        // Fullscreen hides it here (_updateVisibility), following switches.
+        Main.layoutManager.addChrome(this, {affectsStruts: false});
         // addChrome() stacks us at the top of the chrome, above the screen
         // shield. Sit just below it, like the overview, so the lock screen
         // covers the dock.
@@ -80,6 +84,7 @@ class Dock extends St.Bin {
             Main.layoutManager.screenShieldGroup);
 
         this._shown = true;
+        this._hiddenTo = 0; // how far slid away (0..1), set or easing to
         this._revealed = false;
         this._menuOpen = false;
         this._dragging = false;
@@ -87,7 +92,6 @@ class Dock extends St.Bin {
         this._fileDrag = false; // a drag is in progress anywhere (dockDrop.js)
         this._ignoredWindows = new Set();
         this._holds = new Set(); // reasons to stay shown (hold())
-        this._inOverview = Main.overview.visible;
         this._hideTimeoutId = 0;
 
         this._pressureBarrier = new Layout.PressureBarrier(
@@ -223,7 +227,12 @@ class Dock extends St.Bin {
             // Still starting (no window yet): it was just launched here.
             return windows.length === 0 || windows.some(w => vws.isWindowShown(w));
         });
-        vws.connectObject('changed', () => this.dash.refreshAppFilter(), this);
+        vws.connectObject(
+            'changed', () => this.dash.refreshAppFilter(),
+            'progress', (_vws, monitor) => {
+                if (monitor === Main.layoutManager.primaryIndex)
+                    this._updateVisibility();
+            }, this);
     }
 
     // Windows intellihide never dodges (dockDrop.js's helper window).
@@ -263,15 +272,12 @@ class Dock extends St.Bin {
                 Main.overview.showApps();
         }, this);
 
+        // Slides in and out with the overview's progress.
+        SwitchProgress.overviewAdjustment()?.connectObject('notify::value',
+            () => this._updateVisibility(), this);
         Main.overview.connectObject(
-            'showing', () => {
-                this._inOverview = true;
-                this._updateVisibility();
-            },
-            'hiding', () => {
-                this._inOverview = false;
-                this._updateVisibility();
-            },
+            'showing', () => this._updateVisibility(),
+            'hidden', () => this._updateVisibility(),
             'item-drag-begin', () => {
                 this._dragging = true;
                 this._updateVisibility();
@@ -303,6 +309,7 @@ class Dock extends St.Bin {
         global.display.connectObject(
             'window-created', (display, window) => this._trackWindow(window),
             'restacked', queue,
+            'in-fullscreen-changed', queue,
             this);
         global.workspace_manager.connectObject(
             'active-workspace-changed', queue, this);
@@ -366,15 +373,18 @@ class Dock extends St.Bin {
         };
     }
 
-    _windowOverlapsDash() {
+    // Whether a window covers the dash on the primary monitor's (index)
+    // workspace ws.
+    _windowOverlapsDash(index, ws) {
         const dash = this._getDashRect();
         if (dash.width <= 0 || dash.height <= 0)
             return false;
 
-        const workspace = global.workspace_manager.get_active_workspace();
-        return workspace.list_windows().some(window => {
+        return global.display.list_all_windows().some(window => {
             if (this._ignoredWindows.has(window) ||
+                window.is_override_redirect() ||
                 !window.showing_on_its_workspace() ||
+                !SwitchProgress.isWindowOn(window, index, ws) ||
                 !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
                 return false;
 
@@ -396,27 +406,57 @@ class Dock extends St.Bin {
         });
     }
 
+    // Slides the dock for the primary monitor's workspace (mixed while a
+    // switch runs on it) and the overview's progress: away for a fullscreen
+    // window, and for windows covering it unless something keeps it shown.
+    // While a switch or the overview moves it follows directly; at rest
+    // changes ease.
     _updateVisibility() {
-        const shown = this._inOverview || this._revealed || this.dash.hover ||
+        const index = Main.layoutManager.primaryIndex;
+        if (index < 0)
+            return;
+        const kept = this._revealed || this.dash.hover ||
             this._menuOpen || this._dragging || this._externalDrag || this._fileDrag ||
-            this._holds.size > 0 ||
-            !this._windowOverlapsDash();
-        this._setShown(shown);
+            this._holds.size > 0;
+        const fullscreenOn = ws => Main.sessionMode.hasWindows &&
+            SwitchProgress.fullscreenOn(index, ws);
+        const desktop = 1 - SwitchProgress.overviewProgress();
+        const fullscreen = desktop * SwitchProgress.blend(index,
+            ws => fullscreenOn(ws) ? 1 : 0);
+        const hidden = desktop * SwitchProgress.blend(index, ws =>
+            fullscreenOn(ws) || (!kept && this._windowOverlapsDash(index, ws)) ? 1 : 0);
+        this._setHidden(hidden, !SwitchProgress.driven(index));
+        // Hidden outright on a fullscreen window's workspace, so nothing
+        // reveals it there.
+        const visible = fullscreen < 1;
+        if (this.visible !== visible)
+            this.visible = visible;
     }
 
-    _setShown(shown) {
-        if (this._shown === shown)
+    // Slides the dock down by value (0..1) of its height.
+    _setHidden(value, ease) {
+        this._shown = value < 1;
+        const target = value * this.height;
+        if (ease && St.Settings.get().enable_animations) {
+            if (value === this._hiddenTo)
+                return;
+            this._hiddenTo = value;
+            this.ease({
+                translation_y: target,
+                duration: ANIMATION_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                // Translation doesn't notify allocation; refresh the X11
+                // input region ourselves.
+                onStopped: () => Main.layoutManager._queueUpdateRegions(),
+            });
             return;
-
-        this._shown = shown;
-        this.ease({
-            translation_y: shown ? 0 : this.height,
-            duration: ANIMATION_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            // Translation doesn't notify allocation; refresh the X11 input
-            // region ourselves.
-            onStopped: () => Main.layoutManager._queueUpdateRegions(),
-        });
+        }
+        this._hiddenTo = value;
+        this.remove_transition('translation-y');
+        if (this.translation_y !== target) {
+            this.translation_y = target;
+            Main.layoutManager._queueUpdateRegions();
+        }
     }
 
     _updateGeometry() {
@@ -471,8 +511,8 @@ class Dock extends St.Bin {
             return;
 
         this.set_position(monitor.x, monitor.y + monitor.height - this.height);
-        if (!this._shown && !this.get_transition('translation-y'))
-            this.translation_y = this.height;
+        if (!this.get_transition('translation-y'))
+            this.translation_y = this._hiddenTo * this.height;
 
         // The overview reserves our height.
         Main.overview.dash.get_parent()?.queue_relayout();
@@ -482,13 +522,13 @@ class Dock extends St.Bin {
     _sync() {
         // Session modes without an overview (lock screen, GDM greeter,
         // initial setup) don't get a dock. Toggle the Dash rather than the
-        // dock itself: LayoutManager owns the dock's visibility because of
-        // trackFullscreen.
+        // dock itself: _updateVisibility() owns the dock's visibility.
         this.dash.visible = Main.sessionMode.hasOverview;
         Main.overview.dash.get_parent()?.queue_relayout();
     }
 
     _onDestroy() {
+        SwitchProgress.overviewAdjustment()?.disconnectObject(this);
         const laters = global.compositor.get_laters();
         if (this._updatePositionId)
             laters.remove(this._updatePositionId);

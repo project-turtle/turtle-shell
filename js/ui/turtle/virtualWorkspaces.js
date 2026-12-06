@@ -34,7 +34,9 @@
 //  - 'changed': a monitor's current workspace, its workspace count or the
 //    window model changed. Emitted once, before the next frame.
 //  - 'progress' (monitor): a switch animation or swipe moved; read
-//    getProgress(monitor).
+//    getProgress(monitor). Chrome that depends on a workspace's windows
+//    (the top bar's look, the dock) follows it 1:1 (switchProgress.js),
+//    using isSwitching() and isWindowOnWorkspace().
 //  - 'swipe-end' (monitor, index, duration): a swipe in the overview ended;
 //    the monitor switches to index (its views ease there over duration).
 //
@@ -233,6 +235,27 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         if (data?.monitor === monitor)
             return -data.strip.translation_x / data.width;
         return this.getActive(monitor);
+    }
+
+    // Whether a switch animation or swipe runs on the monitor (its progress
+    // moves).
+    isSwitching(monitor) {
+        return this._switchAnimation?.monitor === monitor ||
+            this._overviewSwipe?.monitor === monitor;
+    }
+
+    // Whether the window is there when the monitor shows its virtual
+    // workspace ws: parked for ws, or on screen and staying through a switch
+    // of the monitor (shown on the current workspace, or not one of the
+    // monitor's switching windows, like the switch animation leaves them).
+    isWindowOnWorkspace(window, monitor, ws) {
+        const root = rootOf(window);
+        if (this._backend.isHidden(window))
+            return this._monitorOf(root) === monitor && this._ws.get(root) === ws;
+        if (this._monitorOf(root) !== monitor || this._pending.has(root) ||
+            !this._ws.has(root) || !this._isManaged(root))
+            return true;
+        return ws === this.getActive(monitor);
     }
 
     // Whether the window is on screen (on its monitor's current workspace),
