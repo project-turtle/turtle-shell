@@ -362,7 +362,7 @@ async function testLook(dir, first) {
     first.unmaximize();
     await waitSolid(false, 'unmaximized, clear again');
 
-    // Tiled windows: one half stays clear, both halves fill the screen.
+    // Tiled windows: even a single tiled half makes the top bar solid black.
     const tile = async (window, left) => {
         const b = area();
         const w = Math.floor(b.width / 2);
@@ -374,15 +374,16 @@ async function testLook(dir, first) {
         await settle();
     };
     await tile(first, true);
-    await waitSolid(false, 'one tiled half keeps it clear');
+    await waitSolid(true, 'one tiled half makes it solid');
     const second = await startClient(dir);
     await tile(second, false);
-    await waitSolid(true, 'two tiled halves filling the screen make it solid');
+    await waitSolid(true, 'two tiled halves keep it solid');
     await screenshot('tiled');
     second.delete(display.get_current_time_roundtrip());
     await waitFor(() => clientWindows().length === 1, 'the second window to close');
-    await waitSolid(false, 'closing one half clears it');
+    await waitSolid(true, 'closing one half keeps it solid while the other is tiled');
     first.set_unmaximize_flags(Meta.MaximizeFlags.VERTICAL);
+    await waitSolid(false, 'untiling the last half clears it');
     await settle();
 
     // Fullscreen: the bar slides away (not just hides) and keeps its strut.

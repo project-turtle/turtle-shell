@@ -62,13 +62,23 @@
         'fullscreen-maximized-tiled' (fullscreen, maximized, and tiled windows).
       </description>
     </key>
+    <key name="panel-edge-reveal" type="b">
+      <default>false</default>
+      <summary>Reveal hidden top bar on top edge push</summary>
+      <description>
+        When enabled, pushing the pointer against the top edge reveals the top
+        bar while it is hidden for maximized or tiled windows. When disabled
+        (default), the hidden top bar stays away until opening the overview or
+        switching to a workspace where it is visible.
+      </description>
+    </key>
     <key name="panel-transparent" type="b">
       <default>true</default>
       <summary>Transparent top bar</summary>
       <description>
         When enabled (default), the top bar is clear over the desktop and turns
-        solid black behind maximized or full-width tiled windows. When disabled,
-        the top bar is always solid black.
+        solid black behind maximized or tiled windows (unless hidden without
+        top-edge reveal). When disabled, the top bar is always solid black.
       </description>
     </key>
     <key name="spotlight-swipe-enabled" type="b">

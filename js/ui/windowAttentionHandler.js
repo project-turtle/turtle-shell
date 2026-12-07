@@ -1,16 +1,31 @@
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 
 import * as Main from './main.js';
 import * as MessageTray from './messageTray.js';
 
+// turtle-shell: window during which a window-demands-attention right after a
+// grabbed external accelerator (gsd-media-keys app launcher, which drops the
+// activation-token sent by ShellDBus) is promoted to a real activation.
+const ACCELERATOR_ACTIVATION_WINDOW_US = 2000 * 1000;
+const NON_LAUNCHER_KEY_RE =
+    /XF86(?:Audio|MonBrightness|KbdBrightness|Touchpad|ScreenSaver|Sleep|Suspend|Hibernate|PowerOff|RFKill)/;
+
 export class WindowAttentionHandler {
     constructor() {
         this._tracker = Shell.WindowTracker.get_default();
+        this._acceleratorActivatedAt = 0;
         global.display.connectObject(
             'window-demands-attention', this._onWindowDemandsAttention.bind(this),
             'window-marked-urgent', this._onWindowDemandsAttention.bind(this),
             this);
+    }
+
+    noteAcceleratorActivated(accelerator) {
+        if (accelerator && NON_LAUNCHER_KEY_RE.test(accelerator))
+            return;
+        this._acceleratorActivatedAt = GLib.get_monotonic_time();
     }
 
     _getTitleAndBanner(app, window) {
@@ -30,6 +45,15 @@ export class WindowAttentionHandler {
 
         if (!window || window.has_focus() || window.is_skip_taskbar())
             return;
+
+        if (this._acceleratorActivatedAt > 0) {
+            const elapsed = GLib.get_monotonic_time() - this._acceleratorActivatedAt;
+            this._acceleratorActivatedAt = 0;
+            if (elapsed <= ACCELERATOR_ACTIVATION_WINDOW_US) {
+                Main.activateWindow(window, global.display.get_current_time_roundtrip());
+                return;
+            }
+        }
 
         const app = this._tracker.get_window_app(window);
         const source = new WindowAttentionSource(app, window);

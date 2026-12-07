@@ -157,7 +157,9 @@ export async function run() {
     const unredirect = trackUnredirect();
     try {
         const panelHeight = Main.layoutManager.panelBox.height;
+        const primary = Main.layoutManager.primaryIndex;
         check(panelHeight > 0, `panel has height ${panelHeight}`);
+        check(look.edgeReveal === false, 'panel-edge-reveal defaults to false');
 
         // Default 'fullscreen': maximized keeps bar visible + solid + strut.
         win.maximize();
@@ -167,29 +169,52 @@ export async function run() {
         check(!look.slidAway, 'bar stays visible for maximized window in fullscreen mode');
         check(look.solid, 'bar is solid behind maximized window');
 
-        // 'fullscreen-maximized': maximized hides bar + releases strut.
+        // 'fullscreen-maximized' with edge-reveal OFF (default):
+        // bar slides away, stays clear (never turns black), cannot be revealed
+        // with cursor push, still returns in overview, while top strut remains
+        // active and maximized window expands to full monitor via constraint.
         settings.set_string('panel-hide-mode', 'fullscreen-maximized');
         await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
             'bar slides away for maximized window in fullscreen-maximized mode');
-        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex).y === mon.y,
-            'workarea expands to top edge when bar hides for maximized window');
+        await waitFor(() => !look.solid && look.backdropOpacity === 0,
+            'bar stays clear when hidden for maximized window with edge-reveal off');
         await waitFor(() => {
             const f = win.get_frame_rect();
             return f.y === mon.y && f.height === mon.height;
         }, 'maximized window expands to full monitor height');
+        check(Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
+            'workarea keeps top bar strut active in fullscreen-maximized mode');
         await waitFor(() => !dock.isShown && dock.translation_y === dock.height,
             'dock hides behind maximized window');
         await settle();
         await screenshot('04-panel-hidden-maximized');
 
-        // Bug A check: over a strutless full-monitor maximized window, direct
-        // scanout is allowed when both bar and dock are hidden, and inhibited
-        // (including at rest after ease finishes) whenever dock or bar reveals.
+        // With edge-reveal OFF, top-edge push cannot summon the hidden bar...
+        look._reveal();
+        await settle();
+        check(look.slidAway && !Main.layoutManager.panelBox.visible,
+            'top bar does not reveal on edge push when panel-edge-reveal=false');
+
+        // ...but opening the overview still brings it back (and clear).
+        Main.overview.show();
+        await waitFor(() => Main.overview.visible && !look.slidAway &&
+            Main.layoutManager.panelBox.visible &&
+            Main.layoutManager.panelBox.translation_y === 0,
+            'overview brings back hidden top bar when panel-edge-reveal=false');
+        check(!look.solid, 'top bar stays clear in overview');
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'overview hides');
+        await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
+            'top bar hides again after leaving overview');
+        await settle();
+
+        // Direct scanout is allowed when both bar and dock are hidden, and
+        // inhibited (including at rest) whenever dock or bar reveals.
         await waitFor(() => unredirect.depth === 0,
             `direct scanout allowed while bar and dock are hidden (depth=${unredirect.depth})`);
         dock._reveal();
         await waitFor(() => dock.isShown && dock.translation_y === 0,
-            'dock reveals over strutless maximized window');
+            'dock reveals over full-monitor maximized window');
         await settle();
         check(unredirect.depth > 0,
             `revealed dock over maximized window holds disable_unredirect at rest (depth=${unredirect.depth})`);
@@ -197,21 +222,27 @@ export async function run() {
         await waitFor(() => !dock.isShown && dock.translation_y === dock.height && unredirect.depth === 0,
             `hidden dock releases disable_unredirect (depth=${unredirect.depth})`);
 
+        // Turning panel-edge-reveal ON enables top-edge reveal and solid backdrop.
+        settings.set_boolean('panel-edge-reveal', true);
+        await waitFor(() => look.edgeReveal && look.solid && look.backdropOpacity === 1,
+            'bar turns solid when panel-edge-reveal=true over maximized window');
         look._reveal();
         await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible &&
             Main.layoutManager.panelBox.translation_y === 0,
-            'top bar reveals over strutless maximized window');
+            'top bar reveals over maximized window when panel-edge-reveal=true');
         await settle();
         check(unredirect.depth > 0,
             `revealed top bar over maximized window holds disable_unredirect at rest (depth=${unredirect.depth})`);
         look._scheduleHide(0);
         await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible && unredirect.depth === 0,
             `hidden top bar releases disable_unredirect (depth=${unredirect.depth})`);
+        settings.set_boolean('panel-edge-reveal', false);
+        await waitFor(() => !look.edgeReveal && !look.solid && look.backdropOpacity === 0,
+            'turning panel-edge-reveal off clears backdrop again');
 
-        // Bug B check: workspace switches with a maximized window must neither
-        // crop the window mid-swipe nor shift it down by panelHeight while parked.
+        // Workspace switches with a maximized window must neither crop the
+        // window mid-swipe nor shift it down by panelHeight while parked.
         const vws = Main.virtualWorkspaces;
-        const primary = Main.layoutManager.primaryIndex;
         vws.moveWindow(win, 1);
         vws.switchMonitor(primary, 0, {animate: false});
         await waitFor(() => vws.getActive(primary) === 0 && !look.slidAway &&
@@ -250,31 +281,91 @@ export async function run() {
         vws.switchMonitor(primary, 0, {animate: false});
         await waitFor(() => vws.getActive(primary) === 0, 'back on ws 0');
 
-        // Vertically tiled window stays below visible bar in 'fullscreen-maximized'.
+        // Vertically tiled window stays below visible bar AND makes it solid
+        // black in 'fullscreen-maximized' (even with just 1 tiled window).
         win.set_unmaximize_flags(Meta.MaximizeFlags.HORIZONTAL);
         await waitFor(() => win.maximized_vertically && !win.maximized_horizontally,
             'window is vertically tiled');
         await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible,
             'bar returns for tiled window in fullscreen-maximized mode');
-        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
-            'workarea strut restored for tiled window in fullscreen-maximized mode');
+        await waitFor(() => look.solid && look.backdropOpacity === 1,
+            'bar turns solid black for single tiled window in fullscreen-maximized mode');
+        await waitFor(() => win.get_frame_rect().y >= mon.y + panelHeight,
+            'tiled window sits below top bar in fullscreen-maximized mode');
 
-        // 'fullscreen-maximized-tiled': tiled window ALSO hides bar + releases strut.
+        // 'fullscreen-maximized-tiled': tiled window ALSO hides bar + expands
+        // to full monitor height, and stays clear while edge-reveal is off.
         settings.set_string('panel-hide-mode', 'fullscreen-maximized-tiled');
         await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
             'bar slides away for tiled window in fullscreen-maximized-tiled mode');
-        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y === mon.y,
-            'workarea expands to top edge when bar hides for tiled window');
+        await waitFor(() => !look.solid && look.backdropOpacity === 0,
+            'bar stays clear for tiled window in fullscreen-maximized-tiled with edge-reveal off');
+        await waitFor(() => {
+            const f = win.get_frame_rect();
+            return f.y === mon.y && f.height === mon.height;
+        }, 'tiled window expands to full monitor height in fullscreen-maximized-tiled mode');
         await screenshot('05-panel-hidden-tiled');
 
-        // Unmaximize restores bar; returning to 'fullscreen' restores strut.
+        // Floating windows are STILL stopped by the top bar in both
+        // 'fullscreen-maximized-tiled' and 'fullscreen-maximized'.
         win.unmaximize();
-        await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible,
+        await waitFor(() => !win.maximized_vertically && !look.slidAway &&
+            Main.layoutManager.panelBox.visible,
             'bar returns when window unmaximizes');
+        for (const mode of ['fullscreen-maximized-tiled', 'fullscreen-maximized']) {
+            settings.set_string('panel-hide-mode', mode);
+            await settle(); // eslint-disable-line no-await-in-loop
+            // Non-user constrained move must stop below the top bar strut.
+            win.move_frame(false, mon.x + 100, mon.y);
+            await settle(); // eslint-disable-line no-await-in-loop
+            const f = win.get_frame_rect();
+            check(f.y >= mon.y + panelHeight,
+                `floating window stopped by top bar in ${mode} (y=${f.y}, min=${mon.y + panelHeight})`);
+        }
 
+        // Returning to 'fullscreen' restores normal maximized geometry below bar.
         settings.set_string('panel-hide-mode', 'fullscreen');
         await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
-            'workarea strut restored in fullscreen mode');
+            'workarea strut active in fullscreen mode');
+
+        // --- 5b. Launcher shortcut attention promotion ----------------------
+        // Move win to ws 1, switch to ws 0 (parked/obscured). A launcher
+        // accelerator followed by window-demands-attention should activate &
+        // reveal the window instead of popping up an "is ready" notification.
+        vws.moveWindow(win, 1);
+        vws.switchMonitor(primary, 0, {animate: false});
+        await waitFor(() => vws.getActive(primary) === 0 && !win.has_focus(),
+            'parked window on ws 1');
+        await settle();
+
+        const sourcesBefore = Main.messageTray.getSources().length;
+        Main.windowAttentionHandler.noteAcceleratorActivated('<Super>e');
+        Main.windowAttentionHandler._onWindowDemandsAttention(global.display, win);
+        await waitFor(() => win.has_focus(),
+            'launcher shortcut promotes demands-attention to focus + reveal');
+        await settle();
+        check(Main.messageTray.getSources().length === sourcesBefore,
+            'no "is ready" notification spawned on launcher shortcut activation');
+
+        // Media keys (e.g. volume) must NOT promote unrelated demands-attention.
+        // Compaction moved win back to ws 0; switch to trailing empty ws 1 so win is parked.
+        const winWs = vws.getWorkspaceOf(win);
+        const emptyWs = winWs === 0 ? 1 : 0;
+        vws.switchMonitor(primary, emptyWs, {animate: false});
+        await waitFor(() => vws.getActive(primary) === emptyWs && !win.has_focus(),
+            'switched away from win to empty workspace');
+        await settle();
+        Main.windowAttentionHandler.noteAcceleratorActivated('XF86AudioRaiseVolume');
+        Main.windowAttentionHandler._onWindowDemandsAttention(global.display, win);
+        await waitFor(() => Main.messageTray.getSources().length > sourcesBefore,
+            'non-launcher media key keeps normal "is ready" notification');
+        check(vws.getActive(primary) === emptyWs && !win.has_focus(),
+            'unrelated demands-attention does not steal focus');
+        // Clean up the notification source.
+        for (const src of Main.messageTray.getSources())
+            src.destroy();
+        vws.switchMonitor(primary, winWs, {animate: false});
+        await settle();
     } finally {
         unredirect.stop();
         proc.force_exit();

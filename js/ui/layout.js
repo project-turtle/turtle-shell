@@ -210,8 +210,6 @@ export const LayoutManager = GObject.registerClass({
         this._inOverview = false;
         this._updateRegionIdle = 0;
 
-        this._panelStrutsStage = true;
-        this._panelStrutsPark = true;
         this._trackedActors = [];
         this._topActors = [];
         this._startingUp = true;
@@ -981,22 +979,6 @@ export const LayoutManager = GObject.registerClass({
         this._queueUpdateRegions();
     }
 
-    // turtle-shell: panelLook.js drops the top bar's strut per real workspace
-    // (STAGE = 0 vs PARK = 1) so maximized/tiled windows that hide the top bar
-    // reclaim its height without shrinking parked windows on other workspaces
-    // or resizing windows mid-swipe.
-    setPanelAffectsStruts(stageAffects, parkAffects = stageAffects, {sync = false} = {}) {
-        if (this._panelStrutsStage === stageAffects &&
-            this._panelStrutsPark === parkAffects)
-            return;
-        this._panelStrutsStage = stageAffects;
-        this._panelStrutsPark = parkAffects;
-        if (sync)
-            this._updateRegions();
-        else
-            this._queueUpdateRegions();
-    }
-
     _updateActorVisibility(actorData) {
         if (!actorData.trackFullscreen)
             return;
@@ -1125,16 +1107,11 @@ export const LayoutManager = GObject.registerClass({
             delete this._updateRegionIdle;
         }
 
-        const stageStruts = [];
-        const parkStruts = [];
+        const struts = [];
 
         for (let i = 0; i < this._trackedActors.length; i++) {
             const actorData = this._trackedActors[i];
             if (!actorData.affectsStruts)
-                continue;
-
-            const isPanel = actorData.actor === this.panelBox;
-            if (isPanel && !this._panelStrutsStage && !this._panelStrutsPark)
                 continue;
 
             let monitor = this.findMonitorForActor(actorData.actor);
@@ -1202,16 +1179,13 @@ export const LayoutManager = GObject.registerClass({
 
             const strutRect = new Mtk.Rectangle({x: x1, y: y1, width: x2 - x1, height: y2 - y1});
             const strut = new Meta.Strut({rect: strutRect, side});
-            if (!isPanel || this._panelStrutsStage)
-                stageStruts.push(strut);
-            if (!isPanel || this._panelStrutsPark)
-                parkStruts.push(strut);
+            struts.push(strut);
         }
 
         const workspaceManager = global.workspace_manager;
         for (let w = 0; w < workspaceManager.n_workspaces; w++) {
             const workspace = workspaceManager.get_workspace_by_index(w);
-            workspace.set_builtin_struts(w === 0 ? stageStruts : parkStruts);
+            workspace.set_builtin_struts(struts);
         }
 
         return GLib.SOURCE_REMOVE;

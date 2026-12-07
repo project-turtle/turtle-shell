@@ -10,7 +10,7 @@ macOS-like, mouse- and keyboard-friendly GNOME Shell fork with fluid 1:1 trackpa
 
 - **Layout:** clock on the left (stock calendar/notifications menu unchanged, opens from left edge), **workspace indicator** in the center (primary monitor's dots only), system menu on the right unchanged. Activities button removed; top-left hot corner kept.
 - **Notifications:** banners appear top-left under the clock and slide in/out from the left edge.
-- **Appearance:** fully clear by default with white text/icons/dots and a soft text shadow (not a full panel shadow). Turns solid black **only** when a maximized window or full-width tiled windows cover the primary monitor — never for windows that merely touch it. Always clear in the overview (wallpaper shrinks inward behind the clear bar from the first frame).
+- **Appearance:** fully clear by default with white text/icons/dots and a soft text shadow (not a full panel shadow). Turns solid black **only** when a maximized or vertically tiled window (even a single tiled half) is shown below the visible bar — never for floating windows that merely touch it, and never for windows that hide the bar when top-edge reveal is off. Always clear in the overview (wallpaper shrinks inward behind the clear bar from the first frame).
 - **Fullscreen:** slides up out of sight, no top-edge reveal; returns 1:1 with the overview gesture. Keeps its reserved strut anchored on the primary monitor so maximized windows behind fullscreen don't resize.
 - **Lock / login screens:** keep stock GNOME layout (clock centered).
 

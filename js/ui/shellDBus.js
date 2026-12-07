@@ -34,6 +34,7 @@ export class GnomeShell {
         this._screenshotService = new Screenshot.ScreenshotService();
 
         this._grabbedAccelerators = new Map();
+        this._grabbedAcceleratorNames = new Map();
         this._grabbers = new Map();
 
         global.display.connect('accelerator-activated',
@@ -305,6 +306,11 @@ export class GnomeShell {
     }
 
     _emitAcceleratorActivated(action, device, timestamp) {
+        // turtle-shell: gsd-media-keys ignores activation-token on app
+        // launchers; tell windowAttentionHandler so the activated window is
+        // focused instead of popping up an "is ready" notification.
+        Main.windowAttentionHandler?.noteAcceleratorActivated(
+            this._grabbedAcceleratorNames.get(action));
         this._emitAcceleratorSignal(
             'AcceleratorActivated', action, device, timestamp);
     }
@@ -323,6 +329,7 @@ export class GnomeShell {
         Main.wm.allowKeybinding(bindingName, modeFlags);
 
         this._grabbedAccelerators.set(bindingAction, sender);
+        this._grabbedAcceleratorNames.set(bindingAction, accelerator);
 
         if (!this._grabbers.has(sender)) {
             const id = Gio.bus_watch_name(Gio.BusType.SESSION,
@@ -335,8 +342,10 @@ export class GnomeShell {
 
     _ungrabAccelerator(action) {
         const ungrabSucceeded = global.display.ungrab_accelerator(action);
-        if (ungrabSucceeded)
+        if (ungrabSucceeded) {
             this._grabbedAccelerators.delete(action);
+            this._grabbedAcceleratorNames.delete(action);
+        }
 
         return ungrabSucceeded;
     }
