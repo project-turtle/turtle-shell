@@ -10,6 +10,7 @@
 #include <glib/gi18n.h>
 
 #define TURTLE_SCHEMA "org.gnome.shell.turtle"
+#define TURTLE_BLUR_SCHEMA "org.gnome.shell.turtle.blur"
 
 static const char *const DOCK_HIDE_MODES[] = {
     "dodge-windows",
@@ -32,7 +33,10 @@ struct _CcTurtlePanel {
     CcPanel parent_instance;
 
     GSettings *settings;
+    GSettings *blur_settings;
     gboolean updating;
+
+    AdwPreferencesPage *page;
 
     AdwComboRow *dock_hide_mode_row;
     AdwComboRow *dock_sensitivity_row;
@@ -179,6 +183,196 @@ on_spotlight_shortcut_activated (CcTurtlePanel *self)
     }
 }
 
+/* ---- Blur (development settings, org.gnome.shell.turtle.blur) ---------- */
+
+static gboolean
+int_get_mapping (GValue *value, GVariant *variant, gpointer user_data)
+{
+    g_value_set_double (value, g_variant_get_int32 (variant));
+    return TRUE;
+}
+
+static GVariant *
+int_set_mapping (const GValue *value, const GVariantType *type, gpointer user_data)
+{
+    return g_variant_new_int32 ((gint32) (g_value_get_double (value) + 0.5));
+}
+
+static gboolean
+color_get_mapping (GValue *value, GVariant *variant, gpointer user_data)
+{
+    GdkRGBA rgba;
+
+    if (!gdk_rgba_parse (&rgba, g_variant_get_string (variant, NULL)))
+        rgba = (GdkRGBA) { 0, 0, 0, 1 };
+    rgba.alpha = 1;
+    g_value_set_boxed (value, &rgba);
+    return TRUE;
+}
+
+static GVariant *
+color_set_mapping (const GValue *value, const GVariantType *type, gpointer user_data)
+{
+    const GdkRGBA *rgba = g_value_get_boxed (value);
+    g_autofree char *hex = NULL;
+
+    if (rgba == NULL)
+        return NULL;
+    hex = g_strdup_printf ("#%02x%02x%02x",
+                           (int) (CLAMP (rgba->red, 0, 1) * 255 + 0.5),
+                           (int) (CLAMP (rgba->green, 0, 1) * 255 + 0.5),
+                           (int) (CLAMP (rgba->blue, 0, 1) * 255 + 0.5));
+    return g_variant_new_string (hex);
+}
+
+/* Rows that only matter while @switch_key is on are dimmed when it's off. */
+static void
+bind_sensitive (CcTurtlePanel *self, GtkWidget *row, const char *switch_key)
+{
+    if (switch_key != NULL)
+        g_settings_bind (self->blur_settings, switch_key, row, "sensitive", G_SETTINGS_BIND_GET);
+}
+
+static void
+add_blur_switch (CcTurtlePanel *self, AdwPreferencesGroup *group,
+                 const char *key, const char *title, const char *subtitle)
+{
+    GtkWidget *row = adw_switch_row_new ();
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    if (subtitle)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
+    g_settings_bind (self->blur_settings, key, row, "active", G_SETTINGS_BIND_DEFAULT);
+    adw_preferences_group_add (group, row);
+}
+
+static void
+add_blur_scale (CcTurtlePanel *self, AdwPreferencesGroup *group,
+                const char *key, const char *title, const char *switch_key,
+                double lower, double upper, double step, int digits)
+{
+    GtkWidget *row = adw_action_row_new ();
+    GtkAdjustment *adjustment = gtk_adjustment_new (lower, lower, upper, step, step * 10, 0);
+    GtkWidget *scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, adjustment);
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    gtk_scale_set_digits (GTK_SCALE (scale), digits);
+    gtk_scale_set_draw_value (GTK_SCALE (scale), TRUE);
+    gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
+    gtk_range_set_round_digits (GTK_RANGE (scale), digits);
+    gtk_widget_set_size_request (scale, 240, -1);
+    gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
+
+    if (digits == 0) {
+        g_settings_bind_with_mapping (self->blur_settings, key, adjustment, "value",
+                                      G_SETTINGS_BIND_DEFAULT,
+                                      int_get_mapping, int_set_mapping, NULL, NULL);
+    } else {
+        g_settings_bind (self->blur_settings, key, adjustment, "value", G_SETTINGS_BIND_DEFAULT);
+    }
+    bind_sensitive (self, row, switch_key);
+    adw_preferences_group_add (group, row);
+}
+
+static void
+add_blur_color (CcTurtlePanel *self, AdwPreferencesGroup *group,
+                const char *key, const char *title, const char *switch_key)
+{
+    GtkWidget *row = adw_action_row_new ();
+    GtkColorDialog *dialog = gtk_color_dialog_new ();
+    GtkWidget *button;
+
+    gtk_color_dialog_set_with_alpha (dialog, FALSE);
+    button = gtk_color_dialog_button_new (dialog);
+    gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (row), button);
+    adw_action_row_set_activatable_widget (ADW_ACTION_ROW (row), button);
+
+    g_settings_bind_with_mapping (self->blur_settings, key, button, "rgba",
+                                  G_SETTINGS_BIND_DEFAULT,
+                                  color_get_mapping, color_set_mapping, NULL, NULL);
+    bind_sensitive (self, row, switch_key);
+    adw_preferences_group_add (group, row);
+}
+
+static AdwPreferencesGroup *
+add_blur_group (CcTurtlePanel *self, const char *prefix, const char *title,
+                const char *description)
+{
+    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    g_autofree char *blur = g_strdup_printf ("%s-blur", prefix);
+    g_autofree char *radius = g_strdup_printf ("%s-blur-radius", prefix);
+    g_autofree char *color = g_strdup_printf ("%s-background-color", prefix);
+    g_autofree char *opacity = g_strdup_printf ("%s-background-opacity", prefix);
+
+    adw_preferences_group_set_title (group, title);
+    adw_preferences_group_set_description (group, description);
+
+    add_blur_switch (self, group, blur, _("Blur"), NULL);
+    add_blur_scale (self, group, radius, _("Blur Radius"), blur, 0, 100, 1, 0);
+    add_blur_color (self, group, color, _("Background Color"), NULL);
+    add_blur_scale (self, group, opacity, _("Background Opacity"), NULL, 0, 1, 0.01, 2);
+
+    adw_preferences_page_add (self->page, group);
+    return group;
+}
+
+static void
+on_blur_reset_clicked (CcTurtlePanel *self)
+{
+    g_autoptr(GSettingsSchema) schema = NULL;
+    g_auto(GStrv) keys = NULL;
+
+    g_object_get (self->blur_settings, "settings-schema", &schema, NULL);
+    keys = g_settings_schema_list_keys (schema);
+    for (guint i = 0; keys[i] != NULL; i++)
+        g_settings_reset (self->blur_settings, keys[i]);
+}
+
+static void
+setup_blur (CcTurtlePanel *self)
+{
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+    g_autoptr(GSettingsSchema) schema = NULL;
+    AdwPreferencesGroup *group;
+    GtkWidget *reset;
+
+    if (source != NULL)
+        schema = g_settings_schema_source_lookup (source, TURTLE_BLUR_SCHEMA, TRUE);
+    if (schema == NULL)
+        return;
+
+    self->blur_settings = g_settings_new (TURTLE_BLUR_SCHEMA);
+
+    group = add_blur_group (self, "dock", _("Dock Blur"),
+                            _("Development settings for tuning the blur"));
+    reset = gtk_button_new_with_mnemonic (_("_Restore Defaults"));
+    gtk_widget_add_css_class (reset, "flat");
+    g_signal_connect_object (reset, "clicked", G_CALLBACK (on_blur_reset_clicked),
+                             self, G_CONNECT_SWAPPED);
+    adw_preferences_group_set_header_suffix (group, reset);
+
+    add_blur_switch (self, group, "dock-border", _("Border"), NULL);
+    add_blur_color (self, group, "dock-border-color", _("Border Color"), "dock-border");
+    add_blur_scale (self, group, "dock-border-opacity", _("Border Opacity"), "dock-border",
+                    0, 1, 0.01, 2);
+    add_blur_scale (self, group, "dock-border-width", _("Border Width"), "dock-border",
+                    1, 4, 1, 0);
+    add_blur_switch (self, group, "dock-shadow", _("Drop Shadow"), NULL);
+    add_blur_scale (self, group, "dock-shadow-opacity", _("Shadow Opacity"), "dock-shadow",
+                    0, 1, 0.01, 2);
+    add_blur_scale (self, group, "dock-shadow-size", _("Shadow Size"), "dock-shadow",
+                    0, 64, 1, 0);
+
+    add_blur_group (self, "overview", _("Overview Blur"),
+                    _("The wallpaper behind the workspaces"));
+    add_blur_group (self, "popups", _("Popup Blur"),
+                    _("Menus, quick settings, notifications, Spotlight, dialogs, "
+                      "the window drop strip, and folder popups"));
+}
+
 static void
 on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
 {
@@ -205,6 +399,7 @@ cc_turtle_panel_finalize (GObject *object)
     CcTurtlePanel *self = CC_TURTLE_PANEL (object);
 
     g_clear_object (&self->settings);
+    g_clear_object (&self->blur_settings);
 
     G_OBJECT_CLASS (cc_turtle_panel_parent_class)->finalize (object);
 }
@@ -220,6 +415,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-panel.ui");
 
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_hide_mode_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_sensitivity_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_scale);
@@ -281,4 +477,6 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     g_signal_connect_object (self->settings, "changed",
                              G_CALLBACK (on_setting_changed), self, 0);
+
+    setup_blur (self);
 }
