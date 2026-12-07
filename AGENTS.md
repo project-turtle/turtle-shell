@@ -33,6 +33,7 @@ Use these names consistently in code, docs, and replies:
 - **Turtle Shell**: this GNOME Shell fork.
 - **Turtle session**: the isolated `turtle` login user and `turtle` session mode (`data/modes/turtle.json`, `allowUserExtensions: false`) on `ryly@rylys-laptop`.
 - **Dock**: the native bottom dock (`js/ui/turtle/dock.js`) wrapping stock `Dash`, with intellihide, workspace-filtered running apps, and pinned folders.
+- **Window picker**: the popup of an app's window previews opened by clicking its focused dock icon again (`js/ui/turtle/dockApps.js`).
 - **Drop helper**: the GTK4 `Meta.WaylandClient` subprocess (`data/turtle-dock-drop-helper.js`) that handles real Wayland file DnD over the dock and draws **folder popups**.
 - **Folder popup**: the GTK4 file grid opened by clicking a pinned folder on the dock (`js/ui/turtle/dockFolders.js`).
 - **Virtual workspaces** / **parking**: Turtle's per-monitor workspace engine (`js/ui/turtle/virtualWorkspaces.js`). Visible windows sit on Mutter's workspace `0` (`STAGE`); hidden windows are parked on never-shown real workspace `1` (`PARK`).

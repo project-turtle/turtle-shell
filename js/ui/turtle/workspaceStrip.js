@@ -15,6 +15,9 @@
 //  - Drag a window out of a thumbnail onto another thumbnail (of any strip)
 //    or onto a monitor's workspace in the overview to move it there (like
 //    stock thumbnails).
+//  - Drop an app (a dock icon) on a thumbnail to open a new window of it
+//    there, or between two thumbnails to open it on a new workspace there
+//    (virtualWorkspaces.js launchOn()).
 //  - Thumbnails of removed workspaces collapse, new ones grow; while a drag
 //    is over the strip, empty workspaces stay (holdCompaction()).
 //  - The frame around the current workspace follows swipes 1:1.
@@ -68,6 +71,16 @@ const WINDOW_TYPES = [
 // The window being dragged out of a thumbnail, if any: thumbnails rebuilt
 // meanwhile leave a gap for it too.
 let draggedWindow = null;
+
+// What a drag source drops: its window, or {app} for an app that can open
+// a new window (as stock thumbnails take them), else null.
+function dropItem(source) {
+    if (source?.metaWindow)
+        return source.metaWindow;
+    if (source?.app?.can_open_new_window?.())
+        return {app: source.app};
+    return null;
+}
 
 // A window in a thumbnail, at its place on the monitor. It can be dragged
 // onto another workspace; what is dragged is a copy of it, so the
@@ -570,20 +583,24 @@ export const WorkspaceStrip = GObject.registerClass({
 
     // --- dropping windows --------------------------------------------------
 
-    // Whether the window can be dropped on target: a workspace ({index}), or
-    // the gap before one ({index, gap: true}), which makes a new workspace.
+    // Whether the window (or {app}, see dropItem()) can be dropped on
+    // target: a workspace ({index}), or the gap before one ({index, gap:
+    // true}), which makes a new workspace.
     canDrop(window, target) {
         const vws = this._vws;
         if (!vws || !window || !target || target.pending)
             return false;
+        const app = window instanceof Meta.Window ? null : window.app;
         if (target.gap)
-            return vws.canInsert(window, this._monitorIndex, target.index);
+            return vws.canInsert(app ? null : window, this._monitorIndex, target.index);
+        if (app)
+            return true;
         return !(window.get_monitor() === this._monitorIndex &&
             vws.getWorkspaceOf(window) === target.index);
     }
 
-    // Moves the window to target (see canDrop()); the monitor stays where it
-    // is. Returns whether it moved.
+    // Moves the window to target (see canDrop()), or opens a new window of
+    // an app there; the monitor stays where it is. Returns whether it did.
     drop(window, target) {
         if (!this.canDrop(window, target)) {
             this.setDropTarget(null);
@@ -596,8 +613,10 @@ export const WorkspaceStrip = GObject.registerClass({
             this._slot = null;
         this.setDropTarget(null);
         this._insertSlot = slot;
-        const moved = this._vws.moveWindowTo(window, this._monitorIndex, target.index,
-            {insert: !!target.gap});
+        const params = {insert: !!target.gap};
+        const moved = window instanceof Meta.Window
+            ? this._vws.moveWindowTo(window, this._monitorIndex, target.index, params)
+            : this._vws.launchOn(window.app, this._monitorIndex, target.index, params);
         if (this._insertSlot) {
             this._removeItem(this._insertSlot);
             this._insertSlot = null;
@@ -764,21 +783,28 @@ export const WorkspaceStrip = GObject.registerClass({
         this._pendingGap = -1;
     }
 
-    // Draggable target interface: windows only.
+    // Draggable target interface: windows and apps (dropItem()).
     handleDragOver(source, _actor, x, y) {
-        const target = this._targetAt(x, y, source.metaWindow);
+        const item = dropItem(source);
+        const target = this._targetAt(x, y, item);
         this.setDropTarget(target);
-        return target && !target.pending
-            ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.CONTINUE;
+        if (!target || target.pending)
+            return DND.DragMotionResult.CONTINUE;
+        return item instanceof Meta.Window
+            ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.COPY_DROP;
     }
 
-    acceptDrop(source, _actor, x, y) {
-        const target = this._targetAt(x, y, source.metaWindow);
+    acceptDrop(source, actor, x, y) {
+        const item = dropItem(source);
+        const target = this._targetAt(x, y, item);
         if (!target) {
             this.setDropTarget(null);
             return false;
         }
-        return this.drop(source.metaWindow, target);
+        const dropped = this.drop(item, target);
+        if (dropped && !(item instanceof Meta.Window))
+            source.animateLaunchAtPos?.(actor.x, actor.y);
+        return dropped;
     }
 
     // --- layout ------------------------------------------------------------

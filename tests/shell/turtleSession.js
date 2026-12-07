@@ -143,6 +143,90 @@ async function showOverview(show) {
     await settle();
 }
 
+// Drags with the virtual pointer, holding still first like a real press on
+// a dock icon (app icons start a drag only after 200 ms).
+async function dragTo([sx, sy], target, {atTarget} = {}) {
+    await moveTo(sx, sy);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(350);
+    for (let i = 1; i <= 4; i++)
+        await moveTo(sx + i * 5, sy - i * 5); // eslint-disable-line no-await-in-loop
+    const [x0, y0] = [sx + 20, sy - 20];
+    for (let i = 1; i <= 20; i++) {
+        const [tx, ty] = target();
+        await moveTo(x0 + (tx - x0) * i / 20, y0 + (ty - y0) * i / 20); // eslint-disable-line no-await-in-loop
+    }
+    await moveTo(...target());
+    await Scripting.sleep(400);
+    await atTarget?.();
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await Scripting.sleep(300);
+}
+
+// 7c. In the overview, a dock icon dropped on a workspace thumbnail opens a
+// new window of the app there, and dropped between two thumbnails (or
+// before the first) on a new workspace there; the monitor stays put.
+async function testAppDropOnWorkspaces() {
+    const app = Shell.AppSystem.get_default().lookup_app(`${EDITOR}.desktop`);
+    const editors = () => app.get_windows().filter(w => !w.get_transient_for());
+    const actorCenter = a => {
+        const [x, y] = a.get_transformed_position();
+        const [w, h] = a.get_transformed_size();
+        return [x + w / 2, y + h / 2];
+    };
+    check(app.can_open_new_window(), 'Text Editor can open new windows');
+    await showOverview(true);
+    const controls = Main.overview._overview.controls;
+    const strip = controls._thumbnailsBox; // m0's
+    const active0 = vws.getActive(0);
+    const icon = () => Main.dock.getAppItems().find(i => i.app === app).icon;
+
+    // Onto the empty workspace at the end of m0.
+    let before = editors();
+    const last = strip._thumbnails.length - 1;
+    await dragTo(actorCenter(icon()), () => actorCenter(strip._thumbnails[last]));
+    await waitFor(() => editors().length === before.length + 1 &&
+        vws.getWorkspaceOf(editors().find(w => !before.includes(w))) !== undefined,
+    'a new Text Editor window', 20000);
+    await settle(1000);
+    const fresh = editors().find(w => !before.includes(w));
+    dumpState('app dropped on a thumbnail');
+    check(fresh.get_monitor() === 0 && vws.getWorkspaceOf(fresh) === last &&
+        !vws.isWindowShown(fresh) && vws.getActive(0) === active0,
+    `dropped on m0's empty workspace, the new window opens there (ws ${vws.getWorkspaceOf(fresh)}), no switch`);
+    check(strip._thumbnails.length === last + 2, 'a new empty workspace follows it');
+    await screenshot('app-dropped-on-thumbnail');
+
+    // Before m0's first workspace: a new first workspace with it.
+    before = editors();
+    const first = strip._thumbnails[0];
+    const gap = () => {
+        const [x, y] = first.get_transformed_position();
+        const [, h] = first.get_transformed_size();
+        return [x - 6, y + h / 2];
+    };
+    const count0 = vws.getCount(0);
+    await dragTo(actorCenter(icon()), gap, {
+        atTarget: () => waitFor(() => strip.slot?.mapped, 'the slot to open for the app', 3000),
+    });
+    await waitFor(() => editors().length === before.length + 1 &&
+        vws.getWorkspaceOf(editors().find(w => !before.includes(w))) !== undefined,
+    'another new Text Editor window', 20000);
+    await settle(1000);
+    const second = editors().find(w => !before.includes(w));
+    dumpState('app dropped in a gap');
+    check(second.get_monitor() === 0 && vws.getWorkspaceOf(second) === 0 &&
+        vws.getCount(0) === count0 + 1 && vws.getActive(0) === active0 + 1,
+    'dropped before the first workspace, it opens on a new first workspace (no switch)');
+    await screenshot('app-dropped-in-gap');
+
+    await showOverview(false);
+    for (const w of [fresh, second])
+        w.delete(global.get_current_time());
+    await waitFor(() => editors().length === before.length - 1, 'the new windows to close');
+    await settle(800);
+}
+
 function launchWithToken(argv) {
     // As a launcher (or another app) does: the app gets an activation token
     // and presents its existing window with it.
@@ -422,7 +506,8 @@ export async function run() {
     // 7b. The dock lists every running app; its dot is dimmed while none of
     // its windows is on screen, and a click brings the app here (pinned or not).
     const dockItem = id => Main.dock.getAppItems().find(i => i.app.get_id() === `${id}.desktop`);
-    const dimmed = id => dockItem(id)?.icon._dot.has_style_class_name('turtle-running-elsewhere');
+    // (all its dots dimmed: no window on screen)
+    const dimmed = id => dockItem(id)?.icon._turtleDots.get_children().every(d => d.opacity < 255);
     global.settings.set_strv('favorite-apps', [`${FILES}.desktop`]);
     await settle(800);
     check(dockItem(EDITOR) && !dimmed(EDITOR) && !dimmed(FILES),
@@ -449,6 +534,8 @@ export async function run() {
         'the click jumps to Text Editor and its dot is normal again');
     global.settings.set_strv('favorite-apps', [`${FILES}.desktop`, `${EDITOR}.desktop`]);
     await settle(800);
+
+    await testAppDropOnWorkspaces();
 
     // 8. Drag a file from Files onto Text Editor's dock icon.
     const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);

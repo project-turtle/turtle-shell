@@ -31,6 +31,11 @@
 // the pointer: it is polled while a move runs. The pills stay shown for the
 // whole move, so there is something to drag onto on every monitor.
 //
+// A window dragged in the shell instead (from the dock's window picker,
+// dockApps.js, with DND) drops the strip the same way (beginShellDrag()).
+// There the strip takes the drop itself, as a DND target, and the drag's
+// own copy of the window stands in for the shrunken one.
+//
 // On with the turtle panel layout and per-monitor workspaces. Log lines
 // start with "turtle-window-drop:".
 
@@ -220,7 +225,7 @@ export class WindowDrop extends Signals.EventEmitter {
 
     _onGrabBegin(window, op) {
         if (!MOVE_OPS.includes(op) || !window || !this._enabled() ||
-            !DROP_TYPES.includes(window.get_window_type()))
+            !DROP_TYPES.includes(window.get_window_type()) || this._drag?.shell)
             return;
         this._stop();
         this._drag = {
@@ -229,6 +234,29 @@ export class WindowDrop extends Signals.EventEmitter {
             maximized: window.maximized_horizontally && window.maximized_vertically,
             tiled: window.maximized_horizontally || window.maximized_vertically,
         };
+        this._startPolling();
+    }
+
+    // A window dragged with the shell's DND (see the top): the indicators
+    // drop their strip for it. The drag's copy of the window (dragActor(),
+    // made by DND after drag-begin) stays above the strip. Returns whether
+    // it is on.
+    beginShellDrag(window, dragActor) {
+        if (!window || !this._enabled())
+            return false;
+        this._stop();
+        this._drag = {window, shell: true, dragActor};
+        this._startPolling();
+        return true;
+    }
+
+    // The shell drag ended; dropped: on the strip (which moved the window).
+    endShellDrag(dropped) {
+        if (this._drag?.shell)
+            this._stop({keepHeld: dropped});
+    }
+
+    _startPolling() {
         Main.workspacePills?.hold('window-drag', true);
         this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_INTERVAL, () => {
             this._update();
@@ -239,6 +267,8 @@ export class WindowDrop extends Signals.EventEmitter {
 
     _onGrabEnd(window, _op) {
         const drag = this._drag;
+        if (drag?.shell)
+            return;
         if (!drag || window !== drag.window) {
             this._stop();
             return;
@@ -397,12 +427,16 @@ export class WindowDrop extends Signals.EventEmitter {
             return;
         const stripRect = stageRect(shown.box);
         const keep = union(stripRect, stageRect(shown.trigger));
+        // (A shell drag's target is the strip's own, see handleDragOver().)
+        const shell = this._drag.shell;
         if (contains(keep, x, y, KEEP_MARGIN)) {
             this._leaveSince = 0;
-            shown.strip.setDropTarget(shown.strip.targetAt(x, y, this._drag.window), false);
+            if (!shell)
+                shown.strip.setDropTarget(shown.strip.targetAt(x, y, this._drag.window), false);
             return;
         }
-        shown.strip.setDropTarget(null, false);
+        if (!shell)
+            shown.strip.setDropTarget(null, false);
         if (!this._leaveSince)
             this._leaveSince = now;
         else if (now - this._leaveSince >= LEAVE_TIME)
@@ -447,7 +481,11 @@ export class WindowDrop extends Signals.EventEmitter {
         });
         this._shown = {monitor: trigger.monitor, trigger: trigger.actor, holder, box, strip};
         this._leaveSince = 0;
-        this._shrinkWindow();
+        const dragActor = this._drag.dragActor?.();
+        if (!this._drag.shell)
+            this._shrinkWindow();
+        else if (dragActor?.get_parent() === Main.layoutManager.uiGroup)
+            Main.layoutManager.uiGroup.set_child_above_sibling(dragActor, null);
         console.log(`turtle-window-drop: strip down on m${trigger.monitor}`);
         this.emit('strip-shown', trigger.monitor);
     }

@@ -54,6 +54,9 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     - Resync drop targets when the inner dash container's children change (the outer dash allocation may not change).
     - Stock `Dash` only animates icons in/out (and icon-size changes) while the overview is visible and still; elsewhere it shows/destroys them instantly. The dock sets `dash.animateOutsideOverview` (`Dash._canAnimateItems()`). Each `DashItemContainer` scales its preferred size, so the dash background width eases with it; the favorites separator is a `DashItemContainer` too so it doesn't pop.
     - `Scripting.waitLeisure()` (and harness `settle()`) waits for running animations to finish — sample mid-animation state with plain `Scripting.sleep()` / timeouts.
+    - DnD emits `drag-begin` *before* it calls the source's `getDragActor()`; look the drag actor up lazily.
+    - Never give an St actor a negative CSS `margin` (Clutter margins are unsigned): inside a `BoxPointer` popup it ends in a NaN allocation (`StDrawingArea tried to allocate a size of -2147483648`), fatal in tests.
+    - In tests, emitting `clicked` (or calling `activate()`) without a real event activates with a stale timestamp that mutter's focus-stealing prevention rejects (demands attention, no reveal). Click with the virtual pointer instead.
 
 ## Headless test & build traps
 

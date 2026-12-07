@@ -18,9 +18,6 @@ const DASH_ITEM_LABEL_SHOW_TIME = 150;
 const DASH_ITEM_LABEL_HIDE_TIME = 100;
 const DASH_ITEM_HOVER_TIMEOUT = 300;
 
-// turtle-shell: the dot of a running app with no window on screen.
-const DIMMED_DOT_OPACITY = 90;
-
 export const DashIcon = GObject.registerClass(
 class DashIcon extends AppDisplay.AppIcon {
     _init(app, dash = null) {
@@ -32,20 +29,18 @@ class DashIcon extends AppDisplay.AppIcon {
         });
     }
 
-    // turtle-shell: a running app with no window on screen (all on other
-    // workspaces, or minimized) gets a dimmed dot (see setAppShownCheck());
-    // the check may answer part-way (0..1) while a workspace switch moves.
+    // turtle-shell: the dock draws the running dots and the focused app's
+    // highlight itself (see setRunningStyle()).
     _updateRunningStyle() {
         super._updateRunningStyle();
-        const check = this._dash?._appShownCheck;
-        const shown = check && this.app.state !== Shell.AppState.STOPPED
-            ? Math.clamp(Number(check(this.app)), 0, 1) : 1;
-        const elsewhere = shown < 0.5;
-        this._dot.opacity = Math.round(DIMMED_DOT_OPACITY + (255 - DIMMED_DOT_OPACITY) * shown);
-        if (elsewhere)
-            this._dot.add_style_class_name('turtle-running-elsewhere');
-        else
-            this._dot.remove_style_class_name('turtle-running-elsewhere');
+        this._dash?._runningStyle?.(this);
+    }
+
+    // turtle-shell: the dock may handle clicks itself (see
+    // setActivateHandler()).
+    activate(button) {
+        if (!this._dash?._activateHandler?.(this, button))
+            super.activate(button);
     }
 
     // Disable scale-n-fade methods used during DND by parent
@@ -571,16 +566,21 @@ export const Dash = GObject.registerClass({
         this._queueRedisplay();
     }
 
-    // turtle-shell: dims the dot of running apps the check rejects (e.g. no
-    // window on screen; a number 0..1 dims part-way); every running app is
-    // still listed. Call
-    // refreshRunningDots() when its result may have changed.
-    setAppShownCheck(check) {
-        this._appShownCheck = check;
-        this.refreshRunningDots();
+    // turtle-shell: style(icon) restyles an app icon's running indicator
+    // after the stock one (the dock's dots and focus highlight). Call
+    // refreshRunningStyle() when what it shows may have changed.
+    setRunningStyle(style) {
+        this._runningStyle = style;
+        this.refreshRunningStyle();
     }
 
-    refreshRunningDots() {
+    // turtle-shell: handler(icon, button) gets clicks on app icons first;
+    // returning true skips the stock activation.
+    setActivateHandler(handler) {
+        this._activateHandler = handler;
+    }
+
+    refreshRunningStyle() {
         for (const actor of this._box.get_children()) {
             const icon = actor.child?._delegate;
             if (icon instanceof DashIcon)

@@ -1,0 +1,51 @@
+// turtle-shell: the dock's app icons (js/ui/turtle/dockApps.js)
+
+// A dot per window of a running app (the dots themselves are
+// .app-grid-running-dot).
+.turtle-running-dots {
+  spacing: 3px;
+  offset-y: 6px;
+}
+
+#dash .dash-item-container {
+  .turtle-running-dots {
+    // where the dash's single dot goes (see _dash.scss)
+    @if $contrast == 'high' {
+      offset-y: -$dash_padding - 1px;
+    } @else {
+      offset-y: -$dash_padding;
+    }
+  }
+
+  // The focused app: a slight tint, under the hover and press states.
+  .overview-tile.turtle-focused {
+    .overview-icon { background-color: transparentize($system_fg_color, .9); }
+    &:hover .overview-icon { background-color: transparentize($system_fg_color, .84); }
+    &:active .overview-icon { background-color: transparentize($system_fg_color, .78); }
+  }
+}
+
+// The window picker: a popup above the icon with the app's windows.
+.turtle-window-picker .popup-menu-content {
+  padding: $base_padding;
+}
+
+.turtle-window-picker-list {
+  spacing: $base_padding;
+}
+
+.turtle-window-picker-item {
+  @include menuitem($bg:$menuitem_bg_color);
+  border-radius: $menuitem_border_radius * 1.5;
+  padding: $base_padding * 1.5;
+
+  &:focus { @include button(hover, $c:$menuitem_bg_color, $style: flat); }
+}
+
+.turtle-window-picker-item-box {
+  spacing: $base_padding;
+}
+
+.turtle-window-picker-title {
+  text-align: center;
+}

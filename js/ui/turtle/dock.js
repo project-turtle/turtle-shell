@@ -22,10 +22,10 @@
 //    dash, which is hidden. ControlsManagerLayout keeps the dock's height
 //    free (see overviewControls.js). Its "Show Apps" button drives the
 //    overview's hidden one, so the overview's state machine is untouched.
-//  - It lists every running app, wherever its windows are. With per-monitor
-//    workspaces an app's dot is dimmed while none of its windows is on
-//    screen (all on other workspaces of their monitors, or minimized), and
-//    a click brings the most recent one here.
+//  - It lists every running app, wherever its windows are, with a dot per
+//    window (up to 4), dimmed for windows not on screen (on other
+//    workspaces of their monitors, or minimized); the focused app is
+//    tinted, and clicking it again opens its window picker (dockApps.js).
 //  - Icons grow in and shrink out as apps are pinned, open or close, and the
 //    dock's width follows (Dash animates outside the overview here). The
 //    icons there at startup don't animate.
@@ -41,6 +41,7 @@ import St from 'gi://St';
 import * as Dash from '../dash.js';
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
+import * as DockApps from './dockApps.js';
 import * as SwitchProgress from './switchProgress.js';
 
 // Limits the dock's height relative to the monitor height. Dash picks the
@@ -112,6 +113,8 @@ class Dock extends St.Bin {
 
         this._setupOverviewIntegration();
         this._setupIntellihide();
+        // Running dots, the focused app's tint and the window picker.
+        this.apps = new DockApps.DockApps(this);
 
         // Height changes are notified during allocation; repositioning then
         // would queue a relayout mid-layout, so defer it to before redraw.
@@ -229,28 +232,15 @@ class Dock extends St.Bin {
             this._reveal();
     }
 
-    // Dims the dot of running apps with no window on screen (see the header).
-    // While a monitor switches workspaces, its windows' share follows the
-    // switch 1:1 (switchProgress.js), so dots dim and light with it.
+    // Dims the dots of windows not on screen (see the header). While a
+    // monitor switches workspaces, its windows' dots follow the switch 1:1
+    // (switchProgress.js), dimming and lighting with it.
     useVirtualWorkspaces(vws) {
-        const shownAmount = window => {
-            const monitor = window.get_monitor();
-            if (monitor < 0 || !vws.isSwitching(monitor))
-                return vws.isWindowShown(window) ? 1 : 0;
-            return SwitchProgress.blend(monitor,
-                ws => SwitchProgress.isWindowOn(window, monitor, ws) ? 1 : 0);
-        };
-        this.dash.setAppShownCheck(app => {
-            const windows = app.get_windows().filter(w => !w.is_skip_taskbar());
-            // Still starting (no window yet): it was just launched here.
-            if (windows.length === 0)
-                return 1;
-            return Math.max(0, ...windows.filter(w => !w.minimized).map(shownAmount));
-        });
+        this.apps.useVirtualWorkspaces(vws);
         vws.connectObject(
             'changed', () => this._queueUpdateDots(),
             'progress', (_vws, monitor) => {
-                this.dash.refreshRunningDots();
+                this.dash.refreshRunningStyle();
                 if (monitor === Main.layoutManager.primaryIndex)
                     this._updateVisibility();
             }, this);
@@ -366,7 +356,7 @@ class Dock extends St.Bin {
         const laters = global.compositor.get_laters();
         this._updateDotsId = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
             delete this._updateDotsId;
-            this.dash.refreshRunningDots();
+            this.dash.refreshRunningStyle();
             return false;
         });
     }

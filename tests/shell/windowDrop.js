@@ -462,6 +462,58 @@ async function testGapDrop(window) {
     await settle(300);
 }
 
+// A window dragged out of the dock's window picker (dockApps.js) drops the
+// strip from the indicator the same way, and released on a thumbnail moves
+// there without a switch.
+async function testPickerDrop(window) {
+    const primary = Main.layoutManager.primaryIndex;
+    const indicator = Main.panel.statusArea.workspaceIndicator;
+    const dock = Main.dock;
+    vws.moveWindowTo(window, primary, vws.getActive(primary));
+    await settle(500);
+    const active = vws.getActive(primary);
+    check(vws.isWindowShown(window) && vws.getCount(primary) === active + 2,
+        `the window is on the shown workspace, an empty one after it (${active}/${vws.getCount(primary)})`);
+
+    const app = Shell.WindowTracker.get_default().get_window_app(window);
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await settle(300);
+    const icon = dock.getAppItems().find(i => i.app === app)?.icon;
+    check(icon, 'the test app is in the dock');
+    const picker = dock.apps.openPicker(icon);
+    await waitFor(() => picker.actor.visible && picker.items.length > 0, 'the window picker');
+    await settle(400);
+    const item = picker.items.find(i => i.metaWindow === window);
+    check(item, 'the window is in the picker');
+    await screenshot('picker');
+
+    const [x, y] = center(item._clone);
+    await moveTo(x, y, 6);
+    await Scripting.sleep(150);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(100);
+    await moveTo(x + 20, y - 20, 6);
+    await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
+    await moveTo(...center(indicator), 25);
+    await waitFor(() => drop.stripMonitor === primary, 'the strip to drop for the picker drag', 2000);
+    await settle(300);
+    const strip = drop.strip;
+    check(strip.heldWindow === window, 'the strip leaves the dragged window out');
+    const last = strip._thumbnails.length - 1;
+    await moveTo(...thumbnailCenter(last), 15);
+    await settle(300);
+    await screenshot('picker-drag-strip');
+    button(Clutter.ButtonState.RELEASED);
+    await settle(800);
+    check(vws.getWorkspaceOf(window) === last && !vws.isWindowShown(window) &&
+        vws.getActive(primary) === active,
+    'released on the empty workspace\'s thumbnail, the window moves there (no switch)');
+    check(drop.stripMonitor === -1 && !drop.dragging && !dock.apps._picker,
+        'the strip and the picker are gone');
+    await screenshot('picker-dropped');
+}
+
 export async function run() {
     if (!Main.layoutManager._startingUp) {
         await Scripting.sleep(0);
@@ -517,6 +569,7 @@ export async function run() {
     await testIndicatorDrop(window);
     await testPill(window);
     await testGapDrop(window);
+    await testPickerDrop(window);
 
     for (const w of clientWindows())
         w.delete(display.get_current_time_roundtrip());

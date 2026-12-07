@@ -12,6 +12,13 @@
 //    xdg-activation, _NET_ACTIVE_WINDOW) is caught synchronously on
 //    notify::user-time, which mutter emits before it raises and focuses the
 //    window: the window's monitor switches to its virtual workspace first.
+//    The switch then plays as a slide from the workspace it left, like
+//    stock GNOME animates every workspace change (the windows are already
+//    in place under the overlay).
+//  - launchOn() opens a new window of an app on a given workspace (apps
+//    dropped on a workspace in the overview). The workspace is kept for it
+//    (even a new, empty one) until the window comes, which then goes there
+//    instead of the current workspace.
 //  - Switch order: show the new windows, focus one, then hide the old ones.
 //  - Like GNOME's dynamic workspaces, an empty workspace disappears once the
 //    monitor shows another one (in the overview too); there is always one
@@ -78,6 +85,8 @@ const MAX_WORKSPACES = 9;
 
 const SWITCH_DURATION = 250;
 const FIRST_MAP_TIMEOUT_MS = 1500;
+// How long a workspace waits for the window of an app launched onto it.
+const LAUNCH_TIMEOUT_MS = 15000;
 
 const MANAGED_TYPES = [
     Meta.WindowType.NORMAL,
@@ -177,6 +186,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._home = new Map();         // root moved off an unplugged monitor -> {key, ws}
         this._compactionHolds = new Map(); // holder -> monitor whose compaction waits
         this._compactionDeferred = false;  // a held monitor has empty workspaces to drop
+        this._expected = [];               // launchOn(): {app, monitor, ws, timeoutId}
 
         this._pinSettings();
         this._ensureWorkspaces(true);
@@ -286,6 +296,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             if (this._monitorOf(root) === monitor && this._isManaged(root))
                 last = Math.max(last, ws);
         }
+        for (const expected of this._expected) {
+            if (expected.monitor === monitor)
+                last = Math.max(last, expected.ws);
+        }
         return Math.min(Math.max(last + 2, this.getActive(monitor) + 1), MAX_WORKSPACES);
     }
 
@@ -348,26 +362,33 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         root.activate(params.time ?? global.get_current_time());
     }
 
-    // Whether a window can be dropped between two workspaces of a monitor,
-    // making a new one at index (before the workspace there). Not where that
-    // changes nothing (next to its own workspace, which only it is on), nor
-    // past the workspace limit.
+    // Whether a window (or, with window null, a new window of an app) can be
+    // dropped between two workspaces of a monitor, making a new one at index
+    // (before the workspace there). Not where that changes nothing (next to
+    // the window's own workspace, which only it is on), nor past the
+    // workspace limit.
     canInsert(window, monitor, index) {
-        const root = rootOf(window);
-        if (!this._isManaged(root) || this._pending.has(root) || this._overviewSwipe ||
-            !Main.layoutManager.monitors[monitor] ||
+        const root = window ? rootOf(window) : null;
+        if (root && (!this._isManaged(root) || this._pending.has(root)))
+            return false;
+        if (this._overviewSwipe || !Main.layoutManager.monitors[monitor] ||
             index < 0 || index >= this.getCount(monitor))
             return false;
-        let last = this.getActive(monitor);
+        const expected = this._expected.filter(e => e.monitor === monitor).map(e => e.ws);
+        let last = Math.max(this.getActive(monitor), ...expected);
         for (const r of this._rootsOn(monitor)) {
             if (r !== root)
                 last = Math.max(last, this._ws.get(r));
         }
         if (last >= MAX_WORKSPACES - 1)
             return false;
+        if (!root)
+            return true;
         const ws = this._ws.get(root);
-        if (this._monitorOf(root) === monitor && (ws === index || ws === index - 1))
-            return this._rootsOn(monitor).some(r => r !== root && this._ws.get(r) === ws);
+        if (this._monitorOf(root) === monitor && (ws === index || ws === index - 1)) {
+            return expected.includes(ws) ||
+                this._rootsOn(monitor).some(r => r !== root && this._ws.get(r) === ws);
+        }
         return true;
     }
 
@@ -403,23 +424,110 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 root.move_to_monitor(monitor);
             if (shown)
                 this._backend.show(root);
-            // Don't leave the focus on a hidden window.
-            const focus = global.display.focus_window;
-            if (!shown && focus && rootOf(focus) === root) {
-                const time = global.get_current_time();
-                const next = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
-                    .find(w => rootOf(w) !== root && !w.minimized && !this._backend.isHidden(w));
-                if (next)
-                    next.focus(time);
-                else
-                    global.display.unset_input_focus(time);
-            }
+            if (!shown)
+                this._focusAwayFrom(root);
         } finally {
             this._changing--;
         }
         this._queueChanged();
         this.emit('window-moved', root);
         return true;
+    }
+
+    // Opens a new window of app on a workspace of a monitor (an app dropped
+    // on a workspace in the overview). With insert, a new workspace is made
+    // at index first. The monitor stays where it is. Returns whether it
+    // launched.
+    launchOn(app, monitor, index, params = {}) {
+        const {insert = false} = params;
+        if (!app || !Main.layoutManager.monitors[monitor])
+            return false;
+        if (insert) {
+            if (!this.canInsert(null, monitor, index))
+                return false;
+            this._insert(monitor, index);
+        }
+        index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
+        const expected = {app, monitor, ws: index, timeoutId: 0};
+        expected.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, LAUNCH_TIMEOUT_MS, () => {
+            expected.timeoutId = 0;
+            this._dropExpected(expected, 'timed out');
+            return GLib.SOURCE_REMOVE;
+        });
+        this._expected.push(expected);
+        this._queueChanged();
+        vwsLog(`launch ${app.get_id()} on m${monitor} ${insert ? 'new ' : ''}ws ${index}`);
+        try {
+            app.open_new_window(-1);
+        } catch (e) {
+            logError(e, `turtle-vws: launching ${app.get_id()}`);
+            this._dropExpected(expected, 'failed');
+            return false;
+        }
+        return true;
+    }
+
+    // The window launched for a launchOn() of its app, if any.
+    _takeExpected(window) {
+        if (this._expected.length === 0)
+            return null;
+        const app = Shell.WindowTracker.get_default().get_window_app(window);
+        const expected = this._expected.find(e => e.app === app);
+        if (expected)
+            this._dropExpected(expected, null);
+        return expected ?? null;
+    }
+
+    _dropExpected(expected, reason) {
+        const i = this._expected.indexOf(expected);
+        if (i < 0)
+            return;
+        this._expected.splice(i, 1);
+        if (expected.timeoutId)
+            GLib.source_remove(expected.timeoutId);
+        expected.timeoutId = 0;
+        if (reason)
+            vwsLog(`launch of ${expected.app.get_id()} on m${expected.monitor} ws ${expected.ws} ${reason}`);
+        // Its workspace may be empty now.
+        this._queueChanged();
+    }
+
+    // Places a new window launched with launchOn() (at its first map).
+    _placeLaunched(window, expected) {
+        const {monitor, ws} = expected;
+        if (!Main.layoutManager.monitors[monitor])
+            return false;
+        this._ws.set(window, ws);
+        const shown = ws === this.getActive(monitor);
+        this._changing++;
+        try {
+            if (!shown)
+                this._backend.hide(window);
+            if (this._monitorOf(window) !== monitor)
+                window.move_to_monitor(monitor);
+            if (shown)
+                this._backend.show(window);
+            else
+                this._focusAwayFrom(window);
+        } finally {
+            this._changing--;
+        }
+        return true;
+    }
+
+    // Moves the focus off a window that was just hidden (and its
+    // transients) to the most recent window on screen.
+    _focusAwayFrom(root) {
+        const focus = global.display.focus_window;
+        if (!focus || rootOf(focus) !== root)
+            return;
+        const time = global.get_current_time();
+        const next = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+            .find(w => rootOf(w) !== root && !w.minimized && !this._backend.isHidden(w));
+        if (next)
+            next.focus(time);
+        else
+            global.display.unset_input_focus(time);
     }
 
     // Holds off removing the empty workspaces of a monitor (a drag is over
@@ -465,6 +573,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         for (const [root, ws] of this._ws) {
             if (ws >= index && this._monitorOf(root) === monitor && this._isManaged(root))
                 this._ws.set(root, ws + 1);
+        }
+        for (const expected of this._expected) {
+            if (expected.monitor === monitor && expected.ws >= index)
+                expected.ws++;
         }
         if (this.getActive(monitor) >= index)
             this._active[monitor]++;
@@ -540,8 +652,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const count = this.getCount(monitor);
             const roots = [...this._ws.keys()].filter(r =>
                 this._monitorOf(r) === monitor && this._isManaged(r));
+            const expected = this._expected.filter(e => e.monitor === monitor);
             const kept = new Set(roots.map(r => this._ws.get(r)));
             kept.add(this.getActive(monitor));
+            // (waiting for a window launched onto it)
+            expected.forEach(e => kept.add(e.ws));
             const order = [...kept].sort((a, b) => a - b);
             if (order.every((ws, i) => ws === i))
                 continue;
@@ -553,6 +668,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const renumber = new Map(order.map((ws, i) => [ws, i]));
             for (const root of roots)
                 this._ws.set(root, renumber.get(this._ws.get(root)));
+            for (const e of expected)
+                e.ws = renumber.get(e.ws);
             const active = renumber.get(this.getActive(monitor));
             vwsLog(`compact m${monitor}: [${order.join(',')}] -> 0..${order.length - 1}, ` +
                 `showing ${this._active[monitor]} -> ${active}`);
@@ -609,6 +726,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
     _onMonitorsChanged() {
         this._cancelAnimation();
+        // Monitor indices mean something else now.
+        [...this._expected].forEach(e => this._dropExpected(e, 'dropped (monitors changed)'));
         const oldKeys = this._keys;
         oldKeys.forEach((key, i) => this._savedActive.set(key, this.getActive(i)));
         const keys = this._computeKeys();
@@ -820,9 +939,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const root = rootOf(window);
             // A new top-level window joins the current virtual workspace of
             // the monitor mutter placed it on (and is shown if mutter put it
-            // on PARK, e.g. an X11 _NET_WM_DESKTOP hint). A dialog follows
-            // its root.
-            if (root === window)
+            // on PARK, e.g. an X11 _NET_WM_DESKTOP hint), or the workspace it
+            // was launched onto (launchOn()). A dialog follows its root.
+            const expected = root === window ? this._takeExpected(window) : null;
+            if (expected && this._placeLaunched(window, expected))
+                reason += `, launched onto m${expected.monitor} ws ${expected.ws}`;
+            else if (root === window)
                 this._ws.set(window, this.getActive(this._monitorOf(window)));
             this._reconcile(window);
             this._queueChanged();
@@ -955,11 +1077,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         // Synchronous: mutter raises and focuses the window right after this.
         vwsLog(`activation of hidden ${describe(window)}`);
-        this._reveal(root);
+        this._reveal(root, {animate: true});
     }
 
-    // Shows a hidden window's virtual workspace on its monitor.
-    _reveal(root) {
+    // Shows a hidden window's virtual workspace on its monitor (with
+    // animate, sliding there).
+    _reveal(root, {animate = false} = {}) {
         const monitor = this._monitorOf(root);
         let ws = this._ws.get(root);
         if (ws === undefined || this._pending.has(root)) {
@@ -972,10 +1095,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         }
         vwsLog(`reveal ${describe(root)}: m${monitor} ws ${ws}`);
+        // Where the monitor is now (part-way through a switch running on it).
+        const from = this.getProgress(monitor);
+        if (this._switchAnimation?.monitor !== monitor)
+            this._finishAnimation(); // another monitor's switch lands first
         this._cancelAnimation();
         this._switch(monitor, ws, {focus: false});
         // Already the current workspace, but the window was hidden anyway.
         this._reconcile(root);
+        // Shown as a slide from where the monitor was. Synchronous: mutter
+        // focuses the window right after this.
+        if (animate && from !== ws && this._canAnimate() && !this._overviewSwipe) {
+            const data = this._buildAnimation(monitor);
+            this._switchAnimation = data;
+            this._setProgress(data, from);
+            this._animateTo(data, ws, SWITCH_DURATION, global.get_current_time());
+        }
     }
 
     _finishPending(window) {

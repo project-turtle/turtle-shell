@@ -3,6 +3,7 @@
 // turtle-shell: checks the native dock (js/ui/turtle/dock.js) in a headless
 // shell and saves screenshots to $TURTLE_SCREENSHOT_DIR (if set).
 
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -10,11 +11,54 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {createTestHelpers, trackUnredirect} from './turtleHelpers.js';
+import {actorCenter, createTestHelpers, now, trackUnredirect} from './turtleHelpers.js';
+import {appWindows} from 'resource:///org/gnome/shell/ui/turtle/dockApps.js';
 
 export var METRICS = {};
 
-const {check, screenshot} = createTestHelpers('dock test', {waitLeisureBeforeShot: true});
+const {check, waitFor, screenshot} = createTestHelpers('dock test', {waitLeisureBeforeShot: true});
+
+let pointer = null;
+let pointerAt = [0, 0];
+
+async function moveTo(x, y, steps = 12) {
+    const [fx, fy] = pointerAt;
+    for (let i = 1; i <= steps; i++) {
+        pointer.notify_absolute_motion(now(), fx + (x - fx) * i / steps, fy + (y - fy) * i / steps);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(16);
+    }
+    pointerAt = [x, y];
+    await Scripting.sleep(50);
+}
+
+function button(pressed) {
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY,
+        pressed ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+}
+
+// A click with the virtual pointer (fresh event times, like a real one).
+async function clickAt([x, y]) {
+    await moveTo(x, y, 8);
+    await Scripting.sleep(150);
+    button(true);
+    await Scripting.sleep(60);
+    button(false);
+    await Scripting.sleep(250);
+}
+
+// Drags from one stage point to another with the virtual pointer.
+async function dragTo(from, to) {
+    await moveTo(...from, 6);
+    await Scripting.sleep(150);
+    button(true);
+    await Scripting.sleep(100);
+    await moveTo(from[0] + 20, from[1] - 20, 6);
+    await moveTo(...to, 20);
+    await Scripting.sleep(300);
+    button(false);
+    await Scripting.sleep(600);
+}
 
 function waitForSignal(object, signal, timeoutMs = 5000) {
     return new Promise((resolve, reject) => {
@@ -112,18 +156,30 @@ function checkAnimated(samples, what, fromWidth, toWidth) {
         `${what}: the dock background passes widths between ${fromWidth} and ${toWidth}`);
 }
 
+// The opacities of an app's running dots (dockApps.js), first to last;
+// empty when it shows none.
+function dotOpacities(app) {
+    const dots = itemFor(app)?.child._delegate._turtleDots;
+    if (!dots?.visible)
+        return [];
+    return dots.get_children().map(dot => dot.opacity);
+}
+
+// Its first dot (the only one with one window).
 function dotOf(app) {
-    return itemFor(app)?.child._delegate._dot ?? null;
+    return itemFor(app)?.child._delegate._turtleDots?.get_child_at_index(0) ?? null;
 }
 
+// All its dots dimmed (no window on screen).
 function dotDimmed(app) {
-    const dot = dotOf(app);
-    return dot !== null && dot.visible && dot.opacity < 255;
+    const dots = dotOpacities(app);
+    return dots.length > 0 && dots.every(o => o < 255);
 }
 
+// Its first dot opaque (a window on screen).
 function dotOpaque(app) {
-    const dot = dotOf(app);
-    return dot !== null && dot.visible && dot.opacity === 255;
+    const dots = dotOpacities(app);
+    return dots.length > 0 && dots[0] === 255;
 }
 
 function testWindows() {
@@ -374,6 +430,8 @@ export async function run() {
         'clicking the dimmed app shows its window');
     check(dotOpaque(app), 'and its dot is opaque');
 
+    await testSeveralWindows(app, win);
+
     // Closing it shrinks the icon out.
     stop = startSampling(sampleItem(() => itemFor(app)));
     await Scripting.destroyTestWindows();
@@ -386,4 +444,121 @@ export async function run() {
     vws.switchMonitor(primary, 0, {animate: false});
     await Scripting.sleep(500);
     console.log('dock test: all checks passed');
+}
+
+// Several windows of one app: a dot per window (up to 4), opaque ones (on
+// screen) first; the focused app is tinted; clicking it again opens the
+// window picker with all its windows in opening order; clicking a window
+// there slides to its workspace; dragging one onto the desktop brings it
+// here.
+async function testSeveralWindows(app, first) {
+    const dock = Main.dock;
+    const vws = Main.virtualWorkspaces;
+    const tracker = Shell.WindowTracker.get_default();
+    const primary = Main.layoutManager.primaryIndex;
+    const settings = St.Settings.get();
+    const icon = () => itemFor(app)?.child._delegate;
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const m = Main.layoutManager.primaryMonitor;
+    pointerAt = [m.x + m.width / 2, m.y + m.height / 3];
+    await moveTo(...pointerAt, 1);
+
+    first.activate(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(300);
+    check(tracker.focus_app === app && icon().has_style_class_name('turtle-focused'),
+        'the focused app\'s icon is tinted');
+    check(appItems().filter(i => i.child._delegate.has_style_class_name('turtle-focused')).length === 1,
+        'only the focused app is tinted');
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(300);
+    check(!icon().has_style_class_name('turtle-focused'), 'no tint without a focused app');
+
+    for (let i = 0; i < 4; i++)
+        await Scripting.createTestWindow({width: 360, height: 240});
+    await Scripting.waitTestWindows();
+    await Scripting.sleep(800);
+    const windows = appWindows(app);
+    check(windows.length === 5 && windows[0] === first,
+        `five windows of the app, the first opened first (${windows.length})`);
+    check(windows.every((w, i) => i === 0 || w.get_stable_sequence() > windows[i - 1].get_stable_sequence()),
+        'appWindows() lists them in opening order');
+    let dots = dotOpacities(app);
+    check(dots.length === 4 && dots.every(o => o === 255),
+        `five windows on screen: four opaque dots (${dots})`);
+
+    const home = vws.getActive(primary);
+    check(vws.moveWindowTo(windows[1], primary, home + 1), 'one window moves to the next workspace');
+    windows[2].minimize();
+    await Scripting.sleep(400);
+    dots = dotOpacities(app);
+    check(dots.length === 4 && dots.slice(0, 3).every(o => o === 255) && dots[3] < 255,
+        `three on screen, two not: three opaque dots, then a dimmed one (${dots})`);
+    await screenshot('09-several-windows');
+
+    // First click on an unfocused app: stock (its most recent window).
+    windows[3].activate(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await clickAt(actorCenter(icon()));
+    await Scripting.sleep(300);
+    check(!dock.apps.picker && global.display.focus_window === windows[3],
+        'clicking the unfocused app focuses its most recent window, no picker');
+    // Clicking it again: the picker.
+    await clickAt(actorCenter(icon()));
+    await waitFor(() => dock.apps.picker?.actor.visible, 'the window picker to open');
+    await Scripting.sleep(400);
+    const picker = dock.apps.picker;
+    const items = picker.items;
+    check(items.length === 5 && items.every((item, i) => item.metaWindow === windows[i]),
+        'the picker lists all five windows in opening order');
+    const elsewhere = items.map(item => item.has_style_class_name('turtle-elsewhere'));
+    check(elsewhere.join() === 'false,true,true,false,false',
+        `the windows not on screen (other workspace, minimized) are marked (${elsewhere})`);
+    check(dock.isShown, 'the dock stays shown under the picker');
+    const [, iconY] = icon().get_transformed_position();
+    const [, pickerY] = picker.actor.get_transformed_position();
+    check(pickerY + picker.actor.height <= iconY + 4, 'the picker opens above the icon');
+    await screenshot('10-window-picker');
+
+    // Clicking a window on another workspace slides there.
+    settings.slow_down_factor = 4;
+    await moveTo(...actorCenter(items[1]), 8);
+    await Scripting.sleep(150);
+    button(true);
+    await Scripting.sleep(60);
+    button(false);
+    await Scripting.sleep(100);
+    check(vws.getActive(primary) === vws.getWorkspaceOf(windows[1]) && vws.isSwitching(primary),
+        'clicking a window on another workspace switches there with a slide');
+    await waitFor(() => !vws.isSwitching(primary), 'the slide to end', 5000);
+    settings.slow_down_factor = 1;
+    await Scripting.sleep(300);
+    check(!dock.apps.picker && vws.isWindowShown(windows[1]) &&
+        global.display.focus_window === windows[1],
+    'the picker closed and the window is shown and focused');
+
+    // Dragging a window from the picker onto the desktop brings it to this
+    // workspace (here: one on the workspace left behind).
+    const target = windows[0];
+    check(!vws.isWindowShown(target), 'the first window is on the other workspace now');
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await clickAt(actorCenter(icon()));
+    await waitFor(() => dock.apps.picker?.actor.visible, 'the picker to open again');
+    await Scripting.sleep(400);
+    const item = dock.apps.picker.items[0];
+    await dragTo(actorCenter(item._clone), [m.x + m.width / 2, m.y + m.height / 3]);
+    await Scripting.sleep(400);
+    check(vws.getWorkspaceOf(target) === vws.getActive(primary) && vws.isWindowShown(target),
+        'dropped on the desktop, the window comes to the current workspace');
+    check(global.display.focus_window === target, 'and is focused');
+    check(!dock.apps._picker, 'the picker is gone after the drag');
+    await screenshot('11-dropped-on-desktop');
+
+    windows[2].unminimize();
+    await Scripting.sleep(300);
 }

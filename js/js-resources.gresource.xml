@@ -74,6 +74,7 @@
     <file>ui/ctrlAltTab.js</file>
     <file>ui/dash.js</file>
     <file>ui/turtle/dock.js</file>
+    <file>ui/turtle/dockApps.js</file>
     <file>ui/turtle/dockDrop.js</file>
     <file>ui/turtle/dockFolders.js</file>
     <file>ui/turtle/spotlight.js</file>

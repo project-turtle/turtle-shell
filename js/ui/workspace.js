@@ -1575,13 +1575,22 @@ class VirtualWorkspace extends Workspace {
     handleDragOver(source, _actor, _x, _y, _time) {
         if (source.metaWindow && !this._isMyWindow(source.metaWindow))
             return DND.DragMotionResult.MOVE_DROP;
+        if (!source.metaWindow && source.app?.can_open_new_window())
+            return DND.DragMotionResult.COPY_DROP;
         return DND.DragMotionResult.CONTINUE;
     }
 
-    acceptDrop(source, _actor, _x, _y, _time) {
+    acceptDrop(source, actor, _x, _y, _time) {
+        const handle = this.metaWorkspace;
+        // An app: a new window of it here (on this monitor).
+        if (!source.metaWindow && source.app?.can_open_new_window()) {
+            if (!handle.vws.launchOn(source.app, this.monitorIndex, handle.index()))
+                return false;
+            source.animateLaunchAtPos?.(actor.x, actor.y);
+            return true;
+        }
         if (!source.metaWindow || this._isMyWindow(source.metaWindow))
             return false;
-        const handle = this.metaWorkspace;
         return handle.vws.moveWindowTo(source.metaWindow,
             this.monitorIndex, handle.index());
     }
