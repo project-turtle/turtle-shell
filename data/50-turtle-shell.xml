@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.shell.turtle"
+                group="system"
+                name="Turtle Shell"
+                wm_name="GNOME Shell"
+                package="gnome-shell">
+
+	<KeyListEntry name="toggle-spotlight"
+                      description="Open or close Spotlight"/>
+
+</KeyListEntries>

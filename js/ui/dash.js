@@ -351,6 +351,7 @@ export const Dash = GObject.registerClass({
     _init() {
         this._maxWidth = -1;
         this._maxHeight = -1;
+        this._maxIconSize = -1;
         this.iconSize = 64;
         this._shownInitially = false;
 
@@ -712,9 +713,15 @@ export const Dash = GObject.registerClass({
         const iconSizes = baseIconSizes.map(s => s * scaleFactor);
 
         let newIconSize = baseIconSizes[0];
-        for (let i = 0; i < iconSizes.length; i++) {
-            if (iconSizes[i] <= maxIconSize)
-                newIconSize = baseIconSizes[i];
+        if (this._maxIconSize > 0) {
+            const availLogical = Math.floor(maxIconSize / scaleFactor);
+            newIconSize = Math.max(baseIconSizes[0],
+                Math.min(this._maxIconSize, availLogical));
+        } else {
+            for (let i = 0; i < iconSizes.length; i++) {
+                if (iconSizes[i] <= maxIconSize)
+                    newIconSize = baseIconSizes[i];
+            }
         }
 
         if (newIconSize === this.iconSize)
@@ -1096,5 +1103,13 @@ export const Dash = GObject.registerClass({
         this._maxWidth = maxWidth;
         this._maxHeight = maxHeight;
         this._queueRedisplay();
+    }
+
+    // turtle-shell: optional user-selected maximum icon size (logical px).
+    setMaxIconSize(size) {
+        if (this._maxIconSize === size)
+            return;
+        this._maxIconSize = size;
+        this._adjustIconSize();
     }
 });

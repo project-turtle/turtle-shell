@@ -1,0 +1,34 @@
+#!/bin/sh
+# turtle-shell: cleans Turtle session environment variables from systemd --user
+# and dbus-daemon on session exit, so logging out of Turtle and into stock GNOME
+# on the same account never inherits Turtle's XDG_DATA_DIRS or DCONF_PROFILE.
+PREFIX=/opt/turtle-shell/current
+SESSION_DATA="$PREFIX/session-data"
+
+if command -v systemctl >/dev/null 2>&1; then
+    cur=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_DATA_DIRS=//p')
+    case ":$cur:" in
+        *":$SESSION_DATA:"*)
+            clean=$(printf '%s' "$cur" | awk -v drop="$SESSION_DATA" -F: '
+                {
+                    out = ""
+                    for (i = 1; i <= NF; i++) {
+                        if ($i != "" && $i != drop)
+                            out = (out == "" ? $i : out ":" $i)
+                    }
+                    print out
+                }
+            ')
+            if [ -n "$clean" ]; then
+                systemctl --user set-environment "XDG_DATA_DIRS=$clean" 2>/dev/null || true
+                if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+                    XDG_DATA_DIRS="$clean" dbus-update-activation-environment XDG_DATA_DIRS 2>/dev/null || true
+                fi
+            else
+                systemctl --user unset-environment XDG_DATA_DIRS 2>/dev/null || true
+            fi
+            ;;
+    esac
+    systemctl --user unset-environment DCONF_PROFILE 2>/dev/null || true
+fi
+exit 0

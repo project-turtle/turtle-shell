@@ -354,7 +354,8 @@ export class Overview extends Signals.EventEmitter {
 
     _gestureBegin(tracker) {
         // turtle-shell: from the desktop, a swipe down opens Spotlight.
-        this._spotlightSwipe = !!Main.spotlight && !this._shown && !Main.spotlight.isOpen;
+        this._spotlightSwipe = !!Main.spotlight?.swipeEnabled &&
+            !this._shown && !Main.spotlight.isOpen;
         this._overview.controls.gestureBegin(tracker, {spotlight: this._spotlightSwipe});
     }
 

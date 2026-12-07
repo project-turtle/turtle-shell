@@ -18,6 +18,7 @@ overviewWorkspaces    | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_
 turtlePanel           | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
 windowDrop            | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
 monitorLayouts        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
+turtleSettings        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1
 # Upstream regression tests
 minimal               | all | user   | 1 | 90  | -         | -
 basic                 | all | user   | 1 | 90  | -         | -

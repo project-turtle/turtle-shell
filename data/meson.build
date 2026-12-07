@@ -124,6 +124,7 @@ keybinding_files = [
   '50-gnome-shell-launchers.xml',
   '50-gnome-shell-screenshots.xml',
   '50-gnome-shell-system.xml',
+  '50-turtle-shell.xml',
 ]
 
 install_data(keybinding_files, install_dir: keysdir)

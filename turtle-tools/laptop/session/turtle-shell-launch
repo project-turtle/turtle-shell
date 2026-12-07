@@ -19,7 +19,40 @@ if [ "$expected_mutter" != "$host_mutter" ] || [ "$expected_shell" != "$host_she
     exit 1
 fi
 
-# Only expose the session modes dir, not the whole prefix share/ (which would
-# shadow .desktop files and other system data for apps launched from the shell).
-export XDG_DATA_DIRS="$PREFIX/session-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# Only expose session-data/ (modes, Turtle schemas + relocated keybinding
+# schemas, shadowed Settings .desktop files), not the full prefix share/.
+SESSION_DATA="$PREFIX/session-data"
+base_xdg="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+case ":$base_xdg:" in
+    *":$SESSION_DATA:"*) export XDG_DATA_DIRS="$base_xdg" ;;
+    *) export XDG_DATA_DIRS="$SESSION_DATA:$base_xdg" ;;
+esac
+
+# Session-scoped dconf profile locking Mutter's 3 workspace keys without
+# mutating the user's ~/.config/dconf/user (skipped under memory/keyfile
+# test backends).
+if [ -z "${DCONF_PROFILE:-}" ] &&
+   [ "${GSETTINGS_BACKEND:-}" != "memory" ] &&
+   [ "${GSETTINGS_BACKEND:-}" != "keyfile" ] &&
+   [ -f "$SESSION_DATA/dconf/profile" ]; then
+    export DCONF_PROFILE="$SESSION_DATA/dconf/profile"
+fi
+
+# Propagate session-data and DCONF_PROFILE into the real systemd user session
+# before gnome-session-initialized.target starts gsd-media-keys and apps.
+# Cleaned back out by ExecStopPost (turtle-session-cleanup) on logout.
+if [ -n "${NOTIFY_SOCKET:-}" ] && command -v systemctl >/dev/null 2>&1; then
+    if [ -n "${DCONF_PROFILE:-}" ]; then
+        systemctl --user set-environment \
+            "XDG_DATA_DIRS=$XDG_DATA_DIRS" \
+            "DCONF_PROFILE=$DCONF_PROFILE" 2>/dev/null || true
+    else
+        systemctl --user set-environment \
+            "XDG_DATA_DIRS=$XDG_DATA_DIRS" 2>/dev/null || true
+    fi
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment XDG_DATA_DIRS 2>/dev/null || true
+    fi
+fi
+
 exec "$PREFIX/bin/gnome-shell" "$@"

@@ -585,14 +585,21 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _pinSettings() {
-        // turtle owns these settings while it runs (per-user, turtle account).
+        // In a real Turtle session, DCONF_PROFILE locks these three keys to
+        // false / false / 2 without writing to the user's dconf DB, so
+        // switching back to stock GNOME preserves their workspace settings.
+        // Headless tests (GSETTINGS_BACKEND=memory) have no dconf profile,
+        // so fall back to writing them when writable.
         const mutter = new Gio.Settings({schema_id: 'org.gnome.mutter'});
-        if (mutter.get_boolean('workspaces-only-on-primary'))
+        if (mutter.get_boolean('workspaces-only-on-primary') &&
+            mutter.is_writable('workspaces-only-on-primary'))
             mutter.set_boolean('workspaces-only-on-primary', false);
-        if (mutter.get_boolean('dynamic-workspaces'))
+        if (mutter.get_boolean('dynamic-workspaces') &&
+            mutter.is_writable('dynamic-workspaces'))
             mutter.set_boolean('dynamic-workspaces', false);
         const wmPrefs = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
-        if (wmPrefs.get_int('num-workspaces') !== 2)
+        if (wmPrefs.get_int('num-workspaces') !== 2 &&
+            wmPrefs.is_writable('num-workspaces'))
             wmPrefs.set_int('num-workspaces', 2);
     }
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- turtle-shell: settings of the fork's own features. Kept out of
      org.gnome.shell so a session that runs on the system's schemas only
-     needs this file added (see tools/laptop/turtlectl). -->
+     needs this file added (see turtle-tools/laptop/turtlectl). -->
 <schemalist gettext-domain="gnome-shell">
   <schema id="org.gnome.shell.turtle" path="/org/gnome/shell/turtle/">
     <key name="dock-folders" type="as">
@@ -13,13 +13,76 @@
         xdg:DOCUMENTS), so the default follows the user's Downloads folder.
       </description>
     </key>
+    <key name="dock-hide-mode" type="s">
+      <choices>
+        <choice value="dodge-windows"/>
+        <choice value="always-hide"/>
+      </choices>
+      <default>'dodge-windows'</default>
+      <summary>Dock hiding behavior</summary>
+      <description>
+        When the bottom dock hides: 'dodge-windows' hides only when covered by
+        a window (default); 'always-hide' hides whenever unused on the desktop.
+      </description>
+    </key>
+    <key name="dock-pressure-sensitivity" type="s">
+      <choices>
+        <choice value="sensitive"/>
+        <choice value="standard"/>
+        <choice value="extra"/>
+      </choices>
+      <default>'standard'</default>
+      <summary>Dock reveal edge-push sensitivity</summary>
+      <description>
+        Downward pointer pressure at the bottom edge required to reveal the
+        hidden dock: 'sensitive' (light push), 'standard' (default), or
+        'extra' (stronger push).
+      </description>
+    </key>
+    <key name="dock-icon-size" type="i">
+      <range min="24" max="64"/>
+      <default>48</default>
+      <summary>Dock icon size</summary>
+      <description>
+        Maximum icon size in logical pixels for the dock (24–64). Icons still
+        shrink automatically if too many apps are open to fit across the screen.
+      </description>
+    </key>
+    <key name="panel-hide-mode" type="s">
+      <choices>
+        <choice value="fullscreen"/>
+        <choice value="fullscreen-tiled"/>
+        <choice value="fullscreen-tiled-maximized"/>
+      </choices>
+      <default>'fullscreen'</default>
+      <summary>Top bar hiding behavior</summary>
+      <description>
+        When the top bar slides away: 'fullscreen' (default), 'fullscreen-tiled'
+        (fullscreen and tiled windows), or 'fullscreen-tiled-maximized'
+        (fullscreen, tiled, and maximized windows).
+      </description>
+    </key>
+    <key name="panel-always-solid" type="b">
+      <default>false</default>
+      <summary>Keep top bar solid black</summary>
+      <description>
+        When enabled, the top bar stays solid black instead of turning
+        transparent over the wallpaper.
+      </description>
+    </key>
+    <key name="spotlight-swipe-enabled" type="b">
+      <default>true</default>
+      <summary>Open Spotlight with three-finger swipe down</summary>
+      <description>
+        Whether swiping down with three fingers on the desktop opens Spotlight.
+      </description>
+    </key>
     <key name="toggle-spotlight" type="as">
       <default>['&lt;Super&gt;space']</default>
       <summary>Open or close Spotlight</summary>
     </key>
     <!-- Super+Space opens Spotlight, so keyboard layouts switch with
-         Ctrl+Super+Space (replaces the keys of the same names in
-         org.gnome.desktop.wm.keybindings while Spotlight is on). -->
+         Ctrl+Super+Space (fallback when wm.keybindings is not relocated). -->
     <key name="switch-input-source" type="as">
       <default>['&lt;Primary&gt;&lt;Super&gt;space', 'XF86Keyboard']</default>
       <summary>Switch to the next keyboard layout</summary>

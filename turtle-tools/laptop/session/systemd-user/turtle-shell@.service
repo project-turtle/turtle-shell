@@ -25,6 +25,7 @@ Slice=session.slice
 Type=notify
 ExecStart=/opt/turtle-shell/current/bin/turtle-shell-launch --mode=%i
 SuccessExitStatus=1
+ExecStopPost=-/opt/turtle-shell/current/bin/turtle-session-cleanup
 ExecStopPost=-systemctl --user unset-environment GNOME_SETUP_DISPLAY WAYLAND_DISPLAY DISPLAY XAUTHORITY
 Restart=no
 TimeoutStopSec=5

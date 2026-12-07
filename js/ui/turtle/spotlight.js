@@ -218,8 +218,19 @@ export const Spotlight = GObject.registerClass({
             return Clutter.EVENT_PROPAGATE;
         });
 
+        this._settings = new Gio.Settings({schema_id: SCHEMA});
+        const schema = Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
+        this._swipeEnabled = schema?.has_key('spotlight-swipe-enabled')
+            ? this._settings.get_boolean('spotlight-swipe-enabled')
+            : true;
+        if (schema?.has_key('spotlight-swipe-enabled')) {
+            this._settings.connectObject('changed::spotlight-swipe-enabled', () => {
+                this._swipeEnabled = this._settings.get_boolean('spotlight-swipe-enabled');
+            }, this);
+        }
+
         Main.wm.addKeybinding('toggle-spotlight',
-            new Gio.Settings({schema_id: SCHEMA}),
+            this._settings,
             Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
             () => {
@@ -238,6 +249,10 @@ export const Spotlight = GObject.registerClass({
 
     get isOpen() {
         return this._grab !== null;
+    }
+
+    get swipeEnabled() {
+        return this._swipeEnabled;
     }
 
     toggle() {

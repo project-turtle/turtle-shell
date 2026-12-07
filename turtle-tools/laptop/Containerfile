@@ -11,8 +11,8 @@ RUN test -n "$MUTTER_EVR" && test -n "$GNOME_SHELL_EVR" && \
         "mutter-$MUTTER_EVR" "mutter-devel-$MUTTER_EVR" \
         "mutter-tests-$MUTTER_EVR" "mutter-devkit-$MUTTER_EVR" \
         "gnome-shell-$GNOME_SHELL_EVR" \
-        python3-dbusmock sassc git rsync dbus-daemon && \
-    dnf -y builddep gnome-shell && \
+        dconf python3-dbusmock sassc git rsync dbus-daemon && \
+    dnf -y builddep gnome-shell gnome-control-center && \
     dnf clean all
 
 LABEL org.turtle-shell.mutter="$MUTTER_EVR" \

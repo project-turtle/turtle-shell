@@ -1,0 +1,11 @@
+# turtle-shell: Mutter workspace settings required by virtualWorkspaces.js
+# (STAGE=0, PARK=1, independent per-monitor workspaces). Compiled into a
+# session-only dconf file-db with locks so Mutter sees these values without
+# modifying the user's ~/.config/dconf/user database.
+
+[org/gnome/mutter]
+workspaces-only-on-primary=false
+dynamic-workspaces=false
+
+[org/gnome/desktop/wm/preferences]
+num-workspaces=2

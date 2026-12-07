@@ -22,15 +22,23 @@
 
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
 import * as SwitchProgress from './switchProgress.js';
 
+const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
 const SLIDE_TIME = 250;
 const FADE_TIME = 250; // as the overview transition
+const HIDE_DELAY = 500; // ms after pointer/menu leaves a revealed panel
+const REVEAL_TIMEOUT = 1500; // ms a top-edge revealed panel waits for pointer
+const PRESSURE_THRESHOLD = 80; // px
+const PRESSURE_TIMEOUT = 1000; // ms
 // Gaps allowed between tiled windows and at the work area's edges.
 const FILL_SLACK = 8;
 
@@ -50,10 +58,21 @@ export class PanelLook {
         this._box = Main.layoutManager.panelBox;
         this._enabled = false;
         this._fullscreen = false;
+        this._hiddenForWindow = false;
+        this._revealed = false;
+        this._hideTimeoutId = 0;
+        this._pressureBarrier = null;
+        this._barriers = [];
+        this._watchedMenu = null;
+        this._hideMode = 'fullscreen';
+        this._alwaysSolid = false;
+        this._settings = null;
         this._solidTo = 0; // backdrop opacity (0..1) set or easing to
         this._awayTo = 0; // how far slid away (0..1) set or easing to
         this._windows = new Set();
         this._laterId = 0;
+
+        this._setupSettings();
 
         Main.sessionMode.connectObject('updated', () => this._syncEnabled(), this);
         // Slid away, it stays off a monitor above.
@@ -62,6 +81,8 @@ export class PanelLook {
         // gone: from then on every handler does nothing.
         this._box.connectObject('destroy', () => {
             this._enabled = false;
+            this._settings?.disconnectObject(this);
+            this._settings = null;
             this._box = null;
             Main.layoutManager.panelVisibilityHandler = null;
         }, this);
@@ -81,7 +102,39 @@ export class PanelLook {
     // Whether the primary monitor shows a fullscreen window, so the bar is
     // slid away outside the overview.
     get slidAway() {
-        return this._fullscreen;
+        return this._awayTo >= 0.5;
+    }
+
+    get hideMode() {
+        return this._hideMode;
+    }
+
+    get alwaysSolid() {
+        return this._alwaysSolid;
+    }
+
+    _setupSettings() {
+        const schema = Gio.SettingsSchemaSource.get_default()?.lookup(TURTLE_SCHEMA, true);
+        if (!schema)
+            return;
+        this._settings = new Gio.Settings({schema_id: TURTLE_SCHEMA});
+        if (schema.has_key('panel-hide-mode')) {
+            this._hideMode = this._settings.get_string('panel-hide-mode');
+            this._settings.connectObject('changed::panel-hide-mode', () => {
+                this._hideMode = this._settings.get_string('panel-hide-mode');
+                this._revealed = false;
+                this._removeHideTimeout();
+                this._updateBarrier();
+                this._sync();
+            }, this);
+        }
+        if (schema.has_key('panel-always-solid')) {
+            this._alwaysSolid = this._settings.get_boolean('panel-always-solid');
+            this._settings.connectObject('changed::panel-always-solid', () => {
+                this._alwaysSolid = this._settings.get_boolean('panel-always-solid');
+                this._sync();
+            }, this);
+        }
     }
 
     _syncEnabled() {
@@ -99,6 +152,8 @@ export class PanelLook {
 
     _enable() {
         this._panel.add_style_class_name('turtle-clear');
+        this._panel.track_hover = true;
+        this._panel.connectObject('notify::hover', () => this._onPanelHover(), this);
 
         global.display.connectObject(
             'window-created', (_display, window) => this._watchWindow(window),
@@ -107,7 +162,11 @@ export class PanelLook {
             'window-left-monitor', () => this._queueSync(),
             'workareas-changed', () => this._queueSync(),
             this);
+        Main.layoutManager.connectObject('monitors-changed',
+            () => this._updateBarrier(), this);
         global.workspace_manager.connectObject('active-workspace-changed',
+            () => this._queueSync(), this);
+        global.window_manager.connectObject('map',
             () => this._queueSync(), this);
         // A switch's and the overview's steps: follow them in the same step.
         Main.virtualWorkspaces?.connectObject(
@@ -125,6 +184,11 @@ export class PanelLook {
         for (const window of global.display.list_all_windows())
             this._watchWindow(window);
 
+        this._pressureBarrier = new Layout.PressureBarrier(
+            PRESSURE_THRESHOLD, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
+        this._pressureBarrier.connect('trigger', () => this._reveal());
+        this._updateBarrier();
+
         // The layout manager hands the bar's fullscreen visibility to us.
         Main.layoutManager.panelVisibilityHandler = () => this._sync();
         this._sync({animate: false});
@@ -137,7 +201,10 @@ export class PanelLook {
         this._panel.background_color = black(0);
         this._solidTo = 0;
         Main.layoutManager.panelVisibilityHandler = null;
+        Main.layoutManager.setPanelAffectsStruts(true);
         this._fullscreen = false;
+        this._hiddenForWindow = false;
+        this._revealed = false;
         this._awayTo = 0;
         this._box.remove_transition('translation-y');
         this._box.translation_y = 0;
@@ -146,8 +213,19 @@ export class PanelLook {
     }
 
     _disconnect() {
+        this._removeHideTimeout();
+        this._removeBarriers();
+        this._pressureBarrier?.destroy();
+        this._pressureBarrier = null;
+        if (this._watchedMenu) {
+            this._watchedMenu.disconnectObject(this);
+            this._watchedMenu = null;
+        }
+        this._panel.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
         global.display.disconnectObject(this);
         global.workspace_manager.disconnectObject(this);
+        global.window_manager.disconnectObject(this);
         Main.virtualWorkspaces?.disconnectObject(this);
         Main.overview.disconnectObject(this);
         SwitchProgress.overviewAdjustment()?.disconnectObject(this);
@@ -169,6 +247,8 @@ export class PanelLook {
             'size-changed', () => this._queueSync(),
             'workspace-changed', () => this._queueSync(),
             'notify::minimized', () => this._queueSync(),
+            'notify::maximized-horizontally', () => this._queueSync(),
+            'notify::maximized-vertically', () => this._queueSync(),
             'unmanaged', () => {
                 window.disconnectObject(this);
                 this._windows.delete(window);
@@ -209,9 +289,123 @@ export class PanelLook {
             this._fullscreen = fullscreen >= 0.5;
             console.log(`turtle-panel: ${this._fullscreen ? 'slide away' : 'slide back'} (fullscreen)`);
         }
-        const solid = SwitchProgress.blend(index, ws => this._isFilled(index, ws) ? 1 : 0);
-        this._setSolid(desktop * solid, ease);
-        this._setAway(desktop * fullscreen, ease);
+        const windowHide = Main.sessionMode.hasWindows && this._hideMode !== 'fullscreen'
+            ? SwitchProgress.blend(index, ws => this._shouldHideForWindow(index, ws) ? 1 : 0)
+            : 0;
+        this._hiddenForWindow = windowHide >= 0.5;
+        Main.layoutManager.setPanelAffectsStruts(
+            this._hideMode === 'fullscreen' || !this._hiddenForWindow);
+
+        const activeMenu = this._panel.menuManager?.activeMenu;
+        if (activeMenu && activeMenu !== this._watchedMenu) {
+            this._watchedMenu?.disconnectObject(this);
+            this._watchedMenu = activeMenu;
+            activeMenu.connectObject('open-state-changed', (_m, isOpen) => {
+                if (!isOpen)
+                    this._scheduleHide(HIDE_DELAY);
+            }, this);
+        }
+        const keptForWindow = this._revealed || this._panel.hover || !!activeMenu;
+
+        const away = Main.sessionMode.hasWindows
+            ? SwitchProgress.blend(index, ws => {
+                if (SwitchProgress.fullscreenOn(index, ws))
+                    return 1;
+                if (this._shouldHideForWindow(index, ws))
+                    return keptForWindow ? 0 : 1;
+                return 0;
+            })
+            : 0;
+
+        const solid = this._alwaysSolid
+            ? 1
+            : desktop * SwitchProgress.blend(index,
+                ws => (this._isFilled(index, ws) || this._shouldHideForWindow(index, ws)) ? 1 : 0);
+        this._setSolid(solid, ease);
+        this._setAway(desktop * away, ease);
+    }
+
+    _shouldHideForWindow(index, ws) {
+        if (this._hideMode === 'fullscreen')
+            return false;
+        const hideMaximized = this._hideMode === 'fullscreen-tiled-maximized';
+        for (const window of this._windows) {
+            if (!COUNTED_TYPES.includes(window.get_window_type()) ||
+                window.get_monitor() !== index ||
+                !window.showing_on_its_workspace() ||
+                !SwitchProgress.isWindowOn(window, index, ws))
+                continue;
+            if (!window.maximized_vertically)
+                continue;
+            if (window.maximized_horizontally) {
+                if (hideMaximized)
+                    return true;
+            } else {
+                // Vertically maximized without horizontal maximize = tiled.
+                return true;
+            }
+        }
+        return false;
+    }
+
+    _onPanelHover() {
+        if (this._hideMode === 'fullscreen')
+            return;
+        if (this._panel.hover) {
+            this._revealed = true;
+            this._removeHideTimeout();
+            this._sync();
+        } else {
+            this._scheduleHide(HIDE_DELAY);
+        }
+    }
+
+    _reveal() {
+        if (this._hideMode === 'fullscreen' || this._fullscreen || !this._hiddenForWindow)
+            return;
+        this._revealed = true;
+        this._sync();
+        this._scheduleHide(REVEAL_TIMEOUT);
+    }
+
+    _scheduleHide(delay) {
+        this._removeHideTimeout();
+        this._hideTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._hideTimeoutId = 0;
+            if (!this._panel.hover && !this._panel.menuManager?.activeMenu)
+                this._revealed = false;
+            this._sync();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _removeHideTimeout() {
+        if (this._hideTimeoutId) {
+            GLib.source_remove(this._hideTimeoutId);
+            this._hideTimeoutId = 0;
+        }
+    }
+
+    _removeBarriers() {
+        for (const barrier of this._barriers) {
+            this._pressureBarrier?.removeBarrier(barrier);
+            barrier.destroy();
+        }
+        this._barriers = [];
+    }
+
+    _updateBarrier() {
+        this._removeBarriers();
+        if (!this._enabled || !this._pressureBarrier || this._hideMode === 'fullscreen')
+            return;
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+        // Leave the top-left hot corner untouched.
+        const x1 = monitor.x + Math.min(8, monitor.width);
+        this._barriers = Main.layoutManager.createEdgeBarriers(monitor,
+            Meta.Side.TOP, x1, monitor.x + monitor.width);
+        this._barriers.forEach(b => this._pressureBarrier.addBarrier(b));
     }
 
     // --- solid or clear ----------------------------------------------------

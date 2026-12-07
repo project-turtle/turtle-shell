@@ -979,6 +979,19 @@ export const LayoutManager = GObject.registerClass({
         this._queueUpdateRegions();
     }
 
+    // turtle-shell: panelLook.js drops the top bar's strut while the bar hides
+    // for tiled or maximized windows so they reclaim the top-bar height.
+    setPanelAffectsStruts(affectsStruts) {
+        const i = this._findActor(this.panelBox);
+        if (i === -1)
+            return;
+        const actorData = this._trackedActors[i];
+        if (actorData.affectsStruts === affectsStruts)
+            return;
+        actorData.affectsStruts = affectsStruts;
+        this._queueUpdateRegions();
+    }
+
     _updateActorVisibility(actorData) {
         if (!actorData.trackFullscreen)
             return;

@@ -348,8 +348,14 @@ export class InputSourceManager extends Signals.EventEmitter {
         this._mruSources = [];
         this._mruSourcesBackup = null;
         // turtle-shell: Super+Space opens Spotlight; layouts switch with
-        // Ctrl+Super+Space (keys of the same names in the turtle schema).
-        const keybindingSettings = Spotlight.isEnabled()
+        // Ctrl+Super+Space. In a Turtle session, org.gnome.desktop.wm.keybindings
+        // is relocated under /org/gnome/shell/turtle/keybindings/ with that
+        // default already set, so Keyboard Settings edits the same key directly.
+        // In unit tests without relocated schemas, fall back to the turtle schema.
+        const wmSchema = Gio.SettingsSchemaSource.get_default()?.lookup(
+            'org.gnome.desktop.wm.keybindings', true);
+        const wmRelocated = !!wmSchema?.get_path()?.startsWith('/org/gnome/shell/turtle/');
+        const keybindingSettings = Spotlight.isEnabled() && !wmRelocated
             ? new Gio.Settings({schema_id: Spotlight.SCHEMA})
             : new Gio.Settings({schema_id: 'org.gnome.desktop.wm.keybindings'});
         this._keybindingAction =

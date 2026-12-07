@@ -32,6 +32,7 @@
 //  - Pinned folders (dockFolders.js) sit in a section after Show Apps.
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -44,6 +45,8 @@ import * as Main from '../main.js';
 import * as DockApps from './dockApps.js';
 import * as SwitchProgress from './switchProgress.js';
 
+const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
+
 // Limits the dock's height relative to the monitor height. Dash picks the
 // largest icon size that fits.
 const DOCK_MAX_HEIGHT_RATIO = 0.1;
@@ -52,8 +55,13 @@ const ANIMATION_TIME = 200; // ms
 const HIDE_DELAY = 500; // ms after the pointer leaves the dock
 const REVEAL_TIMEOUT = 1500; // ms a revealed dock waits for the pointer
 
-const PRESSURE_THRESHOLD = 100; // px, same as the hot corner
+const PRESSURE_THRESHOLDS = {
+    sensitive: 40,
+    standard: 100,
+    extra: 180,
+};
 const PRESSURE_TIMEOUT = 1000; // ms
+const DEFAULT_ICON_SIZE = 48;
 
 // Windows the dock gets out of the way of.
 const DODGE_WINDOW_TYPES = [
@@ -104,10 +112,15 @@ class Dock extends St.Bin {
         this._holds = new Set(); // reasons to stay shown (hold())
         this._hideTimeoutId = 0;
 
-        this._pressureBarrier = new Layout.PressureBarrier(
-            PRESSURE_THRESHOLD, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
-        this._pressureBarrier.connect('trigger', () => this._reveal());
+        this._hideMode = 'dodge-windows';
+        this._pressureThreshold = PRESSURE_THRESHOLDS.standard;
+        this._iconSize = DEFAULT_ICON_SIZE;
+        this._settings = null;
+        this._setupSettings();
+
+        this._pressureBarrier = null;
         this._barriers = [];
+        this._rebuildPressureBarrier();
         // Slid away, it stays off a monitor below.
         Layout.clipSlideToMonitor(this, () => Main.layoutManager.primaryMonitor);
 
@@ -139,6 +152,52 @@ class Dock extends St.Bin {
     // Whether the dock is shown (or sliding in), rather than slid away.
     get isShown() {
         return this._shown;
+    }
+
+    // Current edge-push pressure threshold in px (from dock-pressure-sensitivity).
+    get pressureThreshold() {
+        return this._pressureThreshold;
+    }
+
+    _setupSettings() {
+        const schema = Gio.SettingsSchemaSource.get_default()?.lookup(TURTLE_SCHEMA, true);
+        if (!schema)
+            return;
+        this._settings = new Gio.Settings({schema_id: TURTLE_SCHEMA});
+        if (schema.has_key('dock-hide-mode')) {
+            this._hideMode = this._settings.get_string('dock-hide-mode');
+            this._settings.connectObject('changed::dock-hide-mode', () => {
+                this._hideMode = this._settings.get_string('dock-hide-mode');
+                this._updateVisibility();
+            }, this);
+        }
+        if (schema.has_key('dock-pressure-sensitivity')) {
+            const readThreshold = () => {
+                const mode = this._settings.get_string('dock-pressure-sensitivity');
+                return PRESSURE_THRESHOLDS[mode] ?? PRESSURE_THRESHOLDS.standard;
+            };
+            this._pressureThreshold = readThreshold();
+            this._settings.connectObject('changed::dock-pressure-sensitivity', () => {
+                this._pressureThreshold = readThreshold();
+                this._rebuildPressureBarrier();
+            }, this);
+        }
+        if (schema.has_key('dock-icon-size')) {
+            this._iconSize = this._settings.get_int('dock-icon-size');
+            this._settings.connectObject('changed::dock-icon-size', () => {
+                this._iconSize = this._settings.get_int('dock-icon-size');
+                this._updateGeometry();
+            }, this);
+        }
+    }
+
+    _rebuildPressureBarrier() {
+        this._removeBarriers();
+        this._pressureBarrier?.destroy();
+        this._pressureBarrier = new Layout.PressureBarrier(
+            this._pressureThreshold, PRESSURE_TIMEOUT, Shell.ActionMode.NORMAL);
+        this._pressureBarrier.connect('trigger', () => this._reveal());
+        this._updateBarrier();
     }
 
     // Where the dash sits when the dock is shown, in stage coordinates.
@@ -463,7 +522,11 @@ class Dock extends St.Bin {
         const hidden = desktop * SwitchProgress.blend(index, ws => {
             if (fullscreenOn(ws))
                 return kept ? 0 : 1;
-            return !keptOnDesktop && this._windowOverlapsDash(index, ws) ? 1 : 0;
+            if (keptOnDesktop)
+                return 0;
+            if (this._hideMode === 'always-hide')
+                return 1;
+            return this._windowOverlapsDash(index, ws) ? 1 : 0;
         });
         // Shown before it slides in: unmapped actors don't animate.
         if (hidden < 1 && !this.visible)
@@ -537,9 +600,17 @@ class Dock extends St.Bin {
         if (!monitor)
             return;
 
+        const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const maxHeight = Math.min(
+            Math.round(monitor.height * 0.2),
+            Math.max(
+                Math.round(monitor.height * DOCK_MAX_HEIGHT_RATIO),
+                Math.round((this._iconSize + 48) * scaleFactor)
+            )
+        );
         this.width = monitor.width;
-        this.dash.setMaxSize(monitor.width,
-            Math.round(monitor.height * DOCK_MAX_HEIGHT_RATIO));
+        this.dash.setMaxSize(monitor.width, maxHeight);
+        this.dash.setMaxIconSize(this._iconSize);
         this._updatePosition();
         this._updateBarrier();
     }
@@ -616,6 +687,8 @@ class Dock extends St.Bin {
         delete this._updateDotsId;
         this._removeHideTimeout();
 
+        this._settings?.disconnectObject(this);
+        this._settings = null;
         global.get_window_actors().forEach(a => a.meta_window.disconnectObject(this));
         this._removeBarriers();
         this._pressureBarrier.destroy();
