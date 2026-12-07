@@ -4,6 +4,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import * as Main from './main.js';
+import * as Blur from './turtle/blur.js';
 
 const POPUP_DELAY_TIMEOUT = 150; // milliseconds
 
@@ -406,6 +407,8 @@ export const SwitcherList = GObject.registerClass({
 }, class SwitcherList extends St.Widget {
     _init(squareItems) {
         super._init({style_class: 'switcher-list'});
+        // turtle-shell: blur behind switchers (turtle/blur.js)
+        Blur.track(this, Blur.Group.POPUPS);
 
         this._list = new St.BoxLayout({
             style_class: 'switcher-list-item-container',

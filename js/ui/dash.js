@@ -12,6 +12,7 @@ import * as DND from './dnd.js';
 import * as IconGrid from './iconGrid.js';
 import * as Main from './main.js';
 import * as Overview from './overview.js';
+import * as Blur from './turtle/blur.js';
 
 export const DASH_ANIMATION_TIME = 200;
 const DASH_ITEM_LABEL_SHOW_TIME = 150;
@@ -78,6 +79,8 @@ class DashItemContainer extends St.Widget {
         this._labelText = '';
         this.label = new St.Label({style_class: 'dash-label'});
         this.label.hide();
+        // turtle-shell: blur behind the dock's labels (turtle/blur.js)
+        Blur.track(this.label, Blur.Group.POPUPS);
         Main.layoutManager.addChrome(this.label);
         this.label.connectObject('destroy', () => (this.label = null), this);
 

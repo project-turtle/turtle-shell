@@ -103,6 +103,107 @@
       <summary>Switch to the previous keyboard layout</summary>
     </key>
   </schema>
+  <!-- turtle-shell: blur behind the shell's own surfaces
+       (js/ui/turtle/blur.js), never behind app windows. Development settings
+       for tuning the look; the chosen values become the defaults. "popups" is
+       everything else: menus, quick settings, the calendar, notifications,
+       Spotlight, OSDs, switchers, dialogs, the window drop strip, dock
+       labels and folder popups. -->
+  <schema id="org.gnome.shell.turtle.blur" path="/org/gnome/shell/turtle/blur/">
+    <key name="dock-blur" type="b">
+      <default>true</default>
+      <summary>Blur behind the dock</summary>
+    </key>
+    <key name="dock-blur-radius" type="i">
+      <range min="0" max="100"/>
+      <default>30</default>
+      <summary>Blur radius of the dock</summary>
+      <description>How strongly what is behind the dock is blurred, in logical pixels.</description>
+    </key>
+    <key name="dock-background-color" type="s">
+      <default>'#1c1c20'</default>
+      <summary>Background color of the dock</summary>
+      <description>A CSS color (e.g. #222226), drawn over the blur.</description>
+    </key>
+    <key name="dock-background-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>0.45</default>
+      <summary>Background opacity of the dock</summary>
+    </key>
+    <key name="dock-border" type="b">
+      <default>true</default>
+      <summary>Border around the dock</summary>
+    </key>
+    <key name="dock-border-color" type="s">
+      <default>'#ffffff'</default>
+      <summary>Dock border color</summary>
+    </key>
+    <key name="dock-border-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>0.12</default>
+      <summary>Dock border opacity</summary>
+    </key>
+    <key name="dock-border-width" type="i">
+      <range min="1" max="4"/>
+      <default>1</default>
+      <summary>Dock border width</summary>
+    </key>
+    <key name="dock-shadow" type="b">
+      <default>true</default>
+      <summary>Drop shadow under the dock</summary>
+    </key>
+    <key name="dock-shadow-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>0.3</default>
+      <summary>Dock shadow opacity</summary>
+    </key>
+    <key name="dock-shadow-size" type="i">
+      <range min="0" max="64"/>
+      <default>16</default>
+      <summary>Dock shadow size</summary>
+      <description>The blur of the dock's shadow, in logical pixels.</description>
+    </key>
+    <key name="overview-blur" type="b">
+      <default>true</default>
+      <summary>Blur behind the overview</summary>
+    </key>
+    <key name="overview-blur-radius" type="i">
+      <range min="0" max="100"/>
+      <default>60</default>
+      <summary>Blur radius of the overview</summary>
+      <description>How strongly what is behind the overview is blurred, in logical pixels.</description>
+    </key>
+    <key name="overview-background-color" type="s">
+      <default>'#000000'</default>
+      <summary>Background color of the overview</summary>
+      <description>A CSS color (e.g. #222226), drawn over the blur.</description>
+    </key>
+    <key name="overview-background-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>0.3</default>
+      <summary>Background opacity of the overview</summary>
+    </key>
+    <key name="popups-blur" type="b">
+      <default>true</default>
+      <summary>Blur behind menus and popups</summary>
+    </key>
+    <key name="popups-blur-radius" type="i">
+      <range min="0" max="100"/>
+      <default>30</default>
+      <summary>Blur radius of menus and popups</summary>
+      <description>How strongly what is behind menus and popups is blurred, in logical pixels.</description>
+    </key>
+    <key name="popups-background-color" type="s">
+      <default>'#202024'</default>
+      <summary>Background color of menus and popups</summary>
+      <description>A CSS color (e.g. #222226), drawn over the blur.</description>
+    </key>
+    <key name="popups-background-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>0.65</default>
+      <summary>Background opacity of menus and popups</summary>
+    </key>
+  </schema>
   <!-- turtle-shell: app indicator / tray icons in the top bar
        (js/ui/turtle/appIndicators.js). The same keys as the AppIndicator
        extension's org.gnome.shell.extensions.appindicator. -->

@@ -79,6 +79,15 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 26. **St `box-shadow` changes weight with actor size.**
     Below `2 × (border-radius + blur) + 1` px St blurs the actual shape; above it, it 9-slices a min-size prerender laid out for 1.5 × blur while the texture holds 1 × (`st-theme-node-drawing.c`), giving a visibly heavier, wider shadow. For boxes that grow (Spotlight), paint the shadow with `St.ShadowHelper` from the actual shape (`spotlight.js` `Frame`).
 
+## Blur (`blur.js`, `shell-blur-effect.c`)
+
+28. **Background blur must not read its own last drawing.**
+    On a clipped redraw, the stage view outside the redraw clip still holds the previous frame, including the blurred surface itself; blitting the whole surface each paint blurs it into itself (smears, darkening). The effect keeps its capture, re-copies only `clutter_paint_context_get_redraw_clip()` (inset a logical pixel at fractional scales), and queues a whole repaint when the clip didn't cover it. Headless VMs always redraw the whole stage, so this path only runs on real hardware.
+29. **`offscreen_redirect: ALWAYS` freezes a background blur.**
+    BoxPointer, the dash and dialogs are painted offscreen and the offscreen is reused while only what's *behind* them changes, so the blur never updates. `blur.js` switches tracked surfaces' ancestors to `AUTOMATIC_FOR_OPACITY` (offscreen only while fading). Read the backdrop from the stage view's framebuffer, not the paint context's current one (an offscreen while fading).
+30. **St box-shadows are painted under the whole box,** darkening a translucent blurred surface; blurred surfaces get `HollowShadowEffect` (outside the shape only) instead.
+31. **Cogl decides blending from the pipeline state, not snippets' output.** A pipeline with an opaque color and a fragment snippet producing alpha is drawn without blending (transparent pixels overwrite). Give it a translucent base color. In GJS, `ClutterPaintContext.get_stage_view()`/`get_frame()` aren't callable, `get_redraw_clip()` is; `vfunc_modify_paint_volume` works (`volume.union_box()`).
+
 ## Overview drag and drop
 
 27. **DnD picks with `Clutter.PickMode.ALL`.**

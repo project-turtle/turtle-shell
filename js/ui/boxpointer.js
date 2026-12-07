@@ -3,6 +3,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import * as Main from './main.js';
+import * as Blur from './turtle/blur.js';
 
 export const PopupAnimation = {
     NONE:  0,
@@ -79,6 +80,9 @@ export const BoxPointer = GObject.registerClass({
     }
 
     open(animate, onComplete) {
+        // turtle-shell: blur behind popovers (turtle/blur.js)
+        Blur.track(this.bin.child, Blur.Group.POPUPS);
+
         const themeNode = this.get_theme_node();
         const rise = themeNode.get_length('-arrow-rise');
         const animationTime = animate & PopupAnimation.FULL ? POPUP_ANIMATION_TIME : 0;

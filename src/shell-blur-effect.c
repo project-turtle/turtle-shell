@@ -42,13 +42,34 @@
  * @SHELL_BLUR_MODE_BACKGROUND can be computationally expensive, since the contents
  * beneath the actor cannot be cached, so beware of the performance implications
  * of using this blur mode.
+ *
+ * turtle-shell: in @SHELL_BLUR_MODE_BACKGROUND the pixels beneath the actor
+ * are kept between frames, and only the part of them the stage repaints is
+ * copied again (the rest of the stage view still holds the actor's own
+ * previous drawing, which must not be blurred into the new one). When the
+ * repainted part doesn't cover the actor, the actor is repainted whole on
+ * the next frame, so the blur of what changed reaches all of it. The pixels
+ * are read from the stage view itself, also while an ancestor is painted
+ * offscreen (e.g. a menu fading in), and the blur fades with the actor's
+ * paint opacity. #ShellBlurEffect:corner-radius rounds its corners.
  */
 
 static const gchar *brightness_glsl_declarations =
-"uniform float brightness;                                                 \n";
+"uniform float brightness;                                                 \n"
+"uniform float corner_radius;                                              \n"
+"uniform vec2 actor_size;                                                  \n";
 
 static const gchar *brightness_glsl =
-"  cogl_color_out.rgb *= brightness;                                       \n";
+"  cogl_color_out.rgb *= brightness;                                       \n"
+"  if (corner_radius > 0.0)                                                \n"
+"    {                                                                     \n"
+"      vec2 half_size = actor_size * 0.5;                                  \n"
+"      float r = min (corner_radius, min (half_size.x, half_size.y));      \n"
+"      vec2 p = abs (cogl_tex_coord_in[0].st * actor_size - half_size)     \n"
+"               - (half_size - vec2 (r));                                  \n"
+"      float d = length (max (p, 0.0)) + min (max (p.x, p.y), 0.0) - r;    \n"
+"      cogl_color_out *= clamp (0.5 - d, 0.0, 1.0);                        \n"
+"    }                                                                     \n";
 
 #define MIN_DOWNSCALE_SIZE 256.f
 #define MAX_RADIUS 12.f
@@ -87,6 +108,20 @@ struct _ShellBlurEffect
   float downscale_factor;
   float brightness;
   int radius;
+
+  /* turtle-shell */
+  float corner_radius;
+  float paint_radius;
+  int corner_radius_uniform;
+  int actor_size_uniform;
+
+  /* turtle-shell: what background_fb holds (BACKGROUND mode): the pixels
+   * of this rectangle of this framebuffer, if valid. The pointers are only
+   * compared. */
+  gboolean background_valid;
+  CoglFramebuffer *background_source;
+  MtkRectangle background_rect;
+  guint redraw_idle_id;
 };
 
 G_DEFINE_TYPE (ShellBlurEffect, shell_blur_effect, CLUTTER_TYPE_EFFECT)
@@ -96,6 +131,7 @@ enum {
   PROP_RADIUS,
   PROP_BRIGHTNESS,
   PROP_MODE,
+  PROP_CORNER_RADIUS,
   N_PROPS
 };
 
@@ -168,6 +204,24 @@ update_brightness (ShellBlurEffect *self,
       cogl_pipeline_set_uniform_1f (self->brightness_fb.pipeline,
                                     self->brightness_uniform,
                                     self->brightness);
+    }
+
+  /* turtle-shell: the rounded corners */
+  if (self->corner_radius_uniform > -1)
+    {
+      cogl_pipeline_set_uniform_1f (self->brightness_fb.pipeline,
+                                    self->corner_radius_uniform,
+                                    self->corner_radius);
+    }
+
+  if (self->actor_size_uniform > -1 && self->actor)
+    {
+      float size[2];
+
+      clutter_actor_get_size (self->actor, &size[0], &size[1]);
+      cogl_pipeline_set_uniform_float (self->brightness_fb.pipeline,
+                                       self->actor_size_uniform,
+                                       2, 1, size);
     }
 }
 
@@ -276,7 +330,15 @@ update_background_fbo (ShellBlurEffect *self,
       return TRUE;
     }
 
-  return update_fbo (&self->background_fb, width, height, 1.0);
+  /* turtle-shell: a new texture holds nothing yet */
+  self->background_valid = FALSE;
+
+  if (!update_fbo (&self->background_fb, width, height, 1.0))
+    return FALSE;
+
+  cogl_framebuffer_clear4f (self->background_fb.framebuffer,
+                            COGL_BUFFER_BIT_COLOR, 0.f, 0.f, 0.f, 0.f);
+  return TRUE;
 }
 
 static void
@@ -328,6 +390,7 @@ shell_blur_effect_set_actor (ClutterActorMeta *meta,
   clear_framebuffer_data (&self->actor_fb);
   clear_framebuffer_data (&self->background_fb);
   clear_framebuffer_data (&self->brightness_fb);
+  self->background_valid = FALSE;
 
   /* we keep a back pointer here, to avoid going through the ActorMeta */
   self->actor = clutter_actor_meta_get_actor (meta);
@@ -434,7 +497,7 @@ create_blur_nodes (ShellBlurEffect  *self,
 
   blur_node = clutter_blur_node_new (self->tex_width / self->downscale_factor,
                                      self->tex_height / self->downscale_factor,
-                                     self->radius / self->downscale_factor);
+                                     self->paint_radius / self->downscale_factor);
   clutter_paint_node_set_static_name (blur_node, "ShellBlurEffect (blur)");
   clutter_paint_node_add_child (brightness_node, blur_node);
   clutter_paint_node_add_rectangle (blur_node,
@@ -449,6 +512,107 @@ create_blur_nodes (ShellBlurEffect  *self,
   return g_steal_pointer (&blur_node);
 }
 
+/* turtle-shell: repaint the whole actor on the next frame (not from inside
+ * this paint). */
+static gboolean
+redraw_idle_cb (gpointer user_data)
+{
+  ShellBlurEffect *self = SHELL_BLUR_EFFECT (user_data);
+
+  self->redraw_idle_id = 0;
+
+  if (self->actor)
+    clutter_actor_queue_redraw (self->actor);
+
+  return G_SOURCE_REMOVE;
+}
+
+static void
+queue_redraw_later (ShellBlurEffect *self)
+{
+  if (self->redraw_idle_id)
+    return;
+
+  self->redraw_idle_id =
+    g_idle_add_full (G_PRIORITY_HIGH, redraw_idle_cb,
+                     g_object_ref (self), g_object_unref);
+}
+
+/* turtle-shell: the part of the stage view's framebuffer that this paint
+ * repaints, within @capture (framebuffer pixels). The redraw clip is in
+ * stage coordinates, grown to whole logical pixels: at fractional scales its
+ * edges can reach pixels that still hold an older frame, so edges inside
+ * @capture step in by a logical pixel there. */
+static MtkRegion *
+get_repainted_region (const MtkRegion    *redraw_clip,
+                      ClutterStageView   *view,
+                      const MtkRectangle *capture)
+{
+  MtkRegion *region = mtk_region_create ();
+  MtkRectangle layout;
+  float scale;
+  int inset;
+  int i;
+
+  clutter_stage_view_get_layout (view, &layout);
+  scale = clutter_stage_view_get_scale (view);
+  inset = scale == floorf (scale) ? 0 : 1;
+
+  for (i = 0; i < mtk_region_num_rectangles (redraw_clip); i++)
+    {
+      MtkRectangle rect = mtk_region_get_rectangle (redraw_clip, i);
+      int x1, y1, x2, y2;
+
+      x1 = (int) floorf ((rect.x - layout.x) * scale);
+      if (x1 > capture->x)
+        x1 = (int) ceilf ((rect.x + inset - layout.x) * scale);
+      y1 = (int) floorf ((rect.y - layout.y) * scale);
+      if (y1 > capture->y)
+        y1 = (int) ceilf ((rect.y + inset - layout.y) * scale);
+      x2 = (int) ceilf ((rect.x + rect.width - layout.x) * scale);
+      if (x2 < capture->x + capture->width)
+        x2 = (int) floorf ((rect.x + rect.width - inset - layout.x) * scale);
+      y2 = (int) ceilf ((rect.y + rect.height - layout.y) * scale);
+      if (y2 < capture->y + capture->height)
+        y2 = (int) floorf ((rect.y + rect.height - inset - layout.y) * scale);
+
+      x1 = MAX (x1, capture->x);
+      y1 = MAX (y1, capture->y);
+      x2 = MIN (x2, capture->x + capture->width);
+      y2 = MIN (y2, capture->y + capture->height);
+
+      if (x2 > x1 && y2 > y1)
+        {
+          mtk_region_union_rectangle (region,
+                                      &MTK_RECTANGLE_INIT (x1, y1,
+                                                           x2 - x1, y2 - y1));
+        }
+    }
+
+  return region;
+}
+
+static void
+blit_background (ShellBlurEffect *self,
+                 CoglFramebuffer *src,
+                 int              src_x,
+                 int              src_y,
+                 int              width,
+                 int              height)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!cogl_framebuffer_blit (src,
+                              self->background_fb.framebuffer,
+                              src_x, src_y,
+                              src_x - self->background_rect.x,
+                              src_y - self->background_rect.y,
+                              width, height,
+                              &error))
+    g_warning ("ShellBlurEffect: Failed to copy the background: %s",
+               error->message);
+}
+
 static void
 paint_background (ShellBlurEffect     *self,
                   ClutterPaintNode    *node,
@@ -456,24 +620,84 @@ paint_background (ShellBlurEffect     *self,
                   ClutterActorBox     *source_actor_box)
 {
   g_autoptr (ClutterPaintNode) background_node = NULL;
-  g_autoptr (ClutterPaintNode) blit_node = NULL;
+  g_autoptr (MtkRegion) repainted = NULL;
+  g_autoptr (MtkRegion) uncovered = NULL;
+  const MtkRegion *redraw_clip;
+  ClutterStageView *view;
   CoglFramebuffer *src;
-  float transformed_x;
-  float transformed_y;
-  float transformed_width;
-  float transformed_height;
+  MtkRectangle rect, capture;
+  gboolean same_place;
+  gboolean covered;
+  int i;
 
-  clutter_actor_box_get_origin (source_actor_box,
-                                &transformed_x,
-                                &transformed_y);
-  clutter_actor_box_get_size (source_actor_box,
-                              &transformed_width,
-                              &transformed_height);
+  /* turtle-shell: copy what is beneath the actor from the framebuffer the
+   * stage is painted to (also when an ancestor is painted offscreen, where
+   * the current framebuffer holds none of it), keeping what didn't change
+   * since the last paint. */
+  view = clutter_paint_context_get_stage_view (paint_context);
+  if (view)
+    src = clutter_stage_view_get_framebuffer (view);
+  else
+    src = clutter_paint_context_get_framebuffer (paint_context);
+  redraw_clip = clutter_paint_context_get_redraw_clip (paint_context);
 
-  /* Background layer node */
-  background_node =
-    clutter_layer_node_new_to_framebuffer (self->background_fb.framebuffer,
-                                           self->background_fb.pipeline);
+  rect = (MtkRectangle) {
+    .x = (int) source_actor_box->x1,
+    .y = (int) source_actor_box->y1,
+    .width = self->tex_width,
+    .height = self->tex_height,
+  };
+
+  capture.x = MAX (rect.x, 0);
+  capture.y = MAX (rect.y, 0);
+  capture.width = MIN (rect.x + rect.width,
+                       cogl_framebuffer_get_width (src)) - capture.x;
+  capture.height = MIN (rect.y + rect.height,
+                        cogl_framebuffer_get_height (src)) - capture.y;
+
+  same_place = self->background_valid &&
+               self->background_source == src &&
+               mtk_rectangle_equal (&self->background_rect, &rect) &&
+               !clutter_actor_is_in_clone_paint (self->actor);
+
+  self->background_source = src;
+  self->background_rect = rect;
+
+  if (capture.width > 0 && capture.height > 0)
+    {
+      if (view && redraw_clip)
+        repainted = get_repainted_region (redraw_clip, view, &capture);
+      else
+        repainted = mtk_region_create_rectangle (&capture);
+
+      uncovered = mtk_region_create_rectangle (&capture);
+      mtk_region_subtract (uncovered, repainted);
+      covered = mtk_region_is_empty (uncovered);
+
+      if (!same_place)
+        {
+          /* Outside the repainted part this copies the actor's own last
+           * drawing, until the actor is repainted whole. */
+          blit_background (self, src, capture.x, capture.y,
+                           capture.width, capture.height);
+          self->background_valid = covered;
+        }
+      else
+        {
+          for (i = 0; i < mtk_region_num_rectangles (repainted); i++)
+            {
+              MtkRectangle r = mtk_region_get_rectangle (repainted, i);
+
+              blit_background (self, src, r.x, r.y, r.width, r.height);
+            }
+        }
+
+      if (!covered)
+        queue_redraw_later (self);
+    }
+
+  /* Background node */
+  background_node = clutter_pipeline_node_new (self->background_fb.pipeline);
   clutter_paint_node_set_static_name (background_node, "ShellBlurEffect (background)");
   clutter_paint_node_add_child (node, background_node);
   clutter_paint_node_add_rectangle (background_node,
@@ -482,18 +706,6 @@ paint_background (ShellBlurEffect     *self,
                                       self->tex_width / self->downscale_factor,
                                       self->tex_height / self->downscale_factor,
                                     });
-
-  /* Blit node */
-  src = clutter_paint_context_get_framebuffer (paint_context);
-  blit_node = clutter_blit_node_new (src);
-  clutter_paint_node_set_static_name (blit_node, "ShellBlurEffect (blit)");
-  clutter_paint_node_add_child (background_node, blit_node);
-  clutter_blit_node_add_blit_rectangle (CLUTTER_BLIT_NODE (blit_node),
-                                        transformed_x,
-                                        transformed_y,
-                                        0, 0,
-                                        transformed_width,
-                                        transformed_height);
 }
 
 static gboolean
@@ -508,7 +720,7 @@ update_framebuffers (ShellBlurEffect     *self,
 
   clutter_actor_box_get_size (source_actor_box, &width, &height);
 
-  downscale_factor = calculate_downscale_factor (width, height, self->radius);
+  downscale_factor = calculate_downscale_factor (width, height, self->paint_radius);
 
   updated = update_actor_fbo (self, width, height, downscale_factor) &&
             update_brightness_fbo (self, width, height, downscale_factor);
@@ -639,12 +851,24 @@ shell_blur_effect_paint_node (ClutterEffect           *effect,
           break;
 
         case SHELL_BLUR_MODE_BACKGROUND:
-          paint_opacity = 255;
+          /* turtle-shell: fade with the actor (painted offscreen, an
+           * ancestor fading paints it opaque) */
+          paint_opacity = clutter_actor_get_paint_opacity (self->actor);
           break;
 
         default:
           g_assert_not_reached();
           break;
+        }
+
+      /* turtle-shell: the background is blurred in framebuffer pixels;
+       * keep the radius in stage pixels on scaled stage views. */
+      self->paint_radius = self->radius;
+      if (self->mode == SHELL_BLUR_MODE_BACKGROUND &&
+          clutter_paint_context_get_stage_view (paint_context))
+        {
+          self->paint_radius *=
+            clutter_stage_view_get_scale (clutter_paint_context_get_stage_view (paint_context));
         }
 
       if (needs_repaint (self, flags))
@@ -706,6 +930,7 @@ shell_blur_effect_finalize (GObject *object)
 {
   ShellBlurEffect *self = (ShellBlurEffect *)object;
 
+  g_clear_handle_id (&self->redraw_idle_id, g_source_remove);
   clear_framebuffer_data (&self->actor_fb);
   clear_framebuffer_data (&self->background_fb);
   clear_framebuffer_data (&self->brightness_fb);
@@ -739,6 +964,10 @@ shell_blur_effect_get_property (GObject    *object,
       g_value_set_enum (value, self->mode);
       break;
 
+    case PROP_CORNER_RADIUS:
+      g_value_set_float (value, self->corner_radius);
+      break;
+
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -764,6 +993,10 @@ shell_blur_effect_set_property (GObject      *object,
 
     case PROP_MODE:
       shell_blur_effect_set_mode (self, g_value_get_enum (value));
+      break;
+
+    case PROP_CORNER_RADIUS:
+      shell_blur_effect_set_corner_radius (self, g_value_get_float (value));
       break;
 
     default:
@@ -802,6 +1035,17 @@ shell_blur_effect_class_init (ShellBlurEffectClass *klass)
                        SHELL_BLUR_MODE_ACTOR,
                        G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
+  /**
+   * ShellBlurEffect:corner-radius:
+   *
+   * turtle-shell: the radius of the rounded corners of the blurred area, in
+   * the actor's coordinates (clamped to half its smaller side).
+   */
+  properties[PROP_CORNER_RADIUS] =
+    g_param_spec_float ("corner-radius", NULL, NULL,
+                        0.f, G_MAXFLOAT, 0.f,
+                        G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
   g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -817,6 +1061,10 @@ shell_blur_effect_init (ShellBlurEffect *self)
   self->brightness_fb.pipeline = create_brightness_pipeline ();
   self->brightness_uniform =
     cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "brightness");
+  self->corner_radius_uniform =
+    cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "corner_radius");
+  self->actor_size_uniform =
+    cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "actor_size");
 }
 
 ShellBlurEffect *
@@ -901,6 +1149,7 @@ shell_blur_effect_set_mode (ShellBlurEffect *self,
     {
     case SHELL_BLUR_MODE_ACTOR:
       clear_framebuffer_data (&self->background_fb);
+      self->background_valid = FALSE;
       break;
 
     case SHELL_BLUR_MODE_BACKGROUND:
@@ -913,4 +1162,30 @@ shell_blur_effect_set_mode (ShellBlurEffect *self,
     clutter_effect_queue_repaint (CLUTTER_EFFECT (self));
 
   g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MODE]);
+}
+
+float
+shell_blur_effect_get_corner_radius (ShellBlurEffect *self)
+{
+  g_return_val_if_fail (SHELL_IS_BLUR_EFFECT (self), 0.f);
+
+  return self->corner_radius;
+}
+
+void
+shell_blur_effect_set_corner_radius (ShellBlurEffect *self,
+                                     float            corner_radius)
+{
+  g_return_if_fail (SHELL_IS_BLUR_EFFECT (self));
+
+  if (self->corner_radius == corner_radius)
+    return;
+
+  self->corner_radius = corner_radius;
+  self->cache_flags &= ~BLUR_APPLIED;
+
+  if (self->actor)
+    clutter_effect_queue_repaint (CLUTTER_EFFECT (self));
+
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_CORNER_RADIUS]);
 }

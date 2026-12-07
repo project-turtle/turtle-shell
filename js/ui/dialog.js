@@ -5,6 +5,8 @@ import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import * as Blur from './turtle/blur.js';
+
 export const Dialog = GObject.registerClass(
 class Dialog extends St.Widget {
     _init(parentActor, styleClass) {
@@ -68,6 +70,8 @@ class Dialog extends St.Widget {
         // size requests.
         this._dialog.request_mode = Clutter.RequestMode.HEIGHT_FOR_WIDTH;
         this._dialog.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
+        // turtle-shell: blur behind dialogs (turtle/blur.js)
+        Blur.track(this._dialog, Blur.Group.POPUPS);
 
         this.contentLayout = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,

@@ -19,6 +19,8 @@
 //     {"popupInit": true}               create the popup window
 //     {"popup": {"uri", "name", "maxWidth", "maxHeight"}}   show a folder
 //     {"popupClosed": true}             the shell hid the popup
+//     {"popupStyle": {"background"}}    the popup's background (a CSS
+//         color; with blur the shell blurs what is behind the popup)
 //   helper -> shell (stdout):
 //     {"event": "ready"}
 //     {"event": "enter" | "motion", "x", "y", "dirs"}  dirs: the drag has folders
@@ -273,6 +275,21 @@ window.turtle-popup, window.turtle-popup.background {
 `);
 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+// The background the shell asks for (popupStyle), over the default above.
+const styleCss = new Gtk.CssProvider();
+Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), styleCss,
+    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+
+function setPopupStyle({background}) {
+    // Only plain colors (rgb()/rgba()/#hex) from the shell.
+    if (typeof background !== 'string' || !/^(rgba?\([0-9., ]+\)|#[0-9a-fA-F]{3,8})$/.test(background))
+        return;
+    styleCss.load_from_string(`
+.turtle-popup-frame { background-color: ${background}; }
+.turtle-popup-frame.drop-hover { background-color: shade(${background}, 1.25); }
+`);
+}
 
 // Dark scrollbars and buttons, like the dock.
 try {
@@ -802,6 +819,8 @@ function onMessage(message) {
         popup?.load(message.popup);
     if (message.popupClosed)
         popup?.close();
+    if (message.popupStyle)
+        setPopupStyle(message.popupStyle);
 }
 
 function readLine() {

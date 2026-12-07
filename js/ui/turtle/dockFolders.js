@@ -35,6 +35,7 @@ import * as DND from '../dnd.js';
 import * as IconGrid from '../iconGrid.js';
 import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
+import * as Blur from './blur.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY = 'dock-folders';
@@ -43,6 +44,8 @@ const POPUP_GAP = 8; // px between the dash and the popup
 const POPUP_MARGIN = 8; // px from the monitor edges
 const POPUP_ANIMATION_TIME = 150; // ms
 const POPUP_RESIZE_TIMEOUT = 300; // ms to wait for the popup's new size
+// The border radius of the helper's .turtle-popup-frame (the popup window).
+const POPUP_CORNER_RADIUS = 24; // px
 const PIN_SLOT_HIDE_DELAY = 400; // ms after folders stop being dragged over
 const SUPPRESS_CLICK_TIME = 1000; // ms; see suppressClick()
 const PRESS_POLL_INTERVAL = 50; // ms; see _onFocusLost()
@@ -539,11 +542,13 @@ export class FolderPopup {
 
         dockDrop.connectObject(
             'popup-window', (_d, window) => this._adopt(window),
-            'helper-ready', () => dockDrop.send({popupInit: true}),
+            'helper-ready', () => this._initHelper(),
             'helper-message', (_d, message) => this._onMessage(message),
             this);
         if (dockDrop.ready)
-            dockDrop.send({popupInit: true});
+            this._initHelper();
+        // The popup's background follows the blur settings (blur.js).
+        Blur.getManager()?.connectObject('changed', () => this._sendStyle(), this);
 
         Main.overview.connectObject('showing', () => this.close(), this);
         Main.sessionMode.connectObject('updated', () => {
@@ -583,6 +588,21 @@ export class FolderPopup {
         }, this);
     }
 
+    _initHelper() {
+        this._dockDrop.send({popupInit: true});
+        this._sendStyle();
+    }
+
+    // With blur, the popup is translucent like the other popups (its window
+    // gets the blur behind, _adopt()).
+    _sendStyle() {
+        const blur = Blur.getManager();
+        if (!blur)
+            return;
+        const background = blur.backgroundCss(Blur.Group.POPUPS);
+        this._dockDrop.send({popupStyle: {background}});
+    }
+
     _adopt(window) {
         if (this._window) {
             console.warn('turtle-dock-folders: a second popup window; ignoring it');
@@ -600,6 +620,9 @@ export class FolderPopup {
         actor.get_parent()?.remove_child(actor);
         this._holder.add_child(actor);
         this._holder.hide();
+        // Blur behind it, rounded like its frame (the helper's
+        // .turtle-popup-frame, which fills the window).
+        Blur.track(actor, Blur.Group.POPUPS, {cornerRadius: POPUP_CORNER_RADIUS});
         actor.connectObject('notify::visible', () => this._syncHolder(), this);
 
         this._window = window;

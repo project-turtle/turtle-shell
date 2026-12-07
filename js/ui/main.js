@@ -14,6 +14,7 @@ import * as Config from '../misc/config.js';
 import * as Components from './components.js';
 import * as CtrlAltTab from './ctrlAltTab.js';
 import * as AppIndicators from './turtle/appIndicators.js';
+import * as Blur from './turtle/blur.js';
 import * as Dock from './turtle/dock.js';
 import * as DockDrop from './turtle/dockDrop.js';
 import * as DockFolders from './turtle/dockFolders.js';
@@ -297,6 +298,18 @@ async function _initializeUI() {
 
     layoutManager.init();
     overview.init();
+
+    // turtle-shell: blur behind the dock, the overview, menus and popups.
+    // Before the dock, which registers itself. Never fatal.
+    if (Blur.isEnabled()) {
+        try {
+            if (!Blur.isAvailable())
+                throw new Error('the org.gnome.shell.turtle.blur schema is not installed');
+            Blur.enable();
+        } catch (e) {
+            logError(e, 'turtle-blur: disabled');
+        }
+    }
 
     // turtle-shell: the dock replaces the overview's dash, so it needs the
     // overview to exist. Greeter-only sessions (GDM) have no overview.

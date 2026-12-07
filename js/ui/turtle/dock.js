@@ -42,6 +42,7 @@ import St from 'gi://St';
 import * as Dash from '../dash.js';
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
+import * as Blur from './blur.js';
 import * as DockApps from './dockApps.js';
 import * as SwitchProgress from './switchProgress.js';
 
@@ -89,6 +90,8 @@ class Dock extends St.Bin {
         this.dash.add_style_class_name('turtle-dock-dash');
         this.dash.set({reactive: true, track_hover: true});
         this.set_child(this.dash);
+        // Blurred behind, with the shadow and border from the settings.
+        Blur.track(this.dash._background, Blur.Group.DOCK, {shadow: 'dock'});
 
         // Fullscreen hides it here (_updateVisibility), following switches.
         Main.layoutManager.addChrome(this, {affectsStruts: false});

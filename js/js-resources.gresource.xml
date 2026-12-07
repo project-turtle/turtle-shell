@@ -92,6 +92,7 @@
     <file>ui/turtle/appIndicators/interfaces-xml/DBusMenu.xml</file>
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierItem.xml</file>
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierWatcher.xml</file>
+    <file>ui/turtle/blur.js</file>
     <file>ui/turtle/dock.js</file>
     <file>ui/turtle/dockApps.js</file>
     <file>ui/turtle/dockDrop.js</file>

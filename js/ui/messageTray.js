@@ -10,6 +10,7 @@ import * as GnomeSession from '../misc/gnomeSession.js';
 import * as Layout from './layout.js';
 import * as Main from './main.js';
 import * as MessageList from './messageList.js';
+import * as Blur from './turtle/blur.js';
 import * as SignalTracker from '../misc/signalTracker.js';
 
 const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
@@ -1139,6 +1140,8 @@ export class MessageTray extends St.Widget {
         this._banner.can_focus = false;
         this._banner._header.expandButton.visible = false;
         this._banner.add_style_class_name('notification-banner');
+        // turtle-shell: blur behind banners (turtle/blur.js)
+        Blur.track(this._banner, Blur.Group.POPUPS);
 
         this._bannerBin.add_child(this._banner);
 

@@ -7,5 +7,6 @@
     "spotlight": true,
     "turtlePanel": true,
     "appIndicators": true,
+    "blur": true,
     "showWelcomeDialog": false
 }

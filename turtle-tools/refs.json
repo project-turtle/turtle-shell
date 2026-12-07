@@ -18,5 +18,9 @@
   "appindicator": {
     "url": "https://github.com/ubuntu/gnome-shell-extension-appindicator.git",
     "ref": "master"
+  },
+  "blur-my-shell": {
+    "url": "https://github.com/aunetx/blur-my-shell.git",
+    "ref": "master"
   }
 }

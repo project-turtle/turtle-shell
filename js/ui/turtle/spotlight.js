@@ -28,6 +28,7 @@ import * as Main from '../main.js';
 import * as ParentalControlsManager from '../../misc/parentalControlsManager.js';
 import * as ShellEntry from '../shellEntry.js';
 import * as SwipeTracker from '../swipeTracker.js';
+import * as Blur from './blur.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
 const MAX_RESULTS = 8;
@@ -104,6 +105,9 @@ class SpotlightResult extends St.Button {
 // (StShadowHelper, as St does for text and icon shadows), whatever its
 // size. The frame's padding (_spotlight.scss) holds the shadow, so its
 // allocation, and so its paint volume, covers it.
+//
+// With blur (blur.js) the box is translucent, and a shadow painted under it
+// would darken its blur: blur.js paints the same shadow outside it only.
 const Frame = GObject.registerClass(
 class SpotlightFrame extends St.Widget {
     constructor(box) {
@@ -119,7 +123,23 @@ class SpotlightFrame extends St.Widget {
     vfunc_style_changed() {
         super.vfunc_style_changed();
         const shadow = this.get_theme_node().get_shadow('-turtle-box-shadow');
-        this._shadowHelper = shadow ? St.ShadowHelper.new(shadow) : null;
+        this._shadowHelper = null;
+        if (Blur.getManager()) {
+            const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+            const {color} = shadow ?? {};
+            Blur.track(this._shadowBox, Blur.Group.POPUPS, {
+                shadow: shadow ? {
+                    x: shadow.xoffset / scaleFactor,
+                    y: shadow.yoffset / scaleFactor,
+                    blur: shadow.blur / scaleFactor,
+                    spread: shadow.spread / scaleFactor,
+                    color: [color.red / 255, color.green / 255,
+                        color.blue / 255, color.alpha / 255],
+                } : null,
+            });
+        } else if (shadow) {
+            this._shadowHelper = St.ShadowHelper.new(shadow);
+        }
     }
 
     vfunc_paint_node(node, paintContext) {

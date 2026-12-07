@@ -32,7 +32,6 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
-import * as Background from '../background.js';
 import * as DND from '../dnd.js';
 import * as Main from '../main.js';
 
@@ -156,24 +155,13 @@ class StripThumbnail extends St.Widget {
         this.index = index;
         this.empty = true;
 
-        // Monitor-sized, scaled down in vfunc_allocate.
+        // Monitor-sized, scaled down in vfunc_allocate. No wallpaper: the
+        // thumbnail's own translucent background, over the overview's
+        // (blurred) background or the drop strip's blur.
         this._contents = new Clutter.Actor({
             layout_manager: new Clutter.BinLayout(),
         });
         this.add_child(this._contents);
-
-        const backgroundGroup = new Meta.BackgroundGroup({
-            layout_manager: new Clutter.BinLayout(),
-            x_expand: true,
-            y_expand: true,
-        });
-        this._contents.add_child(backgroundGroup);
-        this._bgManager = new Background.BackgroundManager({
-            container: backgroundGroup,
-            monitorIndex,
-            controlPosition: false,
-            useContentSize: false,
-        });
 
         this._windows = new Clutter.Actor({x_expand: true, y_expand: true});
         this._contents.add_child(this._windows);
@@ -183,11 +171,6 @@ class StripThumbnail extends St.Widget {
         });
         click.connect('recognize', () => this._strip.activate(this.index));
         this.add_action(click);
-
-        this.connect('destroy', () => {
-            this._bgManager.destroy();
-            this._bgManager = null;
-        });
     }
 
     // Clones of the windows of this workspace, at their place on the

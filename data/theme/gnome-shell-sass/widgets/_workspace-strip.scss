@@ -5,11 +5,13 @@
   padding: 6px 0;
 }
 
+// No wallpaper in thumbnails: a translucent fill over the overview's
+// (blurred) background or the drop strip.
 .turtle-workspace-thumbnail {
-  background-color: lighten($system_bg_color, 10%);
+  background-color: transparentize($system_fg_color, 0.9);
   border-radius: 6px;
 
-  &:hover { background-color: lighten($system_bg_color, 16%); }
+  &:hover { background-color: transparentize($system_fg_color, 0.84); }
 }
 
 // Where a window dropped between two thumbnails makes a new workspace.

@@ -6,6 +6,7 @@ import St from 'gi://St';
 import * as BarLevel from './barLevel.js';
 import * as Layout from './layout.js';
 import * as Main from './main.js';
+import * as Blur from './turtle/blur.js';
 
 const HIDE_TIMEOUT = 1500;
 const FADE_TIME = 100;
@@ -101,6 +102,9 @@ class OsdWindow extends Clutter.Actor {
     show() {
         if (!this._icon.gicon)
             return;
+
+        // turtle-shell: blur behind OSDs (turtle/blur.js)
+        Blur.track(this._hbox, Blur.Group.POPUPS);
 
         if (!this.visible) {
             global.compositor.disable_unredirect();

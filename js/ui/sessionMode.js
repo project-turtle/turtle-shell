@@ -53,6 +53,9 @@ const _modes = {
         // turtle-shell: app indicator / tray icons in the panel
         // (js/ui/turtle/appIndicators.js)
         appIndicators: false,
+        // turtle-shell: blur behind the dock, overview, menus and popups
+        // (js/ui/turtle/blur.js)
+        blur: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,

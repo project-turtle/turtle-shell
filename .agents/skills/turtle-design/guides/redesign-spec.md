@@ -50,7 +50,14 @@ macOS-like, mouse- and keyboard-friendly GNOME Shell fork with fluid 1:1 trackpa
 - **Icon animations:** icons grow/fade in and shrink out as apps are pinned, open, close or are unpinned, and the dock's width eases with them (the favorites separator too). The icons present at startup don't animate.
 - **Pinned folders:** right end of the dock after a separator (`Downloads` pinned by default). Drag folder from Files to reveal "Pin to Dock" slot; right-click for Open in Files / Remove from Dock; drag to reorder; click opens GTK4 **folder popup** (newest-first grid with async thumbnails, bidirectional Wayland DnD with Files/apps; file ops go through Nautilus `FileOperations2`).
 
+## Blur (added 2026-12-06 at the user's request, like Blur my Shell)
+
+- **Blurred, live (windows behind show through):** the dock, every popover (quick settings, calendar/notifications, app/dock/folder right-click menus, window picker, app indicator menus), notification banners, Spotlight, OSDs, switchers, modal dialogs, dock labels, the window drop strip and the folder popup.
+- **Overview:** the wallpaper, blurred, under the workspaces (nothing else is behind it). The workspace strip thumbnails (overview and drop strip) have **no wallpaper**: a translucent fill over the blur.
+- **Never** blur behind app windows (e.g. a translucent terminal).
+- **Settings** (`org.gnome.shell.turtle.blur`, Turtle Settings → Dock/Overview/Popup Blur, temporary development settings): per group blur on/off, radius, background color and opacity; the dock also border (color, opacity, width) and drop shadow (opacity, size). The user tunes these, then the chosen values become the defaults.
+- The top bar stays clear / solid black (not blurred).
+
 ## Deferred (not built yet — do not sneak in unasked)
 
-- Live compositor blur behind dock/panel/popups.
 - Quick settings 1×1 / 2×1 rearrangeable tile registry.

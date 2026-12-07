@@ -47,6 +47,7 @@ import St from 'gi://St';
 
 import * as Signals from '../../misc/signals.js';
 import * as Main from '../main.js';
+import * as Blur from './blur.js';
 import {WorkspaceStrip} from './workspaceStrip.js';
 
 const POLL_INTERVAL = 16; // ms
@@ -459,6 +460,10 @@ export class WindowDrop extends Signals.EventEmitter {
             child: strip,
             opacity: 0,
             translation_y: -GAP * 2,
+        });
+        // Blurred behind, like the dock (its shadow from _workspace-strip.scss).
+        Blur.track(box, Blur.Group.POPUPS, {
+            shadow: {x: 0, y: 2, blur: 8, color: [0, 0, 0, 0.4]},
         });
         // Monitor-wide and not reactive: centered on the monitor, like the
         // indicator and the pills.
