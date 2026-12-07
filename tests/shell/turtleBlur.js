@@ -10,12 +10,15 @@
 //    changed), the whole dock is repainted on the next frame, so the blur of
 //    what changed reaches all of it and its own last drawing is never
 //    blurred into it;
+//  - the dock's icons have no tile behind them;
 //  - settings apply live (blur off, background color);
-//  - the overview's background is the blurred wallpaper, and the workspace
-//    strip's thumbnails have no wallpaper;
+//  - the overview's background is the blurred wallpaper (a striped one is
+//    mixed with blur, sharp without), drawn whole on every monitor, and the
+//    workspace strip's thumbnails have no wallpaper;
 //  - popovers (quick settings), notification banners and Spotlight are
 //    blurred.
 
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -35,6 +38,8 @@ export var METRICS = {};
 Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
 
 const APP_ID = 'org.turtle.BlurTestClient';
+// Width of the test wallpaper's stripes (logical px).
+const STRIPE = 48;
 const CLIENT = `
 import Gdk from 'gi://Gdk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
@@ -154,6 +159,16 @@ export async function run() {
         `the dock background has the opacity from the settings (${expected})`);
     check(node.get_box_shadow() === null, 'the dock has no St box-shadow (drawn hollow)');
 
+    // No tile behind the icons (it would show on a translucent dock).
+    const tiles = [];
+    findActor(dock.dash, a => {
+        if (a.has_style_class_name?.('overview-icon') && a.mapped && !a.hover)
+            tiles.push(a);
+        return false;
+    });
+    check(tiles.length > 0 && tiles.every(t => t.get_theme_node().get_background_color().alpha === 0),
+        `no tile behind the dock's icons (${tiles.length} icons)`);
+
     // Live: windows under the dock show through.
     const {red, blue, proc} = await openClientWindows();
     try {
@@ -237,14 +252,66 @@ export async function run() {
     await settle(300);
 
     // --- Overview ------------------------------------------------------------
+    // Red and blue stripes: blurred, the overview's background beside the
+    // workspace mixes them.
+    const backgroundSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+    // The test runner's SHELL_BACKGROUND_IMAGE overrides the settings.
+    Main.layoutManager._bgManagers[0]._backgroundSource._overrideImage = null;
+    const wallpaper = writeStripedWallpaper(mon);
+    for (const key of ['picture-uri', 'picture-uri-dark'])
+        backgroundSettings.set_string(key, `file://${wallpaper}`);
+    backgroundSettings.set_string('picture-options', 'stretched');
+    await settle(1500);
+
     Main.overview.show();
     await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'overview shown');
-    await settle(300);
+    await settle(500);
     const overviewBg = Main.layoutManager.overviewGroup.get_child_at_index(0);
     check(overviewBg?.name === 'turtleOverviewBackground', 'the overview has the blurred wallpaper under it');
-    const overviewBlur = overviewBg.get_first_child().get_effect('turtle-blur');
+    const overviewWallpaper = findActor(overviewBg, a => a instanceof Meta.BackgroundGroup);
+    const overviewBlur = overviewWallpaper?.get_effect('turtle-blur');
     check(overviewBlur?.enabled && overviewBlur.mode === Shell.BlurMode.ACTOR,
         'the overview wallpaper is blurred');
+    // MetaBackgroundContent draws only the stage's redraw clip when its actor
+    // sits where the stage is (content box == transformed rect); the blur
+    // would then keep a partly drawn wallpaper whenever only part of the
+    // monitor is repainted (not seen headless: the stage is always redrawn
+    // whole here).
+    for (const bgWidget of Main.layoutManager.overviewGroup.get_children()
+        .filter(a => a.name === 'turtleOverviewBackground')) {
+        const actor = findActor(bgWidget, a => a instanceof Meta.BackgroundActor);
+        const [tx, ty] = actor.get_transformed_position();
+        const [tw, th] = actor.get_transformed_size();
+        const box = actor.get_content_box();
+        const untransformed = Math.floor(tx) === Math.trunc(box.x1) &&
+            Math.floor(ty) === Math.trunc(box.y1) &&
+            Math.ceil(tw) === Math.trunc(box.x2 - box.x1) &&
+            Math.ceil(th) === Math.trunc(box.y2 - box.y1);
+        check(!untransformed,
+            `the overview wallpaper at ${tx},${ty} is drawn whole, not only the redraw clip`);
+    }
+    await screenshot('overview-blurred');
+    // Middle of a red stripe and of the blue one beside it, left of the
+    // workspace.
+    const stripeY = mon.y + mon.height / 2;
+    const stripeX = mon.x + STRIPE * 2.5;
+    const blurredRed = await pickColor(stripeX, stripeY);
+    const blurredBlue = await pickColor(stripeX + STRIPE, stripeY);
+    settings.set_boolean('overview-blur', false);
+    await waitFor(() => !overviewBlur.enabled, 'turning the overview blur off disables it');
+    await settle(300);
+    await screenshot('overview-sharp');
+    const sharpRed = await pickColor(stripeX, stripeY);
+    const sharpBlue = await pickColor(stripeX + STRIPE, stripeY);
+    settings.set_boolean('overview-blur', true);
+    await settle(300);
+    console.log(`turtleBlur: overview stripes blurred ${colorStr(blurredRed)} ${colorStr(blurredBlue)}, ` +
+        `sharp ${colorStr(sharpRed)} ${colorStr(sharpBlue)}`);
+    check(sharpRed.red > sharpRed.blue + 60 && sharpBlue.blue > sharpBlue.red + 60,
+        'without blur the overview shows the stripes sharp');
+    check(Math.abs(blurredRed.red - blurredBlue.red) < 40 &&
+        Math.abs(blurredRed.blue - blurredBlue.blue) < 40,
+        'with blur the overview mixes the stripes');
     const strip = findActor(Main.layoutManager.overviewGroup,
         a => a.has_style_class_name?.('turtle-workspace-strip'));
     check(!!strip, 'the overview shows a workspace strip');
@@ -285,6 +352,25 @@ export async function run() {
         Main.spotlight.close();
         await settle(300);
     }
+}
+
+// A wallpaper of vertical red and blue stripes, STRIPE logical pixels wide
+// when stretched over the monitor.
+function writeStripedWallpaper(monitor) {
+    const scale = monitor.geometry_scale;
+    const width = Math.round(monitor.width * scale);
+    const height = Math.round(monitor.height * scale);
+    const surface = new Cairo.ImageSurface(Cairo.Format.RGB24, width, height);
+    const cr = new Cairo.Context(surface);
+    for (let x = 0, i = 0; x < width; x += STRIPE * scale, i++) {
+        cr.setSourceRGB(i % 2 ? 0 : 1, 0, i % 2 ? 1 : 0);
+        cr.rectangle(x, 0, STRIPE * scale, height);
+        cr.fill();
+    }
+    cr.$dispose();
+    const path = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-blur-stripes.png']);
+    surface.writeToPNG(path);
+    return path;
 }
 
 function findActor(root, predicate) {

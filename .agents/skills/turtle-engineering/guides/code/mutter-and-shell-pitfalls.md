@@ -87,6 +87,8 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     BoxPointer, the dash and dialogs are painted offscreen and the offscreen is reused while only what's *behind* them changes, so the blur never updates. `blur.js` switches tracked surfaces' ancestors to `AUTOMATIC_FOR_OPACITY` (offscreen only while fading). Read the backdrop from the stage view's framebuffer, not the paint context's current one (an offscreen while fading).
 30. **St box-shadows are painted under the whole box,** darkening a translucent blurred surface; blurred surfaces get `HollowShadowEffect` (outside the shape only) instead.
 31. **Cogl decides blending from the pipeline state, not snippets' output.** A pipeline with an opaque color and a fragment snippet producing alpha is drawn without blending (transparent pixels overwrite). Give it a translucent base color. In GJS, `ClutterPaintContext.get_stage_view()`/`get_frame()` aren't callable, `get_redraw_clip()` is; `vfunc_modify_paint_volume` works (`volume.union_box()`).
+32. **A `Meta.BackgroundActor` "untransformed" on the stage draws only the redraw clip.**
+    When its content box equals its transformed rect (e.g. a full-monitor wallpaper on the monitor at 0,0), `MetaBackgroundContent` intersects with the paint context's redraw clip. An ACTOR-mode `Shell.BlurEffect` over it then caches a partly drawn wallpaper (the overview blur was gray on the laptop's primary only). Keep such a background slightly offset/oversized (`OVERVIEW_BLEED` in `blur.js`). Headless VMs always redraw the whole stage, so this only shows on real hardware.
 
 ## Overview drag and drop
 

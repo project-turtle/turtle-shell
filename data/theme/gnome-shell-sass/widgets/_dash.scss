@@ -67,6 +67,14 @@ $dash_spacing: $base_margin * 0.5;
       &:hover .overview-icon { @include button(hover, $tc:$fg, $c:$bg, $style: flat, $always_dark: true);}
       &:active .overview-icon { @include button(active, $tc:$fg, $c:$bg, $style: flat, $always_dark: true);}
       &:checked .overview-icon { @include button(checked, $tc:$fg, $c:$bg, $style: flat, $always_dark: true);}
+
+      // turtle-shell: no tile behind the icons (the dock may be translucent
+      // and blurred); a translucent highlight when hovered or pressed
+      .overview-icon { background-color: transparent; }
+      &:focus .overview-icon,
+      &:hover .overview-icon { background-color: transparentize($fg, .9); }
+      &:active .overview-icon,
+      &:checked .overview-icon { background-color: transparentize($fg, .84); }
     }
 
     // running app dot

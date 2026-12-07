@@ -40,6 +40,9 @@ const SCHEMA = 'org.gnome.shell.turtle.blur';
 const BLUR_EFFECT = 'turtle-blur';
 const SHADOW_EFFECT = 'turtle-blur-shadow';
 
+// How far the overview's wallpaper reaches past each monitor edge (px).
+const OVERVIEW_BLEED = 2;
+
 /** The settings group of a surface. */
 export const Group = {
     DOCK: 'dock',
@@ -523,14 +526,23 @@ class OverviewBackground {
                 clip_to_allocation: true,
                 layout_manager: new Clutter.BinLayout(),
             });
+            // The wallpaper reaches a little past the monitor's edges: a
+            // background actor drawn where the stage is (no transform) draws
+            // only the stage's redraw clip, and the blur would keep that
+            // part only (MetaBackgroundContent's "untransformed" case, e.g.
+            // on the monitor at 0,0 whenever only part of it is repainted).
+            const holder = new St.Widget({x_expand: true, y_expand: true});
             const group = new Meta.BackgroundGroup({
                 layout_manager: new Clutter.BinLayout(),
-                x_expand: true,
-                y_expand: true,
+                x: -OVERVIEW_BLEED,
+                y: -OVERVIEW_BLEED,
+                width: monitor.width + 2 * OVERVIEW_BLEED,
+                height: monitor.height + 2 * OVERVIEW_BLEED,
             });
             const effect = new Shell.BlurEffect({name: BLUR_EFFECT});
             group.add_effect(effect);
-            widget.add_child(group);
+            holder.add_child(group);
+            widget.add_child(holder);
             const bgManager = new Background.BackgroundManager({
                 container: group,
                 monitorIndex,
