@@ -50,6 +50,9 @@ const _modes = {
         // turtle-shell: clock on the left, this monitor's workspaces in the
         // center, no Activities button (TURTLE_PANEL_LAYOUT).
         turtlePanel: false,
+        // turtle-shell: app indicator / tray icons in the panel
+        // (js/ui/turtle/appIndicators.js)
+        appIndicators: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,

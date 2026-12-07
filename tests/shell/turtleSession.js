@@ -251,6 +251,14 @@ export async function run() {
     check(Main.sessionMode.currentMode === 'turtle', 'running the turtle session mode');
     vws = Main.virtualWorkspaces;
     check(vws && Main.dock && Main.dockDrop, 'workspaces, dock and dock drop are on');
+    check(Main.appIndicators, 'app indicators are on');
+    await waitFor(() => {
+        const [owner] = Gio.DBus.session.call_sync('org.freedesktop.DBus',
+            '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner',
+            new GLib.Variant('(s)', ['org.kde.StatusNotifierWatcher']), null,
+            Gio.DBusCallFlags.NONE, -1, null).deepUnpack();
+        return owner;
+    }, 'the shell to own the tray watcher name');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);

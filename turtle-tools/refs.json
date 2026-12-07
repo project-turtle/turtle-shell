@@ -14,5 +14,9 @@
   "desktop-icons-ng": {
     "url": "https://gitlab.com/rastersoft/desktop-icons-ng.git",
     "ref": "master"
+  },
+  "appindicator": {
+    "url": "https://github.com/ubuntu/gnome-shell-extension-appindicator.git",
+    "ref": "master"
   }
 }

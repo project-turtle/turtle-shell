@@ -13,6 +13,7 @@ import * as BrightnessManager from '../misc/brightnessManager.js';
 import * as Config from '../misc/config.js';
 import * as Components from './components.js';
 import * as CtrlAltTab from './ctrlAltTab.js';
+import * as AppIndicators from './turtle/appIndicators.js';
 import * as Dock from './turtle/dock.js';
 import * as DockDrop from './turtle/dockDrop.js';
 import * as DockFolders from './turtle/dockFolders.js';
@@ -75,6 +76,7 @@ export let panelLook = null;
 export let virtualWorkspaces = null;
 export let workspacePills = null;
 export let windowDrop = null;
+export let appIndicators = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -367,6 +369,19 @@ async function _initializeUI() {
             windowDrop = new WindowDrop.WindowDrop();
         } catch (e) {
             logError(e, 'turtle-window-drop: disabled');
+        }
+    }
+
+    // turtle-shell: app indicator / tray icons in the top bar.
+    // TURTLE_APP_INDICATORS=1 turns them on in other modes (tests). Never
+    // fatal.
+    if (AppIndicators.isEnabled()) {
+        try {
+            if (!AppIndicators.isAvailable())
+                throw new Error('the org.gnome.shell.turtle schema is not installed');
+            appIndicators = new AppIndicators.AppIndicators();
+        } catch (e) {
+            logError(e, 'turtle-app-indicators: disabled');
         }
     }
 

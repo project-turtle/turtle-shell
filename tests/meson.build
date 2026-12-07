@@ -136,6 +136,10 @@ shell_tests = [
     'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
   {
+    'name': 'appIndicators',
+    'env': {'TURTLE_APP_INDICATORS': '1', 'TURTLE_PANEL': '1'},
+  },
+  {
     'name': 'windowDrop',
     'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },

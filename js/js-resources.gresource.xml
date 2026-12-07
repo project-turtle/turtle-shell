@@ -73,6 +73,25 @@
     <file>ui/closeDialog.js</file>
     <file>ui/ctrlAltTab.js</file>
     <file>ui/dash.js</file>
+    <file>ui/turtle/appIndicators.js</file>
+    <file>ui/turtle/appIndicators/appIndicator.js</file>
+    <file>ui/turtle/appIndicators/dbusMenu.js</file>
+    <file>ui/turtle/appIndicators/dbusProxy.js</file>
+    <file>ui/turtle/appIndicators/dbusUtils.js</file>
+    <file>ui/turtle/appIndicators/iconCache.js</file>
+    <file>ui/turtle/appIndicators/indicatorStatusIcon.js</file>
+    <file>ui/turtle/appIndicators/interfaces.js</file>
+    <file>ui/turtle/appIndicators/logger.js</file>
+    <file>ui/turtle/appIndicators/menuUtils.js</file>
+    <file>ui/turtle/appIndicators/pixmapsUtils.js</file>
+    <file>ui/turtle/appIndicators/promiseUtils.js</file>
+    <file>ui/turtle/appIndicators/settingsManager.js</file>
+    <file>ui/turtle/appIndicators/statusNotifierWatcher.js</file>
+    <file>ui/turtle/appIndicators/trayIconsManager.js</file>
+    <file>ui/turtle/appIndicators/util.js</file>
+    <file>ui/turtle/appIndicators/interfaces-xml/DBusMenu.xml</file>
+    <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierItem.xml</file>
+    <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierWatcher.xml</file>
     <file>ui/turtle/dock.js</file>
     <file>ui/turtle/dockApps.js</file>
     <file>ui/turtle/dockDrop.js</file>

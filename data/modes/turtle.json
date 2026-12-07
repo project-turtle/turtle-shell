@@ -6,5 +6,6 @@
     "dockFolders": true,
     "spotlight": true,
     "turtlePanel": true,
+    "appIndicators": true,
     "showWelcomeDialog": false
 }

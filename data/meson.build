@@ -81,6 +81,20 @@ install_subdir('sounds', install_dir: pkgdatadir)
 # turtle-shell: session modes (found via XDG_DATA_DIRS/gnome-shell/modes)
 install_data('modes/turtle.json', install_dir: join_paths(pkgdatadir, 'modes'))
 
+# turtle-shell: the app indicators' bus analyzer (finds StatusNotifierItems
+# that never registered, js/ui/turtle/appIndicators/statusNotifierWatcher.js),
+# with the modules it imports, laid out like the extension it comes from.
+appindicator_dir = join_paths(meson.project_source_root(), 'js', 'ui', 'turtle', 'appIndicators')
+install_data(
+  join_paths(appindicator_dir, 'dbusUtils.js'),
+  join_paths(appindicator_dir, 'logger.js'),
+  install_dir: join_paths(pkgdatadir, 'appindicator'),
+)
+install_data(
+  join_paths(appindicator_dir, 'tools', 'busAnalyzer.js'),
+  install_dir: join_paths(pkgdatadir, 'appindicator', 'tools'),
+)
+
 # turtle-shell: GTK4 drop target for the dock (js/ui/dockDrop.js). Copied
 # into the build dir too, which tests use as GNOME_SHELL_DATADIR.
 configure_file(

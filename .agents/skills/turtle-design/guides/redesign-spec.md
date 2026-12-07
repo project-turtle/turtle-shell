@@ -13,6 +13,7 @@ macOS-like, mouse- and keyboard-friendly GNOME Shell fork with fluid 1:1 trackpa
 - **Appearance:** fully clear by default with white text/icons/dots and a soft text shadow (not a full panel shadow). Turns solid black **only** when a maximized or vertically tiled window (even a single tiled half) is shown below the visible bar — never for floating windows that merely touch it, and never for windows that hide the bar when top-edge reveal is off. Always clear in the overview (wallpaper shrinks inward behind the clear bar from the first frame).
 - **Fullscreen:** slides up out of sight, no top-edge reveal; returns 1:1 with the overview gesture. Keeps its reserved strut anchored on the primary monitor so maximized windows behind fullscreen don't resize.
 - **Lock / login screens:** keep stock GNOME layout (clock centered).
+- **App indicators (tray icons, added 2026-12-06 at the user's request):** StatusNotifierItem / AppIndicator and legacy XEmbed tray icons show in the right side of the bar, before the system menu, styled like the other clear-bar icons (white symbolic icons with the soft shadow). Same behavior as the Ubuntu AppIndicator extension (whose code is vendored): right click opens the app's menu, left click opens it too (or double click activates the app when it supports activation), middle click is secondary activate, scroll goes to the app; Passive items are hidden. The shell owns the tray watcher for the whole session; icons are hidden (menus closed) on the lock screen instead of being destroyed.
 
 ## Workspaces & workspace pills
 
@@ -51,6 +52,5 @@ macOS-like, mouse- and keyboard-friendly GNOME Shell fork with fluid 1:1 trackpa
 
 ## Deferred (not built yet — do not sneak in unasked)
 
-- Native app tray (`StatusNotifierItem`, reusing AppIndicator logic).
 - Live compositor blur behind dock/panel/popups.
 - Quick settings 1×1 / 2×1 rearrangeable tile registry.

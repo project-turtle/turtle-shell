@@ -26,6 +26,8 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/panelLook.js` | Clear top bar with text shadow, solid black only for maximized or full-width-tiled windows on primary, 1:1 fullscreen slide-away |
 | `js/ui/turtle/windowDrop.js` | Polls pointer during Mutter `MOVING` grabs, drops `WorkspaceStrip` below indicator/pill after 150 ms hover (thumbnail or gap targets via `strip.targetAt()`), shrinks translucent window clone to cursor (shell DnD drags from the window picker use the same dwell via `beginShellDrag()`), undoes unwanted top-edge maximize on strip drop, skips mid-screen bar/seam edge resistance |
 | `js/ui/turtle/workspacePills.js` | Floating workspace indicator pill at the top of non-primary monitors (clear like the top bar's indicator, black over a window, following switches/overview 1:1; intellihide, click → overview, scroll → switch, drag target) |
+| `js/ui/turtle/appIndicators.js` | App indicator / tray icons in the top bar (session mode flag `appIndicators`, `TURTLE_APP_INDICATORS=1` in tests). Replaces the extension's `extension.js`: owns `org.kde.StatusNotifierWatcher` for the whole session and hides the icons on the lock screen. Settings: `org.gnome.shell.turtle.appindicator` (same keys as the extension) |
+| `js/ui/turtle/appIndicators/` | Vendored [gnome-shell-extension-appindicator](https://github.com/ubuntu/gnome-shell-extension-appindicator) protocol code (SNI, DBusMenu, XEmbed tray), upstream file names kept so it can be re-synced from `ref/appindicator`; local changes are marked `turtle-shell` (interfaces from the JS gresource, `tools/busAnalyzer.js` installed in `$pkgdatadir/appindicator`, lock-screen hiding) |
 | `src/shell-util.c` | Recognizes `turtle-shell@*` systemd unit names alongside `org.gnome.Shell*` so X11 settings (`gsd-xsettings`) and IBus start properly |
 | `src/shell-app.c` | Workspace-aware app window ordering (windows on screen first) and activation without a real workspace switch |
 
@@ -35,6 +37,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 - `ref/dash-to-dock/` — reference for dock behaviors (intellihide, workspace isolation)
 - `ref/paperwm/` — reference for per-monitor virtual workspaces and clones
 - `ref/desktop-icons-ng/` — reference for `Meta.WaylandClient` GTK4 DnD helpers
+- `ref/appindicator/` — upstream of the vendored `js/ui/turtle/appIndicators/` (diff against it when updating)
 
 ## Session data & schemas on the laptop
 
