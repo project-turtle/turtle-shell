@@ -346,6 +346,7 @@ static const gchar *const panel_order[] = {
     "display",
     "sound",
     "power",
+    "turtle",
     "multitasking",
     "background",
 
@@ -353,7 +354,6 @@ static const gchar *const panel_order[] = {
 
     "applications",
     "notifications",
-    "search",
     "online-accounts",
     "sharing",
     "wellbeing",

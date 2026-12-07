@@ -125,12 +125,36 @@ keyboard_shortcuts_activated (CcKeyboardPanel *self)
     cc_panel_push_subpage (CC_PANEL (self), page);
 }
 
+static gboolean
+open_shortcuts_idle (gpointer user_data)
+{
+    CcKeyboardPanel *self = CC_KEYBOARD_PANEL (user_data);
+
+    if (gtk_widget_get_root (GTK_WIDGET (self)) != NULL)
+        keyboard_shortcuts_activated (self);
+
+    return G_SOURCE_REMOVE;
+}
+
 static void
 cc_keyboard_panel_set_property (GObject *object, guint property_id, const GValue *value, GParamSpec *pspec)
 {
+    CcKeyboardPanel *self = CC_KEYBOARD_PANEL (object);
+
     switch (property_id) {
-    case PROP_PARAMETERS:
+    case PROP_PARAMETERS: {
+        GVariant *parameters = g_value_get_variant (value);
+        if (parameters != NULL && g_variant_n_children (parameters) > 0) {
+            g_autoptr(GVariant) first = g_variant_get_child_value (parameters, 0);
+            g_autoptr(GVariant) inner = g_variant_get_variant (first);
+            if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) &&
+                g_strcmp0 (g_variant_get_string (inner, NULL), "shortcuts") == 0) {
+                g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, open_shortcuts_idle,
+                                 g_object_ref (self), g_object_unref);
+            }
+        }
         break;
+    }
 
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);

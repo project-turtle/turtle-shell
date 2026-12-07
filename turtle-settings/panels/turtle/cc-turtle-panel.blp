@@ -1,0 +1,140 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcTurtlePanel: $CcPanel {
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup {
+        title: _("Dock");
+
+        Adw.ComboRow dock_hide_mode_row {
+          title: _("Dock _Hiding");
+          subtitle: _("Choose when the bottom dock slides out of view");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Dodge Windows"),
+              _("Always Hide"),
+            ]
+          };
+
+          notify::selected => $on_dock_hide_mode_changed(template);
+        }
+
+        Adw.ComboRow dock_sensitivity_row {
+          title: _("Reveal _Sensitivity");
+          subtitle: _("Edge pressure required at the bottom of the screen to show the dock");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Sensitive"),
+              _("Standard"),
+              _("Extra"),
+            ]
+          };
+
+          notify::selected => $on_dock_sensitivity_changed(template);
+        }
+
+        Adw.ActionRow dock_icon_size_row {
+          title: _("_Icon Size");
+          subtitle: _("Maximum size of icons on the dock");
+          use-underline: true;
+
+          [suffix]
+          Box {
+            spacing: 12;
+            valign: center;
+
+            Scale dock_icon_size_scale {
+              orientation: horizontal;
+              width-request: 160;
+              draw-value: false;
+              round-digits: 0;
+              adjustment: dock_icon_size_adjustment;
+              value-changed => $on_dock_icon_size_changed(template);
+            }
+
+            Label dock_icon_size_label {
+              width-chars: 5;
+              xalign: 1;
+              styles ["dim-label", "numeric"]
+            }
+          }
+        }
+      }
+
+      Adw.PreferencesGroup {
+        title: _("Top Bar");
+
+        Adw.ComboRow panel_hide_mode_row {
+          title: _("Top Bar _Hiding");
+          subtitle: _("Choose which window states hide the top bar");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Fullscreen Only"),
+              _("Fullscreen & Tiled"),
+              _("Fullscreen, Tiled & Maximized"),
+            ]
+          };
+
+          notify::selected => $on_panel_hide_mode_changed(template);
+        }
+
+        Adw.SwitchRow panel_always_solid_row {
+          title: _("Always _Solid");
+          subtitle: _("Keep the top bar solid black instead of transparent over the wallpaper");
+          use-underline: true;
+        }
+      }
+
+      Adw.PreferencesGroup {
+        title: _("Spotlight");
+
+        Adw.SwitchRow spotlight_swipe_row {
+          title: _("_Three-Finger Swipe Down");
+          subtitle: _("Swipe down with three fingers on the desktop to open Spotlight");
+          use-underline: true;
+        }
+
+        Adw.ActionRow spotlight_shortcut_row {
+          title: _("_Keyboard Shortcut");
+          subtitle: _("Customize Spotlight and other Turtle Shell shortcuts");
+          use-underline: true;
+          activatable: true;
+          activated => $on_spotlight_shortcut_activated(template);
+
+          [suffix]
+          Box {
+            spacing: 8;
+            valign: center;
+
+            ShortcutLabel spotlight_shortcut_label {
+              disabled-text: _("Disabled");
+            }
+
+            Image {
+              icon-name: "go-next-symbolic";
+              styles ["dim-label"]
+            }
+          }
+        }
+      }
+    };
+  };
+}
+
+Adjustment dock_icon_size_adjustment {
+  lower: 24.0;
+  upper: 64.0;
+  step-increment: 2.0;
+  page-increment: 8.0;
+  value: 48.0;
+}

@@ -30,36 +30,18 @@ struct _CcMultitaskingPanel {
     GSettings *mutter_settings;
     GSettings *session_settings;
     GSettings *shell_settings;
-    GSettings *wm_settings;
 
     CcIllustratedRow *active_screen_edges_row;
     GtkSwitch *active_screen_edges_switch;
     GtkCheckButton *all_workspaces_radio;
     GtkCheckButton *current_workspace_radio;
-    GtkCheckButton *dynamic_workspaces_radio;
-    GtkCheckButton *fixed_workspaces_radio;
     CcIllustratedRow *hot_corner_row;
     GtkSwitch *hot_corner_switch;
-    AdwSpinRow *number_of_workspaces_spin_row;
     AdwSwitchRow *save_restore_row;
     AdwPreferencesGroup *system_group;
-    AdwPreferencesGroup *workspaces_display_group;
-    GtkCheckButton *workspaces_primary_display_radio;
-    GtkCheckButton *workspaces_span_displays_radio;
 };
 
 CC_PANEL_REGISTER (CcMultitaskingPanel, cc_multitasking_panel)
-
-static void
-fixed_workspaces_changed_cb (CcMultitaskingPanel *self)
-{
-    gboolean multi_workspaces, fixed_workspaces;
-
-    multi_workspaces = (adw_spin_row_get_value (self->number_of_workspaces_spin_row) > 1);
-    fixed_workspaces = gtk_check_button_get_active (self->fixed_workspaces_radio);
-
-    gtk_widget_set_sensitive (GTK_WIDGET (self->workspaces_display_group), multi_workspaces || !fixed_workspaces);
-}
 
 static void
 query_supports_restore_cb (GObject *source_object, GAsyncResult *result, gpointer data)
@@ -106,7 +88,6 @@ cc_multitasking_panel_finalize (GObject *object)
     g_clear_object (&self->mutter_settings);
     g_clear_object (&self->session_settings);
     g_clear_object (&self->shell_settings);
-    g_clear_object (&self->wm_settings);
 
     G_OBJECT_CLASS (cc_multitasking_panel_parent_class)->finalize (object);
 }
@@ -128,18 +109,10 @@ cc_multitasking_panel_class_init (CcMultitaskingPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, active_screen_edges_switch);
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, all_workspaces_radio);
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, current_workspace_radio);
-    gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, dynamic_workspaces_radio);
-    gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, fixed_workspaces_radio);
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, hot_corner_row);
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, hot_corner_switch);
-    gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, number_of_workspaces_spin_row);
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, save_restore_row);
     gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, system_group);
-    gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, workspaces_display_group);
-    gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, workspaces_primary_display_radio);
-    gtk_widget_class_bind_template_child (widget_class, CcMultitaskingPanel, workspaces_span_displays_radio);
-
-    gtk_widget_class_bind_template_callback (widget_class, fixed_workspaces_changed_cb);
 }
 
 static void
@@ -154,28 +127,8 @@ cc_multitasking_panel_init (CcMultitaskingPanel *self)
                      G_SETTINGS_BIND_DEFAULT);
 
     self->mutter_settings = g_settings_new ("org.gnome.mutter");
-
-    if (g_settings_get_boolean (self->mutter_settings, "workspaces-only-on-primary"))
-        gtk_check_button_set_active (self->workspaces_primary_display_radio, TRUE);
-    else
-        gtk_check_button_set_active (self->workspaces_span_displays_radio, TRUE);
-
-    g_settings_bind (self->mutter_settings, "workspaces-only-on-primary", self->workspaces_primary_display_radio,
-                     "active", G_SETTINGS_BIND_DEFAULT);
     g_settings_bind (self->mutter_settings, "edge-tiling", self->active_screen_edges_switch, "active",
                      G_SETTINGS_BIND_DEFAULT);
-
-    if (g_settings_get_boolean (self->mutter_settings, "dynamic-workspaces"))
-        gtk_check_button_set_active (self->dynamic_workspaces_radio, TRUE);
-    else
-        gtk_check_button_set_active (self->fixed_workspaces_radio, TRUE);
-
-    g_settings_bind (self->mutter_settings, "dynamic-workspaces", self->dynamic_workspaces_radio, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-
-    self->wm_settings = g_settings_new ("org.gnome.desktop.wm.preferences");
-    g_settings_bind (self->wm_settings, "num-workspaces", self->number_of_workspaces_spin_row, "value",
-                     G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_NO_SENSITIVITY);
 
     self->shell_settings = g_settings_new ("org.gnome.shell.app-switcher");
 

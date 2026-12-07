@@ -51,10 +51,10 @@ extern GType cc_online_accounts_panel_get_type (void);
 extern GType cc_power_panel_get_type (void);
 extern GType cc_printers_panel_get_type (void);
 extern GType cc_privacy_panel_get_type (void);
-extern GType cc_search_panel_get_type (void);
 extern GType cc_sharing_panel_get_type (void);
 extern GType cc_sound_panel_get_type (void);
 extern GType cc_system_panel_get_type (void);
+extern GType cc_turtle_panel_get_type (void);
 extern GType cc_ua_panel_get_type (void);
 #ifdef BUILD_WACOM
 extern GType cc_wacom_panel_get_type (void);
@@ -104,10 +104,10 @@ static CcPanelLoaderVtable default_panels[] = {
     PANEL_TYPE ("power", cc_power_panel_get_type, NULL),
     PANEL_TYPE ("printers", cc_printers_panel_get_type, NULL),
     PANEL_TYPE ("privacy", cc_privacy_panel_get_type, NULL),
-    PANEL_TYPE ("search", cc_search_panel_get_type, NULL),
     PANEL_TYPE ("sharing", cc_sharing_panel_get_type, cc_sharing_panel_static_init_func),
     PANEL_TYPE ("sound", cc_sound_panel_get_type, NULL),
     PANEL_TYPE ("system", cc_system_panel_get_type, NULL),
+    PANEL_TYPE ("turtle", cc_turtle_panel_get_type, NULL),
     PANEL_TYPE ("universal-access", cc_ua_panel_get_type, NULL),
 #ifdef BUILD_WACOM
     PANEL_TYPE ("wacom", cc_wacom_panel_get_type, cc_wacom_panel_static_init_func),

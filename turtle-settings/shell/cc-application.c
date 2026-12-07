@@ -174,7 +174,8 @@ is_supported_desktop (void)
     desktops = get_current_desktops ();
     for (i = 0; desktops[i] != NULL; i++) {
         /* This matches OnlyShowIn in gnome-control-center.desktop.in.in */
-        if (g_ascii_strcasecmp (desktops[i], "GNOME") == 0)
+        if (g_ascii_strcasecmp (desktops[i], "GNOME") == 0 ||
+            g_ascii_strcasecmp (desktops[i], "Turtle") == 0)
             return TRUE;
     }
 

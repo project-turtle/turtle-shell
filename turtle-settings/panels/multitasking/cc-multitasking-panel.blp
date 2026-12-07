@@ -47,75 +47,7 @@ template $CcMultitaskingPanel: $CcPanel {
       }
 
       Adw.PreferencesGroup {
-        title: _("Workspaces");
-
-        Adw.ActionRow {
-          activatable-widget: dynamic_workspaces_radio;
-          title: _("_Dynamic Workspaces");
-          subtitle: _("Automatically removes empty workspaces");
-          use-underline: true;
-
-          [prefix]
-          CheckButton dynamic_workspaces_radio {
-            valign: center;
-          }
-        }
-
-        Adw.ActionRow {
-          activatable-widget: fixed_workspaces_radio;
-          title: _("_Fixed Number of Workspaces");
-          subtitle: _("Specify a number of permanent workspaces");
-          use-underline: true;
-
-          [prefix]
-          CheckButton fixed_workspaces_radio {
-            valign: center;
-            group: dynamic_workspaces_radio;
-            toggled => $fixed_workspaces_changed_cb(template);
-          }
-        }
-
-        Adw.SpinRow number_of_workspaces_spin_row {
-          sensitive: bind fixed_workspaces_radio.active;
-          title: _("_Number of Workspaces");
-          use-underline: true;
-          adjustment: workspaces_adjustment;
-          notify::value => $fixed_workspaces_changed_cb(template);
-        }
-      }
-
-      Adw.PreferencesGroup workspaces_display_group {
-        title: _("Multi-Monitor");
-
-        $CcIllustratedRow {
-          activatable-widget: workspaces_primary_display_radio;
-          title: _("Workspaces on _primary display only");
-          use-underline: true;
-          resource: "/org/gnome/control-center/multitasking/assets/workspaces-primary-display.svg";
-
-          [prefix]
-          CheckButton workspaces_primary_display_radio {
-            valign: center;
-          }
-        }
-
-        $CcIllustratedRow {
-          activatable-widget: workspaces_span_displays_radio;
-          title: _("Workspaces on all d_isplays");
-          use-underline: true;
-          resource: "/org/gnome/control-center/multitasking/assets/workspaces-span-displays.svg";
-
-          [prefix]
-          CheckButton workspaces_span_displays_radio {
-            valign: center;
-            group: workspaces_primary_display_radio;
-          }
-        }
-      }
-
-      Adw.PreferencesGroup {
         title: _("App Switching");
-        sensitive: bind workspaces_display_group.sensitive;
 
         Adw.ActionRow {
           activatable-widget: all_workspaces_radio;
@@ -142,11 +74,4 @@ template $CcMultitaskingPanel: $CcPanel {
       }
     };
   };
-}
-
-Adjustment workspaces_adjustment {
-  lower: 1.0;
-  step-increment: 1.0;
-  value: 4.0;
-  upper: 36.0; /* 36 is the maximum value allowed by Mutter */
 }
