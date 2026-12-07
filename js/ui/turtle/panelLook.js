@@ -65,7 +65,10 @@ export class PanelLook {
         this._barriers = [];
         this._watchedMenu = null;
         this._hideMode = 'fullscreen';
-        this._alwaysSolid = false;
+        this._transparent = true;
+        this._stageAffectsStruts = true;
+        this._parkAffectsStruts = true;
+        this._unredirectDisabled = false;
         this._settings = null;
         this._solidTo = 0; // backdrop opacity (0..1) set or easing to
         this._awayTo = 0; // how far slid away (0..1) set or easing to
@@ -81,6 +84,7 @@ export class PanelLook {
         // gone: from then on every handler does nothing.
         this._box.connectObject('destroy', () => {
             this._enabled = false;
+            this._syncUnredirect();
             this._settings?.disconnectObject(this);
             this._settings = null;
             this._box = null;
@@ -109,8 +113,12 @@ export class PanelLook {
         return this._hideMode;
     }
 
-    get alwaysSolid() {
-        return this._alwaysSolid;
+    get transparent() {
+        return this._transparent;
+    }
+
+    get panelHeight() {
+        return this._box ? Math.round(this._box.get_preferred_height(-1)[1]) : 0;
     }
 
     _setupSettings() {
@@ -128,10 +136,10 @@ export class PanelLook {
                 this._sync();
             }, this);
         }
-        if (schema.has_key('panel-always-solid')) {
-            this._alwaysSolid = this._settings.get_boolean('panel-always-solid');
-            this._settings.connectObject('changed::panel-always-solid', () => {
-                this._alwaysSolid = this._settings.get_boolean('panel-always-solid');
+        if (schema.has_key('panel-transparent')) {
+            this._transparent = this._settings.get_boolean('panel-transparent');
+            this._settings.connectObject('changed::panel-transparent', () => {
+                this._transparent = this._settings.get_boolean('panel-transparent');
                 this._sync();
             }, this);
         }
@@ -167,7 +175,10 @@ export class PanelLook {
         global.workspace_manager.connectObject('active-workspace-changed',
             () => this._queueSync(), this);
         global.window_manager.connectObject('map',
-            () => this._queueSync(), this);
+            (_wm, actor) => {
+                this._nudgeMappedWindow(actor?.meta_window);
+                this._queueSync();
+            }, this);
         // A switch's and the overview's steps: follow them in the same step.
         Main.virtualWorkspaces?.connectObject(
             'changed', () => this._queueSync(),
@@ -201,13 +212,14 @@ export class PanelLook {
         this._panel.background_color = black(0);
         this._solidTo = 0;
         Main.layoutManager.panelVisibilityHandler = null;
-        Main.layoutManager.setPanelAffectsStruts(true);
+        this._setStruts(true, true);
         this._fullscreen = false;
         this._hiddenForWindow = false;
         this._revealed = false;
         this._awayTo = 0;
         this._box.remove_transition('translation-y');
         this._box.translation_y = 0;
+        this._syncUnredirect();
         Main.layoutManager._updateVisibility();
         Main.layoutManager._queueUpdateRegions();
     }
@@ -293,8 +305,15 @@ export class PanelLook {
             ? SwitchProgress.blend(index, ws => this._shouldHideForWindow(index, ws) ? 1 : 0)
             : 0;
         this._hiddenForWindow = windowHide >= 0.5;
-        Main.layoutManager.setPanelAffectsStruts(
-            this._hideMode === 'fullscreen' || !this._hiddenForWindow);
+        // Never change struts mid-swipe: changing workareas during a 1:1
+        // switch resizes the live window actors behind the swipe clones.
+        if (!SwitchProgress.driven(index)) {
+            const activeWs = Main.virtualWorkspaces
+                ? Main.virtualWorkspaces.getActive(index)
+                : global.workspace_manager.get_active_workspace_index();
+            const [stageStruts, parkStruts] = this._desiredStruts(index, activeWs);
+            this._setStruts(stageStruts, parkStruts);
+        }
 
         const activeMenu = this._panel.menuManager?.activeMenu;
         if (activeMenu && activeMenu !== this._watchedMenu) {
@@ -317,18 +336,143 @@ export class PanelLook {
             })
             : 0;
 
-        const solid = this._alwaysSolid
+        const solid = !this._transparent
             ? 1
             : desktop * SwitchProgress.blend(index,
                 ws => (this._isFilled(index, ws) || this._shouldHideForWindow(index, ws)) ? 1 : 0);
         this._setSolid(solid, ease);
         this._setAway(desktop * away, ease);
+        this._syncUnredirect();
+    }
+
+    // Called by virtualWorkspaces.js right before moving windows between STAGE
+    // and PARK on a workspace switch: drop struts synchronously on whichever
+    // real workspace will receive a bar-hiding window so it never resizes.
+    prepareWorkspaceSwitch(monitor, targetWs) {
+        if (!this._enabled || this._hideMode === 'fullscreen' ||
+            monitor !== Main.layoutManager.primaryIndex)
+            return;
+        const [stageStruts, parkStruts] = this._desiredStruts(monitor, targetWs);
+        this._setStruts(
+            this._stageAffectsStruts && stageStruts,
+            this._parkAffectsStruts && parkStruts,
+            {sync: true});
+    }
+
+    // Called by virtualWorkspaces.js right after moving windows between STAGE
+    // and PARK: restore any strut now that bar-hiding windows are settled.
+    finishWorkspaceSwitch(monitor, targetWs) {
+        if (!this._enabled || this._hideMode === 'fullscreen' ||
+            monitor !== Main.layoutManager.primaryIndex)
+            return;
+        const [stageStruts, parkStruts] = this._desiredStruts(monitor, targetWs);
+        this._setStruts(stageStruts, parkStruts);
+        this._syncUnredirect();
+    }
+
+    // In 'fullscreen' mode, the top bar keeps its strut everywhere.
+    // In 'fullscreen-maximized-tiled', neither STAGE nor PARK needs a top strut
+    // (both maximized and tiled windows fill the full monitor), avoiding any
+    // strut toggling or mutter constraints.c:515 shifts on parked windows.
+    // In 'fullscreen-maximized', only workspaces showing a vertically-tiled
+    // window need the top strut so tiled titlebars stay below the visible bar;
+    // floating and maximized workspaces both leave the strut off so maximized
+    // windows never shift or crop when swiping to/from floating workspaces.
+    _desiredStruts(index, activeWs) {
+        if (!Main.sessionMode.hasWindows || this._hideMode === 'fullscreen')
+            return [true, true];
+        if (this._hideMode === 'fullscreen-maximized-tiled')
+            return [false, false];
+        const stageStruts = !this._shouldHideForWindow(index, activeWs) &&
+            this._hasTiledWindow(index, activeWs);
+        const parkStruts = !this._hasParkedHiddenWindow(index, activeWs) &&
+            this._hasParkedTiledWindow(index, activeWs);
+        return [stageStruts, parkStruts];
+    }
+
+    // When the panel's strut is off on a workspace with a visible top bar
+    // (floating windows in fullscreen-maximized / fullscreen-maximized-tiled),
+    // keep newly mapped floating windows from landing behind the top bar.
+    _nudgeMappedWindow(window) {
+        if (!window || !this._enabled || this._stageAffectsStruts)
+            return;
+        const primary = Main.layoutManager.primaryIndex;
+        if (primary < 0 || window.get_monitor() !== primary ||
+            !COUNTED_TYPES.includes(window.get_window_type()) ||
+            window.is_fullscreen() || window.maximized_vertically)
+            return;
+        const activeWs = Main.virtualWorkspaces
+            ? Main.virtualWorkspaces.getActive(primary)
+            : global.workspace_manager.get_active_workspace_index();
+        if (this._shouldHideForWindow(primary, activeWs))
+            return;
+        const mon = Main.layoutManager.monitors[primary];
+        const [, panelHeight] = this._box.get_preferred_height(-1);
+        const f = window.get_frame_rect();
+        if (mon && panelHeight > 0 && f.y < mon.y + panelHeight)
+            window.move_frame(false, f.x, mon.y + Math.round(panelHeight));
+    }
+
+    _setStruts(stageAffects, parkAffects, opts = {}) {
+        this._stageAffectsStruts = stageAffects;
+        this._parkAffectsStruts = parkAffects;
+        Main.layoutManager.setPanelAffectsStruts(stageAffects, parkAffects, opts);
+    }
+
+    // When the panel hides for a maximized window and releases its strut, that
+    // window covers the entire monitor so mutter can direct-scanout it,
+    // skipping the stage. Hold disable_unredirect while the bar is visible or
+    // sliding over it.
+    _syncUnredirect() {
+        let inhibit = false;
+        if (this._enabled && this._box && !this._stageAffectsStruts && this._hiddenForWindow) {
+            const sliding = !!this._box.get_transition('translation-y');
+            inhibit = this._box.visible || sliding || this._awayTo < 1;
+        }
+        if (inhibit === this._unredirectDisabled)
+            return;
+        this._unredirectDisabled = inhibit;
+        if (inhibit)
+            global.compositor.disable_unredirect();
+        else
+            global.compositor.enable_unredirect();
+    }
+
+    _hasTiledWindow(index, ws) {
+        for (const window of this._windows) {
+            if (!COUNTED_TYPES.includes(window.get_window_type()) ||
+                window.get_monitor() !== index ||
+                !window.showing_on_its_workspace() ||
+                !SwitchProgress.isWindowOn(window, index, ws))
+                continue;
+            if (window.maximized_vertically && !window.maximized_horizontally)
+                return true;
+        }
+        return false;
+    }
+
+    _hasParkedTiledWindow(index, activeWs) {
+        const vws = Main.virtualWorkspaces;
+        if (!vws)
+            return false;
+        for (const window of this._windows) {
+            if (!COUNTED_TYPES.includes(window.get_window_type()) ||
+                window.get_monitor() !== index ||
+                !window.showing_on_its_workspace())
+                continue;
+            const ws = vws.getWorkspaceOf(window);
+            if (ws === undefined || ws === activeWs)
+                continue;
+            if (window.maximized_vertically && !window.maximized_horizontally)
+                return true;
+        }
+        return false;
     }
 
     _shouldHideForWindow(index, ws) {
         if (this._hideMode === 'fullscreen')
             return false;
-        const hideMaximized = this._hideMode === 'fullscreen-tiled-maximized';
+        const hideTiled = this._hideMode === 'fullscreen-maximized-tiled';
         for (const window of this._windows) {
             if (!COUNTED_TYPES.includes(window.get_window_type()) ||
                 window.get_monitor() !== index ||
@@ -337,13 +481,31 @@ export class PanelLook {
                 continue;
             if (!window.maximized_vertically)
                 continue;
-            if (window.maximized_horizontally) {
-                if (hideMaximized)
-                    return true;
-            } else {
-                // Vertically maximized without horizontal maximize = tiled.
+            if (window.maximized_horizontally || hideTiled)
                 return true;
-            }
+        }
+        return false;
+    }
+
+    _hasParkedHiddenWindow(index, activeWs) {
+        if (this._hideMode === 'fullscreen')
+            return false;
+        const vws = Main.virtualWorkspaces;
+        if (!vws)
+            return false;
+        const hideTiled = this._hideMode === 'fullscreen-maximized-tiled';
+        for (const window of this._windows) {
+            if (!COUNTED_TYPES.includes(window.get_window_type()) ||
+                window.get_monitor() !== index ||
+                !window.showing_on_its_workspace())
+                continue;
+            const ws = vws.getWorkspaceOf(window);
+            if (ws === undefined || ws === activeWs)
+                continue;
+            if (!window.maximized_vertically)
+                continue;
+            if (window.maximized_horizontally || hideTiled)
+                return true;
         }
         return false;
     }
@@ -469,6 +631,7 @@ export class PanelLook {
             if (value === this._awayTo)
                 return;
             this._awayTo = value;
+            this._syncUnredirect();
             this._box.show();
             this._box.ease({
                 translation_y: target,
@@ -482,6 +645,7 @@ export class PanelLook {
             return;
         }
         this._awayTo = value;
+        this._syncUnredirect();
         this._box.remove_transition('translation-y');
         if (this._box.translation_y !== target)
             this._box.translation_y = target;
@@ -495,5 +659,6 @@ export class PanelLook {
         const visible = this._box.translation_y > -height;
         if (visible !== this._box.visible)
             this._box.visible = visible;
+        this._syncUnredirect();
     }
 }

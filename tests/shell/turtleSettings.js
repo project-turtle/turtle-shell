@@ -13,7 +13,7 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {createTestHelpers} from './turtleHelpers.js';
+import {createTestHelpers, trackUnredirect} from './turtleHelpers.js';
 
 export var METRICS = {};
 
@@ -139,20 +139,22 @@ export async function run() {
     await waitFor(() => dock.dash.iconSize === 48,
         `dock icon size restores to 48 (got ${dock.dash.iconSize})`);
 
-    // --- 4. Top bar always solid --------------------------------------------
+    // --- 4. Top bar transparent toggle --------------------------------------
+    check(look.transparent === true, 'panel-transparent defaults to true');
     check(!look.solid && look.backdropOpacity === 0,
         `panel starts clear (opacity=${look.backdropOpacity})`);
-    settings.set_boolean('panel-always-solid', true);
+    settings.set_boolean('panel-transparent', false);
     await waitFor(() => look.solid && look.backdropOpacity === 1,
-        'panel turns solid black when panel-always-solid=true');
-    await screenshot('03-panel-always-solid');
+        'panel turns solid black when panel-transparent=false');
+    await screenshot('03-panel-solid');
 
-    settings.set_boolean('panel-always-solid', false);
+    settings.set_boolean('panel-transparent', true);
     await waitFor(() => !look.solid && look.backdropOpacity === 0,
-        'panel turns clear again when panel-always-solid=false');
+        'panel turns clear again when panel-transparent=true');
 
-    // --- 5. Top bar hiding mode (fullscreen / tiled / maximized) ------------
+    // --- 5. Top bar hiding mode (fullscreen / maximized / tiled) ------------
     const {win, proc} = await openTestWindow();
+    const unredirect = trackUnredirect();
     try {
         const panelHeight = Main.layoutManager.panelBox.height;
         check(panelHeight > 0, `panel has height ${panelHeight}`);
@@ -165,42 +167,116 @@ export async function run() {
         check(!look.slidAway, 'bar stays visible for maximized window in fullscreen mode');
         check(look.solid, 'bar is solid behind maximized window');
 
-        // 'fullscreen-tiled': maximized STILL keeps bar visible, tiled hides it.
-        settings.set_string('panel-hide-mode', 'fullscreen-tiled');
+        // 'fullscreen-maximized': maximized hides bar + releases strut.
+        settings.set_string('panel-hide-mode', 'fullscreen-maximized');
+        await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
+            'bar slides away for maximized window in fullscreen-maximized mode');
+        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex).y === mon.y,
+            'workarea expands to top edge when bar hides for maximized window');
+        await waitFor(() => {
+            const f = win.get_frame_rect();
+            return f.y === mon.y && f.height === mon.height;
+        }, 'maximized window expands to full monitor height');
+        await waitFor(() => !dock.isShown && dock.translation_y === dock.height,
+            'dock hides behind maximized window');
         await settle();
-        check(!look.slidAway, 'bar stays visible for maximized window in fullscreen-tiled mode');
+        await screenshot('04-panel-hidden-maximized');
 
+        // Bug A check: over a strutless full-monitor maximized window, direct
+        // scanout is allowed when both bar and dock are hidden, and inhibited
+        // (including at rest after ease finishes) whenever dock or bar reveals.
+        await waitFor(() => unredirect.depth === 0,
+            `direct scanout allowed while bar and dock are hidden (depth=${unredirect.depth})`);
+        dock._reveal();
+        await waitFor(() => dock.isShown && dock.translation_y === 0,
+            'dock reveals over strutless maximized window');
+        await settle();
+        check(unredirect.depth > 0,
+            `revealed dock over maximized window holds disable_unredirect at rest (depth=${unredirect.depth})`);
+        dock._scheduleHide(0);
+        await waitFor(() => !dock.isShown && dock.translation_y === dock.height && unredirect.depth === 0,
+            `hidden dock releases disable_unredirect (depth=${unredirect.depth})`);
+
+        look._reveal();
+        await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible &&
+            Main.layoutManager.panelBox.translation_y === 0,
+            'top bar reveals over strutless maximized window');
+        await settle();
+        check(unredirect.depth > 0,
+            `revealed top bar over maximized window holds disable_unredirect at rest (depth=${unredirect.depth})`);
+        look._scheduleHide(0);
+        await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible && unredirect.depth === 0,
+            `hidden top bar releases disable_unredirect (depth=${unredirect.depth})`);
+
+        // Bug B check: workspace switches with a maximized window must neither
+        // crop the window mid-swipe nor shift it down by panelHeight while parked.
+        const vws = Main.virtualWorkspaces;
+        const primary = Main.layoutManager.primaryIndex;
+        vws.moveWindow(win, 1);
+        vws.switchMonitor(primary, 0, {animate: false});
+        await waitFor(() => vws.getActive(primary) === 0 && !look.slidAway &&
+            Main.layoutManager.panelBox.visible,
+            'empty ws 0 restores top bar');
+        await settle();
+        const parkedRect = win.get_frame_rect();
+        check(parkedRect.y === mon.y && parkedRect.height === mon.height,
+            `parked maximized window keeps full monitor geometry (${parkedRect.y}, ${parkedRect.height} vs ${mon.y}, ${mon.height})`);
+
+        // Start a 1:1 swipe from ws 0 -> ws 1 (0.6 progress): clone must not be shifted down.
+        let anim = vws._buildAnimation(primary);
+        vws._switchAnimation = anim;
+        vws._setProgress(anim, 0.6);
+        await settle();
+        const winActor = win.get_compositor_private();
+        const cloneToMax = anim.strip.get_children().find(c => c.source === winActor);
+        check(!!cloneToMax && cloneToMax.y === 0,
+            `swipe clone of parked maximized window is at y=0 (got ${cloneToMax?.y})`);
+        vws._cancelAnimation();
+
+        // Switch to ws 1 (maximized), then swipe 0.6 toward ws 0: window must not shrink mid-swipe.
+        vws.switchMonitor(primary, 1, {animate: false});
+        await waitFor(() => vws.getActive(primary) === 1 && look.slidAway,
+            'switched to ws 1 with maximized window');
+        await settle();
+        anim = vws._buildAnimation(primary);
+        vws._switchAnimation = anim;
+        vws._setProgress(anim, 0.4);
+        await settle();
+        const midSwipeRect = win.get_frame_rect();
+        check(midSwipeRect.y === mon.y && midSwipeRect.height === mon.height,
+            `maximized window keeps full height past halfway in 1:1 swipe (${midSwipeRect.y}, ${midSwipeRect.height})`);
+        vws._cancelAnimation();
+        vws.moveWindow(win, 0);
+        vws.switchMonitor(primary, 0, {animate: false});
+        await waitFor(() => vws.getActive(primary) === 0, 'back on ws 0');
+
+        // Vertically tiled window stays below visible bar in 'fullscreen-maximized'.
         win.set_unmaximize_flags(Meta.MaximizeFlags.HORIZONTAL);
         await waitFor(() => win.maximized_vertically && !win.maximized_horizontally,
             'window is vertically tiled');
+        await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible,
+            'bar returns for tiled window in fullscreen-maximized mode');
+        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
+            'workarea strut restored for tiled window in fullscreen-maximized mode');
+
+        // 'fullscreen-maximized-tiled': tiled window ALSO hides bar + releases strut.
+        settings.set_string('panel-hide-mode', 'fullscreen-maximized-tiled');
         await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
-            'bar slides away for tiled window in fullscreen-tiled mode');
-        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex).y === mon.y,
+            'bar slides away for tiled window in fullscreen-maximized-tiled mode');
+        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y === mon.y,
             'workarea expands to top edge when bar hides for tiled window');
-        await screenshot('04-panel-hidden-tiled');
+        await screenshot('05-panel-hidden-tiled');
 
-        // 'fullscreen-tiled-maximized': fully maximized also hides bar + releases strut.
-        win.maximize();
-        await waitFor(() => win.maximized_horizontally && win.maximized_vertically,
-            'window re-maximizes');
-        await waitFor(() => !look.slidAway, 'bar returns for maximized in fullscreen-tiled');
-
-        settings.set_string('panel-hide-mode', 'fullscreen-tiled-maximized');
-        await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
-            'bar slides away for maximized window in fullscreen-tiled-maximized mode');
-        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex).y === mon.y,
-            'workarea expands to top edge when bar hides for maximized window');
-        await screenshot('05-panel-hidden-maximized');
-
-        // Unmaximize restores bar and strut.
+        // Unmaximize restores bar; returning to 'fullscreen' restores strut.
         win.unmaximize();
         await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible,
             'bar returns when window unmaximizes');
-        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex).y >= mon.y + panelHeight,
-            'workarea strut restored after unmaximize');
 
         settings.set_string('panel-hide-mode', 'fullscreen');
+        await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
+            'workarea strut restored in fullscreen mode');
     } finally {
+        unredirect.stop();
         proc.force_exit();
     }
 

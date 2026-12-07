@@ -6,6 +6,6 @@
                 package="gnome-shell">
 
 	<KeyListEntry name="toggle-spotlight"
-                      description="Open or close Spotlight"/>
+                      description="Spotlight"/>
 
 </KeyListEntries>

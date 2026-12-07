@@ -101,6 +101,7 @@ class Dock extends St.Bin {
         this._shown = true;
         this._hiddenTo = 0; // how far slid away (0..1), set or easing to
         this._fullscreen = 0; // how much the primary shows a fullscreen window (0..1)
+        this._coversMonitor = 0; // how much a window covers the full primary monitor (direct scanout)
         this._unredirectDisabled = false;
         this._revealed = false;
         this._pushed = false; // revealed by the edge push until away again
@@ -380,6 +381,7 @@ class Dock extends St.Bin {
             'window-created', (display, window) => this._trackWindow(window),
             'restacked', queue,
             'in-fullscreen-changed', queue,
+            'workareas-changed', queue,
             this);
         global.workspace_manager.connectObject(
             'active-workspace-changed', queue, this);
@@ -483,6 +485,29 @@ class Dock extends St.Bin {
         });
     }
 
+    // Whether any window covers the entire primary monitor (including a
+    // maximized window when the top bar releases its strut), making mutter
+    // eligible for direct scanout.
+    _windowCoversMonitor(index, ws) {
+        const mon = Main.layoutManager.monitors[index];
+        if (!mon)
+            return false;
+
+        return global.display.list_all_windows().some(window => {
+            if (this._ignoredWindows.has(window) ||
+                window.is_override_redirect() ||
+                !window.showing_on_its_workspace() ||
+                !SwitchProgress.isWindowOn(window, index, ws) ||
+                !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
+                return false;
+
+            const f = window.get_frame_rect();
+            return f.x <= mon.x && f.y <= mon.y &&
+                f.x + f.width >= mon.x + mon.width &&
+                f.y + f.height >= mon.y + mon.height;
+        });
+    }
+
     _queueUpdateVisibility() {
         if (this._updateVisibilityId)
             return;
@@ -519,6 +544,8 @@ class Dock extends St.Bin {
         const desktop = 1 - SwitchProgress.overviewProgress();
         this._fullscreen = desktop * SwitchProgress.blend(index,
             ws => fullscreenOn(ws) ? 1 : 0);
+        this._coversMonitor = desktop * SwitchProgress.blend(index,
+            ws => (fullscreenOn(ws) || this._windowCoversMonitor(index, ws)) ? 1 : 0);
         const hidden = desktop * SwitchProgress.blend(index, ws => {
             if (fullscreenOn(ws))
                 return kept ? 0 : 1;
@@ -536,13 +563,13 @@ class Dock extends St.Bin {
     }
 
     // Slid away on a fullscreen window's workspace, the dock is hidden
-    // outright, so it takes no input. Shown over a fullscreen window, it
-    // keeps mutter compositing: mutter scans a window covering the monitor
-    // out directly, skipping the stage, so the dock wouldn't be drawn (or
-    // would flicker, drawn only on frames something else composites).
-    // Slides already composite (every ease does, environment.js), as do
-    // switches and the overview. Mutter only allows it for all monitors at
-    // once (and VRR with it), so only while shown.
+    // outright, so it takes no input. Shown or sliding over any window that
+    // covers the full monitor (fullscreen OR a maximized window when the top
+    // bar hides and releases its strut), it keeps mutter compositing: mutter
+    // scans a monitor-filling window out directly, skipping the stage, so the
+    // dock wouldn't be drawn (or would flicker during animations and vanish at
+    // rest). Mutter only allows this for all monitors at once (and VRR with
+    // it), so only while shown or sliding.
     _syncFullscreen() {
         let inhibit = false;
         if (!this._destroyed) {
@@ -550,7 +577,8 @@ class Dock extends St.Bin {
             const visible = this._fullscreen < 1 || this._shown || sliding;
             if (this.visible !== visible)
                 this.visible = visible;
-            inhibit = this._fullscreen > 0 && this._shown;
+            inhibit = (this._fullscreen > 0 || this._coversMonitor > 0) &&
+                (this._shown || sliding);
             // Away again: hover needs a new push over a fullscreen window.
             if (!this._shown && !sliding)
                 this._pushed = false;

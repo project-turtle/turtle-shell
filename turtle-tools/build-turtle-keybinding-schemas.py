@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Generate Turtle-relocated keybinding GSettings schemas.
 
-Relocates GNOME's keybinding schemas into /org/gnome/shell/turtle/keybindings/
-so Turtle Shell, stock Mutter, gsd-media-keys, and Turtle Settings read and
-write a completely separate set of keyboard shortcuts from stock GNOME.
+Relocates GNOME Shell and Mutter keybinding schemas into
+/org/gnome/shell/turtle/keybindings/ so Turtle Shell, stock Mutter, and Turtle
+Settings read and write a separate set of shell/window-manager shortcuts from
+stock GNOME.
 
-Users start with clean Turtle defaults without touching or inheriting their
-GNOME shortcuts, and switching between GNOME and Turtle sessions never
-clobbers either session's bindings.
+Note: org.gnome.settings-daemon.plugins.media-keys is intentionally NOT
+relocated because stock gsd-media-keys passes a hardcoded path
+(/org/gnome/settings-daemon/plugins/media-keys/) to g_settings_new_with_path()
+in migrate_keybinding_settings(), which aborts if the schema specifies a
+different path.
 """
 
 import argparse
@@ -45,12 +48,6 @@ RELOCATIONS = [
         '/org/gnome/shell/turtle/keybindings/shell/',
         {},
     ),
-    (
-        'org.gnome.settings-daemon.plugins.media-keys.gschema.xml',
-        'org.gnome.settings-daemon.plugins.media-keys',
-        '/org/gnome/shell/turtle/keybindings/media-keys/',
-        {},
-    ),
 ]
 
 
@@ -86,12 +83,6 @@ def relocate_schema(src_path: pathlib.Path, schema_id: str, new_path: str,
     if root.get('gettext-domain'):
         out_root.set('gettext-domain', root.get('gettext-domain'))
     out_root.append(target)
-
-    # Preserve relocatable custom-keybinding schema alongside media-keys.
-    if schema_id == 'org.gnome.settings-daemon.plugins.media-keys':
-        for schema in root.findall('schema'):
-            if schema.get('id') == 'org.gnome.settings-daemon.plugins.media-keys.custom-keybinding':
-                out_root.append(schema)
 
     out_tree = ET.ElementTree(out_root)
     ET.indent(out_tree, space='  ')

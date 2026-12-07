@@ -1005,6 +1005,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const t0 = GLib.get_monotonic_time();
         this._changing++;
         try {
+            Main.panelLook?.prepareWorkspaceSwitch(monitor, index);
+
             // 1. show new
             for (const root of incoming)
                 this._backend.show(root);
@@ -1024,6 +1026,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             // 3. hide old
             for (const root of outgoing)
                 this._backend.hide(root);
+
+            Main.panelLook?.finishWorkspaceSwitch(monitor, index);
         } finally {
             this._changing--;
         }

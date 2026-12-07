@@ -76,9 +76,15 @@ class ControlsManagerLayout extends Clutter.LayoutManager {
 
         const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
         const startX = workArea.x - monitor.x;
-        const startY = workArea.y - monitor.y;
+        // turtle-shell: keep the overview below the visible top bar even when
+        // panelLook has released the panel's strut for maximized/tiled windows.
+        const panelHeight = Main.sessionMode.usesTurtlePanel
+            ? (Main.panelLook?.panelHeight ?? 0)
+            : 0;
+        const startY = Math.max(workArea.y - monitor.y, panelHeight);
         this._workAreaBox.set_origin(startX, startY);
-        this._workAreaBox.set_size(workArea.width, workArea.height);
+        this._workAreaBox.set_size(workArea.width,
+            Math.max(0, monitor.height - startY - (monitor.y + monitor.height - (workArea.y + workArea.height))));
     }
 
     _computeWorkspacesBoxForState(state, box, searchHeight, dashHeight, thumbnailsHeight, spacing) {

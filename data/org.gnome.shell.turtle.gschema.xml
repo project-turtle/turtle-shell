@@ -51,23 +51,24 @@
     <key name="panel-hide-mode" type="s">
       <choices>
         <choice value="fullscreen"/>
-        <choice value="fullscreen-tiled"/>
-        <choice value="fullscreen-tiled-maximized"/>
+        <choice value="fullscreen-maximized"/>
+        <choice value="fullscreen-maximized-tiled"/>
       </choices>
       <default>'fullscreen'</default>
       <summary>Top bar hiding behavior</summary>
       <description>
-        When the top bar slides away: 'fullscreen' (default), 'fullscreen-tiled'
-        (fullscreen and tiled windows), or 'fullscreen-tiled-maximized'
-        (fullscreen, tiled, and maximized windows).
+        When the top bar slides away: 'fullscreen' (default),
+        'fullscreen-maximized' (fullscreen and maximized windows), or
+        'fullscreen-maximized-tiled' (fullscreen, maximized, and tiled windows).
       </description>
     </key>
-    <key name="panel-always-solid" type="b">
-      <default>false</default>
-      <summary>Keep top bar solid black</summary>
+    <key name="panel-transparent" type="b">
+      <default>true</default>
+      <summary>Transparent top bar</summary>
       <description>
-        When enabled, the top bar stays solid black instead of turning
-        transparent over the wallpaper.
+        When enabled (default), the top bar is clear over the desktop and turns
+        solid black behind maximized or full-width tiled windows. When disabled,
+        the top bar is always solid black.
       </description>
     </key>
     <key name="spotlight-swipe-enabled" type="b">
@@ -79,7 +80,7 @@
     </key>
     <key name="toggle-spotlight" type="as">
       <default>['&lt;Super&gt;space']</default>
-      <summary>Open or close Spotlight</summary>
+      <summary>Spotlight</summary>
     </key>
     <!-- Super+Space opens Spotlight, so keyboard layouts switch with
          Ctrl+Super+Space (fallback when wm.keybindings is not relocated). -->
