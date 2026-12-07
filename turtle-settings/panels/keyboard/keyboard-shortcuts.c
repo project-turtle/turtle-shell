@@ -27,7 +27,7 @@
 #include "keyboard-shortcuts.h"
 
 /* turtle-shell: keep custom shortcuts isolated from stock GNOME. */
-#define CUSTOM_KEYS_BASENAME "/org/gnome/shell/turtle/keybindings/custom-keybindings"
+#define CUSTOM_KEYS_BASENAME "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
 
 static char *
 replace_pictures_folder (const char *description)

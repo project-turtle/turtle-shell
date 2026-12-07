@@ -24,8 +24,8 @@ static const char *const DOCK_SENSITIVITIES[] = {
 
 static const char *const PANEL_HIDE_MODES[] = {
     "fullscreen",
-    "fullscreen-tiled",
-    "fullscreen-tiled-maximized",
+    "fullscreen-maximized",
+    "fullscreen-maximized-tiled",
 };
 
 struct _CcTurtlePanel {
@@ -41,7 +41,7 @@ struct _CcTurtlePanel {
     GtkAdjustment *dock_icon_size_adjustment;
 
     AdwComboRow *panel_hide_mode_row;
-    AdwSwitchRow *panel_always_solid_row;
+    AdwSwitchRow *panel_transparent_row;
 
     AdwSwitchRow *spotlight_swipe_row;
     GtkShortcutLabel *spotlight_shortcut_label;
@@ -213,7 +213,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_hide_mode_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_always_solid_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_transparent_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_swipe_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_shortcut_label);
 
@@ -254,8 +254,8 @@ cc_turtle_panel_init (CcTurtlePanel *self)
                              PANEL_HIDE_MODES, G_N_ELEMENTS (PANEL_HIDE_MODES));
     sync_spotlight_shortcut (self);
 
-    g_settings_bind (self->settings, "panel-always-solid",
-                     self->panel_always_solid_row, "active",
+    g_settings_bind (self->settings, "panel-transparent",
+                     self->panel_transparent_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
     g_settings_bind (self->settings, "spotlight-swipe-enabled",
                      self->spotlight_swipe_row, "active",

@@ -80,17 +80,17 @@ template $CcTurtlePanel: $CcPanel {
           model: StringList {
             strings [
               _("Fullscreen Only"),
-              _("Fullscreen & Tiled"),
-              _("Fullscreen, Tiled & Maximized"),
+              _("Fullscreen and Maximized"),
+              _("Fullscreen, Maximized, and Tiled"),
             ]
           };
 
           notify::selected => $on_panel_hide_mode_changed(template);
         }
 
-        Adw.SwitchRow panel_always_solid_row {
-          title: _("Always _Solid");
-          subtitle: _("Keep the top bar solid black instead of transparent over the wallpaper");
+        Adw.SwitchRow panel_transparent_row {
+          title: _("_Transparent");
+          subtitle: _("Clear on the desktop, solid black behind maximized windows");
           use-underline: true;
         }
       }
