@@ -41,6 +41,7 @@ struct _CcTurtlePanel {
     GtkAdjustment *dock_icon_size_adjustment;
 
     AdwComboRow *panel_hide_mode_row;
+    AdwSwitchRow *panel_edge_reveal_row;
     AdwSwitchRow *panel_transparent_row;
 
     AdwSwitchRow *spotlight_swipe_row;
@@ -81,6 +82,15 @@ sync_icon_size_from_setting (CcTurtlePanel *self)
     gtk_adjustment_set_value (self->dock_icon_size_adjustment, (double) size);
     gtk_label_set_text (self->dock_icon_size_label, text);
     self->updating = FALSE;
+}
+
+static void
+sync_panel_edge_reveal_sensitivity (CcTurtlePanel *self)
+{
+    g_autofree char *val = g_settings_get_string (self->settings, "panel-hide-mode");
+
+    gtk_widget_set_sensitive (GTK_WIDGET (self->panel_edge_reveal_row),
+                              g_strcmp0 (val, "fullscreen") != 0);
 }
 
 static void
@@ -146,8 +156,10 @@ on_panel_hide_mode_changed (CcTurtlePanel *self)
         return;
 
     idx = adw_combo_row_get_selected (self->panel_hide_mode_row);
-    if (idx < G_N_ELEMENTS (PANEL_HIDE_MODES))
+    if (idx < G_N_ELEMENTS (PANEL_HIDE_MODES)) {
         g_settings_set_string (self->settings, "panel-hide-mode", PANEL_HIDE_MODES[idx]);
+        sync_panel_edge_reveal_sensitivity (self);
+    }
 }
 
 static void
@@ -181,6 +193,7 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
     } else if (g_strcmp0 (key, "panel-hide-mode") == 0) {
         sync_combo_from_setting (self, self->panel_hide_mode_row, key,
                                  PANEL_HIDE_MODES, G_N_ELEMENTS (PANEL_HIDE_MODES));
+        sync_panel_edge_reveal_sensitivity (self);
     } else if (g_strcmp0 (key, "toggle-spotlight") == 0) {
         sync_spotlight_shortcut (self);
     }
@@ -213,6 +226,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_hide_mode_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_edge_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_transparent_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_swipe_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_shortcut_label);
@@ -252,8 +266,12 @@ cc_turtle_panel_init (CcTurtlePanel *self)
     sync_icon_size_from_setting (self);
     sync_combo_from_setting (self, self->panel_hide_mode_row, "panel-hide-mode",
                              PANEL_HIDE_MODES, G_N_ELEMENTS (PANEL_HIDE_MODES));
+    sync_panel_edge_reveal_sensitivity (self);
     sync_spotlight_shortcut (self);
 
+    g_settings_bind (self->settings, "panel-edge-reveal",
+                     self->panel_edge_reveal_row, "active",
+                     G_SETTINGS_BIND_DEFAULT);
     g_settings_bind (self->settings, "panel-transparent",
                      self->panel_transparent_row, "active",
                      G_SETTINGS_BIND_DEFAULT);

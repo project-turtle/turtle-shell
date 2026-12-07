@@ -88,9 +88,15 @@ template $CcTurtlePanel: $CcPanel {
           notify::selected => $on_panel_hide_mode_changed(template);
         }
 
+        Adw.SwitchRow panel_edge_reveal_row {
+          title: _("Reveal on Top _Edge");
+          subtitle: _("Push the top edge of the screen to show the hidden top bar");
+          use-underline: true;
+        }
+
         Adw.SwitchRow panel_transparent_row {
           title: _("_Transparent");
-          subtitle: _("Clear on the desktop, solid black behind maximized windows");
+          subtitle: _("Clear on the desktop, solid black behind maximized or tiled windows");
           use-underline: true;
         }
       }
