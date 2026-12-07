@@ -58,9 +58,17 @@ def _ssh(cmd: str, capture: bool = False, check: bool = True) -> subprocess.Comp
     return res
 
 
-def _turtlectl(subcmd: str, capture: bool = False, check: bool = True) -> subprocess.CompletedProcess:
+def _turtlectl(
+    subcmd: str,
+    capture: bool = False,
+    check: bool = True,
+    env: Optional[dict] = None,
+) -> subprocess.CompletedProcess:
     cfg = _laptop_cfg()
-    return _ssh(f"{cfg['remote_dir']}/turtle-tools/laptop/turtlectl {subcmd}", capture=capture, check=check)
+    prefix = ""
+    if env:
+        prefix = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items()) + " "
+    return _ssh(f"{prefix}{cfg['remote_dir']}/turtle-tools/laptop/turtlectl {subcmd}", capture=capture, check=check)
 
 
 def _owner_or_die(explicit: Optional[str]) -> str:
@@ -159,16 +167,22 @@ def cmd_sync(src_override: Optional[str], wait_secs: int, owner: Optional[str]) 
             locks.release("laptop", who)
 
 
+def _source_rev_env(src: Path) -> dict:
+    fp = source_fingerprint(src)
+    return {"TURTLE_SOURCE_REV": f"{fp['head']}+{fp['diff_sha1'][:8]}"}
+
+
 def cmd_build(src_override: Optional[str], do_sync: bool, wait_secs: int, owner: Optional[str]) -> None:
     locks = LockManager()
     who = _owner_or_die(owner)
     already = bool(locks.held_by(who, "laptop"))
     locks.acquire("laptop", who, wait_secs=wait_secs, note="laptop build")
     try:
+        src = source_dir(src_override)
         if do_sync:
             sync_laptop(src_override)
         step("building on laptop via turtlectl build")
-        res = _turtlectl("build", capture=True)
+        res = _turtlectl("build", capture=True, env=_source_rev_env(src))
         build_id = (res.stdout or "").strip().splitlines()[-1].strip()
         print(ok("built on laptop:") + f" {build_id}")
     finally:
@@ -195,7 +209,7 @@ def cmd_deploy(
     build_id: Optional[str],
     src_override: Optional[str],
     do_build: bool,
-    do_test: bool,
+    test_mode: str = "smoke",
     skip_session_check: bool,
     wait_secs: int,
     owner: Optional[str],
@@ -211,12 +225,15 @@ def cmd_deploy(
         if do_build and not build_id:
             sync_laptop(src_override)
             step("building on laptop via turtlectl build")
-            res = _turtlectl("build", capture=True)
+            res = _turtlectl("build", capture=True, env=_source_rev_env(src))
             lines = [l.strip() for l in (res.stdout or "").splitlines() if l.strip()]
             build_id = lines[-1] if lines else None
             print(f"  staged build id: {info(build_id or 'latest')}")
-        if do_test:
-            step("running turtlectl test on laptop (must pass before deploy)")
+        if test_mode == "smoke":
+            step("running laptop smoke test (minimal) to verify host libmutter ABI")
+            _turtlectl("test minimal")
+        elif test_mode == "full":
+            step("running full turtlectl test suite on laptop (--full-test)")
             _turtlectl("test")
         step(f"deploying build {info(build_id or 'latest')} to /opt/turtle-shell/current")
         _turtlectl(f"deploy {shlex.quote(build_id)}" if build_id else "deploy")

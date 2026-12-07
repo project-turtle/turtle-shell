@@ -79,6 +79,7 @@ class TestSpec:
     timeout: int
     opts: List[str]
     env: Dict[str, str]
+    tier: str = "core"  # "core", "settled", or "upstream"
 
 
 def load_tests(src: Optional[Path] = None) -> Dict[str, TestSpec]:
@@ -93,9 +94,10 @@ def load_tests(src: Optional[Path] = None) -> Dict[str, TestSpec]:
             if not line or line.startswith("#"):
                 continue
             parts = [p.strip() for p in line.split("|")]
-            if len(parts) != 7:
+            if len(parts) not in (7, 8):
                 raise TurtleError(f"malformed line in {path}: {raw!r}", 2)
-            name, scope, mode, fatal_s, timeout_s, opts_s, env_s = parts
+            name, scope, mode, fatal_s, timeout_s, opts_s, env_s = parts[:7]
+            tier = parts[7] if len(parts) == 8 and parts[7] not in ("", "-") else "core"
             opts = [] if opts_s in ("", "-") else opts_s.split()
             env: Dict[str, str] = {}
             if env_s not in ("", "-"):
@@ -112,6 +114,7 @@ def load_tests(src: Optional[Path] = None) -> Dict[str, TestSpec]:
                 timeout=int(timeout_s),
                 opts=opts,
                 env=env,
+                tier=tier,
             )
     return specs
 

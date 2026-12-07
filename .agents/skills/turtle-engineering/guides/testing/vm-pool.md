@@ -51,8 +51,14 @@ This creates a Btrfs CoW reflink `clean` snapshot in `_work/vms/snapshots/clean.
 # End-to-end real-app test (Nautilus + Text Editor in turtle mode; required before laptop deploy)
 ./turtle vm session
 
-# Full suite (all 16 headless tests + turtleSession). --parallel shards across vm1 & vm2!
-./turtle vm suite --parallel
+# Core suite (8 core Turtle headless tests + turtleSession) in parallel across all free VMs!
+./turtle vm suite
+
+# Full suite including settled (dockDrop, dockFolders) and 7 upstream GNOME tests
+./turtle vm suite --all
+
+# Capture screenshots for all tests in a suite (by default, suite captures turtleSession only)
+./turtle vm suite --shots
 
 # Worktree support (run from inside a worktree or pass --src); the test's
 # mode/env/timeout come from the --src tree's turtle-tools/tests.list
@@ -90,5 +96,6 @@ Use snapshots before risky experiments (installing packages, trying a custom Mut
 ## Screenshots & logs
 
 - Logs go to `_work/logs/<run>-<vm>-<test>.log` (full raw output; console shows filtered errors/checks).
-- Screenshots are pulled automatically into `_work/shots/<run>-<test>/` (never overwriting `~/shots` or littering `~/vms/turtle/`).
+- Screenshots are pulled automatically into `_work/shots/<run>-<test>/` for single `./turtle vm test`, `./turtle vm probe`, and `turtleSession` (pass `--shots` on `vm suite` to capture screenshots for all tests, or `--no-shots` on `vm test` to skip).
+- Old `_work/logs/` and `_work/shots/` runs beyond the newest 50 are pruned automatically.
 - Pass `--bg striped` whenever testing wallpaper slides, overview shrink transitions, or transparent top bar legibility.

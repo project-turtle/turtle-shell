@@ -202,7 +202,7 @@ async function pillOverMaximized(window, pill, p, other) {
     // and back.
     const vws = Main.virtualWorkspaces;
     const settings = St.Settings.get();
-    settings.slow_down_factor = 8;
+    settings.slow_down_factor = 4;
     vws.switchMonitor(other.index, 1);
     await waitFor(() => vws.getProgress(other.index) > 0.3, 'the switch to get going', 3000);
     const progress = vws.getProgress(other.index);
@@ -372,17 +372,17 @@ async function primaryAbove(window) {
     for (let i = 0; i < 40; i++) {
         pointer.notify_relative_motion(now(), 0, 5);
         // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(10);
+        await Scripting.sleep(6);
     }
-    await Scripting.sleep(100);
+    await Scripting.sleep(60);
     let [, py] = global.get_pointer();
     check(py >= other.y + 50, `the pointer moves down onto the lower monitor (${py})`);
     for (let i = 0; i < 40; i++) {
         pointer.notify_relative_motion(now(), 0, -5);
         // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(10);
+        await Scripting.sleep(6);
     }
-    await Scripting.sleep(100);
+    await Scripting.sleep(60);
     [, py] = global.get_pointer();
     check(py <= p.y + p.height - 50, `and back up onto the primary one (${py})`);
     pointer.notify_absolute_motion(now(), cx, p.y + p.height / 3);
@@ -401,9 +401,9 @@ async function primaryAbove(window) {
     for (let py = y; py <= other.y + 300; py += 6) {
         pointer.notify_absolute_motion(now(), x, py);
         // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(12);
+        await Scripting.sleep(6);
     }
-    await Scripting.sleep(300);
+    await Scripting.sleep(150);
     pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     await settle(500);
     const landed = window.get_frame_rect();
@@ -433,9 +433,9 @@ async function wallpaperSlides(window) {
     await settle(300);
     check(vws.getActive(p) === 0 && !vws.isWindowShown(window), 'the window is on the next workspace');
     const settings = St.Settings.get();
-    settings.slow_down_factor = 8;
+    settings.slow_down_factor = 4;
     vws.switchMonitor(p, 1);
-    await Scripting.sleep(500);
+    await Scripting.sleep(250);
     const overlay = Main.layoutManager.uiGroup.get_children()
         .find(a => a.name === 'turtle-vws-switch');
     const strip = overlay?.get_first_child();

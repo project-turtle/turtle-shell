@@ -33,7 +33,8 @@ VM pool (throwaway Fedora 45 KVM VMs in _work/vms/):
   ./turtle vm build [vm] [--clean]         sync + ninja build inside VM
   ./turtle vm test <name...> [opts]        run shell test(s) from turtle-tools/tests.list or a .js path
   ./turtle vm session [opts]               run real-app turtleSession (Nautilus + Text Editor)
-  ./turtle vm suite [--parallel]           run all headless tests (+ turtleSession)
+  ./turtle vm suite [--all|--upstream|--settled] [--shots] [--jobs N] [--serial]
+                                           run core Turtle suite + turtleSession in parallel across free VMs
   ./turtle vm probe <scenario> [--eval ..] boot a starting scenario and capture screenshots
   ./turtle vm negative-test <test> --revert <ref>|--patch <file>
                                            verify a test fails without your fix (no stale-build trap)
@@ -47,8 +48,8 @@ Laptop (ryly@rylys-laptop, safe wrapper over turtle-tools/laptop/turtlectl):
   ./turtle laptop sync                     sync repo to laptop (protects subprojects)
   ./turtle laptop build [--no-sync]        sync + container build on laptop
   ./turtle laptop test [names...]          headless tests in laptop container
-  ./turtle laptop deploy [--skip-session-check] [--no-build] [--no-test] [id]
-                                           sync + build + test + deploy (gated on turtleSession)
+  ./turtle laptop deploy [--skip-session-check] [--no-build] [--full-test|--no-test] [id]
+                                           sync + build + smoke test + deploy (gated on turtleSession)
   ./turtle laptop rollback [id]            roll back /opt/turtle-shell/current immediately
   ./turtle laptop prune [keep]             prune old builds
   ./turtle laptop image                    rebuild turtle-dev container after dnf upgrade
@@ -223,6 +224,7 @@ def _run_vm(args: List[str], src: str | None, owner: str | None) -> None:
         p.add_argument("--no-sync", action="store_true")
         p.add_argument("--no-build", action="store_true")
         p.add_argument("--clean-build", action="store_true")
+        p.add_argument("--no-shots", action="store_true", help="skip capturing screenshots (except turtleSession)")
         p.add_argument("--wait", type=int, default=300)
         p.add_argument("--keep-lock", action="store_true")
         ns = p.parse_args(rest)
@@ -237,6 +239,7 @@ def _run_vm(args: List[str], src: str | None, owner: str | None) -> None:
             do_sync=not ns.no_sync,
             do_build=not ns.no_build,
             clean_build=ns.clean_build,
+            capture_shots=not ns.no_shots,
             wait_secs=ns.wait,
             owner=owner,
             keep_lock=ns.keep_lock,
@@ -244,16 +247,26 @@ def _run_vm(args: List[str], src: str | None, owner: str | None) -> None:
         return
     if sub == "suite":
         p = argparse.ArgumentParser(prog="./turtle vm suite")
-        p.add_argument("--parallel", action="store_true", help="shard across both VMs when free")
-        p.add_argument("--no-session", action="store_true", help="skip turtleSession at the end")
+        p.add_argument("--parallel", action="store_true", help="(default) run across all free VMs with multi-slot concurrency")
+        p.add_argument("--serial", action="store_true", help="run sequentially on one VM")
+        p.add_argument("--jobs", type=int, default=None, help="concurrent test slots per VM (default: auto from vCPUs)")
+        p.add_argument("--all", action="store_true", help="include settled and upstream tests")
+        p.add_argument("--settled", action="store_true", help="include settled Turtle tests (dockDrop, dockFolders)")
+        p.add_argument("--upstream", action="store_true", help="include upstream GNOME Shell tests")
+        p.add_argument("--shots", action="store_true", help="capture screenshots for all tests (default: turtleSession only)")
+        p.add_argument("--no-session", action="store_true", help="skip turtleSession")
         p.add_argument("--bg", default="default")
         p.add_argument("--no-sync", action="store_true")
         p.add_argument("--no-build", action="store_true")
         p.add_argument("--wait", type=int, default=300)
         ns = p.parse_args(rest)
         vms.cmd_suite(
-            parallel=ns.parallel,
+            parallel=not ns.serial,
             with_session=not ns.no_session,
+            include_settled=ns.all or ns.settled,
+            include_upstream=ns.all or ns.upstream,
+            with_shots=ns.shots,
+            jobs=ns.jobs,
             src_override=src,
             bg=ns.bg,
             do_sync=not ns.no_sync,
@@ -365,15 +378,22 @@ def _run_laptop(args: List[str], src: str | None, owner: str | None) -> None:
         p = argparse.ArgumentParser(prog="./turtle laptop deploy")
         p.add_argument("id", nargs="?")
         p.add_argument("--no-build", action="store_true")
-        p.add_argument("--no-test", action="store_true")
+        p.add_argument("--no-test", action="store_true", help="skip even the minimal smoke test on the laptop")
+        p.add_argument("--full-test", action="store_true", help="run the full container test suite on the laptop before deploying")
         p.add_argument("--skip-session-check", action="store_true")
         p.add_argument("--wait", type=int, default=300)
         ns = p.parse_args(rest)
+        if ns.no_test:
+            test_mode = "none"
+        elif ns.full_test:
+            test_mode = "full"
+        else:
+            test_mode = "smoke"
         laptop.cmd_deploy(
             build_id=ns.id,
             src_override=src,
             do_build=not ns.no_build,
-            do_test=not ns.no_test,
+            test_mode=test_mode,
             skip_session_check=ns.skip_session_check,
             wait_secs=ns.wait,
             owner=owner,
@@ -476,7 +496,7 @@ def main(argv: List[str] | None = None) -> int:
             specs = load_tests(source_dir(g["src"]))
             for s in specs.values():
                 env_s = " ".join(f"{k}={v}" for k, v in s.env.items()) or "-"
-                print(f"{s.name:<24} scope={s.scope:<4} mode={s.mode:<6} fatal={int(s.fatal)}  env={env_s}")
+                print(f"{s.name:<24} tier={s.tier:<8} scope={s.scope:<4} mode={s.mode:<6} fatal={int(s.fatal)}  env={env_s}")
         elif cmd == "scenarios":
             for name, desc in SCENARIOS:
                 print(f"{name:<24} {desc}")

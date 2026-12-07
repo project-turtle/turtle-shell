@@ -29,7 +29,7 @@ Mutating (auto-acquires the `laptop` lock in the agent queue):
 ./turtle laptop sync                # safe rsync (protects gnome-shell/subprojects/)
 ./turtle laptop build               # sync + container build in turtle-dev
 ./turtle laptop test [names...]     # headless tests in turtle-dev (reads turtle-tools/tests.list)
-./turtle laptop deploy              # pre-deploy gate -> sync -> build -> test -> atomic deploy
+./turtle laptop deploy              # pre-deploy gate -> sync -> build -> minimal smoke test -> atomic deploy (use --full-test or --no-test)
 ./turtle laptop rollback [id]       # instant atomic rollback to previous build
 ./turtle laptop prune [keep]        # clean old deployed/staged builds (default keep 5)
 ./turtle laptop image               # rebuild turtle-dev container after a host dnf upgrade

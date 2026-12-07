@@ -45,15 +45,15 @@ const {check, waitFor, settle, screenshot} = createTestHelpers('drop test', {
 
 let pointerAt = [0, 0];
 
-async function moveTo(x, y, steps = 12) {
+async function moveTo(x, y, steps = 10) {
     const [fx, fy] = pointerAt;
     for (let i = 1; i <= steps; i++) {
         pointer.notify_absolute_motion(now(), fx + (x - fx) * i / steps, fy + (y - fy) * i / steps);
         // eslint-disable-next-line no-await-in-loop
-        await Scripting.sleep(16);
+        await Scripting.sleep(8);
     }
     pointerAt = [x, y];
-    await Scripting.sleep(50);
+    await Scripting.sleep(25);
 }
 
 function button(state) {
@@ -62,9 +62,9 @@ function button(state) {
 
 async function key(keyval) {
     keyboard.notify_keyval(now(), keyval, Clutter.KeyState.PRESSED);
-    await Scripting.sleep(30);
+    await Scripting.sleep(15);
     keyboard.notify_keyval(now(), keyval, Clutter.KeyState.RELEASED);
-    await Scripting.sleep(100);
+    await Scripting.sleep(50);
 }
 
 // Starts moving the window by its titlebar (GTK asks mutter for the move).
@@ -72,10 +72,10 @@ async function startDrag(window) {
     const f = window.get_frame_rect();
     const [x, y] = [f.x + f.width / 2, f.y + 16];
     await moveTo(x, y, 1);
-    await Scripting.sleep(150);
+    await Scripting.sleep(60);
     button(Clutter.ButtonState.PRESSED);
-    await Scripting.sleep(100);
-    await moveTo(x, y + 30, 6);
+    await Scripting.sleep(50);
+    await moveTo(x, y + 30, 5);
     await waitFor(() => drop.dragging, 'mutter to start moving the window', 3000);
 }
 

@@ -292,7 +292,7 @@ async function swipeUp(steps, onStep) {
     for (let i = 0; i < steps; i++) {
         time += 16;
         gesture.emit('update', time, 20, 400);
-        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+        await Scripting.sleep(8); // eslint-disable-line no-await-in-loop
         onStep?.();
     }
     time += 16;
@@ -333,17 +333,17 @@ async function testLook(dir, first) {
     // Entering the overview, the wallpaper starts as the whole monitor
     // (behind the clear bar) and shrinks into the workspace.
     const settings = St.Settings.get();
-    settings.slow_down_factor = 10;
+    settings.slow_down_factor = 6;
     const shown = waitOverview('shown');
     Main.overview.show();
-    await Scripting.sleep(200);
+    await Scripting.sleep(150);
     const view = Main.overview._overview.controls._workspacesDisplay._workspacesViews[primary];
     const bin = view._workspaces[vws.getActive(primary)]._background._bin;
     const [, clipY] = bin.has_clip ? bin.get_clip() : [0, 0];
     check(bin.has_clip && clipY < -10,
         `early in the transition the wallpaper reaches up behind the bar (${Math.round(clipY)})`);
-    await shown;
     settings.slow_down_factor = 1;
+    await shown;
     check(bin.clip_to_allocation, 'in the overview it is clipped to the workspace');
     await waitSolid(false, 'the overview keeps it clear');
     await hideOverview();
@@ -596,17 +596,17 @@ async function testFollow(first) {
 
     // The overview fades the black out (and brings the dock in) with its
     // progress, animated or 1:1 with the gesture.
-    settings.slow_down_factor = 4;
+    settings.slow_down_factor = 2;
     watch = watchFollow(want);
     const shown = waitOverview('shown');
     Main.overview.show();
     await waitFor(() => adjustment.value > 0.4, 'the overview to be half open');
     await screenshot('overview-middle');
+    settings.slow_down_factor = 1;
     await shown;
     check(look.backdropOpacity === 0 && dock.translation_y === 0,
         'the overview is clear, with the dock');
     await hideOverview();
-    settings.slow_down_factor = 1;
     await swipeUp(8);
     await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'the overview');
     await hideOverview();

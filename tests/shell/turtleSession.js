@@ -63,7 +63,7 @@ function dumpState(tag) {
 const {check, waitFor, settle, screenshot} = createTestHelpers('session test', {
     shotPrefix: 'session',
     pollMs: 50,
-    defaultSettleMs: 300,
+    defaultSettleMs: 180,
     defaultTimeoutMs: 10000,
     onFailure: dumpState,
 });
@@ -114,7 +114,7 @@ async function swipe(monitor, direction) {
     for (let i = 0; i < 40; i++) {
         pointer.notify_scroll_continuous(now(), 10 * direction, 0,
             Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
-        await Scripting.sleep(16);
+        await Scripting.sleep(10);
     }
     pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
         Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
@@ -122,7 +122,7 @@ async function swipe(monitor, direction) {
     keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
     keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
     keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
-    await Scripting.sleep(700);
+    await waitFor(() => !vws.isSwitching(monitor), 'swipe switch to finish');
     await settle();
 }
 
@@ -152,15 +152,15 @@ async function dragTo([sx, sy], target, {atTarget} = {}) {
     for (let i = 1; i <= 4; i++)
         await moveTo(sx + i * 5, sy - i * 5); // eslint-disable-line no-await-in-loop
     const [x0, y0] = [sx + 20, sy - 20];
-    for (let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= 14; i++) {
         const [tx, ty] = target();
-        await moveTo(x0 + (tx - x0) * i / 20, y0 + (ty - y0) * i / 20); // eslint-disable-line no-await-in-loop
+        await moveTo(x0 + (tx - x0) * i / 14, y0 + (ty - y0) * i / 14); // eslint-disable-line no-await-in-loop
     }
     await moveTo(...target());
     await Scripting.sleep(400);
     await atTarget?.();
     pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-    await Scripting.sleep(300);
+    await Scripting.sleep(150);
 }
 
 // 7c. In the overview, a dock icon dropped on a workspace thumbnail opens a

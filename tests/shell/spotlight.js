@@ -79,33 +79,34 @@ class Input {
     async click(x, y) {
         const now = () => GLib.get_monotonic_time();
         this.pointer.notify_absolute_motion(now(), x, y);
-        await Scripting.sleep(200);
+        await Scripting.sleep(60);
         this.pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
-        await Scripting.sleep(100);
+        await Scripting.sleep(40);
         this.pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        await Scripting.sleep(300);
+        await Scripting.sleep(120);
     }
 
     async key(keyval, pressed) {
         this.keyboard.notify_keyval(GLib.get_monotonic_time(), keyval,
             pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
-        await Scripting.sleep(30);
+        await Scripting.sleep(10);
     }
 
-    async tap(keyval, modifiers = []) {
+    async tap(keyval, modifiers = [], pauseMs = 60) {
         for (const m of modifiers)
             await this.key(m, true); // eslint-disable-line no-await-in-loop
         await this.key(keyval, true);
         await this.key(keyval, false);
         for (const m of modifiers.reverse())
             await this.key(m, false); // eslint-disable-line no-await-in-loop
-        await Scripting.sleep(150);
+        if (pauseMs > 0)
+            await Scripting.sleep(pauseMs);
     }
 
     async type(text) {
         for (const ch of text)
-            await this.tap(Clutter.unicode_to_keysym(ch.codePointAt(0))); // eslint-disable-line no-await-in-loop
-        await Scripting.sleep(150);
+            await this.tap(Clutter.unicode_to_keysym(ch.codePointAt(0)), [], 10); // eslint-disable-line no-await-in-loop
+        await Scripting.sleep(80);
     }
 }
 
@@ -130,7 +131,7 @@ async function swipe(steps, stop = false, tracker = Main.overview._swipeTracker)
     for (let i = 0; i < Math.abs(steps); i++) {
         time += 16;
         gesture.emit('update', time, Math.sign(steps) * 20, 400);
-        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+        await Scripting.sleep(8); // eslint-disable-line no-await-in-loop
         if (i === Math.floor(Math.abs(steps) / 2))
             mid.opacity = Main.spotlight._frame.opacity;
     }
@@ -138,7 +139,7 @@ async function swipe(steps, stop = false, tracker = Main.overview._swipeTracker)
     for (let i = 0; stop && i < 20; i++) {
         time += 16;
         gesture.emit('update', time, 0, 400);
-        await Scripting.sleep(16); // eslint-disable-line no-await-in-loop
+        await Scripting.sleep(8); // eslint-disable-line no-await-in-loop
     }
     time += 16;
     gesture.emit('end', time, 400);
@@ -236,7 +237,8 @@ export async function run() {
     // The pointer doesn't select: not when results appear under a resting
     // pointer, not when it moves over them.
     for (let i = 0; i < 5; i++)
-        await input.tap(Clutter.KEY_BackSpace);
+        await input.tap(Clutter.KEY_BackSpace, [], 10);
+    await Scripting.sleep(60);
     check(names(spotlight).length === 2, `two results again (${spotlight._text.text})`);
     const rowCenter = i => {
         const r = spotlight._results[i].get_transformed_extents();
@@ -266,7 +268,8 @@ export async function run() {
         'the box has no CSS box-shadow (St 9-slices it once the box is tall)');
     const withResults = await shadowProfile(spotlight);
     for (let i = 0; i < 16; i++)
-        await input.tap(Clutter.KEY_BackSpace);
+        await input.tap(Clutter.KEY_BackSpace, [], 10);
+    await Scripting.sleep(60);
     check(spotlight._text.text === '' && !spotlight._list.visible, 'cleared');
     const empty = await shadowProfile(spotlight);
     const diff = Math.max(...empty.map((d, i) => Math.abs(d - withResults[i])));

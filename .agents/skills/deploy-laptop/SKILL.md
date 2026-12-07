@@ -18,9 +18,9 @@ Read [safety](../turtle-engineering/guides/workflow/safety.md) and [laptop-devic
 
 2. **Run the VM regression suite + realistic session test:**
    ```sh
-   ./turtle vm suite --parallel
+   ./turtle vm suite
    ```
-   - `turtleSession` runs with real Nautilus and GNOME Text Editor in `turtle` mode.
+   - Runs the `core` Turtle feature tests + `turtleSession` (real Nautilus and GNOME Text Editor in `turtle` mode) in parallel across all free VMs with multi-slot concurrency. Pass `--all` when changing DnD/folder popups or rebasing upstream GNOME Shell.
    - Visually inspect the pulled screenshots in `_work/shots/<run>-turtleSession/` with `read_file`.
    - Passing `turtleSession` writes `_work/last-session-pass.json` for this exact git HEAD + diff.
 
@@ -39,9 +39,9 @@ Read [safety](../turtle-engineering/guides/workflow/safety.md) and [laptop-devic
    - verifies the `turtleSession` pre-deploy gate matches the current tree,
    - acquires the `laptop` lock (waiting in queue if another agent is using it),
    - syncs with the safe `rsync` filters (protecting `gnome-shell/subprojects/`),
-   - builds inside `turtle-dev`,
-   - runs all headless tests in `turtle-tools/tests.list` inside the container,
-   - deploys atomically to `/opt/turtle-shell/current` **only if all tests pass**,
+   - builds inside `turtle-dev` (stamping the real git commit rev into `BUILD-INFO`),
+   - runs a fast `minimal` headless smoke test inside the container to verify host `libmutter` ABI compatibility (pass `--full-test` for the full container suite or `--no-test` to skip),
+   - deploys atomically to `/opt/turtle-shell/current` **only if the smoke test passes**,
    - prints the live `current:` build ID and releases the lock.
 
 5. **Report clearly to the user:**

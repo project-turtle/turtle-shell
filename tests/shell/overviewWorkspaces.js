@@ -85,7 +85,7 @@ class Input {
         this.pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     }
 
-    async move(x, y, delay = 30) {
+    async move(x, y, delay = 12) {
         this.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         this.x = x;
         this.y = y;
@@ -95,19 +95,19 @@ class Input {
     async button(pressed) {
         this.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
             pressed ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
-        await Scripting.sleep(150);
+        await Scripting.sleep(60);
     }
 
     async click([x, y]) {
-        await this.move(x, y, 250);
+        await this.move(x, y, 80);
         await this.button(true);
         await this.button(false);
-        await Scripting.sleep(200);
+        await Scripting.sleep(80);
     }
 
-    async drag([sx, sy], target, {atTarget, steps = 25} = {}) {
-        await this.move(sx - 4, sy, 80);
-        await this.move(sx, sy, 150);
+    async drag([sx, sy], target, {atTarget, steps = 15} = {}) {
+        await this.move(sx - 4, sy, 40);
+        await this.move(sx, sy, 60);
         await this.button(true);
         for (let i = 1; i <= 5; i++)
             await this.move(sx + i * 4, sy - i * 4); // eslint-disable-line no-await-in-loop
@@ -120,7 +120,7 @@ class Input {
         await this.move(...target(), 400);
         await atTarget?.();
         await this.button(false);
-        await Scripting.sleep(600);
+        await Scripting.sleep(250);
     }
 }
 

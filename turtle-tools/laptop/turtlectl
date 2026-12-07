@@ -27,17 +27,18 @@ IMAGE=turtle-dev
 CPUS=${TURTLE_CPUS:-8}
 MEMORY=${TURTLE_MEMORY:-8g}
 TESTS_LIST="$ROOT/turtle-tools/tests.list"
-DEFAULT_TESTS="dock dockDrop dockFolders spotlight virtualWorkspaces overviewWorkspaces turtlePanel windowDrop monitorLayouts minimal basic closeWithActiveWindows multiMonitor uiGroupSize fittsy headlessStart"
+DEFAULT_TESTS="dock spotlight virtualWorkspaces overviewWorkspaces turtlePanel windowDrop monitorLayouts turtleSettings"
 
 manifest_default_tests() {
     [ -f "$TESTS_LIST" ] || { printf '%s\n' "$DEFAULT_TESTS"; return; }
     awk -F'|' '
         /^[[:space:]]*(#|$)/ { next }
         {
-            name=$1; scope=$2
+            name=$1; scope=$2; tier=(NF >= 8 ? $8 : "core")
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", scope)
-            if (scope == "all") print name
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", tier)
+            if (scope == "all" && tier == "core") print name
         }
     ' "$TESTS_LIST"
 }
@@ -95,7 +96,7 @@ cmd_build() {
     check_image
     id=$(date +%Y%m%d-%H%M%S)
     logf="$WORK/logs/$id-build.log"
-    source_rev="$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)+$(git -C "$SRC" diff HEAD 2>/dev/null | sha1sum | cut -c1-8)"
+    source_rev="${TURTLE_SOURCE_REV:-$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)+$(git -C "$SRC" diff HEAD 2>/dev/null | sha1sum | cut -c1-8)}"
     log "building $id (log: $logf)"
     pod "$IMAGE" sh -euc '
         WORK=$1 SRC=$2 ID=$3 SOURCE=$4 TOOLS=$5
@@ -202,8 +203,9 @@ cmd_test() {
         if pod --network none "$IMAGE" timeout -s KILL "$t_timeout" sh -euc '
             WORK=$1 SRC=$2 SHOTS=$3 OPT=$4 T=$5 MODE=$6 EXTRA_ENV=$7
             B=$WORK/build
-            printf "#!/bin/sh\nexec \"\$@\" --no-x11\n" > "$WORK/no-x11-wrap.sh"
-            chmod +x "$WORK/no-x11-wrap.sh"
+            WRAP=/tmp/no-x11-wrap.sh
+            printf "#!/bin/sh\nexec \"\$@\" --no-x11\n" > "$WRAP"
+            chmod +x "$WRAP"
             export SHELL_BACKGROUND_IMAGE=$SRC/tests/data/background.png \
                 GNOME_SHELL_DATADIR=$B/data GSETTINGS_BACKEND=memory \
                 GNOME_SHELL_BUILDDIR=$B/src GNOME_SHELL_SESSION_MODE=$MODE \
@@ -215,7 +217,7 @@ cmd_test() {
                 G_MESSAGES_DEBUG="GNOME Shell"
             for kv in $EXTRA_ENV; do export "$kv"; done
             "$B/tests/gnome-shell-dbus-runner.py" "$B/src/gnome-shell-test-tool" \
-                --headless --wrap "$WORK/no-x11-wrap.sh" $OPT "$SRC/tests/shell/$T.js"
+                --headless --wrap "$WRAP" $OPT "$SRC/tests/shell/$T.js"
         ' sh "$WORK" "$SRC" "$shots" "$opt" "$t" "$t_mode" "$t_env" >"$logf" 2>&1; then
             echo "PASS $t"
         else

@@ -5,11 +5,13 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +26,7 @@ from .config import (
     load_targets,
     load_tests,
     local_targets_path,
+    lock_dir,
     ok,
     repo_root,
     source_dir,
@@ -88,9 +91,36 @@ def _ssh_key() -> Path:
     return Path(tpl["dir"]).expanduser() / tpl["ssh_key"]
 
 
+def _ssh_control_path(name: str) -> Path:
+    d = lock_dir() / "ssh"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"cm-{name}.sock"
+
+
+def _close_ssh_control(name: str) -> None:
+    sock = _ssh_control_path(name)
+    if not sock.exists():
+        return
+    cfg = _vm_cfg(name)
+    tpl = _template_cfg()
+    subprocess.run(
+        [
+            "ssh", "-q", "-O", "exit",
+            "-o", f"ControlPath={sock}",
+            "-p", str(cfg["port"]),
+            f"{tpl['user']}@127.0.0.1",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    sock.unlink(missing_ok=True)
+
+
 def _ssh_base(name: str) -> List[str]:
     cfg = _vm_cfg(name)
     tpl = _template_cfg()
+    sock = _ssh_control_path(name)
     return [
         "ssh",
         "-q",
@@ -99,6 +129,9 @@ def _ssh_base(name: str) -> List[str]:
         "-o", "LogLevel=ERROR",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=5",
+        "-o", "ControlMaster=auto",
+        "-o", f"ControlPath={sock}",
+        "-o", "ControlPersist=120",
         "-p", str(cfg["port"]),
         "-i", str(_ssh_key()),
         f"{tpl['user']}@127.0.0.1",
@@ -107,9 +140,12 @@ def _ssh_base(name: str) -> List[str]:
 
 def _ssh_rsh(name: str) -> str:
     cfg = _vm_cfg(name)
+    sock = _ssh_control_path(name)
     return (
         f"ssh -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
-        f"-o LogLevel=ERROR -o BatchMode=yes -p {cfg['port']} -i {shlex.quote(str(_ssh_key()))}"
+        f"-o LogLevel=ERROR -o BatchMode=yes -o ControlMaster=auto "
+        f"-o ControlPath={shlex.quote(str(sock))} -o ControlPersist=120 "
+        f"-p {cfg['port']} -i {shlex.quote(str(_ssh_key()))}"
     )
 
 
@@ -571,6 +607,7 @@ def stop_vm(name: str) -> None:
         )
         time.sleep(1.0)
     (_vm_dir(name) / "vm.pid").unlink(missing_ok=True)
+    _close_ssh_control(name)
     print(f"{name}: stopped")
 
 
@@ -682,6 +719,11 @@ def sync_vm(name: str, src: Path) -> None:
             "--exclude", "turtle-tools",
             "--exclude", ".agents",
             "--exclude", ".claude",
+            "--exclude", "turtle-settings",
+            "--exclude", "docs",
+            "--exclude", "man",
+            "--exclude", ".gitlab",
+            "--exclude", ".gitlab-ci",
             "--filter", "P subprojects/*/",
             "--filter", "P subprojects/packagecache/",
             "-e", rsh,
@@ -759,6 +801,64 @@ def _filter_log(raw: str, max_lines: int = 80) -> str:
     return "\n".join(kept[-max_lines:])
 
 
+# Approximate run-time ordering so heavy tests start first in the dynamic queue.
+_TEST_WEIGHTS: Dict[str, int] = {
+    "turtleSession": 100,
+    "overviewWorkspaces": 70,
+    "turtlePanel": 65,
+    "windowDrop": 60,
+    "spotlight": 58,
+    "dock": 55,
+    "dockFolders": 52,
+    "monitorLayouts": 50,
+    "dockDrop": 40,
+    "virtualWorkspaces": 35,
+    "turtleSettings": 25,
+    "basic": 20,
+}
+
+_RUN_ID_RE = re.compile(r"^(\d{8}-\d{6})-")
+
+
+def _prune_work_artifacts(keep_runs: int = 50) -> None:
+    """Keep the newest `keep_runs` run IDs under _work/logs and _work/shots."""
+    for subdir in (work_dir() / "logs", shots_root()):
+        if not subdir.is_dir():
+            continue
+        by_run: Dict[str, List[Path]] = {}
+        for entry in subdir.iterdir():
+            m = _RUN_ID_RE.match(entry.name)
+            if not m:
+                continue
+            by_run.setdefault(m.group(1), []).append(entry)
+        if len(by_run) <= keep_runs:
+            continue
+        for old_rid in sorted(by_run.keys())[:-keep_runs]:
+            for path in by_run[old_rid]:
+                try:
+                    if path.is_dir():
+                        shutil.rmtree(path, ignore_errors=True)
+                    else:
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+
+def _sweep_vm_tests(name: str) -> None:
+    """Kill any orphaned test processes from a crashed previous run before starting a suite."""
+    ssh_run(
+        name,
+        "pkill -9 -x gnome-shell Xwayland gnome-shell-per wireplumber pipewire ibus-daemon "
+        "nautilus gnome-text-edit 2>/dev/null || true; "
+        "pkill -9 -f '[d]busmock' 2>/dev/null || true; "
+        "pkill -9 -f '[d]bus-daemon.*mutter-testroot' 2>/dev/null || true; "
+        "pkill -9 -f 'turtle-dock-drop-helper' 2>/dev/null || true; "
+        "rm -rf /tmp/turtle-run-* /tmp/mutter-testroot-* 2>/dev/null || true",
+        capture=True,
+        check=False,
+    )
+
+
 def run_one_test(
     name: str,
     test_name: str,
@@ -771,6 +871,8 @@ def run_one_test(
     extra_env: Optional[Dict[str, str]] = None,
     run_id: Optional[str] = None,
     src_subdir: str = "gnome-shell",
+    capture_shots: bool = True,
+    cleanup_global: bool = False,
 ) -> Tuple[bool, Path, List[Path], str]:
     """Run a single shell test on `name`. Returns (passed, log_path, screenshots, summary)."""
     rid = run_id or datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -785,12 +887,14 @@ def run_one_test(
     if extra_env:
         env_map.update(extra_env)
 
-    remote_shots = f"/tmp/turtle-shots-{rid}-{test_name}"
+    remote_shots = f"/tmp/turtle-shots-{rid}-{test_name}" if capture_shots else ""
     env_map["SRC"] = f"$HOME/{src_subdir}"
     env_map["MODE"] = mode
     env_map["FATAL"] = "1" if fatal else "0"
     env_map["TIMEOUT"] = str(timeout)
     env_map["SHOTS_DIR"] = remote_shots
+    if cleanup_global:
+        env_map["CLEANUP_GLOBAL"] = "1"
     if opts:
         env_map["EXTRA_OPTS"] = opts
     if bg == "striped":
@@ -807,10 +911,11 @@ def run_one_test(
             env_parts.append(f'{k}="{v}"')
         else:
             env_parts.append(f"{k}={shlex.quote(v)}")
-    remote_cmd = (
-        f"rm -rf {shlex.quote(remote_shots)} && mkdir -p {shlex.quote(remote_shots)} && "
-        f"{' '.join(env_parts)} $HOME/turtle-tools/vm-run-test.sh \"{script_path}\""
-    )
+    if capture_shots:
+        prep_shots = f"rm -rf {shlex.quote(remote_shots)} && mkdir -p {shlex.quote(remote_shots)} && "
+    else:
+        prep_shots = ""
+    remote_cmd = f"{prep_shots}{' '.join(env_parts)} $HOME/turtle-tools/vm-run-test.sh \"{script_path}\""
 
     res = ssh_run(name, remote_cmd, capture=True, check=False)
     logs_dir = work_dir() / "logs"
@@ -818,14 +923,16 @@ def run_one_test(
     log_path = logs_dir / f"{rid}-{name}-{test_name}.log"
     log_path.write_text(res.stdout or "", encoding="utf-8")
 
-    local_shots_dir = shots_root() / f"{rid}-{test_name}"
-    shots = _pull_shots(name, remote_shots, local_shots_dir)
-    if not shots and local_shots_dir.exists():
-        try:
-            local_shots_dir.rmdir()
-        except OSError:
-            pass
-    ssh_run(name, f"rm -rf {shlex.quote(remote_shots)}", capture=True, check=False)
+    shots: List[Path] = []
+    if capture_shots:
+        local_shots_dir = shots_root() / f"{rid}-{test_name}"
+        shots = _pull_shots(name, remote_shots, local_shots_dir)
+        if not shots and local_shots_dir.exists():
+            try:
+                local_shots_dir.rmdir()
+            except OSError:
+                pass
+        ssh_run(name, f"rm -rf {shlex.quote(remote_shots)}", capture=True, check=False)
 
     passed = res.returncode == 0
     return passed, log_path, shots, _filter_log(res.stdout or "")
@@ -854,6 +961,7 @@ def cmd_test(
     do_sync: bool,
     do_build: bool,
     clean_build: bool,
+    capture_shots: bool = True,
     wait_secs: int,
     owner: Optional[str],
     keep_lock: bool,
@@ -895,7 +1003,9 @@ def cmd_test(
             else:
                 t_label = spec.name
 
+            want_shots = capture_shots or (t_label == "turtleSession")
             step(f"running {info(t_label)} on {target} (mode={mode or (spec.mode if spec else 'user')})")
+            t0 = time.monotonic()
             passed, log_path, shots, summary = run_one_test(
                 target,
                 t_label,
@@ -905,13 +1015,16 @@ def cmd_test(
                 fatal_override=fatal,
                 bg=bg,
                 run_id=rid,
+                capture_shots=want_shots,
+                cleanup_global=True,
             )
+            dt = time.monotonic() - t0
             if passed:
-                print(f"{ok('PASS')} {t_label}  {dim(f'(log: {log_path})')}")
+                print(f"{ok('PASS')} {t_label}  {dim(f'({dt:.1f}s, log: {log_path})')}")
                 if t_label == "turtleSession":
                     _write_session_stamp(src, target, shots_root() / f"{rid}-{t_label}")
             else:
-                print(f"{fail('FAIL')} {t_label}  {dim(f'(log: {log_path})')}")
+                print(f"{fail('FAIL')} {t_label}  {dim(f'({dt:.1f}s, log: {log_path})')}")
                 failed.append(t_label)
             if len(test_names) == 1 or not passed:
                 print(summary)
@@ -921,6 +1034,7 @@ def cmd_test(
         if failed:
             raise TurtleError(f"failed tests: {', '.join(failed)}", 1)
     finally:
+        _prune_work_artifacts()
         if not keep_lock and target not in already_held:
             locks.release(target, who)
 
@@ -929,6 +1043,10 @@ def cmd_suite(
     *,
     parallel: bool,
     with_session: bool,
+    include_settled: bool = False,
+    include_upstream: bool = False,
+    with_shots: bool = False,
+    jobs: Optional[int] = None,
     src_override: Optional[str],
     bg: str,
     do_sync: bool,
@@ -937,7 +1055,29 @@ def cmd_suite(
     owner: Optional[str],
 ) -> None:
     specs = load_tests(source_dir(src_override))
-    headless = [s for s in specs.values() if s.scope == "all"]
+    allowed_tiers = {"core"}
+    if include_settled:
+        allowed_tiers.add("settled")
+    if include_upstream:
+        allowed_tiers.add("upstream")
+
+    selected: List[TestSpec] = []
+    skipped_counts: Dict[str, int] = {}
+    for s in specs.values():
+        if s.name == "turtleSession":
+            if with_session:
+                selected.append(s)
+            continue
+        if s.scope != "all":
+            continue
+        if s.tier in allowed_tiers:
+            selected.append(s)
+        else:
+            skipped_counts[s.tier] = skipped_counts.get(s.tier, 0) + 1
+
+    if not selected:
+        raise TurtleError("no tests selected for suite", 2)
+
     src = source_dir(src_override)
     locks = LockManager()
     who = _resolve_owner_or_die(owner)
@@ -959,9 +1099,27 @@ def cmd_suite(
                 except TurtleError:
                     pass
 
+        # Determine per-VM concurrency (default: 2 slots per 4-vCPU VM when parallel, 1 when serial).
+        slots_per_vm: Dict[str, int] = {}
+        for v in acquired:
+            if not parallel:
+                slots_per_vm[v] = 1
+            elif jobs is not None:
+                slots_per_vm[v] = max(1, jobs)
+            else:
+                vcpus = int(_vm_cfg(v).get("cpus", 4))
+                slots_per_vm[v] = max(1, min(2, vcpus // 2))
+
+        total_workers = sum(slots_per_vm.values())
         rid = datetime.now().strftime("%Y%m%d-%H%M%S")
-        step(f"preparing {', '.join(acquired)} for suite ({len(headless)} headless tests"
-             + (" + turtleSession" if with_session else "") + ")")
+        skip_note = ""
+        if skipped_counts:
+            parts = [f"{n} {t}" for t, n in sorted(skipped_counts.items())]
+            skip_note = f" (skipped {', '.join(parts)}; use --all to include)"
+        step(
+            f"preparing {', '.join(acquired)} for suite "
+            f"({len(selected)} tests, {total_workers} concurrent slots){skip_note}"
+        )
 
         def _prep(v: str) -> None:
             if do_build:
@@ -970,59 +1128,98 @@ def cmd_suite(
                 sync_vm(v, src)
             else:
                 ensure_vm_up(v)
+            _sweep_vm_tests(v)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(acquired)) as pool:
             futs = [pool.submit(_prep, v) for v in acquired]
             for f in futs:
                 f.result()
 
-        # Shard tests across acquired VMs (balanced round-robin by descending timeout).
-        ordered = sorted(headless, key=lambda s: -s.timeout)
-        shards: Dict[str, List[TestSpec]] = {v: [] for v in acquired}
-        for idx, spec in enumerate(ordered):
-            shards[acquired[idx % len(acquired)]].append(spec)
+        # Dynamic work queue sorted heaviest-first (turtleSession starts immediately at t=0).
+        ordered = sorted(
+            selected,
+            key=lambda s: (-_TEST_WEIGHTS.get(s.name, 30), -s.timeout, s.name),
+        )
+        work_q: "queue.Queue[TestSpec]" = queue.Queue()
+        for spec in ordered:
+            work_q.put(spec)
 
+        vm_sems = {v: threading.Semaphore(slots_per_vm[v]) for v in acquired}
+        vm_excl = {v: threading.Lock() for v in acquired}
+        print_lock = threading.Lock()
         failed: List[str] = []
+        failed_lock = threading.Lock()
 
-        def _run_shard(v: str, items: List[TestSpec]) -> List[str]:
-            shard_fail = []
-            for spec in items:
-                passed, log_path, _, summary = run_one_test(v, spec.name, spec=spec, bg=bg, run_id=rid)
-                tag = ok("PASS") if passed else fail("FAIL")
-                print(f"{tag} {spec.name:<24} [{v}] {dim(str(log_path))}", flush=True)
-                if not passed:
-                    print(summary, flush=True)
-                    shard_fail.append(spec.name)
-            return shard_fail
+        def _worker(v: str) -> None:
+            sem = vm_sems[v]
+            excl = vm_excl[v]
+            cap = slots_per_vm[v]
+            while True:
+                # Acquire a VM slot BEFORE popping from the shared queue so a worker
+                # waiting on an exclusive test (turtleSession) never hoards a test
+                # that another free VM could run immediately.
+                sem.acquire()
+                try:
+                    spec = work_q.get_nowait()
+                except queue.Empty:
+                    sem.release()
+                    return
+
+                is_exclusive = (spec.env.get("REAL_APPS") == "1" or spec.name == "turtleSession")
+                permits = cap if is_exclusive else 1
+                if is_exclusive and cap > 1:
+                    sem.release()
+                    with excl:
+                        for _ in range(cap):
+                            sem.acquire()
+
+                try:
+                    want_shots = with_shots or (spec.name == "turtleSession")
+                    t_item = time.monotonic()
+                    passed, log_path, shots, summary = run_one_test(
+                        v,
+                        spec.name,
+                        spec=spec,
+                        bg=bg,
+                        run_id=rid,
+                        capture_shots=want_shots,
+                    )
+                    dt = time.monotonic() - t_item
+                    tag = ok("PASS") if passed else fail("FAIL")
+                    with print_lock:
+                        print(f"{tag} {spec.name:<24} [{v}] {dt:4.1f}s  {dim(str(log_path))}", flush=True)
+                        if shots and spec.name == "turtleSession":
+                            print(f"  screenshots ({len(shots)}): {shots[0].parent}", flush=True)
+                        if not passed:
+                            print(summary, flush=True)
+                    if passed:
+                        if spec.name == "turtleSession":
+                            _write_session_stamp(src, v, shots_root() / f"{rid}-turtleSession")
+                    else:
+                        with failed_lock:
+                            failed.append(spec.name)
+                finally:
+                    for _ in range(permits):
+                        sem.release()
+                    work_q.task_done()
 
         t0 = time.monotonic()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(acquired)) as pool:
-            futs = [pool.submit(_run_shard, v, items) for v, items in shards.items()]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=total_workers) as pool:
+            futs = [
+                pool.submit(_worker, v)
+                for v in acquired
+                for _ in range(slots_per_vm[v])
+            ]
             for f in futs:
-                failed.extend(f.result())
-
-        if with_session and "turtleSession" in specs:
-            session_spec = specs["turtleSession"]
-            step(f"running real-app {info('turtleSession')} on {first}")
-            passed, log_path, shots, summary = run_one_test(
-                first, "turtleSession", spec=session_spec, bg=bg, run_id=rid
-            )
-            tag = ok("PASS") if passed else fail("FAIL")
-            print(f"{tag} {'turtleSession':<24} [{first}] {dim(str(log_path))}")
-            if shots:
-                print(f"  screenshots ({len(shots)}): {shots[0].parent}")
-            if passed:
-                _write_session_stamp(src, first, shots_root() / f"{rid}-turtleSession")
-            else:
-                print(summary)
-                failed.append("turtleSession")
+                f.result()
 
         elapsed = int(time.monotonic() - t0)
-        total = len(headless) + (1 if with_session else 0)
+        total = len(selected)
         if failed:
             raise TurtleError(f"suite failed ({len(failed)}/{total} failed in {elapsed}s): {', '.join(failed)}", 1)
-        print(ok(f"ALL {total}/{total} PASSED") + f" in {elapsed}s across {', '.join(acquired)}")
+        print(ok(f"ALL {total}/{total} PASSED") + f" in {elapsed}s across {', '.join(acquired)} ({total_workers} slots)")
     finally:
+        _prune_work_artifacts()
         for v in acquired:
             if v not in already_held:
                 locks.release(v, who)
@@ -1099,6 +1296,7 @@ def cmd_probe(
         if not passed:
             raise TurtleError(f"probe '{scenario}' failed", 1)
     finally:
+        _prune_work_artifacts()
         if target not in already_held:
             locks.release(target, who)
 

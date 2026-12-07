@@ -21,7 +21,7 @@ const {check, waitFor, screenshot} = createTestHelpers('dock test', {waitLeisure
 let pointer = null;
 let pointerAt = [0, 0];
 
-async function moveTo(x, y, steps = 12) {
+async function moveTo(x, y, steps = 10) {
     const [fx, fy] = pointerAt;
     for (let i = 1; i <= steps; i++) {
         pointer.notify_absolute_motion(now(), fx + (x - fx) * i / steps, fy + (y - fy) * i / steps);
@@ -29,7 +29,7 @@ async function moveTo(x, y, steps = 12) {
         await Scripting.sleep(16);
     }
     pointerAt = [x, y];
-    await Scripting.sleep(50);
+    await Scripting.sleep(40);
 }
 
 function button(pressed) {
@@ -40,24 +40,24 @@ function button(pressed) {
 // A click with the virtual pointer (fresh event times, like a real one).
 async function clickAt([x, y]) {
     await moveTo(x, y, 8);
-    await Scripting.sleep(150);
+    await Scripting.sleep(120);
     button(true);
     await Scripting.sleep(60);
     button(false);
-    await Scripting.sleep(250);
+    await Scripting.sleep(150);
 }
 
 // Drags from one stage point to another with the virtual pointer.
 async function dragTo(from, to) {
-    await moveTo(...from, 6);
-    await Scripting.sleep(150);
+    await moveTo(...from, 5);
+    await Scripting.sleep(60);
     button(true);
-    await Scripting.sleep(100);
-    await moveTo(from[0] + 20, from[1] - 20, 6);
-    await moveTo(...to, 20);
-    await Scripting.sleep(300);
+    await Scripting.sleep(60);
+    await moveTo(from[0] + 20, from[1] - 20, 5);
+    await moveTo(...to, 14);
+    await Scripting.sleep(150);
     button(false);
-    await Scripting.sleep(600);
+    await Scripting.sleep(250);
 }
 
 function waitForSignal(object, signal, timeoutMs = 5000) {
@@ -197,7 +197,7 @@ export async function run() {
     // Let the startup animation (which ends in the overview) settle first.
     if (Main.layoutManager._startingUp)
         await waitForSignal(Main.layoutManager, 'startup-complete', 10000);
-    await Scripting.sleep(1000);
+    await Scripting.waitLeisure();
     await hideOverview();
 
     const {dock} = Main;
@@ -222,16 +222,17 @@ export async function run() {
     // A small window away from the dock leaves it alone.
     await Scripting.createTestWindow({width: 400, height: 300});
     await Scripting.waitTestWindows();
-    await Scripting.sleep(800);
+    await waitFor(() => testWindows().length >= 1, 'small window to map');
     const small = testWindows()[0];
     small.move_frame(true, monitor.x, monitor.y + Main.panel.height);
-    await Scripting.sleep(800);
+    await Scripting.sleep(250);
     check(isShown(), 'dock stays shown when no window overlaps it');
 
     // A maximized window uses the full height and the dock gets out of its way.
     await Scripting.createTestWindow({maximized: true});
     await Scripting.waitTestWindows();
-    await Scripting.sleep(800);
+    await waitFor(() => testWindows().some(w => w.is_maximized()) && isHidden(),
+        'maximized window to map and hide the dock');
 
     const maximized = testWindows().find(w => w.is_maximized());
     check(maximized !== undefined, 'a maximized test window exists');
@@ -246,18 +247,18 @@ export async function run() {
     // Pushing against the bottom edge reveals it; it hides again when the
     // pointer never arrives.
     dock._reveal();
-    await Scripting.sleep(500);
+    await waitFor(() => isShown(), 'edge pressure to reveal the dock');
     check(isShown(), 'edge pressure reveals the dock over the window');
     await screenshot('02b-revealed');
-    await Scripting.sleep(2000);
+    await waitFor(() => isHidden(), 'revealed dock to hide without the pointer', 3000);
     check(isHidden(), 'revealed dock hides again without the pointer');
 
     // Minimizing the window brings the dock back.
     maximized.minimize();
-    await Scripting.sleep(800);
+    await waitFor(() => isShown(), 'dock to return when overlapping window is minimized');
     check(isShown(), 'dock returns when the overlapping window is minimized');
     maximized.unminimize();
-    await Scripting.sleep(800);
+    await waitFor(() => isHidden(), 'dock to hide again when window is restored');
     check(isHidden(), 'dock hides again when the window is restored');
 
     // Overview: the dock shows, the overview dash is hidden, and the
@@ -274,7 +275,8 @@ export async function run() {
 
     // Dock Show Apps button drives the overview's app grid.
     clickShowApps();
-    await Scripting.sleep(800);
+    await waitFor(() => Main.overview.dash.showAppsButton.checked,
+        'Show Apps on the dock to open the app grid');
     check(Main.overview.dash.showAppsButton.checked,
         'Show Apps on the dock opens the app grid');
     await screenshot('04-app-grid');
@@ -293,7 +295,7 @@ export async function run() {
     check(Main.overview.dash.showAppsButton.checked,
         'Show Apps from the desktop opens the app grid');
     await hideOverview();
-    await Scripting.sleep(500);
+    await waitFor(() => isHidden(), 'dock to hide again after leaving the overview');
     check(isHidden(), 'dock hides again after leaving the overview');
 
     // Fullscreen windows hide the dock; pushing the edge brings it back over
@@ -302,36 +304,38 @@ export async function run() {
     const unredirect = trackUnredirect();
     // Even with the pointer resting on it (as after clicking an icon).
     dock.dash.hover = true;
-    await Scripting.sleep(500);
+    await waitFor(() => isShown(), 'hovered dock to stay over a maximized window');
     check(isShown(), 'a hovered dock stays over a maximized window');
     maximized.make_fullscreen();
-    await Scripting.sleep(800);
+    await waitFor(() => !dock.visible && unredirect.depth === 0,
+        'fullscreen window to push the dock away');
     check(!dock.visible, 'a fullscreen window pushes the dock away, even hovered');
     dock.dash.hover = false;
     check(unredirect.depth === 0, 'the slid away dock leaves direct scanout alone');
     await screenshot('05-fullscreen');
     dock.setFileDrag(true);
-    await Scripting.sleep(500);
+    await Scripting.sleep(250);
     check(!dock.visible, 'a drag elsewhere doesn\'t bring the dock over a fullscreen window');
     dock.setFileDrag(false);
     dock._reveal();
     check(dock.visible && unredirect.depth > 0,
         `edge pressure shows the dock over the fullscreen window, compositing from its first frame (holds ${unredirect.depth})`);
-    await Scripting.sleep(500);
+    await waitFor(() => isShown(), 'revealed dock to finish sliding in');
     check(isShown() && unredirect.depth === 1,
         `the revealed dock keeps compositing at rest (holds ${unredirect.depth})`);
     dock.dash.hover = true;
-    await Scripting.sleep(2000);
+    await Scripting.sleep(1600);
     check(isShown(), 'after a push, hovering keeps the dock over the fullscreen window');
     dock.dash.hover = false;
     dock._scheduleHide(0);
     await screenshot('05b-fullscreen-revealed');
-    await Scripting.sleep(2000);
+    await waitFor(() => !dock.visible && unredirect.depth === 0,
+        'dock to slide away again without the pointer', 3000);
     check(!dock.visible && unredirect.depth === 0,
         `it slides away again without the pointer and gives direct scanout back (holds ${unredirect.depth})`);
     unredirect.stop();
     maximized.unmake_fullscreen();
-    await Scripting.sleep(800);
+    await waitFor(() => dock.visible, 'dock actor to become visible after leaving fullscreen');
     check(dock.visible, 'dock actor is visible again after leaving fullscreen');
 
     // Lock screen: the shield must cover the dock, and the dock empties.
@@ -340,17 +344,18 @@ export async function run() {
     check(children.indexOf(dock) < children.indexOf(screenShieldGroup),
         'dock is stacked below the screen shield');
     Main.sessionMode.pushMode('unlock-dialog');
-    await Scripting.sleep(300);
+    await waitFor(() => !dock.dash.visible, 'dock dash to hide in unlock-dialog');
     check(!dock.dash.visible, 'dock dash is hidden in the unlock-dialog session mode');
     Main.sessionMode.popMode('unlock-dialog');
-    await Scripting.sleep(300);
+    await waitFor(() => dock.dash.visible, 'dock dash to return after unlocking');
     check(dock.dash.visible, 'dock dash returns after unlocking');
 
     // Running apps: all listed, wherever their windows are; the dot is dimmed
     // while none of the app's windows is on screen. Icons grow in and shrink
     // out, and the dock's width follows.
     await Scripting.destroyTestWindows();
-    await Scripting.sleep(1000);
+    await waitFor(() => isShown() && testWindows().length === 0, 'test windows to close and dock to show');
+    await Scripting.sleep(250);
     const vws = Main.virtualWorkspaces;
     check(vws !== null, 'per-monitor workspaces are on');
     check(isShown(), 'dock is shown without windows');
@@ -377,7 +382,7 @@ export async function run() {
 
     const primary = Main.layoutManager.primaryIndex;
     check(vws.moveWindowTo(win, primary, 1), 'the window moves to workspace 2');
-    await Scripting.sleep(500);
+    await waitFor(() => win.is_hidden() && dotDimmed(app), 'window hidden and dot dimmed');
     check(vws.getActive(primary) === 0 && win.is_hidden(), 'the window is hidden on workspace 2');
     check(itemFor(app) !== null && !itemFor(app).animatingOut,
         'an unpinned app with windows only on another workspace stays in the dock');
@@ -386,22 +391,22 @@ export async function run() {
 
     // (Workspace 1, now empty, goes away: the window's is workspace 1 again.)
     vws.switchMonitor(primary, 1, {animate: false});
-    await Scripting.sleep(500);
+    await waitFor(() => !win.is_hidden() && dotOpaque(app), 'window shown and dot opaque');
     check(!win.is_hidden(), 'switching to workspace 2 shows the window');
     check(dotOpaque(app), 'the dot is opaque once its window is on screen');
     await screenshot('08-app-here');
 
     win.minimize();
-    await Scripting.sleep(300);
+    await waitFor(() => dotDimmed(app), 'minimizing to dim the dot');
     check(dotDimmed(app), 'minimizing its only window dims the dot');
     win.unminimize();
-    await Scripting.sleep(300);
+    await waitFor(() => dotOpaque(app), 'unminimizing to make the dot opaque');
     check(dotOpaque(app), 'unminimizing it makes the dot opaque again');
 
     // Switching away dims the dot along with the switch (1:1).
     const home = vws.getWorkspaceOf(win);
     const settings = St.Settings.get();
-    settings.slow_down_factor = 8;
+    settings.slow_down_factor = 4;
     vws.switchMonitor(primary, home + 1);
     const start = Date.now();
     while (!(vws.isSwitching(primary) && vws.getProgress(primary) - home > 0.3) &&
@@ -413,9 +418,8 @@ export async function run() {
     check(vws.isSwitching(primary) && Math.abs(midOpacity - expected) < 15,
         `mid-switch the dot dims with the switch (${midOpacity} at ${part.toFixed(2)}, ~${Math.round(expected)})`);
     settings.slow_down_factor = 1;
-    while (vws.isSwitching(primary) && Date.now() - start < 6000)
-        await Scripting.sleep(50);
-    await Scripting.sleep(300);
+    await waitFor(() => !vws.isSwitching(primary), 'workspace switch to end', 6000);
+    await Scripting.sleep(100);
     check(vws.getActive(primary) === home + 1 && win.is_hidden(),
         'switching to the empty workspace hides the window');
     check(dotDimmed(app), 'switching away dims the dot again');
@@ -425,7 +429,8 @@ export async function run() {
     // As DashIcon.activate() (app.activate()), with a fresh timestamp like a
     // real click's: a stale one loses to the last user time.
     app.activate_full(-1, global.display.get_current_time_roundtrip());
-    await Scripting.sleep(500);
+    await waitFor(() => !win.is_hidden() && vws.getActive(primary) === home && dotOpaque(app),
+        'clicking the dimmed app to show its window');
     check(!win.is_hidden() && vws.getActive(primary) === home,
         'clicking the dimmed app shows its window');
     check(dotOpaque(app), 'and its dot is opaque');
@@ -435,14 +440,15 @@ export async function run() {
     // Closing it shrinks the icon out.
     stop = startSampling(sampleItem(() => itemFor(app)));
     await Scripting.destroyTestWindows();
-    await Scripting.sleep(800);
+    await waitFor(() => itemFor(app) === null && dock.dash._background.width === emptyWidth,
+        'closed app to leave the dock');
     samples = stop();
     check(itemFor(app) === null, 'the closed app left the dock');
     const closedWidth = dock.dash._background.width;
     check(closedWidth === emptyWidth, `the dock shrank back (${closedWidth})`);
     checkAnimated(samples, 'closing an app', fullWidth, emptyWidth);
     vws.switchMonitor(primary, 0, {animate: false});
-    await Scripting.sleep(500);
+    await Scripting.waitLeisure();
     console.log('dock test: all checks passed');
 }
 
@@ -504,7 +510,8 @@ async function testSeveralWindows(app, first) {
     dock.revealForDrag();
     await waitFor(() => isShown(), 'the dock to show');
     await clickAt(actorCenter(icon()));
-    await Scripting.sleep(300);
+    await waitFor(() => global.display.focus_window === windows[3],
+        'clicking the unfocused app to focus its most recent window');
     check(!dock.apps.picker && global.display.focus_window === windows[3],
         'clicking the unfocused app focuses its most recent window, no picker');
     // Clicking it again: the picker.
@@ -526,17 +533,17 @@ async function testSeveralWindows(app, first) {
 
     // Clicking a window on another workspace slides there.
     settings.slow_down_factor = 4;
-    await moveTo(...actorCenter(items[1]), 8);
-    await Scripting.sleep(150);
-    button(true);
+    await moveTo(...actorCenter(items[1]), 6);
     await Scripting.sleep(60);
+    button(true);
+    await Scripting.sleep(40);
     button(false);
-    await Scripting.sleep(100);
+    await Scripting.sleep(80);
     check(vws.getActive(primary) === vws.getWorkspaceOf(windows[1]) && vws.isSwitching(primary),
         'clicking a window on another workspace switches there with a slide');
-    await waitFor(() => !vws.isSwitching(primary), 'the slide to end', 5000);
     settings.slow_down_factor = 1;
-    await Scripting.sleep(300);
+    await waitFor(() => !vws.isSwitching(primary), 'the slide to end', 5000);
+    await Scripting.sleep(100);
     check(!dock.apps.picker && vws.isWindowShown(windows[1]) &&
         global.display.focus_window === windows[1],
     'the picker closed and the window is shown and focused');
@@ -549,10 +556,11 @@ async function testSeveralWindows(app, first) {
     await waitFor(() => isShown(), 'the dock to show');
     await clickAt(actorCenter(icon()));
     await waitFor(() => dock.apps.picker?.actor.visible, 'the picker to open again');
-    await Scripting.sleep(400);
+    await Scripting.sleep(150);
     const item = dock.apps.picker.items[0];
     await dragTo(actorCenter(item._clone), [m.x + m.width / 2, m.y + m.height / 3]);
-    await Scripting.sleep(400);
+    await waitFor(() => vws.getWorkspaceOf(target) === vws.getActive(primary) && vws.isWindowShown(target),
+        'dropped window to arrive on current workspace');
     check(vws.getWorkspaceOf(target) === vws.getActive(primary) && vws.isWindowShown(target),
         'dropped on the desktop, the window comes to the current workspace');
     check(global.display.focus_window === target, 'and is focused');
@@ -560,5 +568,5 @@ async function testSeveralWindows(app, first) {
     await screenshot('11-dropped-on-desktop');
 
     windows[2].unminimize();
-    await Scripting.sleep(300);
+    await Scripting.waitLeisure();
 }

@@ -12,9 +12,10 @@
 #   REAL_APPS       1 to pre-launch Nautilus + Text Editor GApplication services on test bus
 #   TIMEOUT         seconds before SIGINT (default: 150)
 #   BG              wallpaper PNG path (default: $SRC/tests/data/background.png)
-#   SHOTS_DIR       screenshot output dir (default: $HOME/shots)
+#   SHOTS_DIR       screenshot output dir (default: $HOME/shots; set "" to disable screenshots)
 #   EXTRA_OPTS      extra flags for gnome-shell-test-tool (e.g. --hotplug)
 #   STRICT_LOG      1 to fail if shell log contains CRITICAL / JS ERROR / recursion (default: 1)
+#   CLEANUP_GLOBAL  1 to kill all gnome-shell/dbusmock processes globally before starting (default: 0)
 #
 # Usage: vm-run-test.sh <script.js> [extra args...]
 set -uo pipefail
@@ -32,15 +33,19 @@ FATAL=${FATAL:-1}
 REAL_APPS=${REAL_APPS:-0}
 TIMEOUT=${TIMEOUT:-150}
 BG=${BG:-$SRC/tests/data/background.png}
-SHOTS_DIR=${SHOTS_DIR:-$HOME/shots}
+# Distinguish unset SHOTS_DIR (default to $HOME/shots) from explicitly empty SHOTS_DIR="" (disabled).
+if [ "${SHOTS_DIR+set}" != "set" ]; then
+    SHOTS_DIR="$HOME/shots"
+fi
 EXTRA_OPTS=${EXTRA_OPTS:-}
 STRICT_LOG=${STRICT_LOG:-1}
+CLEANUP_GLOBAL=${CLEANUP_GLOBAL:-0}
 
 SCRIPT=${1:-}
 [ -n "$SCRIPT" ] || { echo "usage: vm-run-test.sh <script.js> [args...]" >&2; exit 2; }
 shift
 
-cleanup() {
+global_cleanup() {
     pkill -9 -x gnome-shell 2>/dev/null || true
     pkill -9 -x Xwayland 2>/dev/null || true
     pkill -9 -x gnome-shell-per 2>/dev/null || true
@@ -57,24 +62,66 @@ cleanup() {
     true
 }
 
-cleanup
+if [ "$CLEANUP_GLOBAL" = "1" ]; then
+    global_cleanup
+fi
 
-mkdir -p "$SHOTS_DIR"
-rm -f "$SHOTS_DIR"/*.png
+# Per-run isolated temp dir & XDG_RUNTIME_DIR so multiple tests can run
+# concurrently inside one VM without colliding on the Wayland socket
+# ($XDG_RUNTIME_DIR/gnome-shell-test-display) or helper scripts.
+RUN_TMP=$(mktemp -d /tmp/turtle-run-XXXXXX)
+mkdir -m 700 "$RUN_TMP/runtime"
+export XDG_RUNTIME_DIR="$RUN_TMP/runtime"
+export TURTLE_RUN_ID="run-$$-$(date +%s%N)"
+CHILD_PGID=""
+
+cleanup_run() {
+    if [ -n "$CHILD_PGID" ]; then
+        kill -9 -- "-$CHILD_PGID" 2>/dev/null || true
+    fi
+    # Kill any detached descendants (e.g. dbus-daemon, dbusmock, nautilus, drop-helper)
+    # tagged with this run's unique TURTLE_RUN_ID without touching sibling test runs.
+    python3 - "$TURTLE_RUN_ID" "$$" <<'PY' 2>/dev/null || true
+import os, signal, sys
+tag = f"TURTLE_RUN_ID={sys.argv[1]}".encode()
+self_pid = int(sys.argv[2])
+my_uid = os.getuid()
+for entry in os.listdir("/proc"):
+    if not entry.isdigit():
+        continue
+    pid = int(entry)
+    if pid == self_pid or pid == os.getpid():
+        continue
+    try:
+        if os.stat(f"/proc/{pid}").st_uid != my_uid:
+            continue
+        with open(f"/proc/{pid}/environ", "rb") as fh:
+            if tag in fh.read():
+                os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+PY
+    rm -rf "$RUN_TMP" 2>/dev/null || true
+    true
+}
+
+if [ -n "$SHOTS_DIR" ]; then
+    mkdir -p "$SHOTS_DIR"
+    rm -f "$SHOTS_DIR"/*.png
+fi
 
 # Ensure turtle mode files are discoverable via XDG_DATA_DIRS when MODE=turtle.
-MODE_DATA="$HOME/turtle-tools/session-data"
+MODE_DATA="$RUN_TMP/session-data"
 mkdir -p "$MODE_DATA/gnome-shell/modes"
 cp -f "$SRC/data/modes/turtle.json" "$MODE_DATA/gnome-shell/modes/" 2>/dev/null || true
 export XDG_DATA_DIRS="$MODE_DATA:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 # libpulse (via libgvc) otherwise connects synchronously to shell-hosted Xwayland and deadlocks.
-PULSE_CFG="$HOME/turtle-tools/pulse-client.conf"
-mkdir -p "$HOME/turtle-tools"
+PULSE_CFG="$RUN_TMP/pulse-client.conf"
 printf "auto-connect-display = no\n" > "$PULSE_CFG"
 export PULSE_CLIENTCONFIG="$PULSE_CFG"
 
-WRAP="$HOME/turtle-tools/no-x11-wrap.sh"
+WRAP="$RUN_TMP/no-x11-wrap.sh"
 printf '#!/bin/sh\nexec "$@" --no-x11\n' > "$WRAP"
 chmod +x "$WRAP"
 
@@ -87,7 +134,11 @@ export GSETTINGS_SCHEMA_DIR="$B/data"
 export GI_TYPELIB_PATH="$B/subprojects/gvc"
 export LD_LIBRARY_PATH="$B/src/st:$B/src:$B/subprojects/gvc"
 export XDG_CURRENT_DESKTOP=
-export TURTLE_SCREENSHOT_DIR="$SHOTS_DIR"
+if [ -n "$SHOTS_DIR" ]; then
+    export TURTLE_SCREENSHOT_DIR="$SHOTS_DIR"
+else
+    unset TURTLE_SCREENSHOT_DIR || true
+fi
 # GTK4 perf helper warns when Vulkan is unavailable (fatal under G_DEBUG=fatal-warnings).
 export GDK_DISABLE=vulkan
 export MESA_SHADER_CACHE_DISABLE=1
@@ -99,13 +150,13 @@ else
     unset G_DEBUG || true
 fi
 
-LOG_FILE=$(mktemp /tmp/turtle-vm-test-XXXXXX.log)
-trap 'rm -f "$LOG_FILE"; cleanup' EXIT INT TERM
+LOG_FILE="$RUN_TMP/test.log"
+trap 'cleanup_run' EXIT INT TERM
 
 if [ "$REAL_APPS" = "1" ]; then
     # Start Nautilus and GNOME Text Editor as GApplication services on the private
     # dbus-runner session bus, because dbusmock does not auto-activate desktop services.
-    INNER="$HOME/turtle-tools/run-with-apps.sh"
+    INNER="$RUN_TMP/run-with-apps.sh"
     cat > "$INNER" <<'EOF'
 #!/bin/sh
 set -u
@@ -128,17 +179,21 @@ exit $rc
 EOF
     chmod +x "$INNER"
     # shellcheck disable=SC2086
-    timeout -s INT "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
+    setsid timeout -s INT "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
         "$INNER" "$B/src/gnome-shell-test-tool" --headless --wrap "$WRAP" $EXTRA_OPTS "$SCRIPT" "$@" \
-        2>&1 | tee "$LOG_FILE"
-    rc=$?
+        > "$LOG_FILE" 2>&1 &
+    CHILD_PGID=$!
 else
     # shellcheck disable=SC2086
-    timeout -s INT "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
+    setsid timeout -s INT "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
         "$B/src/gnome-shell-test-tool" --headless --wrap "$WRAP" $EXTRA_OPTS "$SCRIPT" "$@" \
-        2>&1 | tee "$LOG_FILE"
-    rc=$?
+        > "$LOG_FILE" 2>&1 &
+    CHILD_PGID=$!
 fi
+
+wait "$CHILD_PGID"
+rc=$?
+cat "$LOG_FILE"
 
 # Check for silent JS errors / CRITICALs when fatal-warnings is off (e.g. turtleSession).
 if [ "$rc" -eq 0 ] && [ "$STRICT_LOG" = "1" ] && [ "$FATAL" != "1" ]; then

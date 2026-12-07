@@ -22,9 +22,9 @@ Follow this checklist whenever adding a new test under `tests/shell/`.
 ## 2. Register in BOTH places
 
 1. **`tests/meson.build`**: add `{ 'name': '<name>', 'env': {...} }` to `shell_tests`.
-2. **`turtle-tools/tests.list`**: add one line so **both** `./turtle vm` and `turtle-tools/laptop/turtlectl` run it with the exact right mode, timeout, fatal-warnings flag, and env vars:
+2. **`turtle-tools/tests.list`**: add one line so **both** `./turtle vm` and `turtle-tools/laptop/turtlectl` run it with the exact right mode, timeout, fatal-warnings flag, env vars, and tier (`core`, `settled`, or `upstream`):
    ```text
-   myFeature | all | user | 1 | 150 | - | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1
+   myFeature | all | user | 1 | 150 | - | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 | core
    ```
    (Do **not** edit `turtle-tools/laptop/turtlectl` — it reads `turtle-tools/tests.list` automatically.)
 
@@ -49,7 +49,7 @@ Confirm your test actually catches the bug when the fix is absent:
 ## 5. Run regression suite
 
 ```sh
-./turtle vm suite --parallel
+./turtle vm suite
 ```
 
 If your feature changes real-session behavior (dock, panel, workspaces, Spotlight, folders), also add a check to `tests/shell/turtleSession.js`.
