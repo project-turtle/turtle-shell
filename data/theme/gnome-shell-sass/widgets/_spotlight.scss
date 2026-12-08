@@ -35,27 +35,18 @@ $_spotlight_shadow_blur: 28px;
   selection-background-color: -st-accent-color;
   selected-color: -st-accent-fg-color;
 
-  StLabel.hint-text { color: transparentize($osd_fg_color, 0.5); }
+  // Right after the caret (the stock entry's 8px read as a gap).
+  StLabel.hint-text {
+    color: transparentize($osd_fg_color, 0.5);
+    margin-left: 2px;
+  }
 
+  // The search icon; in Apps and Clipboard the view's.
   .turtle-spotlight-entry-icon {
     icon-size: 20px;
     color: transparentize($osd_fg_color, 0.3);
+    margin-right: 10px;
   }
-}
-
-// The search icon; in Apps and Clipboard the view's icon on a light badge.
-.turtle-spotlight-lead {
-  margin-right: 10px;
-  border-radius: 8px;
-}
-.turtle-spotlight-lead-mode {
-  background-color: $osd_fg_color;
-  padding: 4px;
-  margin-right: 8px;
-}
-.turtle-spotlight-mode-icon {
-  icon-size: 16px;
-  color: $osd_bg_color;
 }
 
 // The ⋯ buttons: next to the search box (Clipboard) and on hovered
@@ -89,8 +80,8 @@ $_spotlight_shadow_blur: 28px;
   border-radius: 14px;
   padding: 6px 10px;
 
-  // No hover style: only the keyboard selects, and a hovered row must not
-  // look like a second selection.
+  // The pointer highlights (neutral), the keyboard selects (accent).
+  &:hover { background-color: transparentize($osd_fg_color, 0.9); }
   &:selected {
     background-color: -st-accent-color;
     color: -st-accent-fg-color;
@@ -129,6 +120,7 @@ $_spotlight_shadow_blur: 28px;
   border-radius: 24px;
   padding: 12px;
   width: 52em;
+  max-width: 52em; // (the categories scroll instead of widening it)
 }
 
 .turtle-spotlight-category-scroll {
@@ -167,6 +159,8 @@ $_spotlight_shadow_blur: 28px;
   border-radius: 16px;
   padding: 10px 2px 8px;
 
+  &:hover { background-color: transparentize($osd_fg_color, 0.9); }
+  &:active { background-color: transparentize($osd_fg_color, 0.82); }
   &:selected {
     background-color: -st-accent-color;
     color: -st-accent-fg-color;
@@ -186,4 +180,10 @@ $_spotlight_shadow_blur: 28px;
 .turtle-spotlight-description {
   font-size: 9pt;
   color: transparentize($osd_fg_color, 0.4);
+}
+
+// A result's description, on hover.
+.turtle-spotlight-tooltip {
+  @extend %tooltip;
+  max-width: 26em;
 }

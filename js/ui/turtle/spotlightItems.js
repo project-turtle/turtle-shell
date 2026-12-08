@@ -1,13 +1,14 @@
 // turtle-shell: what Spotlight's search finds besides apps (spotlight.js):
 // system commands (lock, log out, power off...), Turtle Shell commands,
-// quick toggles, Settings pages and Spotlight's own views (Apps,
-// Clipboard), and how all results, apps included, rank.
+// Settings pages and Spotlight's own views (Apps, Clipboard), and how all
+// results, apps included, rank. (No quick toggles: "Wi-Fi" the toggle next
+// to Wi-Fi the Settings page read as a duplicate.)
 //
 // Everything here is a small list in memory, matched synchronously on each
 // keystroke: no D-Bus search providers, nothing that arrives later and
 // reorders the results.
 //
-// Each item: {id, name, description, iconName | gicon, keywords (folded),
+// Each item: {id, name, description (its tooltip), iconName | gicon, keywords (folded),
 // shortcut() (a label, or null), available(), activate()}. An item with
 // keepOpen activates with Spotlight still open (switching views).
 
@@ -177,73 +178,6 @@ export function openTurtleSettings(section = null) {
     }
 }
 
-function settingsToggle(schemaId, key, {invert = false} = {}) {
-    return {
-        available: () => !!lookupSettings(schemaId)?.settings_schema.has_key(key),
-        get: () => lookupSettings(schemaId).get_boolean(key) !== invert,
-        toggle: () => {
-            const settings = lookupSettings(schemaId);
-            settings.set_boolean(key, !settings.get_boolean(key));
-        },
-    };
-}
-
-const quickSettings = () => Main.panel?.statusArea?.quickSettings;
-
-const TOGGLES = [
-    {
-        id: 'toggle:dark-style',
-        name: 'Dark Style',
-        iconName: 'dark-mode-symbolic',
-        keywords: 'dark light theme mode appearance color scheme',
-        available: () => !!lookupSettings('org.gnome.desktop.interface'),
-        get: () => lookupSettings('org.gnome.desktop.interface')
-            .get_string('color-scheme') === 'prefer-dark',
-        toggle() {
-            lookupSettings('org.gnome.desktop.interface').set_string('color-scheme',
-                this.get() ? 'default' : 'prefer-dark');
-        },
-    },
-    {
-        id: 'toggle:do-not-disturb',
-        name: 'Do Not Disturb',
-        iconName: 'notifications-disabled-symbolic',
-        keywords: 'dnd notifications banners quiet silence focus',
-        ...settingsToggle('org.gnome.desktop.notifications', 'show-banners', {invert: true}),
-    },
-    {
-        id: 'toggle:night-light',
-        name: 'Night Light',
-        iconName: 'night-light-symbolic',
-        keywords: 'night light warm color temperature blue',
-        ...settingsToggle('org.gnome.settings-daemon.plugins.color', 'night-light-enabled'),
-    },
-    {
-        id: 'toggle:wifi',
-        name: 'Wi-Fi',
-        iconName: 'network-wireless-symbolic',
-        keywords: 'wifi wireless wlan network internet',
-        available: () => !!quickSettings()?._network?._client?.wireless_hardware_enabled,
-        get: () => quickSettings()._network._client.wireless_enabled,
-        toggle() {
-            const client = quickSettings()._network._client;
-            client.dbus_set_property('/org/freedesktop/NetworkManager',
-                'org.freedesktop.NetworkManager', 'WirelessEnabled',
-                new GLib.Variant('b', !client.wireless_enabled), 2000, null)
-                .catch(logError);
-        },
-    },
-    {
-        id: 'toggle:bluetooth',
-        name: 'Bluetooth',
-        iconName: 'bluetooth-active-symbolic',
-        keywords: 'bluetooth wireless devices',
-        available: () => !!quickSettings()?._bluetooth?._client?.available,
-        get: () => quickSettings()._bluetooth._client.active,
-        toggle: () => quickSettings()._bluetooth._client.toggleActive(),
-    },
-];
-
 // The items, made once per Spotlight (spotlight: for its views and the
 // clipboard history).
 export class Items {
@@ -256,7 +190,6 @@ export class Items {
             ...this._modes(),
             ...this._systemActions(),
             ...this._turtleCommands(),
-            ...TOGGLES.map(t => this._toggle(t)),
         ];
     }
 
@@ -366,27 +299,6 @@ export class Items {
             available: () => true,
             activate: () => openTurtleSettings(),
         }];
-    }
-
-    _toggle(toggle) {
-        return {
-            id: toggle.id,
-            name: toggle.name,
-            get description() {
-                return toggle.get() ? 'On · Turn off' : 'Off · Turn on';
-            },
-            iconName: toggle.iconName,
-            keywords: tokenize(`${toggle.keywords} toggle on off`),
-            shortcut: () => null,
-            available: () => {
-                try {
-                    return toggle.available();
-                } catch {
-                    return false;
-                }
-            },
-            activate: () => toggle.toggle(),
-        };
     }
 
     _settingsPanels() {

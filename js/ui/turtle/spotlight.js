@@ -1,10 +1,10 @@
 // turtle-shell: Spotlight, a search box with three views:
 //
 //  - Search (Super+Space, or typing in the overview): apps, system commands
-//    (lock, log out, power off...), Turtle Shell commands, quick toggles,
-//    Settings pages and the other two views (spotlightItems.js), as a list
-//    with each item's keyboard shortcut, if it has one, on its right. Empty,
-//    it shows nothing.
+//    (lock, log out, power off...), Turtle Shell commands, Settings pages
+//    and the other two views (spotlightItems.js), as a list with each
+//    item's keyboard shortcut, if it has one, on its right (its description
+//    is a tooltip). Empty, it shows nothing.
 //  - Apps (Super+A, the dock's Show Apps button, a 3-finger swipe down on
 //    the desktop, followed 1:1 by overview.js): a grid of the apps, all of
 //    them (by name) while the search is empty, in a wider panel below the
@@ -12,12 +12,13 @@
 //    click on it shows all apps again).
 //  - Clipboard (Super+V): the clipboard history (clipboardHistory.js),
 //    pinned items first (text without an icon, images as thumbnails).
+//    Choosing an item makes it the clipboard's content (for the user to
+//    paste). Its ⋯ button (shown on hover) or a right click pins, unpins or
+//    deletes it; the ⋯ next to the search box pauses or resumes the
+//    history, clears it, or opens its settings.
 //
-// In Apps and Clipboard the search box's icon is the view's, on a badge,
-// and its placeholder is the view's title ("Applications", "Clipboard"). Choosing an item makes it the clipboard's content
-//    (for the user to paste). Its ⋯ button (shown on hover) or a right click
-//    pins, unpins or deletes it; the ⋯ next to the search box pauses or
-//    resumes the history, clears it, or opens its settings.
+// In Apps and Clipboard the search box's icon is the view's, and its
+// placeholder is the view's title ("Applications", "Clipboard").
 //
 // "a " or "v " typed at the start of a search switches to Apps or Clipboard,
 // and Backspace in their empty search box goes back to Search. Each key
@@ -26,15 +27,21 @@
 // Results are computed whole on each keystroke (everything searched is in
 // memory) and shown at once, capped to the best ones: no result arrives
 // later and moves the others. Up/Down/Tab (and Left/Right in the grid)
-// choose a result (only the keyboard selects; the pointer doesn't), Enter
-// opens it (Ctrl+Enter opens a new window of an app), a click opens the one
-// clicked. Apps can be dragged out: onto the dock to pin them, or onto a
+// choose a result (only the keyboard selects, in the accent color; the
+// pointer only highlights, in a neutral one), Enter opens it (Ctrl+Enter
+// opens a new window of an app), a click opens the one clicked. The first
+// result is chosen as results show, except in the Apps view while its
+// search is empty. Apps can be dragged out: onto the dock to pin them, or onto a
 // workspace (the overview, the strip under the workspace indicator or a
 // pill, or the desktop of a monitor) to open them there. Escape, a click
 // outside or a 3-finger swipe up (followed 1:1) closes it.
 //
 // From the keyboard it shows on the monitor of the focused window; from the
-// swipe or the dock, on the monitor with the pointer.
+// swipe or the dock, on the monitor with the pointer. Its search box sits a
+// fifth of the way down, or higher on short monitors so that ~5.5 rows of
+// apps fit below it (_layout()). The results scroll past ~5.5 rows (the
+// list) or ~7.5 (the grid), or sooner when the monitor ends; scrollbars
+// show only while scrolling or under the pointer.
 //
 // On in the turtle session mode ("spotlight": true) and in tests with
 // TURTLE_SPOTLIGHT=1. Needs the org.gnome.shell.turtle schema for its
@@ -84,8 +91,7 @@ const HINTS = {
     [Mode.CLIPBOARD]: 'Clipboard',
 };
 
-// The icon at the start of the search box. In Apps and Clipboard it sits on
-// a badge, showing a view that Backspace leaves.
+// The icon at the start of the search box.
 const MODE_ICONS = {
     [Mode.SEARCH]: 'edit-find-symbolic',
     [Mode.APPS]: 'view-app-grid-symbolic',
@@ -115,7 +121,14 @@ const OPEN_TIME = 150;
 const CLOSE_TIME = 100;
 const CLOSED_SCALE = 0.96;
 const TOP_RATIO = 0.2; // the box's top, as a fraction of the monitor height
-const MAX_RESULTS_RATIO = 0.6; // the results' max height, likewise
+const MIN_TOP = 44; // St px, at least, on short monitors (below the top bar)
+const MARGIN = 24; // St px kept clear below the results
+const LIST_ROWS = 5.5; // the list's max height, in results
+const CLIPBOARD_HEIGHT_RATIO = 0.6; // the clipboard list's, of the monitor
+const GRID_ROWS = 7.5; // the grid's max height, in rows
+const GRID_ROWS_WANTED = 5.5; // rows that the box moves up to fit
+const TOOLTIP_TIME = 500;
+const SCROLLBAR_HIDE_TIME = 800;
 
 // Whether this session uses Spotlight (decided once, at startup).
 export function isEnabled() {
@@ -168,7 +181,8 @@ class AppDragSource {
 }
 
 // A row of the list: a button (icon, name, description, the shortcut), and
-// for clipboard items a ⋯ button with their menu.
+// for clipboard items a ⋯ button with their menu. params.tooltip shows on
+// hover (Spotlight._syncTooltip()).
 const Result = GObject.registerClass(
 class SpotlightResult extends St.BoxLayout {
     constructor(params) {
@@ -176,13 +190,14 @@ class SpotlightResult extends St.BoxLayout {
             style_class: 'turtle-spotlight-result',
             x_expand: true,
             reactive: true,
-            // Only the keyboard selects (Spotlight._select()): a result
-            // appearing under a resting pointer must not take the
-            // selection. The ⋯ button shows on hover, though.
-            track_hover: !!params.menu,
+            // Hover only highlights (:hover, neutral): only the keyboard
+            // selects (Spotlight._select()), so a result appearing under a
+            // resting pointer doesn't take the selection.
+            track_hover: true,
         });
         this.app = params.app ?? null;
         this.item = params.item ?? null;
+        this.tooltip = params.tooltip || null;
 
         this.button = new St.Button({
             style_class: 'turtle-spotlight-result-button',
@@ -264,26 +279,28 @@ class SpotlightResult extends St.BoxLayout {
     }
 });
 
-// An app in the grid.
+// An app in the grid (or a stand-in without one).
 const GridItem = GObject.registerClass(
 class SpotlightGridItem extends St.Button {
     constructor(app) {
         super({
             style_class: 'turtle-spotlight-grid-item',
             can_focus: false,
-            track_hover: false,
+            track_hover: true, // (highlights only, as list rows)
         });
         this.app = app;
         const box = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
-        this._icon = app.create_icon_texture(GRID_ICON_SIZE);
+        // (without an app: a stand-in, measured by Spotlight._measure())
+        this._icon = app?.create_icon_texture(GRID_ICON_SIZE) ??
+            new St.Icon({icon_size: GRID_ICON_SIZE, icon_name: 'application-x-executable'});
         this._icon.x_align = Clutter.ActorAlign.CENTER;
         box.add_child(this._icon);
         const label = new St.Label({
             style_class: 'turtle-spotlight-grid-label',
-            text: app.get_name(),
+            text: app?.get_name() ?? 'X',
             x_align: Clutter.ActorAlign.CENTER,
         });
         label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
@@ -454,6 +471,18 @@ export const Spotlight = GObject.registerClass({
             child: this._list,
         });
         this._box.add_child(this._scroll);
+        this._autoHideScrollbar(this._scroll);
+        this._autoHideScrollbar(this._gridScroll);
+
+        // A result's description, on hover.
+        this._tooltip = new St.Label({
+            style_class: 'turtle-spotlight-tooltip',
+            visible: false,
+        });
+        this._tooltip.clutter_text.line_wrap = true;
+        this._tooltipTarget = null;
+        this._tooltipId = 0;
+        this.add_child(this._tooltip);
 
         // A 3-finger swipe up closes it, following the fingers. Spotlight's
         // grab keeps touchpad events from reaching the stage, and its
@@ -495,6 +524,9 @@ export const Spotlight = GObject.registerClass({
                 this.close(false);
         });
         Main.layoutManager.connect('monitors-changed', () => this.close(false));
+        this._rowHeights = null; // (_measure())
+        St.ThemeContext.get_for_stage(global.stage).connect('changed',
+            () => (this._rowHeights = null));
     }
 
     _addKeybinding(name, mode) {
@@ -516,16 +548,12 @@ export const Spotlight = GObject.registerClass({
     _buildHeader() {
         const header = new St.BoxLayout({style_class: 'turtle-spotlight-header'});
         this._box.add_child(header);
+        this._header = header;
 
-        // The search icon; in Apps and Clipboard the view's icon on a badge.
+        // The search icon; in Apps and Clipboard the view's.
         this._modeIcon = new St.Icon({
             style_class: 'turtle-spotlight-entry-icon',
             icon_name: MODE_ICONS[Mode.SEARCH],
-        });
-        this._lead = new St.Bin({
-            style_class: 'turtle-spotlight-lead',
-            y_align: Clutter.ActorAlign.CENTER,
-            child: this._modeIcon,
         });
 
         this._entry = new St.Entry({
@@ -533,13 +561,14 @@ export const Spotlight = GObject.registerClass({
             hint_text: HINTS[Mode.SEARCH],
             can_focus: true,
             x_expand: true,
-            primary_icon: this._lead,
+            primary_icon: this._modeIcon,
         });
         ShellEntry.addContextMenu(this._entry);
         header.add_child(this._entry);
         this._text = this._entry.clutter_text;
         this._text.connect('text-changed', () => this._onTextChanged());
         this._text.connect('activate', () => this._activateSelected(false));
+        this._setupCaretBlink();
 
         // Before the text: Backspace in an empty box, Left/Right in the grid.
         const keys = new Clutter.KeyController();
@@ -572,13 +601,32 @@ export const Spotlight = GObject.registerClass({
     }
 
     _buildAppsPanel() {
-        // Category filters (a row that scrolls sideways when too long).
+        // Category filters: a row that scrolls sideways when too long (by
+        // touchpad, or by the mouse wheel here), without a scrollbar.
         this._categoryBox = new St.BoxLayout({style_class: 'turtle-spotlight-categories'});
         this._categoryScroll = new St.ScrollView({
             style_class: 'turtle-spotlight-category-scroll',
             hscrollbar_policy: St.PolicyType.EXTERNAL,
             vscrollbar_policy: St.PolicyType.NEVER,
             child: this._categoryBox,
+        });
+        this._categoryScroll.connect('scroll-event', (_actor, event) => {
+            const adjustment = this._categoryScroll.hadjustment;
+            switch (event.get_scroll_direction()) {
+            case Clutter.ScrollDirection.UP:
+                adjustment.adjust_for_scroll_event(-1);
+                return Clutter.EVENT_STOP;
+            case Clutter.ScrollDirection.DOWN:
+                adjustment.adjust_for_scroll_event(1);
+                return Clutter.EVENT_STOP;
+            case Clutter.ScrollDirection.SMOOTH: {
+                const [dx, dy] = event.get_scroll_delta();
+                adjustment.adjust_for_scroll_event(Math.abs(dx) >= Math.abs(dy) ? dx : dy);
+                return Clutter.EVENT_STOP;
+            }
+            default:
+                return Clutter.EVENT_PROPAGATE;
+            }
         });
         this._appsPanel.add_child(this._categoryScroll);
         this._categoryButtons = new Map();
@@ -613,9 +661,14 @@ export const Spotlight = GObject.registerClass({
                 this._appCategories.get(app.get_id()).has(category.id));
             if (!used)
                 continue;
+            // Whole names: the row scrolls instead (its viewport lays its
+            // children out at their minimum width, so an ellipsizing label
+            // would shrink).
+            const label = new St.Label({text: category.name});
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
             const button = new St.Button({
                 style_class: 'turtle-spotlight-category',
-                label: category.name,
+                child: label,
                 can_focus: false,
             });
             button.connect('clicked', () => this.setCategory(
@@ -660,6 +713,151 @@ export const Spotlight = GObject.registerClass({
         });
         sourceActor.connect('destroy', () => menu.destroy());
         return menu;
+    }
+
+    // --- tooltips, scrollbars, the caret ------------------------------------
+
+    // A hovered result's description, after a moment, below it (or above,
+    // at the monitor's bottom) where the pointer is.
+    _syncTooltip(row) {
+        if (row.hover && row.tooltip && !this._drag) {
+            this._hideTooltip();
+            this._tooltipTarget = row;
+            this._tooltipId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_TIME, () => {
+                this._tooltipId = 0;
+                this._showTooltip(row);
+                return GLib.SOURCE_REMOVE;
+            });
+        } else if (this._tooltipTarget === row) {
+            this._hideTooltip();
+        }
+    }
+
+    _showTooltip(row) {
+        const monitor = this._monitorRect;
+        if (!monitor || !row.get_stage() || !row.hover)
+            return;
+        const tooltip = this._tooltip;
+        tooltip.text = row.tooltip;
+        tooltip.opacity = 0;
+        tooltip.show();
+        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+        const gap = 6 * scaleFactor;
+        const [width, height] = tooltip.get_size();
+        const [x] = global.get_pointer();
+        const [, rowY] = row.get_transformed_position();
+        let y = rowY + row.height + gap;
+        if (y + height > monitor.y + monitor.height)
+            y = rowY - height - gap;
+        tooltip.set_position(
+            Math.round(Math.clamp(x - width / 2, monitor.x, monitor.x + monitor.width - width)),
+            Math.round(y));
+        tooltip.ease({
+            opacity: 255,
+            duration: 100,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    _hideTooltip() {
+        if (this._tooltipId) {
+            GLib.source_remove(this._tooltipId);
+            this._tooltipId = 0;
+        }
+        this._tooltipTarget = null;
+        this._tooltip.remove_all_transitions();
+        this._tooltip.hide();
+    }
+
+    // An overlay scrollbar that shows only while its view scrolls, or while
+    // the pointer is on it, fading out after SCROLLBAR_HIDE_TIME.
+    _autoHideScrollbar(scrollView) {
+        const bar = scrollView.get_children().find(child =>
+            child instanceof St.ScrollBar && child.orientation === Clutter.Orientation.VERTICAL);
+        if (!bar)
+            return;
+        bar.opacity = 0;
+        bar.track_hover = true;
+        let hideId = 0;
+        const show = () => {
+            if (hideId)
+                GLib.source_remove(hideId);
+            hideId = 0;
+            bar.ease({opacity: 255, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            if (bar.hover)
+                return;
+            hideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SCROLLBAR_HIDE_TIME, () => {
+                hideId = 0;
+                bar.ease({opacity: 0, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        // (not for the jump back to the top on a new search)
+        scrollView.vadjustment.connect('notify::value', () => {
+            if (!this._resettingScroll)
+                show();
+        });
+        bar.connect('notify::hover', () => show());
+        bar.connect('destroy', () => {
+            if (hideId)
+                GLib.source_remove(hideId);
+        });
+    }
+
+    // St entries don't blink their caret; this one blinks as GTK's do
+    // (org.gnome.desktop.interface cursor-blink, cursor-blink-time and
+    // cursor-blink-timeout), shown steadily again on each edit or move.
+    // It hides by turning transparent: ClutterText's cursor-visible would
+    // also hide the selection and stop scrolling the text to the caret.
+    _setupCaretBlink() {
+        this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        this._blinkId = 0;
+        const restart = () => this._restartBlink();
+        this._text.connect('cursor-changed', restart);
+        this._text.connect('text-changed', restart);
+        this._text.connect('key-focus-in', restart);
+        this._text.connect('key-focus-out', () => this._stopBlink());
+        this._text.connect('destroy', () => this._stopBlink());
+    }
+
+    _restartBlink() {
+        this._stopBlink();
+        const settings = this._interfaceSettings;
+        if (!this._text.has_key_focus() || !settings.get_boolean('cursor-blink'))
+            return;
+        const half = Math.max(50, settings.get_int('cursor-blink-time') / 2);
+        const timeout = settings.get_int('cursor-blink-timeout') * 1000;
+        let elapsed = 0;
+        let shown = true;
+        this._blinkId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, half, () => {
+            elapsed += half;
+            shown = !shown;
+            this._showCaret(shown);
+            if (shown && elapsed >= timeout) {
+                this._blinkId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopBlink() {
+        if (this._blinkId) {
+            GLib.source_remove(this._blinkId);
+            this._blinkId = 0;
+        }
+        this._showCaret(true);
+    }
+
+    _showCaret(shown) {
+        if (!this._entry.get_stage())
+            return;
+        const [found, color] = this._entry.get_theme_node().lookup_color('caret-color', true);
+        if (!found)
+            return;
+        if (!shown)
+            color.alpha = 0;
+        this._text.cursor_color = color;
     }
 
     get isOpen() {
@@ -733,19 +931,12 @@ export const Spotlight = GObject.registerClass({
         this._mode = mode;
         this._entry.hint_text = HINTS[mode];
         this._modeIcon.icon_name = MODE_ICONS[mode];
-        // (its own class: the entry's icon style would override its color)
-        this._modeIcon.style_class = mode === Mode.SEARCH
-            ? 'turtle-spotlight-entry-icon' : 'turtle-spotlight-mode-icon';
-        if (mode === Mode.SEARCH)
-            this._lead.remove_style_class_name('turtle-spotlight-lead-mode');
-        else
-            this._lead.add_style_class_name('turtle-spotlight-lead-mode');
         this._moreButton.visible = mode === Mode.CLIPBOARD;
         this._appsPanel.visible = mode === Mode.APPS;
         if (mode === Mode.APPS)
             this._setList([]);
         this._setText(text);
-        this._position();
+        this._layout();
     }
 
     // --- 1:1 swipe (overview.js) -------------------------------------------
@@ -829,28 +1020,100 @@ export const Spotlight = GObject.registerClass({
         this._frame.remove_all_transitions();
         this.get_parent().set_child_above_sibling(this, null);
         this.show();
-        // The results' height is capped (they scroll), in St's scaled px.
-        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
-        const maxHeight = Math.floor(monitor.height * MAX_RESULTS_RATIO / scaleFactor);
-        this._scroll.style = `max-height: ${maxHeight}px;`;
-        this._gridScroll.style = `max-height: ${maxHeight}px;`;
         this._monitorRect = monitor;
         this.setMode(mode, text);
         this._setProgress(0);
         return true;
     }
 
-    // Centered on the monitor, its top at TOP_RATIO (the frame's padding
-    // around the boxes holds their shadows).
-    _position() {
+    // Places the frame, centered, and caps the results' heights for the
+    // monitor. The search box's top sits at TOP_RATIO of the monitor's
+    // height, or higher (up to MIN_TOP) where GRID_ROWS_WANTED rows
+    // of apps wouldn't fit below it: it depends on the monitor only, so it
+    // stays put when the view changes. The results scroll past LIST_ROWS
+    // results (Search), GRID_ROWS rows (Apps) or CLIPBOARD_HEIGHT_RATIO of
+    // the monitor (Clipboard), or sooner, MARGIN above the monitor's bottom.
+    _layout() {
         const monitor = this._monitorRect;
         if (!monitor || !this.visible)
             return;
-        const top = this._frame.get_theme_node().get_padding(St.Side.TOP);
+        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+        const m = this._measure();
+        const margin = MARGIN * scaleFactor;
+        const apps = m.spacing + m.panel + GRID_ROWS_WANTED * m.gridRow - m.gridSpacing;
+        const top = Math.round(Math.max(MIN_TOP * scaleFactor,
+            Math.min(monitor.height * TOP_RATIO,
+                monitor.height - margin - m.header - apps)));
+        const room = monitor.height - margin - top - m.header;
+
+        const listMax = this._mode === Mode.CLIPBOARD
+            ? monitor.height * CLIPBOARD_HEIGHT_RATIO - m.notice
+            : LIST_ROWS * m.listRow;
+        const listRoom = room - m.list - (this._mode === Mode.CLIPBOARD ? m.notice : 0);
+        const gridMax = GRID_ROWS * m.gridRow;
+        const gridRoom = room - m.spacing - m.panel;
+        // (max-height: in St px, the scroll views' content heights)
+        const px = height => Math.max(0, Math.floor(height / scaleFactor));
+        this._scroll.style = `max-height: ${px(Math.min(listMax, listRoom))}px;`;
+        this._gridScroll.style = `max-height: ${px(Math.min(gridMax, gridRoom))}px;`;
+
         const [, width] = this._frame.get_preferred_width(-1);
         this._frame.set_position(
             Math.round(monitor.x + (monitor.width - width) / 2),
-            Math.round(monitor.y + monitor.height * TOP_RATIO) - top);
+            monitor.y + top - this._frame.get_theme_node().get_padding(St.Side.TOP));
+    }
+
+    // The heights (stage px) _layout() works with, from the theme: the
+    // search box without results, the list's and the Apps panel's own
+    // (padding, borders, margins, the categories), a list result and a
+    // grid row (each with its spacing). The rows' are measured on stand-ins
+    // once (again after the theme changes).
+    _measure() {
+        const height = actor => actor.get_preferred_height(-1)[1];
+        const chrome = actor => {
+            const node = actor.get_theme_node();
+            return node.get_vertical_padding() +
+                node.get_border_width(St.Side.TOP) + node.get_border_width(St.Side.BOTTOM) +
+                actor.margin_top + actor.margin_bottom;
+        };
+        const spacing = actor => actor.get_theme_node().get_length('spacing');
+        if (!this._rowHeights) {
+            const result = new Result({
+                icon: new St.Icon({
+                    icon_size: LIST_ICON_SIZE,
+                    icon_name: 'application-x-executable',
+                }),
+                name: 'X',
+            });
+            this._list.add_child(result);
+            const gridItem = new GridItem(null);
+            this._grid.add_child(gridItem);
+            // Styled now: St styles only mapped widgets (an icon has no size
+            // until styled), and these stay hidden.
+            const ensureStyle = actor => {
+                if (actor instanceof St.Widget)
+                    actor.ensure_style();
+                actor.get_children().forEach(ensureStyle);
+            };
+            ensureStyle(result);
+            ensureStyle(gridItem);
+            this._rowHeights = {list: height(result), grid: height(gridItem)};
+            console.log(`turtle-spotlight: rows ${this._rowHeights.list}px (list), ` +
+                `${this._rowHeights.grid}px (grid)`);
+            result.destroy();
+            gridItem.destroy();
+        }
+        const gridSpacing = spacing(this._grid);
+        return {
+            header: chrome(this._box) + height(this._header),
+            notice: height(this._notice),
+            list: chrome(this._scroll),
+            listRow: this._rowHeights.list + spacing(this._list),
+            spacing: spacing(this._frame),
+            panel: chrome(this._appsPanel) + height(this._categoryScroll),
+            gridRow: this._rowHeights.grid + gridSpacing,
+            gridSpacing,
+        };
     }
 
     _takeGrab() {
@@ -883,6 +1146,8 @@ export const Spotlight = GObject.registerClass({
 
     _finishClose() {
         this._frame.remove_all_transitions();
+        this._hideTooltip();
+        this._stopBlink();
         this.hide();
         this._mode = Mode.SEARCH;
         this._category = null;
@@ -926,8 +1191,10 @@ export const Spotlight = GObject.registerClass({
         if (!this.visible)
             return;
         const query = this._text.text.trim();
+        this._resettingScroll = true;
         this._scroll.vadjustment.value = 0;
         this._gridScroll.vadjustment.value = 0;
+        this._resettingScroll = false;
         this._notice.visible = false; // (the Clipboard view's)
         switch (this._mode) {
         case Mode.APPS:
@@ -941,7 +1208,10 @@ export const Spotlight = GObject.registerClass({
         }
         this._scroll.visible = this._mode !== Mode.APPS && this._results.length > 0;
         this._selected = -1;
-        this._select(this._results.length > 0 ? 0 : -1);
+        this._hideTooltip();
+        // (the whole grid, unsearched: nothing chosen yet)
+        const browsing = this._mode === Mode.APPS && !query;
+        this._select(this._results.length > 0 && !browsing ? 0 : -1);
     }
 
     _setList(rows) {
@@ -1001,9 +1271,10 @@ export const Spotlight = GObject.registerClass({
             app,
             icon: app.create_icon_texture(LIST_ICON_SIZE),
             name: app.get_name(),
-            description: app.get_description(),
+            tooltip: app.get_description(),
         });
         row.button.connect('clicked', () => this._activate(row, false));
+        row.connect('notify::hover', () => this._syncTooltip(row));
         new AppDragSource(this, row.button, app, row.iconActor);
         return row;
     }
@@ -1018,10 +1289,11 @@ export const Spotlight = GObject.registerClass({
                 ...item.gicon ? {gicon: item.gicon} : {icon_name: item.iconName},
             }),
             name: item.name,
-            description: item.description,
+            tooltip: item.description,
             shortcut: item.shortcut(),
         });
         row.button.connect('clicked', () => this._activate(row, false));
+        row.connect('notify::hover', () => this._syncTooltip(row));
         return row;
     }
 
@@ -1223,13 +1495,16 @@ export const Spotlight = GObject.registerClass({
     }
 
     _onKeyPress(keys) {
+        this._hideTooltip();
         const [, symbol] = keys.get_key();
         const [, pressed, latched, locked] = keys.get_state();
         const ctrl = (pressed | latched | locked) & Clutter.ModifierType.CONTROL_MASK;
         const n = this._results.length;
         const grid = this._mode === Mode.APPS;
         const move = delta => {
-            if (n > 0)
+            if (n > 0 && this._selected < 0)
+                this._select(delta > 0 || grid ? 0 : n - 1);
+            else if (n > 0)
                 this._select(grid && Math.abs(delta) > 1
                     ? Math.clamp(this._selected + delta, 0, n - 1)
                     : (this._selected + delta + n) % n);
@@ -1290,6 +1565,7 @@ export const Spotlight = GObject.registerClass({
     _dragBegin(source, draggable) {
         console.log(`turtle-spotlight: dragging ${source.app.get_id()}`);
         this._drag = {source};
+        this._hideTooltip();
         this._menuManager.activeMenu?.close(false);
         if (this._grab) {
             Main.popModal(this._grab);

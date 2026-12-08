@@ -69,6 +69,26 @@ function writeApp(id, name, categories) {
     ].join('\n'));
 }
 
+// Apps that only fill the grid (for it to scroll) and the filter row (for
+// it to overflow): every category but Development.
+const FILLER_CATEGORIES = ['Office', 'Graphics', 'AudioVideo', 'Network', 'Game',
+    'Education', 'Utility', 'System'];
+function writeFillers() {
+    const dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'applications']);
+    GLib.mkdir_with_parents(dir, 0o755);
+    for (let i = 0; i < 40; i++) {
+        GLib.file_set_contents(GLib.build_filenamev([dir, `org.turtle.Filler${i}.desktop`]), [
+            '[Desktop Entry]',
+            'Type=Application',
+            `Name=Filler ${String(i).padStart(2, '0')}`,
+            'Exec=true',
+            'Icon=application-x-executable',
+            `Categories=${FILLER_CATEGORIES[i % FILLER_CATEGORIES.length]};`,
+            '',
+        ].join('\n'));
+    }
+}
+
 const windowsOf = id => global.display.list_all_windows()
     .filter(w => w.get_title()?.startsWith(`${id}-`));
 
@@ -256,15 +276,41 @@ async function testViews(spotlight, input) {
         'by name');
     check(spotlight._grid.get_n_children() === Math.ceil(all.length / 7), 'in rows of 7');
     // Its own wider panel below the search box, whose placeholder is the
-    // view's title, next to the view's icon on a badge.
+    // view's title, next to the view's icon (in place of the search icon).
     const panel = spotlight._appsPanel;
     check(panel.visible && !spotlight._scroll.visible &&
         panel.width > spotlight._box.width && panel.y > spotlight._box.y + spotlight._box.height,
     `the grid is in a wider panel below the search box (${panel.width} > ${spotlight._box.width})`);
     check(spotlight._entry.hint_text === 'Applications' &&
-        spotlight._lead.has_style_class_name('turtle-spotlight-lead-mode') &&
-        spotlight._modeIcon.icon_name === 'view-app-grid-symbolic',
-    `the box says "Applications", with the grid icon on a badge (${spotlight._entry.hint_text})`);
+        spotlight._entry.primary_icon === spotlight._modeIcon &&
+        spotlight._modeIcon.icon_name === 'view-app-grid-symbolic' &&
+        spotlight._modeIcon.style_class === 'turtle-spotlight-entry-icon',
+    `the box says "Applications", with the grid icon (${spotlight._entry.hint_text})`);
+    check(spotlight._selected === -1, 'no app is selected while browsing');
+    check(allOnScreen(spotlight), 'the Apps panel is on the monitor');
+
+    // Scrollbars show only while scrolling (here on a short monitor, for
+    // the grid to scroll).
+    const realMonitor = spotlight._monitorRect;
+    spotlight._monitorRect = {...realMonitor, height: 540};
+    spotlight._layout();
+    await Scripting.sleep(150);
+    const bar = spotlight._gridScroll.get_children()
+        .find(c => c instanceof St.ScrollBar && c.orientation === Clutter.Orientation.VERTICAL);
+    const adjustment = spotlight._gridScroll.vadjustment;
+    check(adjustment.upper > adjustment.page_size + 1, `the grid scrolls (${all.length} apps)`);
+    {
+        check(bar.opacity === 0, 'the grid\'s scrollbar is hidden at rest');
+        adjustment.value = 40;
+        await waitFor(() => bar.opacity === 255, 'the scrollbar to show while scrolling');
+        await screenshot('apps-grid-scrolling');
+        await waitFor(() => bar.opacity === 0, 'the scrollbar to hide again', 4000);
+        check(true, 'the scrollbar shows while scrolling, then hides');
+        adjustment.value = 0;
+    }
+    spotlight._monitorRect = realMonitor;
+    spotlight._layout();
+    await Scripting.sleep(100);
     const [bx] = spotlight._box.get_transformed_position();
     const [px] = panel.get_transformed_position();
     check(Math.abs(bx + spotlight._box.width / 2 - (px + panel.width / 2)) < 2, 'both centered');
@@ -274,8 +320,8 @@ async function testViews(spotlight, input) {
     await input.tap(Clutter.KEY_BackSpace);
     check(spotlight.mode === 'search' && spotlight.isOpen, 'Backspace goes back to Search');
     check(!spotlight._appsPanel.visible && spotlight._entry.hint_text === 'Search' &&
-        !spotlight._lead.has_style_class_name('turtle-spotlight-lead-mode'),
-    'Search has no badge and no Apps panel');
+        spotlight._modeIcon.icon_name === 'edit-find-symbolic',
+    'Search has its search icon and no Apps panel');
     await input.type('v ');
     check(spotlight.mode === 'clipboard' && spotlight._text.text === '',
         `"v " switches to Clipboard (${spotlight.mode}, "${spotlight._text.text}")`);
@@ -285,12 +331,31 @@ async function testViews(spotlight, input) {
     check(spotlight.mode === 'apps' && spotlight._text.text === 'turtle spotlight' &&
         names(spotlight).length === 2,
     `"a " switches to Apps, the rest searches there (${names(spotlight)})`);
+    check(spotlight._selected === 0, 'searching the grid selects the best match');
     await screenshot('apps-grid-search');
 
     // Category filters: a click filters, another shows all again.
     const chips = spotlight._categoryButtons;
     check(chips.has('development') && chips.has('utilities'),
         `filters for the apps' categories (${[...chips.keys()]})`);
+    // Whole names, in a row that scrolls rather than squeezing them.
+    check([...chips.values()].every(chip =>
+        !chip.child.clutter_text.get_layout().is_ellipsized() &&
+        chip.width >= chip.get_preferred_width(-1)[1] - 1),
+    'no filter name is cut short');
+    const categoryRow = spotlight._categoryScroll.hadjustment;
+    check(categoryRow.upper >= spotlight._categoryBox.get_preferred_width(-1)[1] - 1 &&
+        categoryRow.upper > categoryRow.page_size,
+    `the filter row is too long here, and scrolls (${categoryRow.upper} > ${categoryRow.page_size})`);
+    categoryRow.value = 0;
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
+        ...center(spotlight._categoryScroll));
+    await Scripting.sleep(60);
+    input.pointer.notify_discrete_scroll(GLib.get_monotonic_time(),
+        Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
+    await waitFor(() => categoryRow.value > 0, 'the mouse wheel to scroll the filters sideways');
+    await screenshot('apps-categories-scrolled');
+    categoryRow.value = 0;
     await input.click(...center(chips.get('development')));
     check(chips.get('development').checked &&
         names(spotlight).join() === `${OTHER_ID}.desktop`,
@@ -300,7 +365,7 @@ async function testViews(spotlight, input) {
     await input.click(...center(chips.get('development')));
     check(!chips.get('development').checked && names(spotlight).length === 2,
         'another click shows all again');
-    check(spotlight._selected === 0, 'the first app is selected');
+    check(spotlight._selected === 0, 'the best match is still selected');
     await input.tap(Clutter.KEY_Right);
     check(spotlight._selected === 1, 'Right selects the next app');
     await input.tap(Clutter.KEY_Left);
@@ -324,27 +389,51 @@ async function testViews(spotlight, input) {
     await waitClosed(spotlight, 'Super+A again to close Spotlight');
     check(true, 'each view\'s key switches to it, and closes it when shown');
 
-    // Commands: a quick toggle.
-    const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-    const scheme = iface.get_string('color-scheme');
-    await openWith(input, spotlight, Clutter.KEY_space, 'search');
-    await input.type('dark style');
-    check(ids(spotlight)[0] === 'toggle:dark-style', `Dark Style is the top result (${ids(spotlight)})`);
-    await input.tap(Clutter.KEY_Return);
-    await waitClosed(spotlight, 'a command to close Spotlight');
-    check(iface.get_string('color-scheme') === (scheme === 'prefer-dark' ? 'default' : 'prefer-dark'),
-        `Dark Style toggles the style (${scheme} -> ${iface.get_string('color-scheme')})`);
-    iface.set_string('color-scheme', scheme);
-
+    // Commands (no quick toggles: Wi-Fi is the Settings page only).
     await openWith(input, spotlight, Clutter.KEY_space, 'search');
     for (const [query, id] of [['empty trash', 'turtle:empty-trash'],
         ['turtle settings', 'turtle:settings'], ['clear clipboard', 'turtle:clear-clipboard'],
-        ['pause clip', 'turtle:pause-clipboard'], ['night light', 'toggle:night-light'],
-        ['do not disturb', 'toggle:do-not-disturb'], ['overview', 'turtle:overview']]) {
+        ['pause clip', 'turtle:pause-clipboard'], ['overview', 'turtle:overview']]) {
         await input.type(query); // eslint-disable-line no-await-in-loop
         check(ids(spotlight).includes(id), `"${query}" finds ${id} (${ids(spotlight)})`);
         await clear(spotlight); // eslint-disable-line no-await-in-loop
     }
+    for (const query of ['dark style', 'wifi', 'bluetooth', 'night light']) {
+        await input.type(query); // eslint-disable-line no-await-in-loop
+        check(!ids(spotlight).some(id => id?.startsWith('toggle:')),
+            `"${query}" finds no quick toggle (${ids(spotlight)})`);
+        await clear(spotlight); // eslint-disable-line no-await-in-loop
+    }
+
+    // Descriptions are tooltips, on hover, which only highlights.
+    await input.type('turtle spotlight');
+    const appRow = spotlight._results.find(r => r.app?.get_id() === `${TEST_ID}.desktop`);
+    check(appRow && appRow.tooltip === 'A test app for Spotlight' &&
+        !findLabel(appRow, 'A test app for Spotlight'),
+    'an app\'s description isn\'t in its row, but its tooltip');
+    const selectedBefore = spotlight._selected;
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(), ...center(appRow));
+    await waitFor(() => appRow.has_style_pseudo_class('hover'), 'the hovered row to highlight');
+    check(spotlight._selected === selectedBefore, 'hovering doesn\'t select');
+    await waitFor(() => spotlight._tooltip.visible && spotlight._tooltip.opacity === 255,
+        'the description to show as a tooltip');
+    check(spotlight._tooltip.text === 'A test app for Spotlight', 'with the app\'s description');
+    await screenshot('tooltip');
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(), 5, 5);
+    await waitFor(() => !spotlight._tooltip.visible, 'the tooltip to hide when the pointer leaves');
+    await clear(spotlight);
+
+    // The caret blinks.
+    const alphas = new Set();
+    for (let i = 0; i < 30; i++) {
+        alphas.add(spotlight._text.cursor_color.alpha > 0);
+        await Scripting.sleep(50); // eslint-disable-line no-await-in-loop
+    }
+    check(alphas.size === 2, 'the caret blinks');
+
+    // Sizes: ~5.5 results in the list, ~7.5 rows in the grid, all on the
+    // monitor, the box higher up on short monitors.
+    checkLayout(spotlight);
     const actions = Main.spotlight._items.all().filter(i => i.id.startsWith('system:'));
     console.log(`spotlight test: system commands here: ${actions.map(i => i.id)}`);
     if (actions.some(i => i.id === 'system:lock-screen')) {
@@ -365,6 +454,77 @@ async function testViews(spotlight, input) {
     await waitClosed(spotlight, 'Spotlight to close');
     for (const w of windowsOf(chosen))
         w.delete(global.display.get_current_time_roundtrip());
+}
+
+// The label with that text inside an actor, if any.
+function findLabel(actor, text) {
+    if (actor instanceof St.Label && actor.text === text)
+        return actor;
+    for (const child of actor.get_children()) {
+        const found = findLabel(child, text);
+        if (found)
+            return found;
+    }
+    return null;
+}
+
+// Whether Spotlight's boxes end on its monitor.
+function allOnScreen(spotlight) {
+    const monitor = spotlight._monitorRect;
+    return [spotlight._box, spotlight._appsPanel].every(box => {
+        if (!box.visible)
+            return true;
+        const [, y] = box.get_transformed_position();
+        return y + box.height <= monitor.y + monitor.height;
+    });
+}
+
+const maxHeight = actor => Number(/max-height: (\d+)px/.exec(actor.style)?.[1]);
+
+// _layout() for monitors of several heights (logical px: 1920x1080 at
+// 200%, 150%, 125%, 100%, and 2560x1440 at 100%).
+function checkLayout(spotlight) {
+    const real = spotlight._monitorRect;
+    const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+    const m = spotlight._measure();
+    const frameTop = spotlight._frame.get_theme_node().get_padding(St.Side.TOP);
+    const tops = [];
+    for (const height of [540, 720, 864, 1080, 1440]) {
+        spotlight._monitorRect = {x: real.x, y: real.y, width: real.width, height};
+        for (const mode of ['search', 'apps']) {
+            spotlight._mode = mode;
+            spotlight._layout();
+            const top = spotlight._frame.y + frameTop - real.y;
+            const list = maxHeight(spotlight._scroll) * scaleFactor;
+            const grid = maxHeight(spotlight._gridScroll) * scaleFactor;
+            const gridBottom = top + m.header + m.spacing + m.panel + grid;
+            const listBottom = top + m.header + m.list + list;
+            check(gridBottom <= height && listBottom <= height,
+                `${height}px ${mode}: ends on the monitor (grid ${gridBottom}, list ${listBottom})`);
+            if (mode === 'search')
+                tops.push(top);
+            if (height >= 1080) {
+                check(Math.abs(list - 5.5 * m.listRow) <= scaleFactor,
+                    `${height}px: the list fits 5.5 results (${list} / ${m.listRow})`);
+            }
+            if (height === 1440) {
+                check(Math.abs(grid - 7.5 * m.gridRow) <= scaleFactor,
+                    `${height}px: the grid stops at 7.5 rows (${grid} / ${m.gridRow})`);
+            }
+            if (height >= 864) {
+                check(grid >= 5.5 * m.gridRow - m.gridSpacing - scaleFactor,
+                    `${height}px: 5.5 rows of apps fit (${grid} / ${m.gridRow})`);
+            }
+            check(top >= 44 * scaleFactor, `${height}px: below the top bar (${top})`);
+        }
+    }
+    console.log(`spotlight test: box tops for 540/720/864/1080/1440: ${tops}`);
+    check(tops[0] < tops[3] && tops[3] === Math.round(1080 * 0.2) &&
+        tops.every((t, i) => i === 0 || t >= tops[i - 1]),
+    `the box sits higher on shorter monitors (${tops})`);
+    spotlight._monitorRect = real;
+    spotlight._mode = 'search';
+    spotlight._layout();
 }
 
 function readClipboard() {
@@ -616,9 +776,11 @@ export async function run() {
 
     writeApp(TEST_ID, 'Turtle Spotlight Test', 'Utility;');
     writeApp(OTHER_ID, 'Turtle Spotlight Other', 'GTK;Development;');
+    writeFillers();
     const appSystem = Shell.AppSystem.get_default();
     await waitFor(() => appSystem.lookup_app(`${TEST_ID}.desktop`) &&
-        appSystem.lookup_app(`${OTHER_ID}.desktop`), 'the test apps to be installed', 15000);
+        appSystem.lookup_app(`${OTHER_ID}.desktop`) &&
+        appSystem.lookup_app('org.turtle.Filler39.desktop'), 'the test apps to be installed', 15000);
 
     const input = new Input();
     const monitor = Main.layoutManager.primaryMonitor;
@@ -659,8 +821,8 @@ export async function run() {
     check(names(spotlight)[0] === `${TEST_ID}.desktop` && spotlight._selected === 0,
         `more text narrows the results (${names(spotlight)})`);
 
-    // The pointer doesn't select: not when results appear under a resting
-    // pointer, not when it moves over them.
+    // The pointer doesn't select (it only highlights, :hover): not when
+    // results appear under a resting pointer, not when it moves over them.
     for (let i = 0; i < 5; i++)
         await input.tap(Clutter.KEY_BackSpace, [], 10);
     await Scripting.sleep(60);
@@ -681,8 +843,8 @@ export async function run() {
     await Scripting.sleep(200);
     check(names(spotlight).length === 2 && spotlight._selected === 0,
         `results appearing under the pointer keep the top one selected (${spotlight._selected})`);
-    check(spotlight._results.every(r => !r.hover && !r.has_style_pseudo_class('hover')),
-        'the result under the pointer isn\'t highlighted');
+    check(spotlight._results.every((r, i) => i === 0 || !r.has_style_pseudo_class('selected')),
+        'the result under the pointer is at most highlighted (hover), not selected');
     await screenshot('pointer-over-results');
     await input.tap(Clutter.KEY_Down);
     check(spotlight._selected === 1, 'the keyboard still selects');
