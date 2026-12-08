@@ -83,8 +83,12 @@ def sync_laptop(src_override: Optional[str] = None) -> None:
     src = source_dir(src_override)
 
     step(f"syncing {src.name} -> {cfg['host']}:{cfg['remote_dir']}/")
+    # --checksum --no-times: copy files whose content changed and give them
+    # a fresh mtime there. With the host's mtimes (-a alone), a file edited
+    # before the laptop's last build looks older than that build's outputs
+    # and ninja silently reuses the old JS/CSS bundles.
     rsync_cmd = [
-        "rsync", "-a", "--delete",
+        "rsync", "-a", "--checksum", "--no-times", "--delete",
         "--exclude", "_work",
         "--exclude", "ref",
         "--exclude", "build",
