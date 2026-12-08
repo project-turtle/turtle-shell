@@ -297,28 +297,6 @@ add_blur_color (CcTurtlePanel *self, AdwPreferencesGroup *group,
     adw_preferences_group_add (group, row);
 }
 
-static AdwPreferencesGroup *
-add_blur_group (CcTurtlePanel *self, const char *prefix, const char *title,
-                const char *description)
-{
-    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    g_autofree char *blur = g_strdup_printf ("%s-blur", prefix);
-    g_autofree char *radius = g_strdup_printf ("%s-blur-radius", prefix);
-    g_autofree char *color = g_strdup_printf ("%s-background-color", prefix);
-    g_autofree char *opacity = g_strdup_printf ("%s-background-opacity", prefix);
-
-    adw_preferences_group_set_title (group, title);
-    adw_preferences_group_set_description (group, description);
-
-    add_blur_switch (self, group, blur, _("Blur"), NULL);
-    add_blur_scale (self, group, radius, _("Blur Radius"), blur, 0, 100, 1, 0);
-    add_blur_color (self, group, color, _("Background Color"), NULL);
-    add_blur_scale (self, group, opacity, _("Background Opacity"), NULL, 0, 1, 0.01, 2);
-
-    adw_preferences_page_add (self->page, group);
-    return group;
-}
-
 static void
 on_blur_reset_clicked (CcTurtlePanel *self)
 {
@@ -346,14 +324,23 @@ setup_blur (CcTurtlePanel *self)
 
     self->blur_settings = g_settings_new (TURTLE_BLUR_SCHEMA);
 
-    group = add_blur_group (self, "dock", _("Dock Blur"),
-                            _("Development settings for tuning the blur"));
+    /* The popups look like the dock: menus, quick settings, notifications,
+     * Spotlight, dialogs, the window drop strip and folder popups. */
+    group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_title (group, _("Dock and Popup Blur"));
+    adw_preferences_group_set_description (group, _("Development settings for tuning the blur"));
+    adw_preferences_page_add (self->page, group);
     reset = gtk_button_new_with_mnemonic (_("_Restore Defaults"));
     gtk_widget_add_css_class (reset, "flat");
     g_signal_connect_object (reset, "clicked", G_CALLBACK (on_blur_reset_clicked),
                              self, G_CONNECT_SWAPPED);
     adw_preferences_group_set_header_suffix (group, reset);
 
+    add_blur_switch (self, group, "dock-blur", _("Blur"), NULL);
+    add_blur_scale (self, group, "dock-blur-radius", _("Blur Radius"), "dock-blur", 0, 100, 1, 0);
+    add_blur_color (self, group, "dock-background-color", _("Background Color"), NULL);
+    add_blur_scale (self, group, "dock-background-opacity", _("Background Opacity"), NULL,
+                    0, 1, 0.01, 2);
     add_blur_switch (self, group, "dock-border", _("Border"), NULL);
     add_blur_color (self, group, "dock-border-color", _("Border Color"), "dock-border");
     add_blur_scale (self, group, "dock-border-opacity", _("Border Opacity"), "dock-border",
@@ -365,12 +352,6 @@ setup_blur (CcTurtlePanel *self)
                     0, 1, 0.01, 2);
     add_blur_scale (self, group, "dock-shadow-size", _("Shadow Size"), "dock-shadow",
                     0, 64, 1, 0);
-
-    add_blur_group (self, "overview", _("Overview Blur"),
-                    _("The wallpaper behind the workspaces"));
-    add_blur_group (self, "popups", _("Popup Blur"),
-                    _("Menus, quick settings, notifications, Spotlight, dialogs, "
-                      "the window drop strip, and folder popups"));
 }
 
 static void
