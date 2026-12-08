@@ -182,16 +182,27 @@
     </key>
   </schema>
   <!-- turtle-shell: Material 3 / Material You wallpaper-based tinting for the
-       shell's blurred surfaces (js/ui/turtle/dynamicColors.js, blur.js).
-       Development settings for tuning seed selection, Android 17 intensity
-       styles, tones, and tint strength. -->
+       shell's blurred surfaces (js/ui/turtle/dynamicColors.js, blur.js). -->
   <schema id="org.gnome.shell.turtle.tint" path="/org/gnome/shell/turtle/tint/">
     <key name="enabled" type="b">
       <default>true</default>
-      <summary>Tint blurred shell surfaces from the wallpaper</summary>
+      <summary>Tint blurred shell surfaces with Material 3 colors</summary>
       <description>
-        When enabled, extracts Material You colors from the active wallpaper and
-        tints the dock, overview, popups, Spotlight, banners, and folder popup.
+        When enabled, drives dock, popup, Spotlight, banner, folder popup, and
+        overview background colors from the Material 3 palette instead of the
+        manual blur background color.
+      </description>
+    </key>
+    <key name="color-source" type="s">
+      <choices>
+        <choice value="wallpaper"/>
+        <choice value="custom"/>
+      </choices>
+      <default>'wallpaper'</default>
+      <summary>Global hue source</summary>
+      <description>
+        Whether the shell tint hue comes from an extracted wallpaper color
+        ('wallpaper') or the custom hue slider ('custom').
       </description>
     </key>
     <key name="extracted-seeds" type="as">
@@ -211,6 +222,14 @@
         drives the shell tint palette.
       </description>
     </key>
+    <key name="custom-hue" type="i">
+      <range min="0" max="360"/>
+      <default>260</default>
+      <summary>Custom global hue (degrees)</summary>
+      <description>
+        HCT hue angle (0–360) used when color-source is 'custom'.
+      </description>
+    </key>
     <key name="intensity" type="s">
       <choices>
         <choice value="monochrome"/>
@@ -222,27 +241,42 @@
       <default>'soft'</default>
       <summary>Shell tint intensity</summary>
       <description>
-        Android 17 palette intensity style, from least to most colorful:
+        Android 17 palette intensity preset, from least to most colorful:
         'monochrome', 'neutral', 'soft' (TonalSpot), 'bright' (Vibrant), or
         'bold' (Fidelity).
       </description>
     </key>
-    <key name="tint-strength" type="d">
-      <range min="0.0" max="3.0"/>
-      <default>1.0</default>
-      <summary>Tint chroma multiplier</summary>
-      <description>
-        Development tuning multiplier on the intensity style's HCT chroma
-        (1.0 = default).
-      </description>
-    </key>
-    <key name="surface-tone" type="i">
+    <key name="dock-tone" type="i">
       <range min="2" max="35"/>
       <default>14</default>
-      <summary>Dock and popup surface tone</summary>
+      <summary>Dock surface tone</summary>
       <description>
-        HCT tone (lightness, 2–35) for the tinted dock and popup background.
+        Development tuning: HCT tone (lightness, 2–35) for the dock background.
       </description>
+    </key>
+    <key name="popup-tone" type="i">
+      <range min="2" max="35"/>
+      <default>14</default>
+      <summary>Popup surface tone</summary>
+      <description>
+        Development tuning: HCT tone (lightness, 2–35) for blurred popups
+        (Quick Settings, Calendar, Spotlight, menus, OSDs, banners, and folder
+        popups).
+      </description>
+    </key>
+    <key name="overview-tone" type="i">
+      <range min="0" max="30"/>
+      <default>8</default>
+      <summary>Overview scrim tone</summary>
+      <description>
+        Development tuning: HCT tone (lightness, 0–30) for the overview's dark
+        scrim over the blurred wallpaper.
+      </description>
+    </key>
+    <key name="overview-opacity" type="d">
+      <range min="0.0" max="1.0"/>
+      <default>0.60</default>
+      <summary>Overview scrim opacity</summary>
     </key>
     <key name="tint-border" type="b">
       <default>true</default>
@@ -253,30 +287,13 @@
       <default>80</default>
       <summary>Tinted border tone</summary>
       <description>
-        HCT tone (lightness, 30–98) for the tinted dock and popup border.
+        Development tuning: HCT tone (lightness, 30–98) for tinted dock and
+        popup borders.
       </description>
     </key>
     <key name="tint-popup-controls" type="b">
       <default>true</default>
       <summary>Tint translucent controls inside popups</summary>
-    </key>
-    <key name="tint-overview" type="b">
-      <default>true</default>
-      <summary>Tint overview background scrim</summary>
-    </key>
-    <key name="overview-tone" type="i">
-      <range min="0" max="30"/>
-      <default>8</default>
-      <summary>Overview scrim tone</summary>
-      <description>
-        HCT tone (lightness, 0–30) for the overview's dark scrim over the
-        blurred wallpaper.
-      </description>
-    </key>
-    <key name="overview-opacity" type="d">
-      <range min="0.0" max="1.0"/>
-      <default>0.60</default>
-      <summary>Overview scrim opacity</summary>
     </key>
   </schema>
   <!-- turtle-shell: app indicator / tray icons in the top bar

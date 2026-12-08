@@ -9,8 +9,11 @@
 //  - Android 17 intensities (monochrome < neutral < soft < bright < bold)
 //    progressively increase chromaticity;
 //  - switching seed-index on a multi-color wallpaper switches the tint hue live;
-//  - tuning sliders (tint-strength, surface-tone, overview-tone, overview-opacity)
-//    and toggling enabled=false apply live.
+//  - custom hue slider (color-source='custom', custom-hue) overrides wallpaper
+//    hue live and switching back to 'wallpaper' restores wallpaper hue;
+//  - separate dev tone sliders (dock-tone, popup-tone, overview-tone) adjust
+//    dock, popups, and overview independently;
+//  - toggling enabled=false restores manual blur colors.
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -239,11 +242,62 @@ export async function run() {
     await settle(200);
     await screenshot('swatch-secondary');
 
-    // --- 5. Tuning sliders & enabled=false restore manual colors -------------
-    tintSettings.set_int('surface-tone', 28);
-    await waitFor(() => dockBg.get_theme_node().get_background_color().blue > 60,
-        'surface-tone slider lightens dock surface live', 5000);
+    // --- 5. Custom global hue overrides wallpaper hue live -------------------
+    tintSettings.set_string('color-source', 'custom');
+    tintSettings.set_int('custom-hue', 150); // HCT green
+    await waitFor(() => {
+        const c = dockBg.get_theme_node().get_background_color();
+        return c.green > c.red + 8 && c.green > c.blue + 5;
+    }, 'custom-hue 150 tints dock green live', 5000);
+    const customGreenDock = dockBg.get_theme_node().get_background_color();
+    const customGreenOverview = getOverviewTintColor();
+    console.log(`turtleTint: custom hue=150 dock=${colorStr(customGreenDock)}, overview=${colorStr(customGreenOverview)}`);
+    check(customGreenOverview && customGreenOverview.green > customGreenOverview.red + 5,
+        `custom-hue 150 tints overview scrim green (${colorStr(customGreenOverview)})`);
+    await settle(200);
+    await screenshot('custom-hue-green');
 
+    // Switching back to wallpaper restores the selected cool swatch (seed-index=1).
+    tintSettings.set_string('color-source', 'wallpaper');
+    await waitFor(() => {
+        const c = dockBg.get_theme_node().get_background_color();
+        return c.blue > c.red + 8 && c.blue > c.green;
+    }, 'switching color-source back to wallpaper restores cool swatch', 5000);
+
+    // --- 6. Separate dock-tone, popup-tone, and overview-tone sliders --------
+    const baseDock = dockBg.get_theme_node().get_background_color();
+    quickSettings.menu.open();
+    await waitFor(() => quickSettings.menu.isOpen, 'quick settings open for tone check');
+    await settle(200);
+    const basePopup = quickSettings.menu.box.get_theme_node().get_background_color();
+
+    // Raise popup-tone only -> popup brightens while dock stays unchanged.
+    tintSettings.set_int('popup-tone', 28);
+    await waitFor(() =>
+        quickSettings.menu.box.get_theme_node().get_background_color().blue > basePopup.blue + 25,
+    'popup-tone lightens popup surface live', 5000);
+    const dockAfterPopupTone = dockBg.get_theme_node().get_background_color();
+    check(Math.abs(dockAfterPopupTone.blue - baseDock.blue) <= 2,
+        `popup-tone does not alter dock (${colorStr(dockAfterPopupTone)} vs ${colorStr(baseDock)})`);
+
+    // Raise dock-tone -> dock brightens independently.
+    tintSettings.set_int('dock-tone', 28);
+    await waitFor(() =>
+        dockBg.get_theme_node().get_background_color().blue > baseDock.blue + 25,
+    'dock-tone lightens dock surface live', 5000);
+
+    // Raise overview-tone -> overview scrim brightens independently.
+    const baseOverview = getOverviewTintColor();
+    tintSettings.set_int('overview-tone', 24);
+    await waitFor(() => {
+        const ov = getOverviewTintColor();
+        return ov && ov.blue > baseOverview.blue + 25;
+    }, 'overview-tone lightens overview scrim live', 5000);
+
+    quickSettings.menu.close();
+    await settle(200);
+
+    // --- 7. Disabling tinting restores manual blur colors --------------------
     tintSettings.set_boolean('enabled', false);
     blurSettings.set_string('dock-background-color', '#123456');
     await waitFor(() => {
@@ -258,7 +312,8 @@ export async function run() {
 
     // Reset settings cleanly.
     blurSettings.reset('dock-background-color');
-    for (const k of ['enabled', 'seed-index', 'intensity', 'surface-tone'])
+    for (const k of ['enabled', 'color-source', 'seed-index', 'custom-hue',
+        'intensity', 'dock-tone', 'popup-tone', 'overview-tone'])
         tintSettings.reset(k);
     dock.hold('turtleTint-test', false);
 }

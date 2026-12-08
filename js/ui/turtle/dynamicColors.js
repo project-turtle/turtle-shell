@@ -27,6 +27,7 @@ import {
     greenFromArgb,
     hexFromArgb,
     redFromArgb,
+    seedFromHue,
     swatchFromSeed,
 } from './materialColor.js';
 
@@ -197,6 +198,8 @@ class DynamicColorsManager extends Signals.EventEmitter {
 
     /** @returns {number} active seed ARGB integer */
     get activeSeed() {
+        if (this._settings.get_string('color-source') === 'custom')
+            return seedFromHue(this._settings.get_int('custom-hue'));
         const idx = Math.clamp(
             this._settings.get_int('seed-index'),
             0, Math.max(0, this._rawSeeds.length - 1));
@@ -209,13 +212,14 @@ class DynamicColorsManager extends Signals.EventEmitter {
     }
 
     /**
-     * Returns the tinted shell surface colors for blur.js, or null while
-     * dynamic tinting is disabled.
+     * Returns the M3-driven shell surface colors for blur.js, or null while
+     * shell tinting is disabled.
      *
      * @returns {{
-     *   surface: Cogl.Color,
+     *   dock: Cogl.Color,
+     *   popup: Cogl.Color,
      *   border: Cogl.Color|null,
-     *   overview: Cogl.Color|null,
+     *   overview: Cogl.Color,
      *   controlRgb: {r: number, g: number, b: number}|null,
      * }|null}
      */
@@ -228,11 +232,10 @@ class DynamicColorsManager extends Signals.EventEmitter {
         const overviewOpacity = Math.clamp(s.get_double('overview-opacity'), 0, 1);
 
         return {
-            surface: coglColorFromArgb(p.surface),
+            dock: coglColorFromArgb(p.dock),
+            popup: coglColorFromArgb(p.popup),
             border: s.get_boolean('tint-border') ? coglColorFromArgb(p.border) : null,
-            overview: s.get_boolean('tint-overview')
-                ? coglColorFromArgb(p.overview, Math.round(overviewOpacity * 255))
-                : null,
+            overview: coglColorFromArgb(p.overview, Math.round(overviewOpacity * 255)),
             controlRgb: s.get_boolean('tint-popup-controls')
                 ? rgbFromArgb(p.control)
                 : null,
@@ -433,8 +436,8 @@ class DynamicColorsManager extends Signals.EventEmitter {
         const s = this._settings;
         this._palette = buildShellPalette(this.activeSeed, {
             intensity: s.get_string('intensity'),
-            strength: s.get_double('tint-strength'),
-            surfaceTone: s.get_int('surface-tone'),
+            dockTone: s.get_int('dock-tone'),
+            popupTone: s.get_int('popup-tone'),
             borderTone: s.get_int('border-tone'),
             overviewTone: s.get_int('overview-tone'),
         });

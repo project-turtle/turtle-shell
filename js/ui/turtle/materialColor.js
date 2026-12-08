@@ -953,27 +953,18 @@ function intensityChromas(intensity, seedChroma) {
 }
 
 /**
- * Computes the shell's blurred-surface tint palette from a seed ARGB color,
- * Android 17 intensity style, and development tuning parameters.
+ * Builds a canonical vivid seed color from a custom HCT hue angle (0–360°),
+ * matching the chroma range of a rich extracted wallpaper seed.
  *
- * @param {number} seedArgb
- * @param {object} [params]
- * @param {string} [params.intensity='soft']
- * @param {number} [params.strength=1.0] - chroma multiplier (0..3)
- * @param {number} [params.surfaceTone=14] - HCT tone for dock/popup background
- * @param {number} [params.borderTone=80] - HCT tone for dock/popup border
- * @param {number} [params.overviewTone=8] - HCT tone for overview scrim
- * @returns {{
- *   seed: number,
- *   hue: number,
- *   surface: number,
- *   border: number,
- *   overview: number,
- *   control: number,
- * }}
+ * @param {number} hueDegrees
+ * @returns {number} ARGB integer
  */
+export function seedFromHue(hueDegrees) {
+    return argbFromHct(sanitizeDegrees(hueDegrees), 56, 55);
+}
+
 /**
- * Normalizes a seed's tone into [48, 72] while preserving its hue and chroma
+ * Normalizes a seed's tone into [50, 72] while preserving its hue and chroma
  * so swatch buttons in Settings are always legible on both light and dark UIs.
  *
  * @param {number} seedArgb
@@ -985,24 +976,44 @@ export function swatchFromSeed(seedArgb) {
     return argbFromHct(hct.hue, Math.max(hct.chroma, 18), tone);
 }
 
+/**
+ * Computes the shell's Material 3 blurred-surface palette from a seed ARGB
+ * color, Android 17 intensity preset, and per-surface development tones.
+ *
+ * @param {number} seedArgb
+ * @param {object} [params]
+ * @param {string} [params.intensity='soft']
+ * @param {number} [params.dockTone=14] - HCT tone for the dock background
+ * @param {number} [params.popupTone=14] - HCT tone for blurred popups
+ * @param {number} [params.borderTone=80] - HCT tone for dock/popup borders
+ * @param {number} [params.overviewTone=8] - HCT tone for the overview scrim
+ * @returns {{
+ *   seed: number,
+ *   hue: number,
+ *   dock: number,
+ *   popup: number,
+ *   border: number,
+ *   overview: number,
+ *   control: number,
+ * }}
+ */
 export function buildShellPalette(seedArgb, params = {}) {
     const intensity = params.intensity ?? 'soft';
-    const strength = clamp(params.strength ?? 1.0, 0.0, 3.0);
-    const surfaceTone = clamp(params.surfaceTone ?? 14, 0, 100);
+    const dockTone = clamp(params.dockTone ?? 14, 0, 100);
+    const popupTone = clamp(params.popupTone ?? 14, 0, 100);
     const borderTone = clamp(params.borderTone ?? 80, 0, 100);
     const overviewTone = clamp(params.overviewTone ?? 8, 0, 100);
 
     const hct = hctFromArgb(seedArgb);
     const chromas = intensityChromas(intensity, hct.chroma);
-    const surfaceChroma = chromas.surface * strength;
-    const variantChroma = chromas.variant * strength;
 
     return {
         seed: seedArgb,
         hue: hct.hue,
-        surface: argbFromHct(hct.hue, surfaceChroma, surfaceTone),
-        border: argbFromHct(hct.hue, variantChroma, borderTone),
-        overview: argbFromHct(hct.hue, surfaceChroma, overviewTone),
-        control: argbFromHct(hct.hue, variantChroma, 92),
+        dock: argbFromHct(hct.hue, chromas.surface, dockTone),
+        popup: argbFromHct(hct.hue, chromas.surface, popupTone),
+        border: argbFromHct(hct.hue, chromas.variant, borderTone),
+        overview: argbFromHct(hct.hue, chromas.surface, overviewTone),
+        control: argbFromHct(hct.hue, chromas.variant, 92),
     };
 }
