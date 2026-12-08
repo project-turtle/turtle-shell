@@ -176,14 +176,18 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
     $_active_fill: transparentize($transparent_panel_fg_color, .72);
     $_active_hover_fill: transparentize($transparent_panel_fg_color, .68);
 
+    // (:active:hover and :checked:hover too: the stock rules for those
+    // are more specific and would bring back the lighter fill)
     .panel-button {
-      &:focus, &:hover, &:active, &:checked {
+      &:focus, &:hover, &:active, &:checked,
+      &:active:hover, &:checked:hover {
         @include panel_button_fill(black);
       }
 
       &.clock-display {
-        &:focus, &:hover, &:active, &:checked {
-          .clock { @include panel_button_fill(black); }
+        &:focus, &:hover, &:active, &:checked,
+        &:active:hover, &:checked:hover {
+          .clock, .clock:hover { @include panel_button_fill(black); }
         }
       }
     }

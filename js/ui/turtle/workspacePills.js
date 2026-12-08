@@ -103,6 +103,14 @@ class WorkspacePill extends St.Bin {
         });
         this.button.bind_property('visible', this._backdrop, 'visible',
             GObject.BindingFlags.SYNC_CREATE);
+        // Once the backdrop is mostly black, hovering lightens instead of
+        // going black (like the top bar's .turtle-solid, panelLook.js).
+        this._backdrop.connect('notify::opacity', () => {
+            if (this._backdrop.opacity >= 128)
+                this.button.add_style_class_name('turtle-solid');
+            else
+                this.button.remove_style_class_name('turtle-solid');
+        });
         this._pillBox = new St.Widget({layout_manager: new Clutter.BinLayout()});
         this._pillBox.add_child(this._backdrop);
         this._pillBox.add_child(this.button);

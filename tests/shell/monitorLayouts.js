@@ -135,6 +135,14 @@ function findDot(actor) {
     return null;
 }
 
+// The hover highlight: solid black on a clear pill, the lighter one on its
+// black backdrop (like the top bar's buttons).
+function isHoverFill(bg, solid) {
+    return solid
+        ? bg.red === 255 && bg.alpha > 0 && bg.alpha < 255
+        : bg.red === 0 && bg.green === 0 && bg.blue === 0 && bg.alpha === 255;
+}
+
 // Clear like the top bar's indicator: no background of its own (but its
 // hover highlight while hovered, also from the gap above it), white dots
 // with the bar's soft shadow; black (behind the dots) by backdrop (0..1).
@@ -143,10 +151,18 @@ function checkPillLook(pill, backdrop, what, {hovered = false} = {}) {
     const dot = findDot(pill.button);
     const dotNode = dot?.get_theme_node();
     const dotColor = dotNode?.get_background_color();
-    check((hovered ? bg.alpha > 0 && bg.alpha < 255 : bg.alpha === 0) &&
+    const solid = backdrop >= 0.5;
+    check((hovered ? isHoverFill(bg, solid) : bg.alpha === 0) &&
         dotNode?.get_box_shadow() &&
         dotColor.red === 255 && dotColor.green === 255 && dotColor.blue === 255,
-    `${what}: white dots with a shadow, ${hovered ? 'the hover highlight' : 'no background of the pill\'s own'} (alpha ${bg.alpha})`);
+    `${what}: white dots with a shadow, ${hovered ? 'the hover highlight' : 'no background of the pill\'s own'} (${bg.to_string()})`);
+    if (!hovered) {
+        pill.button.add_style_pseudo_class('hover');
+        const fill = pill.button.get_theme_node().get_background_color();
+        pill.button.remove_style_pseudo_class('hover');
+        check(isHoverFill(fill, solid),
+            `${what}: hovered, ${solid ? 'the lighter' : 'a solid black'} pill (${fill.to_string()})`);
+    }
     check(pill.backdropOpacity === backdrop,
         `${what}: the black behind it is at ${backdrop} (${pill.backdropOpacity})`);
     const [bx, by] = pill._backdrop.get_transformed_position();

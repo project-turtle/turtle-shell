@@ -42,7 +42,10 @@
   padding: 8px 12px;
   transition-duration: 150ms;
 
-  &:hover { background-color: transparentize($light_1, 0.83); }
+  // Hovered: a solid black pill, like the clear top bar's buttons; on the
+  // black backdrop (.turtle-solid, syncBackdrop()) the lighter one.
+  &:hover { background-color: black; }
+  &.turtle-solid:hover { background-color: transparentize($light_1, 0.83); }
 
   StBoxLayout { spacing: 5px; }
 

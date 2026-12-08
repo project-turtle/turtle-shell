@@ -104,18 +104,23 @@ async function hideOverview() {
 }
 
 // The fill of a panel button's (or its highlighted child's) hover pill.
-function hoverFill(button, child = button) {
-    button.add_style_pseudo_class('hover');
+function hoverFill(button, child = button, pseudo = ['hover']) {
+    pseudo.forEach(c => button.add_style_pseudo_class(c));
     const shadow = child.get_theme_node().get_box_shadow();
-    button.remove_style_pseudo_class('hover');
+    pseudo.forEach(c => button.remove_style_pseudo_class(c));
     return shadow?.inset ? shadow.color : null;
 }
 
+// Hovered, and hovered while checked (an open menu, the workspace indicator
+// in the overview): black on the clear bar, lighter on the black one.
 function checkHover(solid) {
-    const {quickSettings, dateMenu} = panel.statusArea;
+    const {quickSettings, dateMenu, workspaceIndicator} = panel.statusArea;
+    const checkedHover = ['checked', 'hover'];
     for (const [what, fill] of [
         ['quick settings', hoverFill(quickSettings)],
         ['the clock', hoverFill(dateMenu, dateMenu._clockDisplay)],
+        ['the checked workspace indicator', hoverFill(workspaceIndicator, workspaceIndicator, checkedHover)],
+        ['the checked clock', hoverFill(dateMenu, dateMenu._clockDisplay, checkedHover)],
     ]) {
         const ok = solid
             ? fill && fill.red === 255 && fill.alpha > 0 && fill.alpha < 255
