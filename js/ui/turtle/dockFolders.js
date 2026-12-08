@@ -4,9 +4,11 @@
 //    setTrailingSection()): a separator and one icon per folder, sized like
 //    the app icons. The list is the dock-folders key of
 //    org.gnome.shell.turtle (default: Downloads).
-//  - Click: a popup grid of the folder's files, newest first. Right click:
-//    "Open in Files" and "Remove from Dock". Drag an icon along the section
-//    to reorder.
+//  - Click: a popup grid of the folder's files, newest first. Middle click:
+//    a new Files window of the folder. Right click: "Open in Files" (raises
+//    a Files window showing it, or opens one) and "Remove from Dock". Drag an icon along the section to reorder, or onto
+//    the trash to unpin it.
+//  - Mounted drives and the trash follow the folders (dockPlaces.js).
 //  - Pinning: while folders from an app are dragged over the dock, a pin
 //    slot appears at the end; dropping them there pins them (dockDrop.js).
 //    Files dropped on a folder icon are copied or moved into it.
@@ -36,6 +38,7 @@ import * as IconGrid from '../iconGrid.js';
 import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as Blur from './blur.js';
+import {launchUri, openFolder, PlacesSection} from './dockPlaces.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY = 'dock-folders';
@@ -71,17 +74,6 @@ export function resolveEntry(entry) {
     return path ? Gio.File.new_for_path(path).get_uri() : null;
 }
 
-function launchUri(uri) {
-    const context = global.create_app_launch_context(0, -1);
-    Gio.AppInfo.launch_default_for_uri_async(uri, context, null, (_o, res) => {
-        try {
-            Gio.AppInfo.launch_default_for_uri_finish(res);
-        } catch (e) {
-            console.warn(`turtle-dock-folders: could not open ${uri}: ${e.message}`);
-        }
-    });
-}
-
 const FolderIcon = GObject.registerClass({
     Signals: {
         'menu-state-changed': {param_types: [GObject.TYPE_BOOLEAN]},
@@ -93,6 +85,7 @@ const FolderIcon = GObject.registerClass({
             style_class: 'turtle-dock-folder',
             track_hover: true,
             can_focus: true,
+            button_mask: St.ButtonMask.PRIMARY | St.ButtonMask.MIDDLE,
         });
         this._delegate = this;
 
@@ -161,15 +154,23 @@ const FolderIcon = GObject.registerClass({
         return this.missing ? `${this.name} (not found)` : this.name;
     }
 
-    vfunc_clicked() {
-        this.section.activate(this);
+    // Dropped on the trash: unpinned.
+    get trashAction() {
+        return {label: 'Remove from Dock', run: () => this.section.unpin(this)};
+    }
+
+    vfunc_clicked(button) {
+        if (button === Clutter.BUTTON_MIDDLE)
+            this.section.openInNewWindow(this);
+        else
+            this.section.activate(this);
     }
 
     popupMenu() {
         this.section.closePopup();
         if (!this._menu) {
             this._menu = new PopupMenu.PopupMenu(this, 0.5, St.Side.BOTTOM);
-            this._menu.addAction('Open in Files', () => launchUri(this.uri));
+            this._menu.addAction('Open in Files', () => this.section.places.openInFiles(this.uri));
             this._menu.addAction('Remove from Dock', () => this.section.unpin(this));
             this._menu.connect('open-state-changed', (menu, open) => {
                 this.set_hover(open || this.hover);
@@ -264,6 +265,10 @@ class FolderSection extends St.BoxLayout {
             this._separator.height = this._dash.iconSize;
         }, this);
 
+        // Drives and the trash, after the folders.
+        this.places = new PlacesSection(dock);
+        this.add_child(this.places);
+
         this._settings = new Gio.Settings({schema_id: SCHEMA});
         this._settings.connectObject(`changed::${KEY}`, () => this._sync(), this);
         this.connect('destroy', () => this._onDestroy());
@@ -273,6 +278,7 @@ class FolderSection extends St.BoxLayout {
     // The FolderPopup that shows folder contents (null: open in Files).
     setPopup(popup) {
         this._popup = popup;
+        this.places.setFolderPopup(popup);
     }
 
     _entries() {
@@ -322,20 +328,27 @@ class FolderSection extends St.BoxLayout {
     }
 
     _syncVisibility() {
-        this.visible = this._items.size > 0 || !!this._pinSlot;
+        // The trash is always there.
+        this.visible = true;
     }
 
-    // Folder icons in their order on screen (also for the dash's icon size).
-    getIconItems() {
+    // Folder icons in their order on screen.
+    getFolderItems() {
         const items = new Set(this._items.values());
         return this.get_children().filter(child => items.has(child) && !child.animatingOut);
+    }
+
+    // The folder icons (not the pin slot), then the drives and the trash
+    // (for the dash's icon size).
+    getIconItems() {
+        return [...this.getFolderItems(), ...this.places.getIconItems()];
     }
 
     // For dockDrop.js; see Dock.getDropTargets().
     getDropTargets() {
         if (!this.visible || !this._dash.visible)
             return [];
-        const targets = this.getIconItems().map(item => ({
+        const targets = this.getFolderItems().map(item => ({
             kind: 'folder',
             uri: item.child.uri,
             item,
@@ -350,6 +363,7 @@ class FolderSection extends St.BoxLayout {
                 rect: this._dock.itemRect(this._pinSlot),
             });
         }
+        targets.push(...this.places.getDropTargets());
         return targets;
     }
 
@@ -362,7 +376,7 @@ class FolderSection extends St.BoxLayout {
             }
             if (!this._pinSlot) {
                 this._pinSlot = new PinSlot(this._dash.iconSize);
-                this.add_child(this._pinSlot);
+                this.insert_child_below(this._pinSlot, this.places);
                 this._syncVisibility();
                 this._pinSlot.show(true);
             }
@@ -416,11 +430,23 @@ class FolderSection extends St.BoxLayout {
         if (this._popup?.available)
             this._popup.toggle(icon);
         else
-            launchUri(icon.uri);
+            this.places.openInFiles(icon.uri);
     }
 
     closePopup() {
         this._popup?.close();
+    }
+
+    // Middle click: a new Files window of the folder.
+    openInNewWindow(icon) {
+        this.closePopup();
+        console.log(`turtle-dock-folders: opening ${icon.uri} in a new window`);
+        this._openFolder(icon.uri);
+    }
+
+    // Tests replace this.
+    _openFolder(uri) {
+        openFolder(uri);
     }
 
     popupOpenFor(icon) {
@@ -441,6 +467,7 @@ class FolderSection extends St.BoxLayout {
         this._drag = {icon, item, index: this.get_children().indexOf(item)};
         item.opacity = 0; // the gap moves with the pointer
         this._dock.hold('folder-drag', true);
+        this.places.beginDrag(icon);
     }
 
     onIconDragCancelled(icon) {
@@ -456,6 +483,7 @@ class FolderSection extends St.BoxLayout {
     }
 
     _endIconDrag() {
+        this.places.endDrag(this._drag.icon);
         if (this._drag.item.get_stage())
             this._drag.item.opacity = 255;
         this._drag = null;
@@ -469,7 +497,7 @@ class FolderSection extends St.BoxLayout {
         // The gap goes before the first other icon whose middle is right of
         // the pointer. (x is relative to the actor below; use the stage.)
         const [stageX] = global.get_pointer();
-        const others = this.getIconItems().filter(item => item !== this._drag.item);
+        const others = this.getFolderItems().filter(item => item !== this._drag.item);
         let index = others.findIndex(item => {
             const [itemX] = item.get_transformed_position();
             const [itemWidth] = item.get_transformed_size();
@@ -486,7 +514,7 @@ class FolderSection extends St.BoxLayout {
     acceptDrop(source, _actor, _x, _y, _time) {
         if (!this._drag || source !== this._drag.icon)
             return false;
-        const order = this.getIconItems().map(item => item.child.entry);
+        const order = this.getFolderItems().map(item => item.child.entry);
         const entries = this._entries();
         this._settings.set_strv(KEY, [
             ...order.filter(e => entries.includes(e)),

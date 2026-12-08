@@ -3,6 +3,9 @@ import Shell from 'gi://Shell';
 import * as ParentalControlsManager from '../misc/parentalControlsManager.js';
 import * as Signals from '../misc/signals.js';
 
+// turtle-shell: see _showNotification().
+const SHOW_NOTIFICATIONS = false;
+
 class AppFavorites extends Signals.EventEmitter {
     constructor() {
         super();
@@ -138,6 +141,11 @@ class AppFavorites extends Signals.EventEmitter {
     }
 
     _showNotification(title, body, undoCallback) {
+        // turtle-shell: no "Pinned"/"Unpinned" notifications; the dock's
+        // icons grow in and shrink out instead.
+        if (!SHOW_NOTIFICATIONS)
+            return;
+
         const source = MessageTray.getSystemSource();
         const notification = new MessageTray.Notification({
             source,

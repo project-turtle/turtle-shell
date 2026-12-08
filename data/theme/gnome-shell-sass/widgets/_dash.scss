@@ -88,8 +88,10 @@ $dash_spacing: $base_margin * 0.5;
     }
   }
 
-  // turtle-shell: where folders dragged over the dock can be pinned
-  .turtle-dock-pin-slot .overview-icon {
+  // turtle-shell: where folders dragged over the dock can be pinned, and
+  // the trash while a drive is dragged (eject)
+  .turtle-dock-pin-slot .overview-icon,
+  .turtle-dock-eject .overview-icon {
     background-color: transparentize($system_fg_color, .88);
     color: transparentize($system_fg_color, .3);
   }

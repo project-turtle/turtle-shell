@@ -120,6 +120,11 @@ shell_tests = [
     'timeout': 120,
   },
   {
+    'name': 'dockPlaces',
+    'env': {'MESA_SHADER_CACHE_DISABLE': '1'},
+    'timeout': 120,
+  },
+  {
     'name': 'spotlight',
     'env': {'TURTLE_SPOTLIGHT': '1'},
   },

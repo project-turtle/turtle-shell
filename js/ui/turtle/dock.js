@@ -29,7 +29,8 @@
 //  - Icons grow in and shrink out as apps are pinned, open or close, and the
 //    dock's width follows (Dash animates outside the overview here). The
 //    icons there at startup don't animate.
-//  - Pinned folders (dockFolders.js) sit in a section after Show Apps.
+//  - Pinned folders (dockFolders.js) sit in a section after Show Apps,
+//    followed by mounted drives and the trash (dockPlaces.js).
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -209,6 +210,12 @@ class Dock extends St.Bin {
         return this._getDashRect();
     }
 
+    // How far below its resting place an actor in the dock is drawn while
+    // the dock slides (labels go above where it will rest).
+    slideOffset(actor) {
+        return this.contains(actor) ? this.translation_y : 0;
+    }
+
     // An item's stage rect as if the dock were shown.
     itemRect(item) {
         const [x, y] = item.get_transformed_position();
@@ -229,8 +236,9 @@ class Dock extends St.Bin {
     }
 
     // Everything files can be dropped on: app icons ({kind: 'app', app}),
-    // then pinned folders ({kind: 'folder', uri}) and the pin slot
-    // ({kind: 'pin'}), each with item, icon and rect.
+    // then pinned folders ({kind: 'folder', uri}), the pin slot
+    // ({kind: 'pin'}), drives ({kind: 'folder', uri}) and the trash
+    // ({kind: 'trash', dragLabel}), each with item, icon and rect.
     getDropTargets() {
         return [
             ...this.getAppItems().map(target => ({kind: 'app', ...target})),

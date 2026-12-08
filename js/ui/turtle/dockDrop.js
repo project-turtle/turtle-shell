@@ -12,8 +12,9 @@
 //    and the dock is shown. Clicks on the dock never reach it.
 //  - The helper reports hover positions and drops over a pipe. We map them to
 //    the dock icon below, highlight it, and open the files with its app.
-//    Files dropped on a pinned folder are copied or moved into it by the
-//    helper (like Files does); folders dropped on the pin slot get pinned.
+//    Files dropped on a pinned folder (or a drive) are copied or moved into
+//    it by the helper (like Files does), files dropped on the trash are
+//    trashed by it; folders dropped on the pin slot get pinned.
 //  - The same helper process draws the folder popup (dockFolders.js). Its
 //    window is told apart by title and handed over ('popup-window'), and
 //    messages this file doesn't handle are passed on ('helper-message').
@@ -431,10 +432,14 @@ export class DockDrop extends Signals.EventEmitter {
             return;
 
         if (this._hover) {
-            const {item, icon} = this._hover;
+            const {item, icon, dragLabel} = this._hover;
             item.disconnectObject(this);
-            icon.set_hover(false);
-            item.hideLabel();
+            if (dragLabel) {
+                item.setDragLabel(null);
+            } else {
+                icon.set_hover(false);
+                item.hideLabel();
+            }
         }
         this._hover = hit;
         if (hit) {
@@ -444,10 +449,15 @@ export class DockDrop extends Signals.EventEmitter {
                     this._hover = null;
             }, this);
             // Apps that can open files light up like on hover; the others
-            // only show their name (and GTK shows a no-drop cursor).
-            if (hit.accepts)
-                hit.icon.set_hover(true);
-            hit.item.showLabel();
+            // only show their name (and GTK shows a no-drop cursor). The
+            // trash says what a drop does.
+            if (hit.dragLabel) {
+                hit.item.setDragLabel(hit.dragLabel);
+            } else {
+                if (hit.accepts)
+                    hit.icon.set_hover(true);
+                hit.item.showLabel();
+            }
         }
         this.emit('hover-changed', hit?.app ?? null, hit?.accepts ?? false);
     }
@@ -475,6 +485,11 @@ export class DockDrop extends Signals.EventEmitter {
             // The helper copies or moves them.
             console.log(`turtle-dock-drop: ${action} ${uris.length} item(s) into ${uri}`);
             this.emit('folder-drop', uri, uris, action);
+            break;
+        case 'trash':
+            // The helper trashes them.
+            console.log(`turtle-dock-drop: trashing ${uris.length} item(s)`);
+            this.emit('trash-drop', uris);
             break;
         case 'pin':
             console.log(`turtle-dock-drop: pinning ${uris.length} folder(s)`);

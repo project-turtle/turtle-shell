@@ -122,7 +122,21 @@ printf "auto-connect-display = no\n" > "$PULSE_CFG"
 export PULSE_CLIENTCONFIG="$PULSE_CFG"
 
 WRAP="$RUN_TMP/no-x11-wrap.sh"
-printf '#!/bin/sh\nexec "$@" --no-x11\n' > "$WRAP"
+if [ "$REAL_APPS" = "1" ]; then
+    # Real apps get gvfs (trash:///). Started here, with the shell's own data
+    # dirs (gnome-shell-test-tool makes new ones), and before the shell: GIO
+    # looks up the URI schemes it handles once per process.
+    cat > "$WRAP" <<'EOF'
+#!/bin/sh
+if [ -x /usr/libexec/gvfsd ]; then
+    (unset G_DEBUG; /usr/libexec/gvfsd >/dev/null 2>&1 &)
+    gdbus wait --session --timeout 5 org.gtk.vfs.Daemon >/dev/null 2>&1 || sleep 1
+fi
+exec "$@" --no-x11
+EOF
+else
+    printf '#!/bin/sh\nexec "$@" --no-x11\n' > "$WRAP"
+fi
 chmod +x "$WRAP"
 
 export SHELL_BACKGROUND_IMAGE="$BG"

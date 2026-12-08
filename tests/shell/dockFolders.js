@@ -260,7 +260,7 @@ export async function run() {
     await waitFor(() => !popupActor.visible, 'the popup window to hide');
 
     // 1. The section.
-    const items = () => section.getIconItems();
+    const items = () => section.getFolderItems();
     const iconOf = path => items().find(i => i.child.uri === uriOf(path))?.child;
     const iconAt = path => center(dock.itemRect(iconOf(path).get_parent()));
     await waitFor(() => items().length === 2 && dock.isShown && dock.translation_y === 0 &&

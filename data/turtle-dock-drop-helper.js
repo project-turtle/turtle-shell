@@ -14,8 +14,9 @@
 //   shell -> helper (stdin):
 //     {"targets": [{"x", "y", "width", "height", "kind", "uri"?}, ...]}
 //         rects in the drop window. kind is "app" (the shell opens the files
-//         with it; copy only), "folder" (copy or move into uri, like Files)
-//         or "pin" (the shell pins the dropped folders)
+//         with it; copy only), "folder" (copy or move into uri, like Files),
+//         "trash" (move them to the trash) or "pin" (the shell pins the
+//         dropped folders)
 //     {"popupInit": true}               create the popup window
 //     {"popup": {"uri", "name", "maxWidth", "maxHeight"}}   show a folder
 //     {"popupClosed": true}             the shell hid the popup
@@ -138,6 +139,46 @@ function fileOp(action, files, dest) {
                     fallbackFileOp(action, files, dest, report);
                 else
                     report(false, e.message);
+            }
+        });
+}
+
+// Moves files to the trash, through Files (progress, undo) if it is there.
+function trashFiles(files) {
+    const uris = files.map(f => f.get_uri());
+    const report = (ok, error) => send({
+        event: 'file-op', action: 'trash', count: uris.length, dest: 'trash:///', ok,
+        ...error ? {error} : {},
+    });
+
+    Gio.DBus.session.call('org.gnome.Nautilus', '/org/gnome/Nautilus/FileOperations2',
+        'org.gnome.Nautilus.FileOperations2', 'TrashURIs',
+        new GLib.Variant('(asa{sv})', [uris, {}]),
+        null, Gio.DBusCallFlags.NONE, GLib.MAXINT32, null,
+        (conn, res) => {
+            try {
+                conn.call_finish(res);
+                report(true);
+            } catch (e) {
+                if (!e.matches(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN) &&
+                    !e.matches(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER)) {
+                    report(false, e.message);
+                    return;
+                }
+                // Without Files: plain GIO, no undo.
+                let pending = files.length;
+                let error = null;
+                for (const file of files) {
+                    file.trash_async(GLib.PRIORITY_DEFAULT, null, (f, r) => {
+                        try {
+                            f.trash_finish(r);
+                        } catch (err) {
+                            error ??= err.message;
+                        }
+                        if (--pending === 0)
+                            report(!error, error);
+                    });
+                }
             }
         });
 }
@@ -320,6 +361,10 @@ function dropActions(target, files) {
         return [COPY, COPY];
     case 'pin':
         return files?.some(isDir) ? [COPY, COPY] : [0, COPY];
+    case 'trash':
+        // Not what is in the trash already.
+        return files?.length && !files.some(f => f.get_uri_scheme() === 'trash')
+            ? [MOVE, MOVE] : [0, MOVE];
     case 'folder': {
         const action = folderAction(files, Gio.File.new_for_uri(target.uri));
         return [action, COPY | MOVE];
@@ -385,6 +430,10 @@ dropTarget.connect('drop', (_t, value, x, y) => {
     case 'pin':
         send({event: 'drop', x, y, kind: 'pin',
             uris: files.filter(isDir).map(f => f.get_uri())});
+        break;
+    case 'trash':
+        trashFiles(files);
+        send({event: 'drop', x, y, kind: 'trash', uris});
         break;
     case 'folder': {
         const chosen = chosenAction(dropTarget);

@@ -583,7 +583,7 @@ export async function run() {
     const pinnedUri = Gio.File.new_for_path(pinned).get_uri();
     const turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
     turtleSettings.set_strv('dock-folders', [pinnedUri]);
-    const folderIcon = () => Main.dock.folders?.getIconItems()
+    const folderIcon = () => Main.dock.folders?.getFolderItems()
         .find(i => i.child.uri === pinnedUri)?.child;
     await waitFor(() => folderIcon() && Main.dockFolders?.available, 'the pinned folder and its popup');
     const folderAt = () => {
@@ -633,6 +633,61 @@ export async function run() {
         `(${GLib.file_test(moved, GLib.FileTest.EXISTS) ? 'copied' : 'moved'} by Files)`);
     if (Main.dockFolders.isOpen)
         Main.dockFolders.close();
+
+    // 9b. The trash with real Files: it shows when it is full; a click opens
+    // it in a Files window, a click again (after another window took the
+    // focus) raises that window instead of opening another.
+    const trash = Main.dock.folders?.places?.trash;
+    check(trash, 'the trash is in the dock');
+    check(Gio.Vfs.get_default().get_supported_uri_schemes().includes('trash'),
+        'gvfs handles trash:/// in the shell');
+    // Through Files, like a drop on the trash (the dock helper calls it):
+    // Files and gvfs share the test bus's data dir, the shell has its own.
+    const trashed = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-trashed.txt']);
+    GLib.file_set_contents(trashed, 'trash me\n');
+    // Async: Files may need the compositor (us) before it answers.
+    await new Promise((resolve, reject) => Gio.DBus.session.call('org.gnome.Nautilus',
+        '/org/gnome/Nautilus/FileOperations2', 'org.gnome.Nautilus.FileOperations2', 'TrashURIs',
+        new GLib.Variant('(asa{sv})', [[Gio.File.new_for_path(trashed).get_uri()], {}]),
+        null, Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
+            try {
+                conn.call_finish(res);
+                resolve();
+            } catch (e) {
+                reject(e);
+            }
+        }));
+    await waitFor(() => trash.itemCount > 0, 'the trash icon to see the trashed file');
+    check(trash._gicon.get_names()[0] === 'user-trash-full', 'the trash icon shows it is full');
+    const filesWindows = () => display.list_all_windows().filter(w =>
+        w.get_wm_class() === FILES && w.get_window_type() === 0);
+    const clickTrash = async () => {
+        if (!Main.dock.isShown) {
+            Main.dock.revealForDrag();
+            await waitFor(() => Main.dock.isShown, 'the dock to reveal');
+            await settle(400);
+        }
+        const r = Main.dock.itemRect(trash.get_parent());
+        await click(r.x + r.width / 2, r.y + r.height / 2);
+    };
+    const before = new Set(filesWindows());
+    const windowsBefore = before.size;
+    await clickTrash();
+    await waitFor(() => filesWindows().length === windowsBefore + 1, 'a Files window of the trash', 15000);
+    const trashWindow = filesWindows().find(w => !before.has(w));
+    await waitFor(() => painted(trashWindow) && trashWindow.has_focus(), 'the trash window to show');
+    await settle(800);
+    await screenshot('trash-window');
+    check(true, `a click on the trash opens it in Files ("${trashWindow.get_title()}")`);
+    editor.activate(global.display.get_current_time_roundtrip());
+    await waitFor(() => editor.has_focus(), 'Text Editor to take the focus');
+    await clickTrash();
+    await waitFor(() => trashWindow.has_focus(), 'the trash window to be raised', 10000);
+    await settle(500);
+    check(filesWindows().length === windowsBefore + 1,
+        'a click on the trash again raises its Files window (no second window)');
+    trashWindow.delete(global.get_current_time());
+    await waitFor(() => filesWindows().length === windowsBefore, 'the trash window to close');
 
     // 10. Spotlight: Super+Space on the focused window's monitor, type,
     // Enter brings the running Text Editor back (revealing its workspace).

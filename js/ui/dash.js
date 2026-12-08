@@ -15,9 +15,11 @@ import * as Overview from './overview.js';
 import * as Blur from './turtle/blur.js';
 
 export const DASH_ANIMATION_TIME = 200;
-const DASH_ITEM_LABEL_SHOW_TIME = 150;
+// turtle-shell: the dock's labels show right away (upstream: after 300 ms,
+// fading in over 150 ms).
+const DASH_ITEM_LABEL_SHOW_TIME = 0;
 const DASH_ITEM_LABEL_HIDE_TIME = 100;
-const DASH_ITEM_HOVER_TIMEOUT = 300;
+const DASH_ITEM_HOVER_TIMEOUT = 0;
 
 export const DashIcon = GObject.registerClass(
 class DashIcon extends AppDisplay.AppIcon {
@@ -134,7 +136,8 @@ class DashItemContainer extends St.Widget {
         const node = this.label.get_theme_node();
         const yOffset = node.get_length('-y-offset');
 
-        const y = stageY - this.label.height - yOffset;
+        // turtle-shell: above where the dock rests, if it is still sliding in
+        const y = stageY - (Main.dock?.slideOffset(this) ?? 0) - this.label.height - yOffset;
 
         this.label.set_position(x, y);
         this.label.ease({

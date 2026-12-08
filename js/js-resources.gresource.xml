@@ -97,6 +97,7 @@
     <file>ui/turtle/dockApps.js</file>
     <file>ui/turtle/dockDrop.js</file>
     <file>ui/turtle/dockFolders.js</file>
+    <file>ui/turtle/dockPlaces.js</file>
     <file>ui/turtle/spotlight.js</file>
     <file>ui/turtle/panelLook.js</file>
     <file>ui/turtle/switchProgress.js</file>
