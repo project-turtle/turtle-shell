@@ -124,10 +124,12 @@ class BarPass {
             this);
     }
 
-    // The bar's monitor and work area, while a monitor is above it.
+    // The bar's monitor and work area, while a monitor is above it (and
+    // the bar keeps windows out of its space: panelLook.js).
     _bar() {
         const monitor = Main.layoutManager.primaryMonitor;
-        if (!monitor || !Main.layoutManager.monitors.some(m =>
+        if (!monitor || Main.layoutManager.panelStrutDropped ||
+            !Main.layoutManager.monitors.some(m =>
             m.y + m.height === monitor.y &&
             m.x < monitor.x + monitor.width && m.x + m.width > monitor.x))
             return null;
@@ -337,7 +339,8 @@ export class WindowDrop extends Signals.EventEmitter {
     _keepOutOfPanel(window) {
         if (window.get_compositor_private() === null ||
             window.maximized_vertically || window.is_fullscreen() ||
-            window.get_monitor() !== Main.layoutManager.primaryIndex)
+            window.get_monitor() !== Main.layoutManager.primaryIndex ||
+            Main.layoutManager.panelStrutDropped)
             return;
         const monitor = Main.layoutManager.primaryMonitor;
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
@@ -398,7 +401,7 @@ export class WindowDrop extends Signals.EventEmitter {
             triggers.push({monitor: Main.layoutManager.primaryIndex, actor: indicator});
         for (const pill of Main.workspacePills?.pills ?? []) {
             if (pill.button.mapped)
-                triggers.push({monitor: pill.monitorIndex, actor: pill.button});
+                triggers.push({monitor: pill.monitorIndex, actor: pill.hitArea});
         }
         return triggers;
     }

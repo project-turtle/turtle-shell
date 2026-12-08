@@ -135,16 +135,18 @@ function findDot(actor) {
     return null;
 }
 
-// Clear like the top bar's indicator: no background of its own, white dots
+// Clear like the top bar's indicator: no background of its own (but its
+// hover highlight while hovered, also from the gap above it), white dots
 // with the bar's soft shadow; black (behind the dots) by backdrop (0..1).
-function checkPillLook(pill, backdrop, what) {
+function checkPillLook(pill, backdrop, what, {hovered = false} = {}) {
     const bg = pill.button.get_theme_node().get_background_color();
     const dot = findDot(pill.button);
     const dotNode = dot?.get_theme_node();
     const dotColor = dotNode?.get_background_color();
-    check(bg.alpha === 0 && dotNode?.get_box_shadow() &&
+    check((hovered ? bg.alpha > 0 && bg.alpha < 255 : bg.alpha === 0) &&
+        dotNode?.get_box_shadow() &&
         dotColor.red === 255 && dotColor.green === 255 && dotColor.blue === 255,
-    `${what}: white dots with a shadow, no background of the pill's own (alpha ${bg.alpha})`);
+    `${what}: white dots with a shadow, ${hovered ? 'the hover highlight' : 'no background of the pill\'s own'} (alpha ${bg.alpha})`);
     check(pill.backdropOpacity === backdrop,
         `${what}: the black behind it is at ${backdrop} (${pill.backdropOpacity})`);
     const [bx, by] = pill._backdrop.get_transformed_position();
@@ -190,7 +192,8 @@ async function pillOverMaximized(window, pill, p, other) {
     await Scripting.sleep(2200); // past the reveal timeout
     check(pill.isShown && pill.hovered && pill.translation_y === 0,
         `the pointer resting at the edge keeps the pill (shown ${pill.isShown}, hovered ${pill.hovered})`);
-    checkPillLook(pill, 1, 'shown over the maximized window');
+    checkPillLook(pill, 1, 'shown over the maximized window, hovered from the edge',
+        {hovered: true});
     await screenshot('pill-over-maximized');
     pointer.notify_absolute_motion(now(), x, other.y + other.height / 2);
     await waitFor(() => !pill.isShown && !pill.get_transition('translation-y'),

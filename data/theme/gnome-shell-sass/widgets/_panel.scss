@@ -168,6 +168,65 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
     }
   }
 
+  // turtle-shell: on the clear bar (also in the overview) a hovered or
+  // pressed button gets a solid black pill; on the black bar
+  // (.turtle-solid, js/ui/turtle/panelLook.js) the usual lighter one.
+  &.turtle-clear {
+    $_hover_fill: transparentize($transparent_panel_fg_color, .83);
+    $_active_fill: transparentize($transparent_panel_fg_color, .72);
+    $_active_hover_fill: transparentize($transparent_panel_fg_color, .68);
+
+    .panel-button {
+      &:focus, &:hover, &:active, &:checked {
+        @include panel_button_fill(black);
+      }
+
+      &.clock-display {
+        &:focus, &:hover, &:active, &:checked {
+          .clock { @include panel_button_fill(black); }
+        }
+      }
+    }
+
+    &.turtle-solid .panel-button {
+      &:focus, &:hover { @include panel_button_fill($_hover_fill); }
+
+      &:active, &:checked {
+        @include panel_button_fill($_active_fill);
+
+        &:hover { @include panel_button_fill($_active_hover_fill); }
+      }
+
+      &.clock-display {
+        &:focus, &:hover {
+          .clock { @include panel_button_fill($_hover_fill); }
+        }
+
+        &:active, &:checked {
+          .clock { @include panel_button_fill($_active_fill); }
+
+          &:hover .clock { @include panel_button_fill($_active_hover_fill); }
+        }
+      }
+
+      // keep their own colors
+      &.screen-recording-indicator {
+        @include panel_button($bg:$recording_indicator_color, $fg:$_base_color_light, $style: filled);
+      }
+
+      &.screen-sharing-indicator {
+        @include panel_button($bg:$privacy_indicator_color, $fg:$_base_color_light, $style: filled);
+      }
+    }
+
+    // A clock at the bar's side (not centered, dateMenu.js) has no padding
+    // outside its highlighted pill, which already pads the time.
+    .panel-button.clock-display.turtle-side-clock {
+      -natural-hpadding: 0;
+      -minimum-hpadding: 0;
+    }
+  }
+
   .panel-status-indicators-box {
     spacing: 2px;
   }

@@ -7,12 +7,24 @@
 //    floating window that only touches the bar doesn't count. The overview
 //    keeps the bar clear. The black is the panel's background color (painted
 //    under its clear theme background), so it can be any opacity in between.
+//    A hovered or pressed button gets a black pill on the clear bar and the
+//    usual lighter one on the black bar ("turtle-solid", _panel.scss).
 //  - Hiding: while the primary monitor shows a fullscreen window (or a
 //    maximized/tiled window per panel-hide-mode), the bar slides up out of
-//    sight. The bar keeps its strut at all times so floating windows are
-//    stopped below it; a Meta.ExternalConstraint expands maximized (and in
-//    fullscreen-maximized-tiled, tiled) windows to full monitor height without
-//    shifting or cropping parked windows during workspace swipes.
+//    sight. A Meta.ExternalConstraint expands maximized (and in
+//    fullscreen-maximized-tiled, tiled) windows to full monitor height
+//    whether or not the bar has its strut, so they never resize with it
+//    (e.g. parked during workspace swipes).
+//  - The bar's strut: kept while the primary monitor's current workspace
+//    shows the bar, so floating windows are stopped below it. While the bar
+//    is hidden for a maximized/tiled window there, the strut is dropped on
+//    the real workspace that shows the windows (layout.js
+//    setPanelStrutDroppedOn()), so floating windows can go anywhere,
+//    including the bar's space. Once that workspace shows the bar again
+//    (the window restored, closed or moved away) the strut returns and
+//    mutter pushes them back down below it. Windows of a workspace that
+//    hides the bar stay in the bar's space while it is parked (the other
+//    real workspace keeps the strut) and when it comes back.
 //  - Top-edge reveal (panel-edge-reveal, default off): when on, pushing the
 //    top edge summons the bar while hidden for maximized/tiled windows (never
 //    for fullscreen). When off, only the overview brings the bar back.
@@ -98,6 +110,7 @@ export class PanelLook {
         this._constrainedWindows = new Set();
         this._constraint = new PanelFullHeightConstraint(this);
         this._laterId = 0;
+        this._grabbedWindow = null;
 
         this._setupSettings();
 
@@ -114,6 +127,7 @@ export class PanelLook {
             this._settings = null;
             this._box = null;
             Main.layoutManager.panelVisibilityHandler = null;
+            Main.layoutManager.setPanelStrutDroppedOn(-1);
         }, this);
         this._syncEnabled();
     }
@@ -206,6 +220,12 @@ export class PanelLook {
             'window-entered-monitor', () => this._queueSync(),
             'window-left-monitor', () => this._queueSync(),
             'workareas-changed', () => this._queueSync(),
+            'grab-op-begin', (_display, window) => {
+                this._grabbedWindow = window;
+            },
+            'grab-op-end', () => {
+                this._grabbedWindow = null;
+            },
             this);
         Main.layoutManager.connectObject('monitors-changed', () => {
             this._updateBarrier();
@@ -246,6 +266,7 @@ export class PanelLook {
         const hadConstrained = [...this._constrainedWindows];
         this._disconnect();
         this._panel.remove_style_class_name('turtle-clear');
+        this._panel.remove_style_class_name('turtle-solid');
         this._panel.remove_transition('background-color');
         this._panel.background_color = black(0);
         this._solidTo = 0;
@@ -257,6 +278,7 @@ export class PanelLook {
         this._box.remove_transition('translation-y');
         this._box.translation_y = 0;
         this._syncUnredirect();
+        Main.layoutManager.setPanelStrutDroppedOn(-1);
         for (const window of hadConstrained) {
             if (!window.is_fullscreen() && window.maximized_vertically) {
                 const f = window.get_frame_rect();
@@ -290,6 +312,7 @@ export class PanelLook {
         for (const window of this._windows)
             window.disconnectObject(this);
         this._windows.clear();
+        this._grabbedWindow = null;
         if (this._laterId) {
             global.compositor.get_laters().remove(this._laterId);
             this._laterId = 0;
@@ -337,12 +360,7 @@ export class PanelLook {
         if (!this._enabled || this._hideMode === 'fullscreen' ||
             !Main.sessionMode.hasWindows ||
             !COUNTED_TYPES.includes(window.get_window_type()) ||
-            window.is_fullscreen() ||
-            !window.maximized_vertically)
-            return true;
-
-        const fullMax = window.maximized_horizontally;
-        if (!fullMax && this._hideMode !== 'fullscreen-maximized-tiled')
+            window.is_fullscreen())
             return true;
 
         const primary = Main.layoutManager.primaryIndex;
@@ -357,11 +375,82 @@ export class PanelLook {
         if (monIndex !== primary)
             return true;
 
+        if (!window.maximized_vertically) {
+            this._keepInBarSpace(window, info, mon);
+            return true;
+        }
+
+        const fullMax = window.maximized_horizontally;
+        if (!fullMax && this._hideMode !== 'fullscreen-maximized-tiled') {
+            // Tiled windows keep below the bar even where its strut is
+            // dropped, so they don't resize as their workspace is parked.
+            const bottom = this._barBottom(mon);
+            if (rect.y < bottom) {
+                info.set_rect(new Mtk.Rectangle({
+                    x: rect.x,
+                    y: bottom,
+                    width: rect.width,
+                    height: Math.max(rect.height - (bottom - rect.y), 1),
+                }));
+            }
+            return true;
+        }
+
         const target = fullMax
             ? new Mtk.Rectangle({x: mon.x, y: mon.y, width: mon.width, height: mon.height})
             : new Mtk.Rectangle({x: rect.x, y: mon.y, width: rect.width, height: mon.height});
         info.set_rect(target);
         return true;
+    }
+
+    // Where the bar's space ends (its strut's bottom edge).
+    _barBottom(mon) {
+        const bottom = Main.layoutManager._panelStrutBottom;
+        if (bottom !== null)
+            return bottom;
+        const [, height] = this._box.get_preferred_height(-1);
+        return mon.y + Math.round(height);
+    }
+
+    // A floating window in the bar's space, on a workspace that hides the
+    // bar, stays there when mutter constrains it to a work area with the
+    // bar's strut: parked (the parking workspace keeps the strut), or shown
+    // again before the strut is dropped. Not while the user moves or
+    // resizes it.
+    _keepInBarSpace(window, info, mon) {
+        const vws = Main.virtualWorkspaces;
+        if (!vws || window === this._grabbedWindow)
+            return;
+        const rect = info.new_rect;
+        const frame = window.get_frame_rect();
+        const bottom = this._barBottom(mon);
+        if (frame.y < mon.y || frame.y >= bottom ||
+            rect.y <= frame.y || rect.y > bottom)
+            return;
+        const ws = vws.getWorkspaceOf(window);
+        if (ws === undefined ||
+            !this._shouldHideForWindow(Main.layoutManager.primaryIndex, ws))
+            return;
+        info.set_rect(new Mtk.Rectangle({
+            x: rect.x, y: frame.y, width: rect.width, height: rect.height,
+        }));
+    }
+
+    // Drops the bar's strut while the primary monitor's current workspace
+    // (not mid-swipe: the one it rests on) hides the bar for a window.
+    _syncStrut() {
+        let dropOn = -1;
+        const index = Main.layoutManager.primaryIndex;
+        if (this._enabled && this._box && index >= 0 &&
+            Main.sessionMode.hasWindows && this._hideMode !== 'fullscreen') {
+            const vws = Main.virtualWorkspaces;
+            const active = vws
+                ? vws.getActive(index)
+                : global.workspace_manager.get_active_workspace_index();
+            if (this._shouldHideForWindow(index, active))
+                dropOn = vws ? 0 : active;
+        }
+        Main.layoutManager.setPanelStrutDroppedOn(dropOn);
     }
 
     _reconstrainWindows() {
@@ -444,6 +533,7 @@ export class PanelLook {
         this._setSolid(solid, ease);
         this._setAway(desktop * away, ease);
         this._syncUnredirect();
+        this._syncStrut();
     }
 
     // When the panel hides for a maximized window, the constraint expands that
@@ -559,6 +649,10 @@ export class PanelLook {
     // --- solid or clear ----------------------------------------------------
 
     _setSolid(value, ease) {
+        if (value >= 0.5)
+            this._panel.add_style_class_name('turtle-solid');
+        else
+            this._panel.remove_style_class_name('turtle-solid');
         if (ease) {
             if (value === this._solidTo)
                 return;

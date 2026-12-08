@@ -974,6 +974,10 @@ class DateMenuButton extends PanelMenu.Button {
     setCentered(centered) {
         this._centered = centered;
         this._syncIndicatorPad();
+        if (centered)
+            this.remove_style_class_name('turtle-side-clock');
+        else
+            this.add_style_class_name('turtle-side-clock');
     }
 
     _syncIndicatorPad() {

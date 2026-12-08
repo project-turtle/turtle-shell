@@ -11,7 +11,9 @@
 //    Where another monitor is above, the pointer crosses there instead (no
 //    barrier), and the pill doesn't slide onto that monitor. Like the
 //    dock's, its hover area reaches the screen edge: a pointer still
-//    pressing the edge keeps it.
+//    pressing the edge keeps it. Clicks and scrolls there work like on the
+//    pill (like the top bar's buttons and the dock's icons reaching the
+//    screen edge), and hovering there highlights the pill.
 //  - It looks like the top bar's indicator floating on the wallpaper: no
 //    background, white dots with the bar's soft shadow. While a window is
 //    under it (where it shows anyway: pushed in, hovered, a window drag) it
@@ -81,19 +83,15 @@ class WorkspacePill extends St.Bin {
         this._hideTimeoutId = 0;
         this._laterId = 0;
 
+        // Its hover follows the hover area's (below).
         this.button = new St.Button({
             style_class: 'turtle-workspace-pill',
             accessible_name: _('Workspaces'),
-            track_hover: true,
+            track_hover: false,
             can_focus: false,
             child: createMonitorDots(vws, monitorIndex),
         });
-        this.button.connect('clicked', () => {
-            if (Main.overview.shouldToggleByCornerOrButton())
-                Main.overview.toggle();
-        });
-        this.button.connect('scroll-event',
-            (_actor, event) => Main.wm.handleWorkspaceScroll(event));
+        this.button.connect('clicked', () => this._activate());
         // Black behind the dots while a window is under the pill
         // (syncBackdrop()). It fills the pill's box (BinLayout fills only
         // expanding children), which the button sizes.
@@ -118,6 +116,26 @@ class WorkspacePill extends St.Bin {
             style: `padding-top: ${MARGIN}px;`,
             child: this._pillBox,
         });
+        this._hoverArea.bind_property('hover', this.button, 'hover',
+            GObject.BindingFlags.SYNC_CREATE);
+        // Scrolls on the pill come up here too.
+        this._hoverArea.connect('scroll-event',
+            (_actor, event) => Main.wm.handleWorkspaceScroll(event));
+        // A click in the gap above the pill; the pill's own clicks are the
+        // button's.
+        const gapClick = new Clutter.ClickGesture({
+            required_button: Clutter.BUTTON_PRIMARY,
+        });
+        gapClick.connect('should-handle-sequence', (_gesture, event) => {
+            if (!this.button.visible)
+                return false;
+            const [x, y] = event.get_coords();
+            const [bx, by] = this.button.get_transformed_position();
+            const [bw, bh] = this.button.get_transformed_size();
+            return !(x >= bx && x < bx + bw && y >= by && y < by + bh);
+        });
+        gapClick.connect('recognize', () => this._activate());
+        this._hoverArea.add_action(gapClick);
         this._hoverArea.connect('notify::hover', () => {
             if (this.hovered) {
                 this._revealed = true;
@@ -157,6 +175,11 @@ class WorkspacePill extends St.Bin {
         this.sync();
     }
 
+    _activate() {
+        if (Main.overview.shouldToggleByCornerOrButton())
+            Main.overview.toggle();
+    }
+
     // Overview, session mode or a window drag changed.
     sync() {
         const enabled = this._manager.enabled;
@@ -189,6 +212,11 @@ class WorkspacePill extends St.Bin {
     // Whether it is shown (or sliding in), rather than slid away.
     get isShown() {
         return this._shown;
+    }
+
+    // The pill and the gap above it, which take input like the pill.
+    get hitArea() {
+        return this._hoverArea;
     }
 
     // Whether the pointer is on the pill or in the gap above it.

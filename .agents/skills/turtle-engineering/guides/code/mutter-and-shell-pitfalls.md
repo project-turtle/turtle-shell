@@ -41,6 +41,9 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     - A vertical swipe that never opens the overview still called overview hide (`HIDDEN -> HIDING`, fixed for Spotlight swipe-down).
     - Shutdown destroys `uiGroup` children (`workspacePills`, `panelLook`) before manager teardown — always guard against disposed actors on destroy.
 
+34. **Mutter re-constrains a window from its *unconstrained* rect.**
+    A work-area change (struts set with `set_builtin_struts()`) or a workspace change queues a move-resize (`meta_window_idle_move_resize()`, MOVE|RESIZE flags) that constrains `window->unconstrained_rect` again: where the user or app last asked for it, not where it is. So a window pushed below the top bar by its strut goes back up into the bar's space as soon as the strut is dropped again. `panelLook.js` drops the bar's strut only on `STAGE` (workspace 0) while the shown workspace hides the bar. `PARK` keeps the strut, so its external constraint stops parked windows of such a workspace from being pushed down (`_keepInBarSpace()`). `getWorkAreaForMonitor()` still leaves the bar out, so the overview layout doesn't move.
+
 ## GTK4 drop/folder helper & dock UI
 
 15. **Never call `make_above()` or `inhibit_mapped()` before a helper window is in Mutter's stack.**

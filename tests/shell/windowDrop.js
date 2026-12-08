@@ -324,6 +324,26 @@ async function testPill(window) {
     await settle(400);
     check(pill.button.visible && pill.button.opacity === 255, 'back after the overview');
 
+    // So does a click in the gap above it, up to the screen edge (like the
+    // top bar's buttons), which also highlights it.
+    const pr = rect(pill.button);
+    check(pr.y > m1.y, `there is a gap above the pill (${pr.y - m1.y} px)`);
+    pointerAt = [pr.x + pr.w / 2, m1.y];
+    await moveTo(...pointerAt, 1);
+    await Scripting.sleep(200);
+    check(pill.hovered && pill.button.hover, 'the gap above the pill highlights it');
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(80);
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress,
+        'the overview from a click above the pill', 3000);
+    await settle(400);
+    check(!pill.button.visible, 'a click above the pill enters the overview');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'the overview to close', 3000);
+    await settle(400);
+    check(pill.button.visible && pill.button.opacity === 255, 'back after the overview');
+
     // Scrolling on it switches its monitor's workspace (it has one window
     // there, so two workspaces).
     window.move_to_monitor(m1i);

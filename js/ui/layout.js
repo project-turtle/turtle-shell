@@ -209,6 +209,8 @@ export const LayoutManager = GObject.registerClass({
 
         this._inOverview = false;
         this._updateRegionIdle = 0;
+        this._panelStrutDroppedOn = -1;
+        this._panelStrutBottom = null;
 
         this._trackedActors = [];
         this._topActors = [];
@@ -1009,7 +1011,33 @@ export const LayoutManager = GObject.registerClass({
         // struts and pick the first one.
         const workspaceManager = global.workspace_manager;
         const ws = workspaceManager.get_workspace_by_index(0);
-        return ws.get_work_area_for_monitor(monitorIndex);
+        const area = ws.get_work_area_for_monitor(monitorIndex);
+        // turtle-shell: without the bar's strut (setPanelStrutDroppedOn())
+        // the shell's own layout still leaves the bar's space out.
+        const bottom = this._panelStrutBottom;
+        if (this._panelStrutDroppedOn >= 0 && bottom !== null &&
+            monitorIndex === this.primaryIndex && area.y < bottom) {
+            area.height -= bottom - area.y;
+            area.y = bottom;
+        }
+        return area;
+    }
+
+    // turtle-shell: panelLook.js drops the top bar's strut on the real
+    // workspace that shows the primary monitor's windows (index, or -1 for
+    // none) while the bar is hidden for a maximized or tiled window there,
+    // so windows may use the bar's space. Maximized windows don't change
+    // (panelLook.js's constraint sizes them either way).
+    setPanelStrutDroppedOn(index) {
+        if (this._panelStrutDroppedOn === index)
+            return;
+        this._panelStrutDroppedOn = index;
+        this._queueUpdateRegions();
+    }
+
+    // Whether mutter lets windows into the top bar's space now.
+    get panelStrutDropped() {
+        return this._panelStrutDroppedOn >= 0;
     }
 
     _findIndexForRect(x, y, width, height) {
@@ -1108,6 +1136,7 @@ export const LayoutManager = GObject.registerClass({
         }
 
         const struts = [];
+        let panelStrut = null, panelBottom = null;
 
         for (let i = 0; i < this._trackedActors.length; i++) {
             const actorData = this._trackedActors[i];
@@ -1180,12 +1209,19 @@ export const LayoutManager = GObject.registerClass({
             const strutRect = new Mtk.Rectangle({x: x1, y: y1, width: x2 - x1, height: y2 - y1});
             const strut = new Meta.Strut({rect: strutRect, side});
             struts.push(strut);
+            if (actorData.actor === this.panelBox && side === Meta.Side.TOP) {
+                panelStrut = strut;
+                panelBottom = y2;
+            }
         }
+        this._panelStrutBottom = panelBottom;
 
         const workspaceManager = global.workspace_manager;
         for (let w = 0; w < workspaceManager.n_workspaces; w++) {
             const workspace = workspaceManager.get_workspace_by_index(w);
-            workspace.set_builtin_struts(struts);
+            // turtle-shell: see setPanelStrutDroppedOn()
+            workspace.set_builtin_struts(w === this._panelStrutDroppedOn
+                ? struts.filter(s => s !== panelStrut) : struts);
         }
 
         return GLib.SOURCE_REMOVE;

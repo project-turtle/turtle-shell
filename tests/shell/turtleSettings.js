@@ -17,12 +17,11 @@ import {createTestHelpers, trackUnredirect} from './turtleHelpers.js';
 
 export var METRICS = {};
 
-const APP_ID = 'org.turtle.SettingsTestClient';
-const CLIENT = `
+const client = (appId, title) => `
 import Gtk from 'gi://Gtk?version=4.0';
-const app = new Gtk.Application({application_id: '${APP_ID}'});
+const app = new Gtk.Application({application_id: '${appId}'});
 app.connect('activate', () => {
-    new Gtk.ApplicationWindow({application: app, title: 'SettingsTest',
+    new Gtk.ApplicationWindow({application: app, title: '${title}',
         default_width: 500, default_height: 360}).present();
 });
 app.run([]);
@@ -33,22 +32,22 @@ const {check, waitFor, settle, screenshot} = createTestHelpers('turtleSettings',
     pollMs: 10,
 });
 
-async function openTestWindow() {
-    const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-settings-test-client.js']);
-    GLib.file_set_contents(scriptPath, CLIENT);
+async function openTestWindow(title = 'SettingsTest') {
+    const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), `turtle-settings-${title}.js`]);
+    GLib.file_set_contents(scriptPath, client(`org.turtle.${title}Client`, title));
     const launcher = new Gio.SubprocessLauncher({
         flags: Gio.SubprocessFlags.NONE,
     });
-    const client = Meta.WaylandClient.new_subprocess(
+    const waylandClient = Meta.WaylandClient.new_subprocess(
         global.context, launcher, ['gjs', '-m', scriptPath]);
-    const proc = client.get_subprocess();
+    const proc = waylandClient.get_subprocess();
 
     await waitFor(
         () => global.display.list_all_windows().some(
-            w => w.get_title() === 'SettingsTest' &&
+            w => w.get_title() === title &&
                  Main.virtualWorkspaces.getWorkspaceOf(w) !== undefined),
-        'test window maps', 10000);
-    const win = global.display.list_all_windows().find(w => w.get_title() === 'SettingsTest');
+        `${title} window maps`, 10000);
+    const win = global.display.list_all_windows().find(w => w.get_title() === title);
     await settle();
     return {win, proc};
 }
@@ -183,7 +182,11 @@ export async function run() {
             return f.y === mon.y && f.height === mon.height;
         }, 'maximized window expands to full monitor height');
         check(Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
-            'workarea keeps top bar strut active in fullscreen-maximized mode');
+            'the shell\'s work area still leaves the hidden bar out in fullscreen-maximized mode');
+        await waitFor(() => Main.layoutManager.panelStrutDropped &&
+            global.workspace_manager.get_workspace_by_index(0)
+                .get_work_area_for_monitor(primary).y === mon.y,
+        'mutter\'s work area takes in the hidden bar\'s space');
         await waitFor(() => !dock.isShown && dock.translation_y === dock.height,
             'dock hides behind maximized window');
         await settle();
@@ -322,6 +325,63 @@ export async function run() {
             check(f.y >= mon.y + panelHeight,
                 `floating window stopped by top bar in ${mode} (y=${f.y}, min=${mon.y + panelHeight})`);
         }
+
+        // While a maximized window hides the bar, floating windows of that
+        // workspace may use the bar's space, also after the workspace was
+        // parked; once the bar is back they are pushed below it.
+        settings.set_string('panel-hide-mode', 'fullscreen-maximized');
+        const other = await openTestWindow('SettingsFloat');
+        const float = other.win;
+        let floatGone = false;
+        float.connect('unmanaged', () => (floatGone = true));
+        try {
+            if (float.get_monitor() !== primary)
+                float.move_to_monitor(primary);
+            const ws = vws.getWorkspaceOf(win);
+            if (vws.getWorkspaceOf(float) !== ws)
+                vws.moveWindow(float, ws);
+            await settle();
+            win.maximize();
+            await waitFor(() => look.slidAway && Main.layoutManager.panelStrutDropped,
+                'maximized window hides the bar and drops its strut');
+            float.activate(global.get_current_time());
+            float.move_frame(false, mon.x + 100, mon.y);
+            await waitFor(() => float.get_frame_rect().y === mon.y,
+                `floating window moves into the hidden bar's space (y=${float.get_frame_rect().y})`);
+            await waitFor(() => look.slidAway && !look.solid,
+                'bar stays hidden and clear with a window in its space');
+            await settle(500);
+            await screenshot('06-floating-in-bar-space');
+
+            const empty = vws.getCount(primary) - 1;
+            vws.switchMonitor(primary, empty, {animate: false});
+            await waitFor(() => vws.getActive(primary) === empty && !look.slidAway &&
+                !Main.layoutManager.panelStrutDropped,
+            'an empty workspace brings the bar and its strut back');
+            await settle();
+            check(!vws.isWindowShown(float) && float.get_frame_rect().y === mon.y,
+                `parked floating window stays in the bar's space (y=${float.get_frame_rect().y})`);
+            vws.switchMonitor(primary, ws, {animate: false});
+            await waitFor(() => vws.getActive(primary) === ws && look.slidAway &&
+                Main.layoutManager.panelStrutDropped,
+            'back on the workspace with the maximized window');
+            await settle();
+            check(float.get_frame_rect().y === mon.y,
+                `floating window is still in the bar's space when shown again (y=${float.get_frame_rect().y})`);
+
+            win.unmaximize();
+            await waitFor(() => !look.slidAway && !Main.layoutManager.panelStrutDropped,
+                'restoring the maximized window brings the bar and its strut back');
+            await waitFor(() => float.get_frame_rect().y >= mon.y + panelHeight,
+                `floating window is pushed below the bar (y=${float.get_frame_rect().y})`);
+            await settle(500);
+            await screenshot('07-floating-pushed-down');
+        } finally {
+            float.delete(global.display.get_current_time_roundtrip());
+        }
+        await waitFor(() => floatGone, 'floating test window closes');
+        other.proc.force_exit();
+        await settle();
 
         // Returning to 'fullscreen' restores normal maximized geometry below bar.
         settings.set_string('panel-hide-mode', 'fullscreen');

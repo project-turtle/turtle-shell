@@ -103,6 +103,28 @@ async function hideOverview() {
     await settle();
 }
 
+// The fill of a panel button's (or its highlighted child's) hover pill.
+function hoverFill(button, child = button) {
+    button.add_style_pseudo_class('hover');
+    const shadow = child.get_theme_node().get_box_shadow();
+    button.remove_style_pseudo_class('hover');
+    return shadow?.inset ? shadow.color : null;
+}
+
+function checkHover(solid) {
+    const {quickSettings, dateMenu} = panel.statusArea;
+    for (const [what, fill] of [
+        ['quick settings', hoverFill(quickSettings)],
+        ['the clock', hoverFill(dateMenu, dateMenu._clockDisplay)],
+    ]) {
+        const ok = solid
+            ? fill && fill.red === 255 && fill.alpha > 0 && fill.alpha < 255
+            : fill && fill.red === 0 && fill.green === 0 && fill.blue === 0 && fill.alpha === 255;
+        check(ok, `${what} hovered on the ${solid ? 'black' : 'clear'} bar: ` +
+            `${solid ? 'lighter' : 'solid black'} pill (${fill?.to_string()})`);
+    }
+}
+
 function testLayout() {
     const {statusArea} = panel;
     check(!statusArea.activities, 'no Activities button');
@@ -119,6 +141,9 @@ function testLayout() {
     const clock = rect(dateMenu);
     check(clock.x - p.x < 20, `the clock starts at the left edge (x=${clock.x})`);
     check(!dateMenu._indicatorPad.visible, 'no centering pad before the clock');
+    const time = rect(dateMenu._clockDisplay);
+    check(time.x - p.x <= 1,
+        `no padding outside the clock's highlight (x=${time.x - p.x})`);
 
     const [cx] = center(indicator);
     check(Math.abs(cx - (p.x + p.w / 2)) < 2,
@@ -318,6 +343,7 @@ async function testLook(dir, first) {
     const dot = panel.statusArea.workspaceIndicator._workspaceIndicators._groups[0]
         .indicators._getActiveIndicators()[0]._dot;
     check(dot.get_theme_node().get_box_shadow() !== null, 'workspace dots have a shadow');
+    checkHover(false);
     await screenshot('clear');
 
     // A window that only touches the bar keeps it clear.
@@ -329,6 +355,7 @@ async function testLook(dir, first) {
     // Maximized: solid black. The overview is clear; back to solid after it.
     first.maximize();
     await waitSolid(true, 'a maximized window makes it solid black');
+    checkHover(true);
     await screenshot('solid');
     // Entering the overview, the wallpaper starts as the whole monitor
     // (behind the clear bar) and shrinks into the workspace.
