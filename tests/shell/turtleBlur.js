@@ -230,6 +230,8 @@ export async function run() {
         }
 
         // Settings apply live.
+        const tintSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
+        tintSettings.set_boolean('enabled', false);
         settings.set_boolean('dock-blur', false);
         await waitFor(() => !effect.enabled, 'turning the dock blur off disables it');
         settings.set_boolean('dock-blur', true);
@@ -244,6 +246,7 @@ export async function run() {
         await screenshot('dock-green');
         settings.reset('dock-background-color');
         settings.reset('dock-background-opacity');
+        tintSettings.reset('enabled');
         await settle(200);
 
         for (const w of [red, blue])

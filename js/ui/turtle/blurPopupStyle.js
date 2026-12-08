@@ -515,3 +515,22 @@ StScrollBar > .hhandle:active {
     background-color: rgba(255, 255, 255, 0.19) !important;
 }
 `;
+
+const CONTROL_FILL_RE =
+    /((?:background(?:-color)?|border-color|-barlevel-background-color)\s*:\s*rgba\()255,\s*255,\s*255,/g;
+
+/**
+ * Returns POPUP_CSS with translucent control backgrounds/borders tinted to
+ * `controlRgb` (keeping text white for legibility).
+ *
+ * @param {{r: number, g: number, b: number}|null} controlRgb
+ * @returns {string}
+ */
+export function buildPopupCss(controlRgb) {
+    if (!controlRgb)
+        return POPUP_CSS;
+    const {r, g, b} = controlRgb;
+    if (r === 255 && g === 255 && b === 255)
+        return POPUP_CSS;
+    return POPUP_CSS.replace(CONTROL_FILL_RE, `$1${r}, ${g}, ${b},`);
+}

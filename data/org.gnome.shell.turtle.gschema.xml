@@ -163,6 +163,104 @@
       <description>The blur of the dock's shadow, in logical pixels.</description>
     </key>
   </schema>
+  <!-- turtle-shell: Material 3 / Material You wallpaper-based tinting for the
+       shell's blurred surfaces (js/ui/turtle/dynamicColors.js, blur.js).
+       Development settings for tuning seed selection, Android 17 intensity
+       styles, tones, and tint strength. -->
+  <schema id="org.gnome.shell.turtle.tint" path="/org/gnome/shell/turtle/tint/">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Tint blurred shell surfaces from the wallpaper</summary>
+      <description>
+        When enabled, extracts Material You colors from the active wallpaper and
+        tints the dock, overview, popups, Spotlight, banners, and folder popup.
+      </description>
+    </key>
+    <key name="extracted-seeds" type="as">
+      <default>[]</default>
+      <summary>Extracted wallpaper seed swatches</summary>
+      <description>
+        Up to four hex color swatches (#rrggbb) extracted from the active
+        wallpaper by the shell for Settings to display.
+      </description>
+    </key>
+    <key name="seed-index" type="i">
+      <range min="0" max="3"/>
+      <default>0</default>
+      <summary>Selected wallpaper seed swatch</summary>
+      <description>
+        Zero-based index into extracted-seeds picking which wallpaper seed color
+        drives the shell tint palette.
+      </description>
+    </key>
+    <key name="intensity" type="s">
+      <choices>
+        <choice value="monochrome"/>
+        <choice value="neutral"/>
+        <choice value="soft"/>
+        <choice value="bright"/>
+        <choice value="bold"/>
+      </choices>
+      <default>'soft'</default>
+      <summary>Shell tint intensity</summary>
+      <description>
+        Android 17 palette intensity style, from least to most colorful:
+        'monochrome', 'neutral', 'soft' (TonalSpot), 'bright' (Vibrant), or
+        'bold' (Fidelity).
+      </description>
+    </key>
+    <key name="tint-strength" type="d">
+      <range min="0.0" max="3.0"/>
+      <default>1.0</default>
+      <summary>Tint chroma multiplier</summary>
+      <description>
+        Development tuning multiplier on the intensity style's HCT chroma
+        (1.0 = default).
+      </description>
+    </key>
+    <key name="surface-tone" type="i">
+      <range min="2" max="35"/>
+      <default>14</default>
+      <summary>Dock and popup surface tone</summary>
+      <description>
+        HCT tone (lightness, 2–35) for the tinted dock and popup background.
+      </description>
+    </key>
+    <key name="tint-border" type="b">
+      <default>true</default>
+      <summary>Tint dock and popup borders</summary>
+    </key>
+    <key name="border-tone" type="i">
+      <range min="30" max="98"/>
+      <default>80</default>
+      <summary>Tinted border tone</summary>
+      <description>
+        HCT tone (lightness, 30–98) for the tinted dock and popup border.
+      </description>
+    </key>
+    <key name="tint-popup-controls" type="b">
+      <default>true</default>
+      <summary>Tint translucent controls inside popups</summary>
+    </key>
+    <key name="tint-overview" type="b">
+      <default>true</default>
+      <summary>Tint overview background scrim</summary>
+    </key>
+    <key name="overview-tone" type="i">
+      <range min="0" max="30"/>
+      <default>8</default>
+      <summary>Overview scrim tone</summary>
+      <description>
+        HCT tone (lightness, 0–30) for the overview's dark scrim over the
+        blurred wallpaper.
+      </description>
+    </key>
+    <key name="overview-opacity" type="d">
+      <range min="0.0" max="1.0"/>
+      <default>0.60</default>
+      <summary>Overview scrim opacity</summary>
+    </key>
+  </schema>
   <!-- turtle-shell: app indicator / tray icons in the top bar
        (js/ui/turtle/appIndicators.js). The same keys as the AppIndicator
        extension's org.gnome.shell.extensions.appindicator. -->
