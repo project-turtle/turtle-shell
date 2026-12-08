@@ -12,15 +12,16 @@
 //  - The overview: the wallpaper, blurred once (only the wallpaper is behind
 //    it), under the workspaces.
 //
-// Each surface belongs to a group (dock, overview, popups = everything else)
-// whose blur, background color and opacity (and for the dock, border and
-// shadow) come from org.gnome.shell.turtle.blur. The colors, borders and
-// shadows are a stylesheet written from the settings: custom stylesheets
-// override the theme (St counts them as extension stylesheets).
+// The dock and the popups look the same: their blur, background, border and
+// shadow come from org.gnome.shell.turtle.blur (the dock-* keys). The
+// overview's look is fixed (OVERVIEW_*). The colors and borders are a
+// stylesheet written from the settings, with Blur my Shell's styles for the
+// controls inside popups (blurPopupStyle.js): custom stylesheets override
+// the theme (St counts them as extension stylesheets).
 //
-// Surfaces register themselves with track(). Shadows of blurred surfaces are
-// drawn outside their shape only (HollowShadowEffect): an St box-shadow is
-// also drawn inside it, darkening a translucent surface's blur.
+// Surfaces register themselves with track(). Their shadows are drawn outside
+// their shape only (HollowShadowEffect): an St box-shadow is also drawn
+// inside it, darkening a translucent surface's blur.
 
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
@@ -35,18 +36,23 @@ import * as Background from '../background.js';
 import * as Main from '../main.js';
 import * as Signals from '../../misc/signals.js';
 
+import {POPUP_CSS} from './blurPopupStyle.js';
+
 const SCHEMA = 'org.gnome.shell.turtle.blur';
 
 const BLUR_EFFECT = 'turtle-blur';
 const SHADOW_EFFECT = 'turtle-blur-shadow';
 
+// The overview's wallpaper: its blur radius (logical px), and the tint over
+// it.
+const OVERVIEW_BLUR_RADIUS = 60;
+const OVERVIEW_TINT = new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 153}); // 60%
 // How far the overview's wallpaper reaches past each monitor edge (px).
 const OVERVIEW_BLEED = 2;
 
-/** The settings group of a surface. */
+/** The kind of a surface (the dock's background has its own selectors). */
 export const Group = {
     DOCK: 'dock',
-    OVERVIEW: 'overview',
     POPUPS: 'popups',
 };
 
@@ -82,18 +88,16 @@ export function enable() {
 }
 
 /**
- * Blurs what is behind a surface of the shell and gives it the background
- * of its group. Does nothing while blur is off; safe to call again for the
- * same actor (e.g. each time a popover opens; a shadow given again replaces
- * the one it has).
+ * Blurs what is behind a surface of the shell and gives it the background,
+ * border and shadow from the settings. Does nothing while blur is off; safe
+ * to call again for the same actor (e.g. each time a popover opens).
  *
  * @param {Clutter.Actor} actor - the actor painting the surface's background
  * @param {string} group - a Group
  * @param {object} [params]
  * @param {number} [params.cornerRadius] - else the actor's border radius
- * @param {object} [params.shadow] - a shadow drawn outside the surface, in
- *   logical pixels: {x, y, blur, spread, color: [r, g, b, a] (0-1)}, or
- *   'dock' (from the settings)
+ * @param {Clutter.Actor} [params.shadowActor] - draws the shadow instead of
+ *   the actor (an actor of the same size and place, behind it)
  */
 export function track(actor, group, params = {}) {
     if (manager && actor)
@@ -119,21 +123,6 @@ function cssColor(color, opacity) {
     return `rgba(${color.red}, ${color.green}, ${color.blue}, ${alpha})`;
 }
 
-/**
- * @param {Cogl.Color} color
- * @param {number} amount - 0 to 1, how far towards white
- * @returns {Cogl.Color}
- */
-function lighten(color, amount) {
-    const mix = c => Math.round(c + (255 - c) * amount);
-    return new Cogl.Color({
-        red: mix(color.red),
-        green: mix(color.green),
-        blue: mix(color.blue),
-        alpha: color.alpha,
-    });
-}
-
 function scaleFactor() {
     return St.ThemeContext.get_for_stage(global.stage).scale_factor;
 }
@@ -154,52 +143,45 @@ class BlurManager extends Signals.EventEmitter {
         St.ThemeContext.get_for_stage(global.stage).connectObject(
             'notify::scale-factor', () => this._queueSync(), this);
 
-        this._overview = new OverviewBackground(this);
+        this._overview = new OverviewBackground();
         this._writeStylesheet();
     }
 
-    /**
-     * @param {string} group - a Group
-     * @returns {object} its settings
-     */
-    style(group) {
+    /** @returns {object} the look of the dock and the popups */
+    style() {
         const s = this._settings;
-        const style = {
-            blur: s.get_boolean(`${group}-blur`),
-            radius: s.get_int(`${group}-blur-radius`),
-            color: parseColor(s.get_string(`${group}-background-color`)),
-            opacity: s.get_double(`${group}-background-opacity`),
+        return {
+            blur: s.get_boolean('dock-blur'),
+            radius: s.get_int('dock-blur-radius'),
+            color: parseColor(s.get_string('dock-background-color')),
+            opacity: s.get_double('dock-background-opacity'),
+            border: s.get_boolean('dock-border'),
+            borderColor: parseColor(s.get_string('dock-border-color')),
+            borderOpacity: s.get_double('dock-border-opacity'),
+            borderWidth: s.get_int('dock-border-width'),
+            shadow: s.get_boolean('dock-shadow'),
+            shadowOpacity: s.get_double('dock-shadow-opacity'),
+            shadowSize: s.get_int('dock-shadow-size'),
         };
-        if (group === Group.DOCK) {
-            Object.assign(style, {
-                border: s.get_boolean('dock-border'),
-                borderColor: parseColor(s.get_string('dock-border-color')),
-                borderOpacity: s.get_double('dock-border-opacity'),
-                borderWidth: s.get_int('dock-border-width'),
-                shadow: s.get_boolean('dock-shadow'),
-                shadowOpacity: s.get_double('dock-shadow-opacity'),
-                shadowSize: s.get_int('dock-shadow-size'),
-            });
-        }
-        return style;
     }
 
     /**
-     * @param {string} group - a Group
-     * @returns {string} the background of its surfaces, as a CSS color
+     * @returns {{background: string, border: string}} the background (a CSS
+     *   color) and border (a CSS border, or 'none') of the surfaces
      */
-    backgroundCss(group) {
-        const {color, opacity} = this.style(group);
-        return cssColor(color, opacity);
+    surfaceCss() {
+        const style = this.style();
+        return {
+            background: cssColor(style.color, style.opacity),
+            border: style.border
+                ? `${style.borderWidth}px solid ${cssColor(style.borderColor, style.borderOpacity)}`
+                : 'none',
+        };
     }
 
     track(actor, group, params) {
-        const surface = this._surfaces.get(actor);
-        if (surface) {
-            if (params.shadow !== undefined)
-                surface.setShadow(params.shadow);
+        if (this._surfaces.has(actor))
             return;
-        }
         this._surfaces.set(actor, new Surface(this, actor, group, params));
         actor.connectObject('destroy', () => this._surfaces.delete(actor), this);
     }
@@ -220,39 +202,17 @@ class BlurManager extends Signals.EventEmitter {
     }
 
     _css() {
-        const popups = this.style(Group.POPUPS);
-        const dock = this.style(Group.DOCK);
-        const popupBg = cssColor(popups.color, popups.opacity);
-        const popupHover = cssColor(lighten(popups.color, 0.08),
-            Math.min(1, popups.opacity + 0.08));
-        const border = dock.border
-            ? `border: ${dock.borderWidth}px solid ${cssColor(dock.borderColor, dock.borderOpacity)};`
-            : 'border-width: 0;';
+        const {background, border} = this.surfaceCss();
+        const borderCss = border === 'none' ? 'border-width: 0;' : `border: ${border};`;
 
         return `/* turtle-shell: generated by js/ui/turtle/blur.js */
-.turtle-blur-popups { background-color: ${popupBg}; }
-.turtle-blur-popups.message:hover,
-.turtle-blur-popups.message:focus { background-color: ${popupHover}; }
-
-/* Cards in a blurred popover: translucent, so the blur shows through. */
-.turtle-blur-popups .message,
-.turtle-blur-popups .events-button,
-.turtle-blur-popups .world-clocks-button,
-.turtle-blur-popups .weather-button {
-  background-color: rgba(255, 255, 255, 0.06);
-}
-.turtle-blur-popups .message:hover,
-.turtle-blur-popups .events-button:hover,
-.turtle-blur-popups .world-clocks-button:hover,
-.turtle-blur-popups .weather-button:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-/* Shadows of blurred surfaces are drawn outside them (HollowShadowEffect). */
-.turtle-blur-shadow { box-shadow: none; }
+${POPUP_CSS}
+/* The dock and the popups. Their shadows are drawn outside them
+   (HollowShadowEffect). */
+.turtle-blur-popups,
 #dash .dash-background.turtle-blur-dock {
-  background-color: ${cssColor(dock.color, dock.opacity)};
-  ${border}
+  background: ${background} !important;
+  ${borderCss}
   box-shadow: none;
 }
 `;
@@ -279,14 +239,16 @@ class Surface {
         this.actor = actor;
         this.group = group;
         this._cornerRadius = params.cornerRadius ?? null;
-        this._shadowParams = null;
-        this._shadow = null;
 
         if (actor instanceof St.Widget) {
             actor.add_style_class_name(`turtle-blur-${group}`);
             actor.connectObject('style-changed', () => this._syncCorners(), this);
         }
 
+        // The shadow first: effects paint in the order they were added, so it
+        // is painted before the blur (outside the surface, so not blurred).
+        this._shadow = new HollowShadowEffect();
+        (params.shadowActor ?? actor).add_effect_with_name(SHADOW_EFFECT, this._shadow);
         this._effect = new Shell.BlurEffect({mode: Shell.BlurMode.BACKGROUND});
         actor.add_effect_with_name(BLUR_EFFECT, this._effect);
 
@@ -295,29 +257,11 @@ class Surface {
                 unredirectAncestors(actor);
         }, this);
 
-        if (params.shadow)
-            this.setShadow(params.shadow);
-        else
-            this.sync();
-    }
-
-    setShadow(params) {
-        this._shadowParams = params;
-        if (params && !this._shadow) {
-            // Painted before the blur (effects paint in the order they were
-            // added): outside the surface, so not blurred.
-            this._shadow = new HollowShadowEffect();
-            if (this.actor instanceof St.Widget)
-                this.actor.add_style_class_name('turtle-blur-shadow');
-            this.actor.remove_effect(this._effect);
-            this.actor.add_effect_with_name(SHADOW_EFFECT, this._shadow);
-            this.actor.add_effect_with_name(BLUR_EFFECT, this._effect);
-        }
         this.sync();
     }
 
     sync() {
-        const style = this._manager.style(this.group);
+        const style = this._manager.style();
         this._effect.radius = Math.round(style.radius * scaleFactor());
         this._effect.enabled = style.blur && style.radius > 0;
         if (this._effect.enabled && this.actor.mapped)
@@ -336,29 +280,17 @@ class Surface {
             radius *= scaleFactor();
         }
         this._effect.corner_radius = radius;
-        this._shadow?.set({radius});
+        this._shadow.set({radius});
     }
 
     _syncShadow(style) {
-        if (!this._shadow)
-            return;
-        let params = this._shadowParams ?? {x: 0, y: 0, blur: 0, color: [0, 0, 0, 0]};
-        if (params === 'dock') {
-            params = {
-                x: 0,
-                y: Math.round(style.shadowSize / 4),
-                blur: style.shadowSize,
-                spread: 0,
-                color: [0, 0, 0, style.shadow ? style.shadowOpacity : 0],
-            };
-        }
         const scale = scaleFactor();
         this._shadow.set({
-            x: params.x * scale,
-            y: params.y * scale,
-            blur: params.blur * scale,
-            spread: (params.spread ?? 0) * scale,
-            color: params.color,
+            x: 0,
+            y: Math.round(style.shadowSize / 4) * scale,
+            blur: style.shadowSize * scale,
+            spread: 0,
+            color: [0, 0, 0, style.shadow ? style.shadowOpacity : 0],
         });
     }
 }
@@ -500,9 +432,8 @@ class HollowShadowEffect extends Clutter.Effect {
 // The overview's background: each monitor's wallpaper, blurred, under a
 // tint (the workspaces' own wallpapers shrink in over it).
 class OverviewBackground {
-    constructor(blurManager) {
-        this._manager = blurManager;
-        this._monitors = []; // {widget, bgManager, effect, tint}
+    constructor() {
+        this._monitors = []; // {widget, bgManager, effect}
         Main.layoutManager.connectObject('monitors-changed',
             () => this._rebuild(), this);
         this._rebuild();
@@ -549,26 +480,20 @@ class OverviewBackground {
                 controlPosition: false,
                 useContentSize: false,
             });
-            const tint = new St.Widget({x_expand: true, y_expand: true});
+            const tint = new St.Widget({
+                x_expand: true,
+                y_expand: true,
+                background_color: OVERVIEW_TINT,
+            });
             widget.add_child(tint);
             overviewGroup.insert_child_at_index(widget, 0);
-            this._monitors.push({widget, bgManager, effect, tint});
+            this._monitors.push({widget, bgManager, effect});
         });
         this.sync();
     }
 
     sync() {
-        const style = this._manager.style(Group.OVERVIEW);
-        const color = new Cogl.Color({
-            red: style.color.red,
-            green: style.color.green,
-            blue: style.color.blue,
-            alpha: Math.round(Math.clamp(style.opacity, 0, 1) * 255),
-        });
-        for (const {effect, tint} of this._monitors) {
-            effect.radius = Math.round(style.radius * scaleFactor());
-            effect.enabled = style.blur && style.radius > 0;
-            tint.background_color = color;
-        }
+        for (const {effect} of this._monitors)
+            effect.radius = Math.round(OVERVIEW_BLUR_RADIUS * scaleFactor());
     }
 }

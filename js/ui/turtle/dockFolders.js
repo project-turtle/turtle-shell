@@ -546,6 +546,7 @@ export class FolderPopup {
         this._section = section;
         this._dockDrop = dockDrop;
         this._window = null;
+        this._shadow = null; // draws the popup window's shadow
         this._ready = false;
         this.openIcon = null;
         this._shown = false;
@@ -621,14 +622,13 @@ export class FolderPopup {
         this._sendStyle();
     }
 
-    // With blur, the popup is translucent like the other popups (its window
-    // gets the blur behind, _adopt()).
+    // With blur, the popup looks like the other popups: translucent, with
+    // their border (its window gets the blur behind and the shadow,
+    // _adopt()).
     _sendStyle() {
         const blur = Blur.getManager();
-        if (!blur)
-            return;
-        const background = blur.backgroundCss(Blur.Group.POPUPS);
-        this._dockDrop.send({popupStyle: {background}});
+        if (blur)
+            this._dockDrop.send({popupStyle: blur.surfaceCss()});
     }
 
     _adopt(window) {
@@ -649,8 +649,22 @@ export class FolderPopup {
         this._holder.add_child(actor);
         this._holder.hide();
         // Blur behind it, rounded like its frame (the helper's
-        // .turtle-popup-frame, which fills the window).
-        Blur.track(actor, Blur.Group.POPUPS, {cornerRadius: POPUP_CORNER_RADIUS});
+        // .turtle-popup-frame, which fills the window). Its shadow is drawn
+        // by an actor behind it that follows it: drawn by the window actor
+        // itself, the shell never went idle (turtleSession hung).
+        const shadow = new Clutter.Actor({name: 'turtleDockPopupShadow'});
+        shadow.add_constraint(new Clutter.BindConstraint({
+            source: actor,
+            coordinate: Clutter.BindCoordinate.ALL,
+        }));
+        for (const prop of ['visible', 'opacity', 'pivot-point', 'scale-x', 'scale-y'])
+            actor.bind_property(prop, shadow, prop, GObject.BindingFlags.SYNC_CREATE);
+        this._holder.insert_child_below(shadow, actor);
+        this._shadow = shadow;
+        Blur.track(actor, Blur.Group.POPUPS, {
+            cornerRadius: POPUP_CORNER_RADIUS,
+            shadowActor: shadow,
+        });
         actor.connectObject('notify::visible', () => this._syncHolder(), this);
 
         this._window = window;
@@ -677,6 +691,8 @@ export class FolderPopup {
                 window.disconnectObject(this);
                 if (this._window !== window)
                     return;
+                this._shadow?.destroy();
+                this._shadow = null;
                 this.close(false);
                 this._window = null;
                 this._ready = false;

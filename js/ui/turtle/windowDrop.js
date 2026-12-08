@@ -461,10 +461,8 @@ export class WindowDrop extends Signals.EventEmitter {
             opacity: 0,
             translation_y: -GAP * 2,
         });
-        // Blurred behind, like the dock (its shadow from _workspace-strip.scss).
-        Blur.track(box, Blur.Group.POPUPS, {
-            shadow: {x: 0, y: 2, blur: 8, color: [0, 0, 0, 0.4]},
-        });
+        // Blurred behind, like the dock.
+        Blur.track(box, Blur.Group.POPUPS);
         // Monitor-wide and not reactive: centered on the monitor, like the
         // indicator and the pills.
         const holder = new St.Bin({

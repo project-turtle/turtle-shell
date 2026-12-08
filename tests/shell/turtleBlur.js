@@ -15,8 +15,10 @@
 //  - the overview's background is the blurred wallpaper (a striped one is
 //    mixed with blur, sharp without), drawn whole on every monitor, and the
 //    workspace strip's thumbnails have no wallpaper;
-//  - popovers (quick settings), notification banners and Spotlight are
-//    blurred.
+//  - popovers (quick settings, the calendar), notification banners and
+//    Spotlight are blurred and look like the dock (background, border,
+//    hollow shadow), and the controls in them are translucent (Blur my
+//    Shell's styles).
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -26,6 +28,7 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -297,13 +300,12 @@ export async function run() {
     const stripeX = mon.x + STRIPE * 2.5;
     const blurredRed = await pickColor(stripeX, stripeY);
     const blurredBlue = await pickColor(stripeX + STRIPE, stripeY);
-    settings.set_boolean('overview-blur', false);
-    await waitFor(() => !overviewBlur.enabled, 'turning the overview blur off disables it');
+    overviewBlur.enabled = false;
     await settle(300);
     await screenshot('overview-sharp');
     const sharpRed = await pickColor(stripeX, stripeY);
     const sharpBlue = await pickColor(stripeX + STRIPE, stripeY);
-    settings.set_boolean('overview-blur', true);
+    overviewBlur.enabled = true;
     await settle(300);
     console.log(`turtleBlur: overview stripes blurred ${colorStr(blurredRed)} ${colorStr(blurredBlue)}, ` +
         `sharp ${colorStr(sharpRed)} ${colorStr(sharpBlue)}`);
@@ -327,12 +329,30 @@ export async function run() {
     quickSettings.menu.open();
     await waitFor(() => quickSettings.menu.isOpen, 'quick settings open');
     await settle(300);
-    const qsEffect = quickSettings.menu.box.get_effect('turtle-blur');
+    const qsBox = quickSettings.menu.box;
+    const qsEffect = qsBox.get_effect('turtle-blur');
     check(qsEffect?.enabled && qsEffect.corner_radius > 0, 'quick settings are blurred, rounded');
+    check(qsEffect.radius === effect.radius, 'with the blur radius of the dock');
     check(!(quickSettings.menu.actor.offscreen_redirect & Clutter.OffscreenRedirect.ALWAYS),
         'the popover is not painted offscreen all the time');
+    checkLikeDock(qsBox, 'quick settings');
+    checkTranslucent(qsBox, a => a.has_style_class_name('quick-toggle') && !a.checked,
+        'quick settings toggles');
     await screenshot('quick-settings');
     quickSettings.menu.close();
+    await settle(300);
+
+    const dateMenu = Main.panel.statusArea.dateMenu;
+    dateMenu.menu.open();
+    await waitFor(() => dateMenu.menu.isOpen, 'calendar open');
+    await settle(300);
+    checkLikeDock(dateMenu.menu.box, 'the calendar');
+    checkTranslucent(dateMenu.menu.box,
+        a => ['datemenu-today-button', 'events-button', 'calendar-day']
+            .some(c => a.has_style_class_name(c)) && !a.has_style_class_name('calendar-today'),
+        'the calendar\'s buttons');
+    await screenshot('calendar');
+    dateMenu.menu.close();
     await settle(300);
 
     Main.notify('Turtle blur', 'A notification banner');
@@ -371,6 +391,35 @@ function writeStripedWallpaper(monitor) {
     const path = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-blur-stripes.png']);
     surface.writeToPNG(path);
     return path;
+}
+
+// A popup's background, border and shadow are the dock's.
+function checkLikeDock(actor, what) {
+    const dockNode = Main.dock.dash._background.get_theme_node();
+    const node = actor.get_theme_node();
+    const same = (a, b) => a.red === b.red && a.green === b.green &&
+        a.blue === b.blue && Math.abs(a.alpha - b.alpha) <= 1;
+    check(same(node.get_background_color(), dockNode.get_background_color()),
+        `${what}: the dock's background`);
+    check(node.get_border_width(St.Side.TOP) === dockNode.get_border_width(St.Side.TOP) &&
+        same(node.get_border_color(St.Side.TOP), dockNode.get_border_color(St.Side.TOP)),
+        `${what}: the dock's border`);
+    check(!!actor.get_effect('turtle-blur-shadow') && node.get_box_shadow() === null,
+        `${what}: the dock's shadow, drawn hollow`);
+}
+
+// The mapped actors matching under root have translucent backgrounds (the
+// theme's are opaque, made for an opaque popup).
+function checkTranslucent(root, predicate, what) {
+    const found = [];
+    findActor(root, a => {
+        if (a instanceof St.Widget && a.mapped && !a.hover && predicate(a))
+            found.push(a);
+        return false;
+    });
+    const opaque = found.filter(a => a.get_theme_node().get_background_color().alpha === 255);
+    check(found.length > 0 && opaque.length === 0,
+        `${what} are translucent (${found.length}, opaque: ${opaque.map(a => a.style_class)})`);
 }
 
 function findActor(root, predicate) {

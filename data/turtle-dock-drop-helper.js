@@ -20,8 +20,9 @@
 //     {"popupInit": true}               create the popup window
 //     {"popup": {"uri", "name", "maxWidth", "maxHeight"}}   show a folder
 //     {"popupClosed": true}             the shell hid the popup
-//     {"popupStyle": {"background"}}    the popup's background (a CSS
-//         color; with blur the shell blurs what is behind the popup)
+//     {"popupStyle": {"background", "border"}}   the popup's background (a
+//         CSS color) and border (e.g. "1px solid rgba(...)", or "none");
+//         with blur the shell blurs what is behind the popup
 //   helper -> shell (stdout):
 //     {"event": "ready"}
 //     {"event": "enter" | "motion", "x", "y", "dirs"}  dirs: the drag has folders
@@ -322,12 +323,21 @@ const styleCss = new Gtk.CssProvider();
 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), styleCss,
     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
 
-function setPopupStyle({background}) {
-    // Only plain colors (rgb()/rgba()/#hex) from the shell.
-    if (typeof background !== 'string' || !/^(rgba?\([0-9., ]+\)|#[0-9a-fA-F]{3,8})$/.test(background))
+const CSS_COLOR = '(rgba?\\([0-9., ]+\\)|#[0-9a-fA-F]{3,8})';
+
+function setPopupStyle({background, border = 'none'}) {
+    // Only plain colors (rgb()/rgba()/#hex) and solid borders from the shell.
+    const borderMatch = typeof border === 'string' &&
+        new RegExp(`^(?:none|([0-9]+)px solid (${CSS_COLOR}))$`).exec(border);
+    if (typeof background !== 'string' || !new RegExp(`^${CSS_COLOR}$`).test(background) ||
+        !borderMatch)
         return;
+    // Drawn inside the frame: a real border would make it larger than the
+    // window sized for it (popup metrics above).
+    const [, width, color] = borderMatch;
+    const shadow = width ? `inset 0 0 0 ${width}px ${color}` : 'none';
     styleCss.load_from_string(`
-.turtle-popup-frame { background-color: ${background}; }
+.turtle-popup-frame { background-color: ${background}; box-shadow: ${shadow}; }
 .turtle-popup-frame.drop-hover { background-color: shade(${background}, 1.25); }
 `);
 }

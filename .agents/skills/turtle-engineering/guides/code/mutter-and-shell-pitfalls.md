@@ -65,7 +65,7 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 20. **Missing GSettings overrides in tests.** `GSETTINGS_BACKEND=memory` lacks GNOME's schema overrides — e.g. `org.gnome.mutter edge-tiling` defaults to `false` in tests (`true` in real sessions). Set it explicitly in tests that rely on it (or use `harness.js`).
 21. **Virtual pointer starts at `(0, 0)`.** That triggers the top-left hot corner and opens the overview! Always move the pointer away from `(0, 0)` first.
 22. **`PerfHelper` auto-exits after 30 s idle.** Any test taking >30 s fails at shutdown with "Failed to exit helper" unless it calls `Scripting.disableHelperAutoExit()` at startup.
-23. **Stale-build rsync mtime trap.** Editing a file inside the VM and syncing an older host copy back without `--checksum` leaves ninja skipping the gresource rebuild. `./turtle vm sync` uses `--checksum`, and `./turtle vm negative-test` uses an isolated `~/gnome-shell-neg` copy.
+23. **Stale-build rsync mtime trap.** Editing a file inside the VM and syncing an older host copy back without `--checksum` leaves ninja skipping the gresource rebuild. `./turtle vm sync` uses `--checksum`, and `./turtle vm negative-test` uses an isolated `~/gnome-shell-neg` copy. The same happens after `./turtle --src <other worktree> vm ...` builds a VM's `~/gnome-shell`: files you edited *before* that build keep their older mtimes when synced back, so e.g. a changed gschema is never recompiled (old defaults). Run the next build with `--clean-build`.
 24. **Checking `metaWindow.is_hidden()` is not enough.** A stuck Mutter workspace switch updates bookkeeping without repainting. Always verify `actor.visible` (`painted()`) and inspect screenshots.
 
 ## Chrome rendering
@@ -89,6 +89,7 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 31. **Cogl decides blending from the pipeline state, not snippets' output.** A pipeline with an opaque color and a fragment snippet producing alpha is drawn without blending (transparent pixels overwrite). Give it a translucent base color. In GJS, `ClutterPaintContext.get_stage_view()`/`get_frame()` aren't callable, `get_redraw_clip()` is; `vfunc_modify_paint_volume` works (`volume.union_box()`).
 32. **A `Meta.BackgroundActor` "untransformed" on the stage draws only the redraw clip.**
     When its content box equals its transformed rect (e.g. a full-monitor wallpaper on the monitor at 0,0), `MetaBackgroundContent` intersects with the paint context's redraw clip. An ACTOR-mode `Shell.BlurEffect` over it then caches a partly drawn wallpaper (the overview blur was gray on the laptop's primary only). Keep such a background slightly offset/oversized (`OVERVIEW_BLEED` in `blur.js`). Headless VMs always redraw the whole stage, so this only shows on real hardware.
+33. **Never put a `HollowShadowEffect` (or another painting effect) on a `MetaWindowActor`.** On the folder popup's window actor it kept the shell from ever going idle (`Scripting.waitLeisure()`/`settle()` hung in `turtleSession`). Draw the shadow on a sibling actor behind it that follows it (`params.shadowActor` in `blur.track()`, see `dockFolders.js`).
 
 ## Overview drag and drop
 

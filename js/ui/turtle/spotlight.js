@@ -107,7 +107,8 @@ class SpotlightResult extends St.Button {
 // allocation, and so its paint volume, covers it.
 //
 // With blur (blur.js) the box is translucent, and a shadow painted under it
-// would darken its blur: blur.js paints the same shadow outside it only.
+// would darken its blur: blur.js paints its own shadow (the dock's) outside
+// it only.
 const Frame = GObject.registerClass(
 class SpotlightFrame extends St.Widget {
     constructor(box) {
@@ -124,22 +125,10 @@ class SpotlightFrame extends St.Widget {
         super.vfunc_style_changed();
         const shadow = this.get_theme_node().get_shadow('-turtle-box-shadow');
         this._shadowHelper = null;
-        if (Blur.getManager()) {
-            const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
-            const {color} = shadow ?? {};
-            Blur.track(this._shadowBox, Blur.Group.POPUPS, {
-                shadow: shadow ? {
-                    x: shadow.xoffset / scaleFactor,
-                    y: shadow.yoffset / scaleFactor,
-                    blur: shadow.blur / scaleFactor,
-                    spread: shadow.spread / scaleFactor,
-                    color: [color.red / 255, color.green / 255,
-                        color.blue / 255, color.alpha / 255],
-                } : null,
-            });
-        } else if (shadow) {
+        if (Blur.getManager())
+            Blur.track(this._shadowBox, Blur.Group.POPUPS);
+        else if (shadow)
             this._shadowHelper = St.ShadowHelper.new(shadow);
-        }
     }
 
     vfunc_paint_node(node, paintContext) {
