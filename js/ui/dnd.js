@@ -572,6 +572,11 @@ class _Draggable extends Signals.EventEmitter {
             return Clutter.EVENT_PROPAGATE;
         }
 
+        // turtle-shell: cancelled (Escape) and snapping back: a release
+        // meanwhile must not drop it after all.
+        if (this._animationInProgress)
+            return Clutter.EVENT_PROPAGATE;
+
         const backend = actor.get_context().get_backend();
         const sprite = backend.get_sprite(global.stage, event);
         if (sprite !== this._sprite)

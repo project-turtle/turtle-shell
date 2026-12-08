@@ -73,9 +73,10 @@ export function appWindows(app) {
 }
 
 // Where the windows of the drag are dropped outside any other target: the
-// desktop of a monitor. Only there during a drag from the picker, between
-// the windows and the chrome (the dock, the bar and the strip stay on top).
-const DesktopDropTarget = GObject.registerClass(
+// desktop of a monitor. Only there during a drag from the picker (or of an
+// app out of Spotlight, which opens a new window there), between the
+// windows and the chrome (the dock, the bar and the strip stay on top).
+export const DesktopDropTarget = GObject.registerClass(
 class DesktopDropTarget extends St.Widget {
     _init() {
         super._init({
@@ -91,19 +92,32 @@ class DesktopDropTarget extends St.Widget {
     }
 
     handleDragOver(source) {
-        return source.metaWindow
-            ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.CONTINUE;
+        if (source.metaWindow)
+            return DND.DragMotionResult.MOVE_DROP;
+        if (source.isTurtleAppSource)
+            return DND.DragMotionResult.COPY_DROP;
+        return DND.DragMotionResult.CONTINUE;
     }
 
     // Brings the window to the current workspace of the monitor it was
-    // dropped on, keeping its place there, and focuses it.
+    // dropped on, keeping its place there, and focuses it. An app opens a
+    // new window there (or shows its window, if it can't open another).
     acceptDrop(source, _actor, x, y) {
-        const window = source.metaWindow;
-        if (!window || window.get_compositor_private() === null)
-            return false;
         const rect = new Mtk.Rectangle({x: Math.round(x), y: Math.round(y), width: 1, height: 1});
         const monitor = global.display.get_monitor_index_for_rect(rect);
         const vws = Main.virtualWorkspaces;
+        if (source.isTurtleAppSource) {
+            const {app} = source;
+            console.log(`turtle-dock: ${app.get_id()} dropped on the desktop of m${monitor}`);
+            if (!app.can_open_new_window())
+                app.activate();
+            else if (!vws?.launchOn(app, monitor, vws.getActive(monitor)))
+                app.open_new_window(-1);
+            return true;
+        }
+        const window = source.metaWindow;
+        if (!window || window.get_compositor_private() === null)
+            return false;
         if (vws)
             vws.moveWindowTo(window, monitor, vws.getActive(monitor));
         else if (monitor >= 0 && window.get_monitor() !== monitor)

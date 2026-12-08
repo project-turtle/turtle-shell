@@ -12,6 +12,7 @@ import * as Main from './main.js';
 import * as MessageList from './messageList.js';
 import * as Blur from './turtle/blur.js';
 import * as SignalTracker from '../misc/signalTracker.js';
+import * as Spotlight from './turtle/spotlight.js';
 
 const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
 
@@ -810,8 +811,9 @@ export class MessageTray extends St.Widget {
         Main.xdndHandler.connect('drag-end',
             this._onDragEnd.bind(this));
 
+        // turtle-shell: Super+N shows the notification list (spotlight.js).
         Main.wm.addKeybinding('focus-active-notification',
-            new Gio.Settings({schema_id: SHELL_KEYBINDINGS_SCHEMA}),
+            Spotlight.shellKeybindingSettings('focus-active-notification'),
             Meta.KeyBindingFlags.NONE,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
             this._expandActiveNotification.bind(this));

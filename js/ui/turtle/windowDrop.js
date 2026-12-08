@@ -240,12 +240,13 @@ export class WindowDrop extends Signals.EventEmitter {
         this._startPolling();
     }
 
-    // A window dragged with the shell's DND (see the top): the indicators
-    // drop their strip for it. The drag's copy of the window (dragActor(),
+    // A window dragged with the shell's DND (see the top), or an app
+    // (window null: Spotlight's results, opened where they are dropped): the
+    // indicators drop their strip for it. The drag's actor (dragActor(),
     // made by DND after drag-begin) stays above the strip. Returns whether
     // it is on.
     beginShellDrag(window, dragActor) {
-        if (!window || !this._enabled())
+        if (!this._enabled())
             return false;
         this._stop();
         this._drag = {window, shell: true, dragActor};

@@ -46,7 +46,13 @@ RELOCATIONS = [
         'org.gnome.shell.gschema.xml',
         'org.gnome.shell.keybindings',
         '/org/gnome/shell/turtle/keybindings/shell/',
-        {},
+        {
+            # Super+V opens the clipboard history in Turtle Shell, so the
+            # notification list moves to Super+N (which no longer focuses
+            # the active notification).
+            'toggle-message-tray': "['<Super>n', '<Super>m']",
+            'focus-active-notification': '[]',
+        },
     ),
 ]
 

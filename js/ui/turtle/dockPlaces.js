@@ -62,6 +62,20 @@ const FILES_APP_ID = 'org.gnome.Nautilus.desktop';
  *
  * @param {string} uri
  */
+// Empties the trash; Files asks first. (Also Spotlight's Empty Trash.)
+export function emptyTrash() {
+    Gio.DBus.session.call('org.gnome.Nautilus', '/org/gnome/Nautilus/FileOperations2',
+        'org.gnome.Nautilus.FileOperations2', 'EmptyTrash',
+        new GLib.Variant('(ba{sv})', [true, {}]),
+        null, Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
+            try {
+                conn.call_finish(res);
+            } catch (e) {
+                console.warn(`turtle-dock: could not empty the trash: ${e.message}`);
+            }
+        });
+}
+
 export function openFolder(uri) {
     let app = null;
     if (Gio.DesktopAppInfo.new(FILES_APP_ID)) {
@@ -630,17 +644,7 @@ class PlacesSection extends St.BoxLayout {
     }
 
     emptyTrash() {
-        // Files asks first.
-        Gio.DBus.session.call('org.gnome.Nautilus', '/org/gnome/Nautilus/FileOperations2',
-            'org.gnome.Nautilus.FileOperations2', 'EmptyTrash',
-            new GLib.Variant('(ba{sv})', [true, {}]),
-            null, Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
-                try {
-                    conn.call_finish(res);
-                } catch (e) {
-                    console.warn(`turtle-dock: could not empty the trash: ${e.message}`);
-                }
-            });
+        emptyTrash();
     }
 
     // Dragging dock icons onto the trash.

@@ -19,7 +19,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {createTestHelpers, now} from './turtleHelpers.js';
+import {actorCenter, createTestHelpers, now} from './turtleHelpers.js';
 
 export var METRICS = {};
 
@@ -169,11 +169,6 @@ async function dragTo([sx, sy], target, {atTarget} = {}) {
 async function testAppDropOnWorkspaces() {
     const app = Shell.AppSystem.get_default().lookup_app(`${EDITOR}.desktop`);
     const editors = () => app.get_windows().filter(w => !w.get_transient_for());
-    const actorCenter = a => {
-        const [x, y] = a.get_transformed_position();
-        const [w, h] = a.get_transformed_size();
-        return [x + w / 2, y + h / 2];
-    };
     check(app.can_open_new_window(), 'Text Editor can open new windows');
     await showOverview(true);
     const controls = Main.overview._overview.controls;
@@ -224,6 +219,54 @@ async function testAppDropOnWorkspaces() {
     for (const w of [fresh, second])
         w.delete(global.get_current_time());
     await waitFor(() => editors().length === before.length - 1, 'the new windows to close');
+    await settle(800);
+}
+
+// 7d. An app dragged out of Spotlight onto the workspace indicator drops
+// the strip; dropped on its trailing empty workspace, a new window of the
+// app opens there, without switching.
+async function testSpotlightDropOnStrip() {
+    const app = Shell.AppSystem.get_default().lookup_app(`${EDITOR}.desktop`);
+    const editors = () => app.get_windows().filter(w => !w.get_transient_for());
+    const before = editors();
+    const primary = Main.layoutManager.primaryIndex;
+    const active = vws.getActive(primary);
+    await showOverview(false);
+    await key(Clutter.KEY_Super_L, Clutter.KEY_space);
+    await waitFor(() => Main.spotlight.isOpen && Main.spotlight._frame.opacity === 255,
+        'Super+Space to open Spotlight');
+    for (const ch of 'text editor')
+        await key(Clutter.unicode_to_keysym(ch.codePointAt(0))); // eslint-disable-line no-await-in-loop
+    await settle(200);
+    const row = Main.spotlight._results.find(r => r.app === app);
+    check(row, 'Spotlight finds Text Editor');
+    const indicator = Main.panel.statusArea.workspaceIndicator;
+    let target = null;
+    await dragTo(actorCenter(row.iconActor), () => actorCenter(indicator), {
+        atTarget: async () => {
+            await waitFor(() => Main.windowDrop.strip?.mapped, 'the indicator to drop its strip for the app', 3000);
+            await settle(300);
+            const strip = Main.windowDrop.strip;
+            target = strip._thumbnails.length - 1;
+            const [tx, ty] = actorCenter(strip._thumbnails[target]);
+            for (let i = 1; i <= 5; i++)
+                await moveTo(tx, ty - 20 + i * 4); // eslint-disable-line no-await-in-loop
+            await settle(300);
+            await screenshot('spotlight-drag-on-strip');
+        },
+    });
+    await waitFor(() => editors().length === before.length + 1 &&
+        vws.getWorkspaceOf(editors().find(w => !before.includes(w))) !== undefined,
+    'a new Text Editor window from the Spotlight drop', 20000);
+    await settle(1000);
+    const fresh = editors().find(w => !before.includes(w));
+    dumpState('Spotlight app dropped on the strip');
+    check(!Main.spotlight.isOpen && !Main.spotlight.visible, 'Spotlight is done after the drop');
+    check(fresh.get_monitor() === primary && vws.getWorkspaceOf(fresh) === target &&
+        vws.getActive(primary) === active && !vws.isWindowShown(fresh),
+    `the app opens on the dropped-on workspace (ws ${vws.getWorkspaceOf(fresh)}, wanted ${target}), no switch`);
+    fresh.delete(global.get_current_time());
+    await waitFor(() => editors().length === before.length, 'the new window to close');
     await settle(800);
 }
 
@@ -544,6 +587,7 @@ export async function run() {
     await settle(800);
 
     await testAppDropOnWorkspaces();
+    await testSpotlightDropOnStrip();
 
     // 8. Drag a file from Files onto Text Editor's dock icon.
     const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);

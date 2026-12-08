@@ -8,4 +8,7 @@
 	<KeyListEntry name="toggle-spotlight"
                       description="Spotlight"/>
 
+	<KeyListEntry name="toggle-clipboard"
+                      description="Clipboard history"/>
+
 </KeyListEntries>

@@ -94,6 +94,7 @@
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierWatcher.xml</file>
     <file>ui/turtle/blur.js</file>
     <file>ui/turtle/blurPopupStyle.js</file>
+    <file>ui/turtle/clipboardHistory.js</file>
     <file>ui/turtle/dynamicColors.js</file>
     <file>ui/turtle/materialColor.js</file>
     <file>ui/turtle/dock.js</file>
@@ -102,6 +103,7 @@
     <file>ui/turtle/dockFolders.js</file>
     <file>ui/turtle/dockPlaces.js</file>
     <file>ui/turtle/spotlight.js</file>
+    <file>ui/turtle/spotlightItems.js</file>
     <file>ui/turtle/panelLook.js</file>
     <file>ui/turtle/switchProgress.js</file>
     <file>ui/turtle/workspaceStrip.js</file>

@@ -22,6 +22,7 @@ import * as IBusManager from '../misc/ibusManager.js';
 import * as WorkspaceAnimation from './workspaceAnimation.js';
 
 import * as Main from './main.js';
+import * as Spotlight from './turtle/spotlight.js';
 
 export const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
 
@@ -744,8 +745,9 @@ export class WindowManager {
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
             this._startSwitcher.bind(this));
 
+        // turtle-shell: Super+V is the clipboard history's (spotlight.js).
         this.addKeybinding('toggle-message-tray',
-            new Gio.Settings({schema_id: SHELL_KEYBINDINGS_SCHEMA}),
+            Spotlight.shellKeybindingSettings('toggle-message-tray'),
             Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW |
             Shell.ActionMode.POPUP,

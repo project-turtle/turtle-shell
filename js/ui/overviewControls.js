@@ -470,7 +470,8 @@ class ControlsManager extends St.Widget {
             'toggle-application-view',
             new Gio.Settings({schema_id: WindowManager.SHELL_KEYBINDINGS_SCHEMA}),
             Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+            // turtle-shell: POPUP for Spotlight (_toggleAppsPage())
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
             this._toggleAppsPage.bind(this));
 
         Main.wm.addKeybinding('shift-overview-up',
@@ -683,11 +684,14 @@ class ControlsManager extends St.Widget {
     }
 
     _toggleAppsPage() {
-        // turtle-shell: Super+A opens Spotlight.
+        // turtle-shell: Super+A opens Spotlight's Apps view (also over
+        // Spotlight's other views, a popup).
         if (Main.spotlight) {
-            Main.spotlight.toggle();
+            Main.spotlight.keyToggle('apps');
             return;
         }
+        if (Main.actionMode === Shell.ActionMode.POPUP)
+            return;
         if (Main.overview.visible) {
             const checked = this.dash.showAppsButton.checked;
             this.dash.showAppsButton.checked = !checked;

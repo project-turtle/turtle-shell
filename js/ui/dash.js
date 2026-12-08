@@ -350,6 +350,9 @@ export const Dash = GObject.registerClass({
     static getAppFromSource(source) {
         if (source instanceof AppDisplay.AppIcon)
             return source.app;
+        // turtle-shell: apps dragged out of Spotlight (turtle/spotlight.js)
+        else if (source?.isTurtleAppSource)
+            return source.app;
         else
             return null;
     }

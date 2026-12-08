@@ -626,9 +626,9 @@ export class Overview extends Signals.EventEmitter {
     }
 
     showApps() {
-        // turtle-shell: Spotlight replaces the app grid.
+        // turtle-shell: Spotlight's Apps view replaces the app grid.
         if (Main.spotlight) {
-            Main.spotlight.open();
+            Main.spotlight.open({mode: 'apps'});
             return;
         }
         this.show(OverviewControls.ControlsState.APP_GRID);

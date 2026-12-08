@@ -10,6 +10,7 @@ $_spotlight_shadow_blur: 28px;
   -turtle-box-shadow: 0 $_spotlight_shadow_y $_spotlight_shadow_blur rgba(0, 0, 0, 0.45);
   padding: ($_spotlight_shadow_blur - $_spotlight_shadow_y) $_spotlight_shadow_blur
     ($_spotlight_shadow_blur + $_spotlight_shadow_y);
+  spacing: 12px; // between the search box and the Apps panel
 }
 
 .turtle-spotlight {
@@ -18,6 +19,8 @@ $_spotlight_shadow_blur: 28px;
   padding: 6px;
   width: 38em;
 }
+
+.turtle-spotlight-header { spacing: 4px; }
 
 .turtle-spotlight-entry,
 .turtle-spotlight-entry:hover,
@@ -36,31 +39,144 @@ $_spotlight_shadow_blur: 28px;
 
   .turtle-spotlight-entry-icon {
     icon-size: 20px;
-    padding-right: 10px;
     color: transparentize($osd_fg_color, 0.3);
   }
 }
 
-.turtle-spotlight-results {
+// The search icon; in Apps and Clipboard the view's icon on a light badge.
+.turtle-spotlight-lead {
+  margin-right: 10px;
+  border-radius: 8px;
+}
+.turtle-spotlight-lead-mode {
+  background-color: $osd_fg_color;
+  padding: 4px;
+  margin-right: 8px;
+}
+.turtle-spotlight-mode-icon {
+  icon-size: 16px;
+  color: $osd_bg_color;
+}
+
+// The ⋯ buttons: next to the search box (Clipboard) and on hovered
+// clipboard items.
+.turtle-spotlight-more {
+  color: $osd_fg_color;
+  border-radius: 99px;
+  padding: 6px;
+  StIcon { icon-size: 16px; }
+  &:hover { background-color: transparentize($osd_fg_color, 0.85); }
+  &:active { background-color: transparentize($osd_fg_color, 0.75); }
+}
+.turtle-spotlight-header-more { margin-right: 6px; }
+
+.turtle-spotlight-notice {
+  color: transparentize($osd_fg_color, 0.4);
+  font-size: 10pt;
+  padding: 2px 12px 6px;
+}
+
+.turtle-spotlight-scroll {
   border-top: 1px solid $osd_borders_color;
   margin-top: 4px;
   padding-top: 6px;
-  spacing: 2px;
 }
+
+.turtle-spotlight-results { spacing: 2px; }
 
 .turtle-spotlight-result {
   color: $osd_fg_color;
   border-radius: 14px;
   padding: 6px 10px;
-  text-align: left;
 
   // No hover style: only the keyboard selects, and a hovered row must not
   // look like a second selection.
   &:selected {
     background-color: -st-accent-color;
     color: -st-accent-fg-color;
-    .turtle-spotlight-description { color: st-transparentize(-st-accent-fg-color, 0.25); }
+    .turtle-spotlight-description,
+    .turtle-spotlight-shortcut { color: st-transparentize(-st-accent-fg-color, 0.25); }
+    .turtle-spotlight-more { color: -st-accent-fg-color; }
   }
+}
+
+.turtle-spotlight-result-button {
+  color: inherit;
+  text-align: left;
+}
+
+.turtle-spotlight-item-icon { color: $osd_fg_color; }
+.turtle-spotlight-result:selected .turtle-spotlight-item-icon { color: -st-accent-fg-color; }
+
+.turtle-spotlight-clip-image { border-radius: 6px; }
+
+// The item's keyboard shortcut, muted, on the right.
+.turtle-spotlight-shortcut {
+  font-size: 10pt;
+  color: transparentize($osd_fg_color, 0.5);
+  padding-left: 12px;
+}
+
+.turtle-spotlight-pin {
+  icon-size: 14px;
+  color: transparentize($osd_fg_color, 0.4);
+  padding-left: 8px;
+}
+
+// The Apps view: a wider panel below the search box.
+.turtle-spotlight-apps {
+  @extend %osd_panel;
+  border-radius: 24px;
+  padding: 12px;
+  width: 52em;
+}
+
+.turtle-spotlight-category-scroll {
+  -st-hfade-offset: 32px;
+  border-bottom: 1px solid $osd_borders_color;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+.turtle-spotlight-categories { spacing: 8px; }
+
+.turtle-spotlight-category {
+  color: $osd_fg_color;
+  background-color: transparentize($osd_fg_color, 0.9);
+  border-radius: 99px;
+  padding: 6px 14px;
+  font-size: 10.5pt;
+  &:hover { background-color: transparentize($osd_fg_color, 0.82); }
+  &:active { background-color: transparentize($osd_fg_color, 0.75); }
+  &:checked {
+    background-color: -st-accent-color;
+    color: -st-accent-fg-color;
+  }
+}
+
+.turtle-spotlight-grid { spacing: 6px; }
+.turtle-spotlight-grid-row { spacing: 0.4em; }
+
+.turtle-spotlight-grid-empty {
+  color: transparentize($osd_fg_color, 0.4);
+  padding: 24px;
+}
+
+.turtle-spotlight-grid-item {
+  color: $osd_fg_color;
+  width: 6.8em;
+  border-radius: 16px;
+  padding: 10px 2px 8px;
+
+  &:selected {
+    background-color: -st-accent-color;
+    color: -st-accent-fg-color;
+  }
+}
+
+.turtle-spotlight-grid-label {
+  font-size: 9.5pt;
+  padding-top: 6px;
+  text-align: center;
 }
 
 .turtle-spotlight-result-box { spacing: 12px; }

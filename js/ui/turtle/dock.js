@@ -343,7 +343,7 @@ class Dock extends St.Bin {
             // turtle-shell: with Spotlight, Show Apps opens it.
             if (Main.spotlight) {
                 dockButton.checked = overviewButton.checked;
-                Main.spotlight.open({atPointer: true});
+                Main.spotlight.open({atPointer: true, mode: 'apps'});
                 return;
             }
             if (!dockButton.checked)

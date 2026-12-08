@@ -92,6 +92,24 @@
       <default>['&lt;Super&gt;space']</default>
       <summary>Spotlight</summary>
     </key>
+    <key name="toggle-clipboard" type="as">
+      <default>['&lt;Super&gt;v']</default>
+      <summary>Clipboard history</summary>
+      <description>Opens Spotlight's clipboard history.</description>
+    </key>
+    <!-- Super+V opens the clipboard history, so the notification list
+         opens with Super+N (and Super+M), and focusing the active
+         notification has no shortcut. Fallbacks for when
+         org.gnome.shell.keybindings is not relocated (tests); the relocated
+         schema has the same defaults (build-turtle-keybinding-schemas.py). -->
+    <key name="toggle-message-tray" type="as">
+      <default>['&lt;Super&gt;n', '&lt;Super&gt;m']</default>
+      <summary>Show the notification list</summary>
+    </key>
+    <key name="focus-active-notification" type="as">
+      <default>[]</default>
+      <summary>Focus the active notification</summary>
+    </key>
     <!-- Super+Space opens Spotlight, so keyboard layouts switch with
          Ctrl+Super+Space (fallback when wm.keybindings is not relocated). -->
     <key name="switch-input-source" type="as">
@@ -309,6 +327,47 @@
       <default>[]</default>
       <summary>Custom icons</summary>
       <description>Replace any icons with custom icons from themes</description>
+    </key>
+  </schema>
+  <!-- turtle-shell: clipboard history (js/ui/turtle/clipboardHistory.js),
+       shown by Spotlight's Clipboard view (Super+V). -->
+  <schema id="org.gnome.shell.turtle.clipboard" path="/org/gnome/shell/turtle/clipboard/">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Clipboard history</summary>
+      <description>
+        Whether copied items are kept in a history (Super+V). Turned off, the
+        history is cleared; pinned items stay.
+      </description>
+    </key>
+    <key name="paused" type="b">
+      <default>false</default>
+      <summary>Clipboard history paused</summary>
+      <description>
+        While paused, new copies are not added to the history. Stays paused
+        across logouts until resumed.
+      </description>
+    </key>
+    <key name="save-images" type="b">
+      <default>false</default>
+      <summary>Save images in the clipboard history</summary>
+    </key>
+    <key name="max-items" type="i">
+      <range min="1" max="100"/>
+      <default>20</default>
+      <summary>Maximum number of items</summary>
+      <description>
+        How many items the history keeps; the oldest go first. Pinned items
+        don't count and are never removed automatically.
+      </description>
+    </key>
+    <key name="persist" type="b">
+      <default>false</default>
+      <summary>Keep the clipboard history after logging out</summary>
+      <description>
+        Whether the history is saved to disk, readable only by the user, and
+        restored at the next login. Pinned items are always kept.
+      </description>
     </key>
   </schema>
 </schemalist>
