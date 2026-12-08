@@ -53,6 +53,11 @@ static const char *const PANEL_HIDE_MODES[] = {
     "fullscreen-maximized-tiled",
 };
 
+typedef struct {
+    GdkRGBA color;
+    gboolean selected;
+} SwatchData;
+
 struct _CcTurtlePanel {
     CcPanel parent_instance;
 
@@ -69,10 +74,12 @@ struct _CcTurtlePanel {
 
     GtkWidget *tint_swatch_row;
     GtkWidget *tint_swatch_box;
+    GtkWidget *tint_hue_row;
+    GtkAdjustment *tint_hue_adjustment;
+    GtkWidget *tint_hue_preview;
+    SwatchData tint_hue_swatch;
     AdwComboRow *tint_intensity_row;
     GtkWidget *tint_border_tone_row;
-    GtkWidget *tint_overview_tone_row;
-    GtkWidget *tint_overview_opacity_row;
 
     AdwComboRow *dock_hide_mode_row;
     AdwComboRow *dock_sensitivity_row;
@@ -446,12 +453,79 @@ setup_blur (CcTurtlePanel *self)
     sync_blur_color_sensitivity (self);
 }
 
-/* ---- Shell Tinting (development settings, org.gnome.shell.turtle.tint) - */
+/* ---- Shell Tinting (org.gnome.shell.turtle.tint) ----------------------- */
 
-typedef struct {
-    GdkRGBA color;
-    gboolean selected;
-} SwatchData;
+/* Precomputed HCT (chroma 60, tone 62) sRGB stops every 30° from 0° to 360°,
+ * matching js/ui/turtle/materialColor.js so the slider and preview swatch match
+ * the exact HCT hue applied by the shell. */
+static const double HCT_HUE_STOPS[13][3] = {
+    { 0.9176, 0.4196, 0.6039 }, /*   0° */
+    { 0.9373, 0.4353, 0.3373 }, /*  30° */
+    { 0.8745, 0.4902, 0.0000 }, /*  60° */
+    { 0.7255, 0.5686, 0.0000 }, /*  90° */
+    { 0.5412, 0.6275, 0.0235 }, /* 120° */
+    { 0.2275, 0.6667, 0.3373 }, /* 150° */
+    { 0.0000, 0.6627, 0.5686 }, /* 180° */
+    { 0.0000, 0.6471, 0.7176 }, /* 210° */
+    { 0.0000, 0.6235, 0.8824 }, /* 240° */
+    { 0.3922, 0.5725, 1.0000 }, /* 270° */
+    { 0.6431, 0.5059, 0.9725 }, /* 300° */
+    { 0.8157, 0.4510, 0.8314 }, /* 330° */
+    { 0.9176, 0.4196, 0.6039 }, /* 360° */
+};
+
+static GdkRGBA
+rgba_for_hct_hue (int hue_deg)
+{
+    int h = ((hue_deg % 360) + 360) % 360;
+    double pos = h / 30.0;
+    int idx = CLAMP ((int) pos, 0, 11);
+    double t = pos - idx;
+    GdkRGBA c;
+
+    c.red = (float) (HCT_HUE_STOPS[idx][0] +
+                     (HCT_HUE_STOPS[idx + 1][0] - HCT_HUE_STOPS[idx][0]) * t);
+    c.green = (float) (HCT_HUE_STOPS[idx][1] +
+                       (HCT_HUE_STOPS[idx + 1][1] - HCT_HUE_STOPS[idx][1]) * t);
+    c.blue = (float) (HCT_HUE_STOPS[idx][2] +
+                      (HCT_HUE_STOPS[idx + 1][2] - HCT_HUE_STOPS[idx][2]) * t);
+    c.alpha = 1.0f;
+    return c;
+}
+
+static void
+ensure_hue_scale_css (void)
+{
+    static gboolean loaded = FALSE;
+    GdkDisplay *display;
+    g_autoptr(GtkCssProvider) provider = NULL;
+
+    if (loaded)
+        return;
+
+    display = gdk_display_get_default ();
+    if (display == NULL)
+        return;
+
+    provider = gtk_css_provider_new ();
+    gtk_css_provider_load_from_string (provider,
+        "scale.turtle-hue-scale trough {"
+        "  min-height: 10px;"
+        "  border-radius: 5px;"
+        "  background-image: linear-gradient(to right,"
+        "    #ea6b9a 0.0%, #ef6f56 8.3%, #df7d00 16.7%, #b99100 25.0%,"
+        "    #8aa006 33.3%, #3aaa56 41.7%, #00a991 50.0%, #00a5b7 58.3%,"
+        "    #009fe1 66.7%, #6492ff 75.0%, #a481f8 83.3%, #d073d4 91.7%,"
+        "    #ea6b9a 100.0%);"
+        "}"
+        "scale.turtle-hue-scale highlight {"
+        "  background: transparent;"
+        "}");
+    gtk_style_context_add_provider_for_display (display,
+                                                GTK_STYLE_PROVIDER (provider),
+                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    loaded = TRUE;
+}
 
 static void
 draw_swatch (GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer user_data)
@@ -489,14 +563,69 @@ on_tint_swatch_clicked (GtkButton *button, CcTurtlePanel *self)
 {
     int idx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "seed-index"));
 
-    if (self->tint_settings != NULL)
+    if (self->tint_settings != NULL) {
+        g_settings_set_string (self->tint_settings, "color-source", "wallpaper");
         g_settings_set_int (self->tint_settings, "seed-index", idx);
+    }
+}
+
+static void
+on_tint_hue_preview_clicked (CcTurtlePanel *self)
+{
+    if (self->tint_settings != NULL)
+        g_settings_set_string (self->tint_settings, "color-source", "custom");
+}
+
+static void
+sync_tint_hue (CcTurtlePanel *self)
+{
+    g_autofree char *source = NULL;
+    int hue;
+
+    if (self->tint_settings == NULL || self->tint_hue_adjustment == NULL)
+        return;
+
+    source = g_settings_get_string (self->tint_settings, "color-source");
+    hue = g_settings_get_int (self->tint_settings, "custom-hue");
+
+    self->updating = TRUE;
+    gtk_adjustment_set_value (self->tint_hue_adjustment, (double) hue);
+    self->updating = FALSE;
+
+    self->tint_hue_swatch.color = rgba_for_hct_hue (hue);
+    self->tint_hue_swatch.selected = (g_strcmp0 (source, "custom") == 0);
+    if (self->tint_hue_preview != NULL)
+        gtk_widget_queue_draw (self->tint_hue_preview);
+}
+
+static void
+on_tint_hue_changed (CcTurtlePanel *self)
+{
+    g_autofree char *source = NULL;
+    int hue;
+
+    if (self->updating || self->tint_settings == NULL)
+        return;
+
+    hue = CLAMP ((int) (gtk_adjustment_get_value (self->tint_hue_adjustment) + 0.5), 0, 360);
+    source = g_settings_get_string (self->tint_settings, "color-source");
+    if (g_strcmp0 (source, "custom") != 0)
+        g_settings_set_string (self->tint_settings, "color-source", "custom");
+    if (g_settings_get_int (self->tint_settings, "custom-hue") != hue)
+        g_settings_set_int (self->tint_settings, "custom-hue", hue);
+
+    self->tint_hue_swatch.color = rgba_for_hct_hue (hue);
+    self->tint_hue_swatch.selected = TRUE;
+    if (self->tint_hue_preview != NULL)
+        gtk_widget_queue_draw (self->tint_hue_preview);
 }
 
 static void
 rebuild_tint_swatches (CcTurtlePanel *self)
 {
     g_auto(GStrv) seeds = NULL;
+    g_autofree char *source = NULL;
+    gboolean is_wallpaper;
     GtkWidget *child;
     int selected;
     guint count;
@@ -508,6 +637,8 @@ rebuild_tint_swatches (CcTurtlePanel *self)
         gtk_box_remove (GTK_BOX (self->tint_swatch_box), child);
 
     seeds = g_settings_get_strv (self->tint_settings, "extracted-seeds");
+    source = g_settings_get_string (self->tint_settings, "color-source");
+    is_wallpaper = (g_strcmp0 (source, "wallpaper") == 0);
     count = g_strv_length (seeds);
     selected = g_settings_get_int (self->tint_settings, "seed-index");
 
@@ -528,7 +659,7 @@ rebuild_tint_swatches (CcTurtlePanel *self)
 
         if (!gdk_rgba_parse (&data->color, seeds[i]))
             data->color = (GdkRGBA) { 0.26, 0.52, 0.96, 1.0 };
-        data->selected = ((int) i == selected);
+        data->selected = is_wallpaper && ((int) i == selected);
 
         gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (area), 30);
         gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (area), 30);
@@ -574,14 +705,9 @@ sync_tint_sensitivity (CcTurtlePanel *self)
 {
     gboolean on = g_settings_get_boolean (self->tint_settings, "enabled");
     gboolean border = on && g_settings_get_boolean (self->tint_settings, "tint-border");
-    gboolean overview = on && g_settings_get_boolean (self->tint_settings, "tint-overview");
 
     if (self->tint_border_tone_row != NULL)
         gtk_widget_set_sensitive (self->tint_border_tone_row, border);
-    if (self->tint_overview_tone_row != NULL)
-        gtk_widget_set_sensitive (self->tint_overview_tone_row, overview);
-    if (self->tint_overview_opacity_row != NULL)
-        gtk_widget_set_sensitive (self->tint_overview_opacity_row, overview);
 
     sync_blur_color_sensitivity (self);
 }
@@ -589,13 +715,17 @@ sync_tint_sensitivity (CcTurtlePanel *self)
 static void
 on_tint_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
 {
-    if (g_strcmp0 (key, "extracted-seeds") == 0 || g_strcmp0 (key, "seed-index") == 0) {
+    if (g_strcmp0 (key, "extracted-seeds") == 0 ||
+        g_strcmp0 (key, "seed-index") == 0 ||
+        g_strcmp0 (key, "color-source") == 0) {
         rebuild_tint_swatches (self);
+        sync_tint_hue (self);
+    } else if (g_strcmp0 (key, "custom-hue") == 0) {
+        sync_tint_hue (self);
     } else if (g_strcmp0 (key, "intensity") == 0) {
         sync_tint_intensity (self);
     } else if (g_strcmp0 (key, "enabled") == 0 ||
-               g_strcmp0 (key, "tint-border") == 0 ||
-               g_strcmp0 (key, "tint-overview") == 0) {
+               g_strcmp0 (key, "tint-border") == 0) {
         sync_tint_sensitivity (self);
     }
 }
@@ -622,7 +752,11 @@ setup_tint (CcTurtlePanel *self)
     GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
     g_autoptr(GSettingsSchema) schema = NULL;
     AdwPreferencesGroup *group;
+    AdwPreferencesGroup *tuning_group;
     GtkWidget *reset;
+    GtkWidget *hue_box;
+    GtkWidget *hue_scale;
+    GtkWidget *hue_btn;
     GtkStringList *model;
 
     if (source != NULL)
@@ -631,11 +765,13 @@ setup_tint (CcTurtlePanel *self)
         return;
 
     self->tint_settings = g_settings_new (TURTLE_TINT_SCHEMA);
+    ensure_hue_scale_css ();
 
+    /* User-facing controls: global hue (wallpaper or slider) + intensity. */
     group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
     adw_preferences_group_set_title (group, _("Shell Color Tinting"));
     adw_preferences_group_set_description (group,
-        _("Development settings for tuning wallpaper-based tinting on blurred shell surfaces"));
+        _("Drive dock, popup, and overview colors from a Material 3 palette"));
     adw_preferences_page_add (self->page, group);
 
     reset = gtk_button_new_with_mnemonic (_("R_estore Defaults"));
@@ -646,7 +782,7 @@ setup_tint (CcTurtlePanel *self)
 
     add_settings_switch (self->tint_settings, group, "enabled",
                          _("Wallpaper Tinting"),
-                         _("Tint the dock, overview, popups, and Spotlight from the wallpaper"),
+                         _("Replace manual blur background colors with Material 3 colors"),
                          NULL);
 
     /* Extracted Material You seed swatches from the active wallpaper. */
@@ -654,19 +790,58 @@ setup_tint (CcTurtlePanel *self)
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_swatch_row),
                                    _("Wallpaper Color"));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->tint_swatch_row),
-                                 _("Seed colors extracted from the current wallpaper"));
+                                 _("Pick a hue extracted from the current wallpaper"));
     self->tint_swatch_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_valign (self->tint_swatch_box, GTK_ALIGN_CENTER);
     adw_action_row_add_suffix (ADW_ACTION_ROW (self->tint_swatch_row), self->tint_swatch_box);
     bind_sensitive (self->tint_settings, self->tint_swatch_row, "enabled");
     adw_preferences_group_add (group, self->tint_swatch_row);
 
-    /* Android 17 intensity style (Monochrome, Neutral, Soft, Bright, Bold). */
+    /* Custom global hue slider (dragging switches color-source to 'custom'). */
+    self->tint_hue_row = adw_action_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_hue_row),
+                                   _("Custom Hue"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->tint_hue_row),
+                                 _("Override the wallpaper color with any hue"));
+    hue_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_valign (hue_box, GTK_ALIGN_CENTER);
+
+    self->tint_hue_adjustment = gtk_adjustment_new (260, 0, 360, 1, 15, 0);
+    hue_scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, self->tint_hue_adjustment);
+    gtk_scale_set_draw_value (GTK_SCALE (hue_scale), FALSE);
+    gtk_range_set_round_digits (GTK_RANGE (hue_scale), 0);
+    gtk_widget_set_size_request (hue_scale, 200, -1);
+    gtk_widget_set_valign (hue_scale, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class (hue_scale, "turtle-hue-scale");
+    g_signal_connect_object (self->tint_hue_adjustment, "value-changed",
+                             G_CALLBACK (on_tint_hue_changed), self, G_CONNECT_SWAPPED);
+
+    hue_btn = gtk_button_new ();
+    self->tint_hue_preview = gtk_drawing_area_new ();
+    gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (self->tint_hue_preview), 30);
+    gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (self->tint_hue_preview), 30);
+    gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (self->tint_hue_preview),
+                                    draw_swatch, &self->tint_hue_swatch, NULL);
+    gtk_button_set_child (GTK_BUTTON (hue_btn), self->tint_hue_preview);
+    gtk_widget_add_css_class (hue_btn, "flat");
+    gtk_widget_add_css_class (hue_btn, "circular");
+    gtk_widget_set_tooltip_text (hue_btn, _("Use custom hue"));
+    g_signal_connect_object (hue_btn, "clicked",
+                             G_CALLBACK (on_tint_hue_preview_clicked), self,
+                             G_CONNECT_SWAPPED);
+
+    gtk_box_append (GTK_BOX (hue_box), hue_scale);
+    gtk_box_append (GTK_BOX (hue_box), hue_btn);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (self->tint_hue_row), hue_box);
+    bind_sensitive (self->tint_settings, self->tint_hue_row, "enabled");
+    adw_preferences_group_add (group, self->tint_hue_row);
+
+    /* Android 17 intensity presets (Monochrome, Neutral, Soft, Bright, Bold). */
     self->tint_intensity_row = ADW_COMBO_ROW (adw_combo_row_new ());
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_intensity_row),
                                    _("Intensity"));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->tint_intensity_row),
-                                 _("How strongly the wallpaper hue tints shell surfaces"));
+                                 _("How strongly the global hue tints shell surfaces"));
     model = gtk_string_list_new (TINT_INTENSITY_LABELS);
     adw_combo_row_set_model (self->tint_intensity_row, G_LIST_MODEL (model));
     g_object_unref (model);
@@ -676,27 +851,32 @@ setup_tint (CcTurtlePanel *self)
     bind_sensitive (self->tint_settings, GTK_WIDGET (self->tint_intensity_row), "enabled");
     adw_preferences_group_add (group, GTK_WIDGET (self->tint_intensity_row));
 
-    add_settings_scale (self->tint_settings, group, "tint-strength", _("Tint Strength"),
-                        "enabled", 0.0, 3.0, 0.05, 2);
-    add_settings_scale (self->tint_settings, group, "surface-tone", _("Surface Tone"),
+    /* Development tuning: separate Tone sliders for dock, popups, and overview. */
+    tuning_group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    adw_preferences_group_set_title (tuning_group, _("Shell Tinting Tuning"));
+    adw_preferences_group_set_description (tuning_group,
+        _("Development settings for tuning Material 3 surface tones"));
+    adw_preferences_page_add (self->page, tuning_group);
+
+    add_settings_scale (self->tint_settings, tuning_group, "dock-tone", _("Dock Tone"),
                         "enabled", 2, 35, 1, 0);
-    add_settings_switch (self->tint_settings, group, "tint-border", _("Tint Border"),
-                         _("Tint dock and popup borders from the wallpaper palette"), "enabled");
-    self->tint_border_tone_row = add_settings_scale (self->tint_settings, group, "border-tone",
-                                                     _("Border Tone"), NULL, 30, 98, 1, 0);
-    add_settings_switch (self->tint_settings, group, "tint-popup-controls",
+    add_settings_scale (self->tint_settings, tuning_group, "popup-tone", _("Popup Tone"),
+                        "enabled", 2, 35, 1, 0);
+    add_settings_scale (self->tint_settings, tuning_group, "overview-tone", _("Overview Tone"),
+                        "enabled", 0, 30, 1, 0);
+    add_settings_scale (self->tint_settings, tuning_group, "overview-opacity",
+                        _("Overview Opacity"), "enabled", 0.0, 1.0, 0.01, 2);
+    add_settings_switch (self->tint_settings, tuning_group, "tint-border", _("Tint Border"),
+                         _("Tint dock and popup borders from the palette"), "enabled");
+    self->tint_border_tone_row = add_settings_scale (self->tint_settings, tuning_group,
+                                                     "border-tone", _("Border Tone"),
+                                                     NULL, 30, 98, 1, 0);
+    add_settings_switch (self->tint_settings, tuning_group, "tint-popup-controls",
                          _("Tint Popup Controls"),
                          _("Tint translucent buttons and cards inside blurred popups"), "enabled");
-    add_settings_switch (self->tint_settings, group, "tint-overview", _("Tint Overview"),
-                         _("Tint the dark scrim behind workspaces in the overview"), "enabled");
-    self->tint_overview_tone_row = add_settings_scale (self->tint_settings, group, "overview-tone",
-                                                       _("Overview Tone"), NULL, 0, 30, 1, 0);
-    self->tint_overview_opacity_row = add_settings_scale (self->tint_settings, group,
-                                                          "overview-opacity",
-                                                          _("Overview Opacity"), NULL,
-                                                          0.0, 1.0, 0.01, 2);
 
     sync_tint_intensity (self);
+    sync_tint_hue (self);
     rebuild_tint_swatches (self);
     sync_tint_sensitivity (self);
 
