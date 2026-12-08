@@ -133,8 +133,69 @@ template $CcTurtlePanel: $CcPanel {
           }
         }
       }
+
+      Adw.PreferencesGroup clipboard_group {
+        title: _("Clipboard History");
+        description: _("Copied items, shown in Spotlight. Choosing one copies it again, ready to paste");
+
+        Adw.SwitchRow clipboard_enabled_row {
+          title: _("_Clipboard History");
+          subtitle: _("Keep a history of copied items. Turning it off clears the history; pinned items stay");
+          use-underline: true;
+        }
+
+        Adw.SwitchRow clipboard_images_row {
+          title: _("Save _Images");
+          subtitle: _("Also keep copied images");
+          use-underline: true;
+        }
+
+        Adw.SpinRow clipboard_max_items_row {
+          title: _("_Maximum Items");
+          subtitle: _("The oldest items go first. Pinned items don't count");
+          use-underline: true;
+          adjustment: clipboard_max_items_adjustment;
+        }
+
+        Adw.SwitchRow clipboard_persist_row {
+          title: _("Keep After _Logout");
+          subtitle: _("Save the history so it is still there after logging out or restarting. Pinned items are always kept");
+          use-underline: true;
+        }
+
+        Adw.ActionRow clipboard_shortcut_row {
+          title: _("_Keyboard Shortcut");
+          subtitle: _("Customize the clipboard history shortcut");
+          use-underline: true;
+          activatable: true;
+          activated => $on_spotlight_shortcut_activated(template);
+
+          [suffix]
+          Box {
+            spacing: 8;
+            valign: center;
+
+            ShortcutLabel clipboard_shortcut_label {
+              disabled-text: _("Disabled");
+            }
+
+            Image {
+              icon-name: "go-next-symbolic";
+              styles ["dim-label"]
+            }
+          }
+        }
+      }
     };
   };
+}
+
+Adjustment clipboard_max_items_adjustment {
+  lower: 1.0;
+  upper: 100.0;
+  step-increment: 1.0;
+  page-increment: 10.0;
+  value: 20.0;
 }
 
 Adjustment dock_icon_size_adjustment {
