@@ -104,6 +104,21 @@ configure_file(
   install: true,
   install_dir: pkgdatadir,
 )
+# turtle-shell: turtle-ext, the Turtle Extensions command. In its own
+# folder (session-bin, put first on PATH by turtle-shell-launch) so it never
+# shadows gnome-shell or gnome-control-center. Copied into the build dir too
+# (tests run it with gjs -m).
+configure_file(
+  input: 'turtle-ext.js',
+  output: 'turtle-ext.js',
+  copy: true,
+)
+install_data('turtle-ext.js',
+  rename: 'turtle-ext',
+  install_dir: join_paths(prefix, 'session-bin'),
+  install_mode: 'rwxr-xr-x',
+)
+
 data_resources_targets = []
 foreach resource : data_resources
   name = resource.get('name')

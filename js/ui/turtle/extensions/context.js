@@ -1,0 +1,913 @@
+// turtle-shell: the API Turtle Extensions get (apiVersion 1).
+//
+// An extension's entry module exports a class with enable(ctx) / disable()
+// (or enable / disable functions); enable may be async. ctx is an
+// ExtensionContext. Everything an extension makes through it (controls,
+// timers, stylesheets, store listeners) goes away by itself when it's
+// disabled or reloaded, and every callback runs guarded: an exception is
+// logged in the extension's log (Settings → Extensions → View Logs,
+// `turtle-ext logs <id>`), never in the shell's way.
+//
+//   export default class {
+//       enable(ctx) {
+//           this._timer = ctx.registerControl({
+//               id: 'timer', name: 'Pomodoro', icon: 'alarm-symbolic',
+//               toggleable: true, hasMenu: true, hasShortText: true,
+//               activate: () => ...,
+//               buildMenu: menu => menu.addItem('Reset', () => ...),
+//           });
+//           this._timer.shortText = '25:00';
+//       }
+//       disable() {}
+//   }
+//
+// Controls get the id ext:<extension id>:<control id>. GObject classes
+// defined by extensions (St.DrawingArea subclasses…) get a GType name of
+// their own, also across reloads (registerClass wrapper below).
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+
+import * as Main from '../../main.js';
+import * as PopupMenu from '../../popupMenu.js';
+import {showRunningSettingsPage} from '../settingsPanels.js';
+
+import {
+    ClickAction,
+    LockPolicy,
+    StatusIconMode,
+    TurtleControl,
+    View,
+    Zone,
+    toGicon
+} from '../controls/control.js';
+import {API_VERSION, ensureDir, paths, resolveInside} from './manifest.js';
+
+const CONTROL_ID_RE = /^[a-z0-9][a-z0-9._-]*$/;
+
+/**
+ * @param {string} extensionId
+ * @param {string} controlId
+ * @returns {string} the registry id of an extension's control
+ */
+export function controlId(extensionId, controlId) {
+    return `ext:${extensionId}:${controlId}`;
+}
+
+/**
+ * @param {string} id - a registry id
+ * @returns {string|null} the extension it belongs to
+ */
+export function extensionIdOf(id) {
+    const m = /^ext:([^:]+):/.exec(id ?? '');
+    return m ? m[1] : null;
+}
+
+// --- Unique GType names for extension classes ---
+
+let _gtypeCounter = 0;
+let _registerClassInstalled = false;
+
+function safeName(s) {
+    return String(s).replace(/[^A-Za-z0-9]/g, '_');
+}
+
+// The frame that called GObject.registerClass() (through the wrapper):
+// the first one outside this file and GJS's own modules.
+const FRAME_RE = /@(.+:\/\/)?(.*\/)?(.+)\.js:\d+(:\d+)?$/;
+
+function callerFrame(stack) {
+    const self = import.meta.url;
+    for (const line of stack.trim().split('\n')) {
+        const m = line.match(FRAME_RE);
+        if (!m)
+            continue;
+        const url = line.slice(line.indexOf('@') + 1).replace(/:\d+(:\d+)?$/, '');
+        if (url === self)
+            continue;
+        if (m[2]?.startsWith('/org/gnome/gjs/'))
+            continue;
+        return {url, dir: m[2] ?? '', basename: m[3]};
+    }
+    return null;
+}
+
+/**
+ * @param {string} url - a module URL
+ * @returns {object|null} {id, revision, basename} when it's an extension's
+ */
+function extensionOf(url) {
+    for (const root of [paths.extensions.get_uri(), paths.dev.get_uri()]) {
+        if (!url.startsWith(`${root}/`))
+            continue;
+        const parts = url.slice(root.length + 1).split('/');
+        if (parts.length < 3)
+            return null;
+        return {
+            id: decodeURIComponent(parts[0]),
+            revision: decodeURIComponent(parts[1]),
+            basename: decodeURIComponent(parts.at(-1)).replace(/\.js$/, ''),
+        };
+    }
+    return null;
+}
+
+// The name GJS gives a class without a GTypeName (GObject.js
+// _createGTypeName()), for the frame that defined it: the wrapper must not
+// change it (GJS would take the wrapper's file for the caller).
+function gjsTypeName(klass, frame) {
+    let name = klass.name;
+    if (GObject.gtypeNameBasedOnJSPath && frame) {
+        const dir = frame.dir.replace(/^\/|\/$/g, '');
+        const basename = dir ? `${dir.split('/').reverse()[0]}_${frame.basename}` : frame.basename;
+        name = `${basename}_${name}`;
+    }
+    return `Gjs_${name}`.replace(/[^a-z0-9+_-]/gi, '_');
+}
+
+/**
+ * GJS names a class's GType after the class (or its file's basename), so a
+ * reloaded extension (same class, new revision) or two extensions with an
+ * extension.js would register the same name twice ("already registered").
+ * Classes defined in an extension without an explicit GTypeName get
+ * TurtleExt_<id>_<revision>_<file>_<Class> instead. Every other class keeps
+ * the name GJS would give it.
+ */
+export function installRegisterClassWrapper() {
+    if (_registerClassInstalled)
+        return;
+    _registerClassInstalled = true;
+    const original = GObject.registerClass;
+    const wrapper = function (...args) {
+        let [meta, klass] = args.length >= 2 ? args : [{}, args[0]];
+        if (typeof klass === 'function' && klass.name && !('GTypeName' in meta) &&
+            !Object.hasOwn(klass, GObject.GTypeName)) {
+            const frame = callerFrame(new Error().stack ?? '');
+            const ext = frame ? extensionOf(frame.url) : null;
+            if (ext) {
+                const base = ['TurtleExt', ext.id, ext.revision, ext.basename, klass.name]
+                    .map(safeName).join('_');
+                let name = base;
+                while (GObject.type_from_name(name))
+                    name = `${base}_${++_gtypeCounter}`;
+                meta = {...meta, GTypeName: name};
+            } else {
+                meta = {...meta, GTypeName: gjsTypeName(klass, frame)};
+            }
+        }
+        return original.call(this, meta, klass);
+    };
+    GObject.registerClass = wrapper;
+}
+
+// --- Menus ---
+
+/**
+ * What buildMenu(menu) gets: adds items to a control's menu (below its
+ * header, and its slider).
+ */
+export class MenuBuilder {
+    /**
+     * @param {object} menu - a PopupMenuBase (QuickToggleMenu, submenu)
+     * @param {Function} guard - wraps callbacks (errors are reported)
+     */
+    constructor(menu, guard) {
+        this._menu = menu;
+        this._guard = guard;
+        this._footer = null;
+    }
+
+    _add(item) {
+        // The footer stays last.
+        if (this._footer && this._footer.item.get_parent())
+            this._menu.addMenuItem(item, this._menu.numMenuItems - 2);
+        else
+            this._menu.addMenuItem(item);
+        return item;
+    }
+
+    /**
+     * @param {string} label
+     * @param {Function} onClick
+     * @param {object} [params]
+     * @param {Gio.Icon|string} [params.icon]
+     * @param {string} [params.subtitle]
+     * @param {boolean} [params.sensitive]
+     * @returns {object} the item ({setLabel, setSensitive, destroy})
+     */
+    addItem(label, onClick, {icon = null, subtitle = null, sensitive = true} = {}) {
+        let item;
+        if (icon) {
+            item = new PopupMenu.PopupImageMenuItem(label, toGicon(icon));
+        } else {
+            item = new PopupMenu.PopupMenuItem(label);
+        }
+        if (subtitle) {
+            const sub = new St.Label({
+                text: subtitle,
+                style_class: 'turtle-extension-menu-subtitle',
+                x_expand: true,
+                x_align: Clutter.ActorAlign.END,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            item.add_child(sub);
+        }
+        item.connect('activate', () => this._guard(onClick)());
+        item.setSensitive(sensitive);
+        this._add(item);
+        return wrapItem(item);
+    }
+
+    /**
+     * @param {string} label
+     * @param {boolean} value
+     * @param {Function} onChange - (state)
+     * @returns {object} the item ({setToggleState, setSensitive, destroy})
+     */
+    addToggle(label, value, onChange) {
+        const item = new PopupMenu.PopupSwitchMenuItem(label, !!value);
+        item.connect('toggled', (_i, state) => this._guard(onChange)(state));
+        this._add(item);
+        return {
+            ...wrapItem(item),
+            setToggleState: state => item.setToggleState(state),
+        };
+    }
+
+    /**
+     * @param {{value: *, label: string}[]} options
+     * @param {*} activeValue
+     * @param {Function} onChange - (value)
+     * @returns {object} {setActive(value), destroy()}
+     */
+    addRadioGroup(options, activeValue, onChange) {
+        const items = [];
+        const sync = active => {
+            for (const {item, value} of items) {
+                item.setOrnament(value === active
+                    ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+            }
+        };
+        for (const {value, label, sensitive = true} of options ?? []) {
+            const item = new PopupMenu.PopupMenuItem(label);
+            item.connect('activate', () => {
+                sync(value);
+                this._guard(onChange)(value);
+            });
+            item.setSensitive(sensitive);
+            this._add(item);
+            items.push({item, value});
+        }
+        sync(activeValue);
+        return {
+            setActive: sync,
+            destroy: () => items.forEach(({item}) => item.destroy()),
+        };
+    }
+
+    /** @param {string} [label] */
+    addSeparator(label = '') {
+        const item = new PopupMenu.PopupSeparatorMenuItem(label);
+        this._add(item);
+        return wrapItem(item);
+    }
+
+    /**
+     * @param {string} label
+     * @param {Function} populate - (MenuBuilder of the submenu)
+     * @param {object} [params]
+     * @param {Gio.Icon|string} [params.icon]
+     */
+    addSubMenu(label, populate, {icon = null} = {}) {
+        const item = new PopupMenu.PopupSubMenuMenuItem(label, !!icon);
+        if (icon)
+            item.icon.gicon = toGicon(icon);
+        this._add(item);
+        this._guard(populate)(new MenuBuilder(item.menu, this._guard));
+        return wrapItem(item);
+    }
+
+    /**
+     * A row holding any actor (meters, buttons…).
+     *
+     * @param {Clutter.Actor} actor
+     * @param {object} [params]
+     * @param {boolean} [params.reactive] - whether the row reacts (hover)
+     */
+    addWidget(actor, {reactive = false} = {}) {
+        const item = new PopupMenu.PopupBaseMenuItem({
+            reactive,
+            can_focus: reactive,
+            style_class: 'turtle-extension-menu-widget',
+        });
+        item.add_child(actor);
+        actor.x_expand = true;
+        this._add(item);
+        return wrapItem(item);
+    }
+
+    /**
+     * An action at the bottom (like stock "… Settings"), after a separator.
+     *
+     * @param {string} label
+     * @param {Function} onClick
+     */
+    setFooterAction(label, onClick) {
+        if (this._footer) {
+            this._footer.separator.destroy();
+            this._footer.item.destroy();
+        }
+        const separator = new PopupMenu.PopupSeparatorMenuItem();
+        const item = new PopupMenu.PopupMenuItem(label);
+        item.connect('activate', () => this._guard(onClick)());
+        this._menu.addMenuItem(separator);
+        this._menu.addMenuItem(item);
+        this._footer = {separator, item};
+    }
+
+    clear() {
+        this._menu.removeAll();
+        this._footer = null;
+    }
+}
+
+function wrapItem(item) {
+    return {
+        setLabel: text => {
+            if (item.label)
+                item.label.text = text;
+        },
+        setIcon: icon => {
+            if (item._icon)
+                item._icon.gicon = toGicon(icon);
+        },
+        setSensitive: s => item.setSensitive(s),
+        set visible(v) {
+            item.visible = v;
+        },
+        get visible() {
+            return item.visible;
+        },
+        destroy: () => item.destroy(),
+    };
+}
+
+// --- Controls ---
+
+// The descriptor fields a spec may set (control.js DESCRIPTOR_DEFAULTS).
+const DESCRIPTOR_KEYS = [
+    'name', 'supportedZones', 'supportedViews', 'hasShortText', 'hasStatusIcon',
+    'defaultCompactClick', 'hasSlider', 'headerSwitch', 'statusIconModes',
+];
+
+// Reactive fields: handle.<name> reads and writes the control's property.
+const REACTIVE = {
+    title: 'title',
+    subtitle: 'subtitle',
+    shortText: 'short-text',
+    active: 'active',
+    sensitive: 'sensitive',
+    visible: 'visible',
+    toggleable: 'toggleable',
+    hasMenu: 'has-menu',
+    sliderValue: 'slider-value',
+    sliderMax: 'slider-max',
+};
+
+// One class for every extension's controls (defined by the shell, so
+// reloads never register a type).
+const ExtensionControl = GObject.registerClass(
+class TurtleExtensionControl extends TurtleControl {
+    constructor(descriptor, props, spec, guard) {
+        super(descriptor, props);
+        this._spec = spec;
+        this._guard = guard;
+        this.handle = null;
+    }
+
+    _call(name, ...args) {
+        const fn = this._spec[name];
+        if (typeof fn !== 'function')
+            return undefined;
+        return this._guard(fn, `${name}()`).apply(this._spec, args);
+    }
+
+    activate() {
+        this._call('activate');
+    }
+
+    onScroll(dx, dy) {
+        return !!this._call('onScroll', dx, dy);
+    }
+
+    onSliderChanged(value) {
+        this.sliderValue = value;
+        this._call('onSliderChanged', value);
+    }
+
+    onSliderDragBegin() {
+        this._call('onSliderDragBegin');
+    }
+
+    onSliderDragEnd() {
+        this._call('onSliderDragEnd');
+    }
+
+    onSliderIconClick() {
+        this._call('onSliderIconClick');
+    }
+
+    buildMenu(menu) {
+        this._builder = new MenuBuilder(menu, this._guard);
+        this._call('buildMenu', this._builder, this.handle);
+    }
+
+    // Coalesced and after the current event: an item may ask for it from
+    // its own activate handler (it gets destroyed).
+    rebuildMenu() {
+        if (this._rebuildId)
+            return;
+        this._rebuildId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._rebuildId = 0;
+            if (!this.qsMenu || !this._builder)
+                return GLib.SOURCE_REMOVE;
+            // Items only: the header (and its switch) and an inline slider
+            // aren't menu items.
+            this._builder.clear();
+            this._call('buildMenu', this._builder, this.handle);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    destroy() {
+        if (this._rebuildId) {
+            GLib.source_remove(this._rebuildId);
+            this._rebuildId = 0;
+        }
+        super.destroy();
+    }
+
+    createHeaderSuffix() {
+        return this._call('createHeaderSuffix') ?? null;
+    }
+
+    createIndicatorActor(params) {
+        return this._call('createIndicatorActor', params) ?? null;
+    }
+
+    getContextSettings() {
+        const entries = this._call('getContextSettings') ?? [];
+        if (!Array.isArray(entries))
+            return [];
+        return entries.map(entry => {
+            const e = {...entry};
+            for (const key of ['onChange', 'onClick']) {
+                if (typeof e[key] === 'function')
+                    e[key] = this._guard(e[key], `context setting ${key}`);
+            }
+            return e;
+        });
+    }
+});
+
+const ICON_KEYS = {icon: 'icon', menuIcon: 'menu-icon'};
+
+/**
+ * What ctx.registerControl() returns: the control's reactive state, and
+ * rebuildMenu() / notifyContextSettingsChanged() / destroy().
+ */
+export class ControlHandle {
+    constructor(context, control) {
+        this._context = context;
+        this._control = control;
+        control.handle = this;
+        for (const [key, prop] of Object.entries(REACTIVE)) {
+            Object.defineProperty(this, key, {
+                get: () => this._control?.[camel(prop)] ?? null,
+                set: value => {
+                    if (!this._control)
+                        return;
+                    if (key === 'hasMenu' && !control.qsMenu && value)
+                        console.log(`turtle-extensions: ${context.id}: hasMenu can only turn on if the control was registered with hasMenu: true`);
+                    this._control[camel(prop)] = value;
+                },
+                enumerable: true,
+            });
+        }
+        for (const [key, prop] of Object.entries(ICON_KEYS)) {
+            Object.defineProperty(this, key, {
+                get: () => this._control?.[camel(prop)] ?? null,
+                set: value => {
+                    if (this._control)
+                        this._control[camel(prop)] = context.icon(value);
+                },
+                enumerable: true,
+            });
+        }
+    }
+
+    /** @returns {string} the registry id (ext:<extension>:<control>) */
+    get id() {
+        return this._control?.id ?? null;
+    }
+
+    get name() {
+        return this._control?.name ?? null;
+    }
+
+    /** Builds the control's menu again (its header and slider stay). */
+    rebuildMenu() {
+        this._control?.rebuildMenu();
+    }
+
+    /** getContextSettings() changed: an open right-click menu updates. */
+    notifyContextSettingsChanged() {
+        if (!this._control)
+            return;
+        this._control.emit('context-settings-changed');
+        Main.turtleControls?.contextMenus.refresh(this._control);
+    }
+
+    destroy() {
+        this._context._destroyControl(this);
+    }
+}
+
+function camel(prop) {
+    return prop.replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
+}
+
+// --- The context ---
+
+export class ExtensionContext {
+    /**
+     * @param {object} manager - the TurtleExtensionManager
+     * @param {object} extension - its record
+     * @param {Gio.File} dir - the folder the revision was loaded from
+     */
+    constructor(manager, extension, dir) {
+        this._manager = manager;
+        this._extension = extension;
+        this._dir = dir;
+        this._handles = new Set();
+        this._sources = new Set();
+        this._stylesheets = [];
+        this._storeDisconnects = [];
+        this._destroyed = false;
+        this.apiVersion = API_VERSION;
+    }
+
+    get id() {
+        return this._extension.id;
+    }
+
+    get metadata() {
+        return {...this._extension.metadata};
+    }
+
+    // The folder the extension runs from (its assets: icons, schemas…).
+    get dir() {
+        return this._dir;
+    }
+
+    // A folder for the extension's own data and caches (kept until it's
+    // uninstalled).
+    get dataDir() {
+        const dir = paths.data.get_child(this.id);
+        ensureDir(dir);
+        return dir;
+    }
+
+    get store() {
+        const store = this._extension.store;
+        const disconnects = this._storeDisconnects;
+        return {
+            get: (key, fallback) => store.get(key, fallback),
+            set: (key, value) => store.set(key, value),
+            delete: key => store.delete(key),
+            keys: () => store.keys(),
+            onChanged: (key, callback) => {
+                const off = store.onChanged(key, this.guard(callback, 'store.onChanged'));
+                disconnects.push(off);
+                return off;
+            },
+        };
+    }
+
+    // --- Errors and logs ---
+
+    /**
+     * Wraps a callback: exceptions are logged, not thrown.
+     *
+     * @param {Function} fn
+     * @param {string} [where]
+     * @returns {Function}
+     */
+    guard(fn, where = 'callback') {
+        if (typeof fn !== 'function')
+            return () => undefined;
+        const manager = this._manager;
+        const extension = this._extension;
+        return function (...args) {
+            try {
+                const result = fn.apply(this, args);
+                if (result instanceof Promise)
+                    result.catch(e => manager.reportError(extension, e, where));
+                return result;
+            } catch (e) {
+                manager.reportError(extension, e, where);
+                return undefined;
+            }
+        };
+    }
+
+    log(...args) {
+        this._manager.appendLog(this._extension, 'info', args.map(String).join(' '));
+    }
+
+    warn(...args) {
+        this._manager.appendLog(this._extension, 'warning', args.map(String).join(' '));
+    }
+
+    error(...args) {
+        this._manager.appendLog(this._extension, 'error', args.map(a =>
+            a instanceof Error ? `${a.message}\n${a.stack ?? ''}` : String(a)).join(' '));
+    }
+
+    // --- Controls ---
+
+    /**
+     * Adds a control (shown in quick settings the first time).
+     *
+     * @param {object} spec - id, name, icon, title, subtitle, shortText,
+     *   active, toggleable, hasMenu, visible, sensitive, hasShortText,
+     *   hasStatusIcon, hasSlider, sliderValue, sliderMax, supportedZones,
+     *   supportedViews, defaultCompactClick ('menu'/'toggle'),
+     *   headerSwitch, placement ('qs', 'panel', 'both', 'none'), and the
+     *   callbacks activate(), onScroll(dx, dy), onSliderChanged(value),
+     *   onSliderDragBegin/End(), onSliderIconClick(), buildMenu(menu,
+     *   handle), createHeaderSuffix(), createIndicatorActor({surface}),
+     *   getContextSettings()
+     * @returns {ControlHandle}
+     */
+    registerControl(spec) {
+        this._checkAlive();
+        if (!spec || typeof spec !== 'object')
+            throw new TypeError('registerControl() takes a spec object');
+        if (typeof spec.id !== 'string' || !CONTROL_ID_RE.test(spec.id) || spec.id.includes(':'))
+            throw new TypeError(`"${spec.id}" isn't a valid control id (lowercase letters, digits, ".", "_", "-"; no ":")`);
+        const id = controlId(this.id, spec.id);
+        if ([...this._handles].some(h => h.id === id))
+            throw new Error(`The control ${spec.id} is already registered`);
+
+        const descriptor = {id};
+        for (const key of DESCRIPTOR_KEYS) {
+            if (spec[key] !== undefined)
+                descriptor[key] = spec[key];
+        }
+        descriptor.name ??= this._extension.metadata.name;
+        // Extension controls never show on the lock screen.
+        descriptor.lockPolicy = LockPolicy.HIDDEN;
+        if (descriptor.supportedZones) {
+            descriptor.supportedZones = descriptor.supportedZones
+                .filter(z => Object.values(Zone).includes(z));
+        }
+        if (descriptor.supportedViews) {
+            descriptor.supportedViews = descriptor.supportedViews
+                .filter(v => Object.values(View).includes(v));
+            if (descriptor.supportedViews.length === 0)
+                delete descriptor.supportedViews;
+        } else if (spec.hasSlider) {
+            descriptor.supportedViews = [View.SLIDER, View.LARGE, View.SMALL];
+        }
+        if (descriptor.defaultCompactClick &&
+            !Object.values(ClickAction).includes(descriptor.defaultCompactClick))
+            delete descriptor.defaultCompactClick;
+        if (descriptor.statusIconModes) {
+            descriptor.statusIconModes = descriptor.statusIconModes
+                .filter(m => Object.values(StatusIconMode).includes(m));
+        }
+
+        const props = {
+            title: spec.title ?? descriptor.name,
+            toggleable: !!spec.toggleable,
+            hasMenu: !!spec.hasMenu,
+        };
+        for (const key of ['subtitle', 'shortText', 'active', 'sensitive', 'visible', 'sliderValue', 'sliderMax']) {
+            if (spec[key] !== undefined)
+                props[key] = spec[key];
+        }
+        const control = new ExtensionControl(descriptor, props, spec,
+            (fn, where) => this.guard(fn, `${spec.id}: ${where}`));
+        control.extensionId = this.id;
+        control.icon = this.icon(spec.icon ?? 'application-x-addon-symbolic');
+        if (spec.menuIcon)
+            control.menuIcon = this.icon(spec.menuIcon);
+
+        const handle = new ControlHandle(this, control);
+        this._handles.add(handle);
+        this._manager.controlRegistered(this._extension, control, spec.placement ?? 'qs');
+        return handle;
+    }
+
+    _destroyControl(handle) {
+        if (!this._handles.delete(handle))
+            return;
+        const control = handle._control;
+        handle._control = null;
+        this._manager.controlUnregistered(this._extension, control);
+        control.handle = null;
+        control.destroy();
+    }
+
+    // --- Assets ---
+
+    /**
+     * @param {Gio.Icon|string|null} nameOrPath - an icon name, or a path
+     *   inside the extension ("icons/foo-symbolic.svg")
+     * @returns {Gio.Icon|null}
+     */
+    icon(nameOrPath) {
+        if (!nameOrPath)
+            return null;
+        if (nameOrPath instanceof Gio.Icon)
+            return nameOrPath;
+        if (/\.(svg|png)$/i.test(nameOrPath))
+            return new Gio.FileIcon({file: resolveInside(this._dir, nameOrPath)});
+        return toGicon(nameOrPath);
+    }
+
+    /**
+     * Settings with a schema compiled in the extension's schemas/ folder.
+     *
+     * @param {string} schemaId
+     * @returns {Gio.Settings}
+     */
+    getGSettings(schemaId) {
+        const dir = this._dir.get_child('schemas');
+        const source = Gio.SettingsSchemaSource.new_from_directory(dir.get_path(),
+            Gio.SettingsSchemaSource.get_default(), false);
+        const schema = source.lookup(schemaId, false);
+        if (!schema)
+            throw new Error(`No schema ${schemaId} in ${dir.get_path()} (compile it with glib-compile-schemas)`);
+        return new Gio.Settings({settings_schema: schema});
+    }
+
+    /**
+     * Loads a stylesheet of the extension into the shell's theme (until it's
+     * disabled).
+     *
+     * @param {string} relPath
+     */
+    loadStylesheet(relPath) {
+        this._checkAlive();
+        const file = resolveInside(this._dir, relPath);
+        const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
+        theme.load_stylesheet(file);
+        this._stylesheets.push(file);
+    }
+
+    // --- Timers ---
+
+    /**
+     * @param {number} ms
+     * @param {Function} callback - called once
+     * @returns {number} its id (for removeTimeout())
+     */
+    addTimeout(ms, callback) {
+        this._checkAlive();
+        const guarded = this.guard(callback, 'timeout');
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.max(0, ms), () => {
+            this._sources.delete(id);
+            guarded();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._sources.add(id);
+        return id;
+    }
+
+    /**
+     * @param {number} ms
+     * @param {Function} callback - called every ms until it returns false
+     * @returns {number} its id (for removeTimeout())
+     */
+    addInterval(ms, callback) {
+        this._checkAlive();
+        const guarded = this.guard(callback, 'interval');
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.max(1, ms), () => {
+            if (guarded() === false) {
+                this._sources.delete(id);
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._sources.add(id);
+        return id;
+    }
+
+    removeTimeout(id) {
+        if (this._sources.delete(id))
+            GLib.source_remove(id);
+    }
+
+    // --- Classes ---
+
+    /**
+     * GObject.registerClass() with a GType name unique to this extension and
+     * revision (plain GObject.registerClass() in extension files does the
+     * same).
+     *
+     * @param {object|Function} meta
+     * @param {Function} [klass]
+     * @returns {Function}
+     */
+    registerClass(meta, klass) {
+        if (!klass) {
+            klass = meta;
+            meta = {};
+        }
+        if (!('GTypeName' in meta)) {
+            const base = ['TurtleExt', this.id, this._dir.get_basename(), klass.name]
+                .map(safeName).join('_');
+            let name = base;
+            while (GObject.type_from_name(name))
+                name = `${base}_${++_gtypeCounter}`;
+            meta = {...meta, GTypeName: name};
+        }
+        return GObject.registerClass(meta, klass);
+    }
+
+    // --- Elsewhere ---
+
+    /**
+     * Opens a Settings page.
+     *
+     * @param {string} panel - e.g. 'turtle', 'sound'
+     * @param {string[]} [args]
+     */
+    openSettings(panel, args = []) {
+        if (showRunningSettingsPage(panel, args))
+            return;
+        GLib.spawn_async(null, ['gnome-control-center', panel, ...args], null,
+            GLib.SpawnFlags.SEARCH_PATH, null);
+    }
+
+    /**
+     * Runs a program of the extension (a preferences window…), from its
+     * folder.
+     *
+     * @param {string[]} argv
+     */
+    spawnPrefs(argv) {
+        GLib.spawn_async(this._dir.get_path(), argv, null,
+            GLib.SpawnFlags.SEARCH_PATH, null);
+    }
+
+    /**
+     * Shows a notification.
+     *
+     * @param {string} title
+     * @param {string} [body]
+     */
+    notify(title, body = '') {
+        Main.notify(title, body);
+    }
+
+    // --- Lifetime ---
+
+    _checkAlive() {
+        if (this._destroyed)
+            throw new Error(`${this.id} was disabled: its context can't be used anymore`);
+    }
+
+    get destroyed() {
+        return this._destroyed;
+    }
+
+    // Everything the extension made through it goes (after its disable()).
+    _destroy() {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
+        for (const handle of [...this._handles])
+            this._destroyControl(handle);
+        for (const id of this._sources)
+            GLib.source_remove(id);
+        this._sources.clear();
+        this._storeDisconnects.forEach(off => off());
+        this._storeDisconnects = [];
+        this.unloadStylesheets();
+    }
+
+    // From the theme in use now (Main.loadTheme() makes a new one with the
+    // same custom stylesheets), before the revision's files are deleted.
+    unloadStylesheets() {
+        const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
+        for (const file of this._stylesheets)
+            theme.unload_stylesheet(file);
+        this._stylesheets = [];
+    }
+}

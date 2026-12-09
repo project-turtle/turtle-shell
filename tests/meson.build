@@ -149,6 +149,10 @@ shell_tests = [
     'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_FAKE_TOUCHPAD': '1'},
   },
   {
+    'name': 'turtleExtensions',
+    'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1'},
+  },
+  {
     'name': 'windowDrop',
     'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
@@ -184,6 +188,11 @@ shell_testenv.set('G_MESSAGES_DEBUG', 'GNOME Shell')
 shell_testenv.set('GNOME_SHELL_DATADIR', data_builddir)
 shell_testenv.set('GNOME_SHELL_BUILDDIR', src_builddir)
 shell_testenv.set('GNOME_SHELL_SESSION_MODE', 'user')
+# turtle-shell: user data/config/state under the build dir, never the
+# user's own (Turtle Extensions write there).
+shell_testenv.set('XDG_DATA_HOME', join_paths(meson.current_build_dir(), 'xdg-home', 'data'))
+shell_testenv.set('XDG_CONFIG_HOME', join_paths(meson.current_build_dir(), 'xdg-home', 'config'))
+shell_testenv.set('XDG_STATE_HOME', join_paths(meson.current_build_dir(), 'xdg-home', 'state'))
 shell_testenv.set('SHELL_BACKGROUND_IMAGE', '@0@'.format(background_file))
 shell_testenv.append('GI_TYPELIB_PATH', gvc_typelib_path, separator: ':')
 shell_testenv.append('LD_LIBRARY_PATH', libgvc_path, separator: ':')

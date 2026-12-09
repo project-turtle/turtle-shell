@@ -28,6 +28,17 @@ case ":$base_xdg:" in
     *) export XDG_DATA_DIRS="$SESSION_DATA:$base_xdg" ;;
 esac
 
+# turtle-ext (Turtle Extensions command) on PATH: its own session-bin/
+# folder, so nothing in the prefix shadows gnome-shell or
+# gnome-control-center.
+SESSION_BIN="$PREFIX/session-bin"
+if [ -d "$SESSION_BIN" ]; then
+    case ":${PATH:-}:" in
+        *":$SESSION_BIN:"*) ;;
+        *) export PATH="$SESSION_BIN${PATH:+:$PATH}" ;;
+    esac
+fi
+
 # Session-scoped dconf profile locking Mutter's 3 workspace keys without
 # mutating the user's ~/.config/dconf/user (skipped under memory/keyfile
 # test backends).
@@ -45,13 +56,15 @@ if [ -n "${NOTIFY_SOCKET:-}" ] && command -v systemctl >/dev/null 2>&1; then
     if [ -n "${DCONF_PROFILE:-}" ]; then
         systemctl --user set-environment \
             "XDG_DATA_DIRS=$XDG_DATA_DIRS" \
+            "PATH=$PATH" \
             "DCONF_PROFILE=$DCONF_PROFILE" 2>/dev/null || true
     else
         systemctl --user set-environment \
-            "XDG_DATA_DIRS=$XDG_DATA_DIRS" 2>/dev/null || true
+            "XDG_DATA_DIRS=$XDG_DATA_DIRS" \
+            "PATH=$PATH" 2>/dev/null || true
     fi
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then
-        dbus-update-activation-environment XDG_DATA_DIRS 2>/dev/null || true
+        dbus-update-activation-environment XDG_DATA_DIRS PATH 2>/dev/null || true
     fi
 fi
 

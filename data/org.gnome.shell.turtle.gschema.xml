@@ -434,4 +434,26 @@
       </description>
     </key>
   </schema>
+  <schema id="org.gnome.shell.turtle.extensions" path="/org/gnome/shell/turtle/extensions/">
+    <key name="auto-update" type="b">
+      <default>true</default>
+      <summary>Update Turtle Extensions automatically</summary>
+      <description>
+        Install new releases of extensions installed from GitHub when they
+        come out (checked every check-interval-hours). Extensions pinned to a
+        release, or with updates turned off, are never updated.
+      </description>
+    </key>
+    <key name="check-interval-hours" type="i">
+      <range min="0" max="720"/>
+      <default>24</default>
+      <summary>Hours between update checks</summary>
+      <description>0 turns the automatic checks off.</description>
+    </key>
+    <key name="github-api-base" type="s">
+      <default>'https://api.github.com'</default>
+      <summary>GitHub API</summary>
+      <description>Where GitHub releases are looked up (tests use a local server).</description>
+    </key>
+  </schema>
 </schemalist>

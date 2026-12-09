@@ -54,6 +54,7 @@ export class ContextMenus {
         this._registry = controls.registry;
         this._menu = null;
         this._manager = null;
+        this._target = null;
 
         // The menu points at the clicked point.
         this._anchor = new St.Widget({width: 1, height: 1, opacity: 0, reactive: false});
@@ -66,6 +67,35 @@ export class ContextMenus {
 
     close() {
         this._menu?.close({animate: false});
+    }
+
+    /** @returns {TurtleControl|null} the control whose menu is open */
+    get control() {
+        return this._menu ? this._target?.control ?? null : null;
+    }
+
+    /**
+     * A control was unregistered: its menu (if open) goes right away.
+     *
+     * @param {TurtleControl} control
+     */
+    controlRemoved(control) {
+        if (this._target?.control === control)
+            this._destroyMenu();
+    }
+
+    /**
+     * The control's own settings changed (notifyContextSettingsChanged()):
+     * an open menu of it is made again in place.
+     *
+     * @param {TurtleControl} control
+     */
+    refresh(control) {
+        const target = this._target;
+        if (!this._menu?.isOpen || target?.control !== control)
+            return;
+        const {x, y} = this._point;
+        this.open(target, x, y);
     }
 
     /**
@@ -83,6 +113,8 @@ export class ContextMenus {
         if (editing && !target)
             return;
 
+        this._target = target;
+        this._point = {x, y};
         const sourceActor = target?.actor ?? this._anchor;
         if (!target) {
             this._anchor.set_position(Math.round(x), Math.round(y));
@@ -123,6 +155,10 @@ export class ContextMenus {
         if (!menu)
             return;
         this._menu = null;
+        this._target = null;
+        // Closed first: removeMenu() leaves an open menu the active one.
+        if (menu.isOpen)
+            menu.close({animate: false});
         this._manager?.removeMenu(menu);
         this._manager = null;
         menu.destroy();
@@ -221,11 +257,33 @@ export class ContextMenus {
             }
         }
 
-        const settings = control.getContextSettings();
+        let settings = [];
+        try {
+            settings = control.getContextSettings() ?? [];
+        } catch (e) {
+            // An extension's bug doesn't take the menu with it.
+            this._controls.extensions?.reportError(control, e);
+        }
         if (settings.length > 0)
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         for (const entry of settings)
             this._addSetting(menu, entry);
+
+        // Controls of an extension linked from a folder (being developed).
+        const extensions = this._controls.extensions;
+        const ext = extensions?.extensionForControl(control);
+        if (ext?.isLocal && !editing) {
+            this._section(menu, ext.name);
+            menu.addAction(_('Reload Extension'), () => afterMenu(() => {
+                // Its controls (this menu's among them) go away.
+                this._destroyMenu();
+                // Failures are in the extension's log.
+                extensions.reload(ext.id).catch(() => {});
+            }));
+            const auto = new PopupMenu.PopupSwitchMenuItem(_('Auto Reload'), ext.autoReload);
+            auto.connect('toggled', (_i, state) => extensions.setAutoReload(ext.id, state));
+            menu.addMenuItem(auto);
+        }
     }
 
     _addSetting(menu, entry) {

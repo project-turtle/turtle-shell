@@ -23,6 +23,7 @@ import {PanelLayout} from './panelLayout.js';
 import {QsLayout} from './qsLayout.js';
 import {ControlRegistry, SCHEMA_ID} from './registry.js';
 import {ControlButton, openQsMenu} from './views.js';
+import * as TurtleExtensions from '../extensions/manager.js';
 
 /**
  * @returns {boolean} whether this session has Turtle controls
@@ -53,7 +54,7 @@ export class TurtleControls extends Signals.EventEmitter {
         this.registry.connectObject(
             'changed', () => this.apply(),
             'control-added', (_r, control) => this.qsLayout.controlAdded(control),
-            'control-removed', (_r, control) => this.qsLayout.controlRemoved(control),
+            'control-removed', (_r, control) => this._controlRemoved(control),
             this);
         // After the panel's own handler (Panel._updatePanel()).
         Main.sessionMode.connectObject('updated', () => this._sessionUpdated(), this);
@@ -63,6 +64,28 @@ export class TurtleControls extends Signals.EventEmitter {
 
         this._waitForQuickSettings();
         this.apply();
+
+        // Turtle Extensions (installed plugins adding controls).
+        this.extensions = null;
+        if (TurtleExtensions.isAvailable()) {
+            try {
+                this.extensions = new TurtleExtensions.TurtleExtensionManager(this);
+            } catch (e) {
+                console.error(`turtle-extensions: can't start: ${e.message}`);
+                logError(e);
+            }
+        }
+    }
+
+    // A control went away at runtime (an extension was disabled, reloaded
+    // or uninstalled). What may hold on to its views goes first: its
+    // context menu, a drag of it, its top bar button (whose dropdown
+    // borrows the quick settings menu), then its quick settings views.
+    _controlRemoved(control) {
+        this.contextMenus.controlRemoved(control);
+        this.editMode.controlRemoved(control);
+        this.panelLayout.controlRemoved(control);
+        this.qsLayout.controlRemoved(control);
     }
 
     get locked() {
@@ -175,6 +198,14 @@ export class TurtleControls extends Signals.EventEmitter {
     }
 
     destroy() {
+        // Extensions first: their controls leave while the layouts still
+        // exist.
+        try {
+            this.extensions?.destroy();
+        } catch (e) {
+            logError(e);
+        }
+        this.extensions = null;
         this._destroyed = true;
         Main.sessionMode.disconnectObject(this);
         Main.panel.statusArea.quickSettings?.menu._grid.disconnectObject(this);

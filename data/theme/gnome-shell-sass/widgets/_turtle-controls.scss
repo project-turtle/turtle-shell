@@ -139,6 +139,13 @@
   padding: $base_padding * 3;
 }
 
+// Manage Extensions… (opens Turtle Settings → Extensions).
+.turtle-controls-palette-extensions {
+  padding: $base_padding $base_padding * 3;
+  border-radius: $forced_circular_radius;
+  color: transparentize($fg_color, 0.2);
+}
+
 .turtle-controls-palette-grid { spacing: $base_padding; }
 .turtle-controls-palette-row { spacing: $base_padding; }
 
@@ -165,3 +172,7 @@
   background-color: -st-accent-color;
   border-radius: 1px;
 }
+
+// Turtle Extensions: MenuBuilder rows.
+.turtle-extension-menu-subtitle { color: transparentize($fg_color, 0.45); }
+.turtle-extension-menu-widget { padding-top: $base_padding * 0.5; padding-bottom: $base_padding * 0.5; }

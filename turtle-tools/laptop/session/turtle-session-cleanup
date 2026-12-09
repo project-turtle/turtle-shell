@@ -30,5 +30,29 @@ if command -v systemctl >/dev/null 2>&1; then
             ;;
     esac
     systemctl --user unset-environment DCONF_PROFILE 2>/dev/null || true
+
+    # turtle-ext's session-bin/ off PATH again.
+    SESSION_BIN="$PREFIX/session-bin"
+    cur=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p')
+    case ":$cur:" in
+        *":$SESSION_BIN:"*)
+            clean=$(printf '%s' "$cur" | awk -v drop="$SESSION_BIN" -F: '
+                {
+                    out = ""
+                    for (i = 1; i <= NF; i++) {
+                        if ($i != "" && $i != drop)
+                            out = (out == "" ? $i : out ":" $i)
+                    }
+                    print out
+                }
+            ')
+            if [ -n "$clean" ]; then
+                systemctl --user set-environment "PATH=$clean" 2>/dev/null || true
+                if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+                    PATH="$clean" dbus-update-activation-environment PATH 2>/dev/null || true
+                fi
+            fi
+            ;;
+    esac
 fi
 exit 0

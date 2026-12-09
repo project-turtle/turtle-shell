@@ -27,8 +27,15 @@ import St from 'gi://St';
 import * as Main from '../../main.js';
 import * as PanelMenu from '../../panelMenu.js';
 import * as PopupMenu from '../../popupMenu.js';
-import {QuickMenuToggle, QuickToggle, SystemIndicator} from '../../quickSettings.js';
+import {
+    QuickMenuToggle,
+    QuickSettingsItem,
+    QuickToggle,
+    SystemIndicator
+} from '../../quickSettings.js';
 import {Slider} from '../../slider.js';
+
+import {LockPolicy} from './control.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
 const TOOLTIP_DELAY = 400;
@@ -253,7 +260,7 @@ export function openQsMenu(control, view) {
  * @param {TurtleControl} control
  * @returns {QuickToggle|QuickMenuToggle}
  */
-export function createLargeTile(control) {
+export function createLargeTile(control, controls) {
     const Tile = control.hasMenu ? QuickMenuToggle : QuickToggle;
     const tile = new Tile({
         title: control.title,
@@ -267,7 +274,11 @@ export function createLargeTile(control) {
     control.bind_property('icon', tile, 'gicon', SYNC);
     control.bind_property('visible', tile, 'visible', SYNC);
     control.bind_property('sensitive', tile, 'reactive', SYNC);
-    tile.connect('clicked', () => control.activate());
+    tile.connect('clicked', () => {
+        if (controls?.locked && control.lockPolicy !== LockPolicy.ALLOWED)
+            return;
+        control.activate();
+    });
 
     if (tile.menu) {
         control.bind_property('has-menu', tile, 'menu-enabled', SYNC);
@@ -289,6 +300,115 @@ export function createLargeTile(control) {
     }
     control._largeTile = tile;
     return tile;
+}
+
+// --- 4×1 slider row of Turtle's own controls ---
+
+// Looks like a stock QuickSlider (icon button, slider, menu button), but its
+// menu is the control's (made by its 2×1 tile), shown below it when it's the
+// control's view in the grid.
+const SliderTile = GObject.registerClass(
+class TurtleSliderTile extends QuickSettingsItem {
+    constructor(control, controls) {
+        super({
+            style_class: 'quick-slider',
+            can_focus: false,
+            reactive: false,
+            accessible_name: control.name,
+        });
+        this.control = control;
+
+        const box = new St.BoxLayout({x_expand: true});
+        this.set_child(box);
+
+        const icon = new St.Icon();
+        bindIcon(control, icon);
+        const iconButton = new St.Button({
+            style_class: 'icon-button flat',
+            child: icon,
+            can_focus: true,
+            y_expand: true,
+            accessible_name: control.name,
+        });
+        iconButton.connect('clicked', () => control.onSliderIconClick());
+        box.add_child(iconButton);
+
+        this.slider = new Slider(control.sliderValue);
+        this.slider.accessible_name = control.name;
+        box.add_child(new St.Bin({
+            style_class: 'slider-bin',
+            child: this.slider,
+            reactive: true,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        control.bind_property('slider-max', this.slider, 'maximum-value', SYNC);
+        control.bind_property('slider-value', this.slider, 'value', SYNC);
+        this.slider.connect('notify::value', () => {
+            if (control.sliderValue !== this.slider.value)
+                control.onSliderChanged(this.slider.value);
+        });
+        this.slider.connect('drag-begin', () => control.onSliderDragBegin());
+        this.slider.connect('drag-end', () => control.onSliderDragEnd());
+
+        const menuButton = new St.Button({
+            style_class: 'icon-button flat',
+            child: new St.Icon({icon_name: 'go-next-symbolic'}),
+            can_focus: true,
+            y_expand: true,
+            accessible_name: _('Open menu'),
+        });
+        control.bind_property('has-menu', menuButton, 'visible', SYNC);
+        menuButton.connect('clicked', () => controls.openMenu(control, this));
+        box.add_child(menuButton);
+
+        control.bind_property('visible', this, 'visible', SYNC);
+    }
+
+    // The control's menu while it opens below this row (the grid leaves
+    // room for it).
+    get menu() {
+        const menu = this.control.qsMenu;
+        return menu?.sourceActor === this ? menu : null;
+    }
+});
+
+/**
+ * Builds the 4×1 slider row of a Turtle control with a slider.
+ *
+ * @param {TurtleControl} control
+ * @param {object} controls - the TurtleControls manager
+ * @returns {St.Widget}
+ */
+export function createSliderTile(control, controls) {
+    const tile = new SliderTile(control, controls);
+    control._sliderTile = tile;
+    return tile;
+}
+
+/**
+ * Takes down the menu parts views.js gave a control (header switch, inline
+ * slider) so it can be unregistered.
+ *
+ * @param {TurtleControl} control
+ */
+export function releaseMenuParts(control) {
+    const menu = control.qsMenu;
+    if (control._inlineSliderCloseId) {
+        menu?.disconnect(control._inlineSliderCloseId);
+        control._inlineSliderCloseId = 0;
+    }
+    const slider = control._inlineSlider;
+    if (slider) {
+        slider.get_parent()?.remove_child(slider);
+        slider.destroy();
+        control._inlineSlider = null;
+    }
+    if (control._headerSwitch) {
+        menu?.setHeaderEndActor(null);
+        control._headerSwitch.destroy();
+        control._headerSwitch = null;
+    }
 }
 
 // --- 1×1 tile / top row button ---

@@ -236,6 +236,23 @@ export class PanelLayout {
         return button;
     }
 
+    /**
+     * A control was unregistered (an extension reloaded or went away): its
+     * button goes right away, before quick settings destroys the views its
+     * dropdown may be borrowing (ControlPopupMenu gives the menu box back
+     * when it's destroyed).
+     *
+     * @param {TurtleControl} control
+     */
+    controlRemoved(control) {
+        const button = this._buttons.get(control.id);
+        if (!button)
+            return;
+        this._buttons.delete(control.id);
+        button.menu.close({animate: false});
+        button.destroy();
+    }
+
     // The containers of a zone, in order.
     _zone(zone, shown) {
         const containers = [];
