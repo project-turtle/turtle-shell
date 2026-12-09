@@ -34,7 +34,10 @@
 // search is empty. Apps can be dragged out: onto the dock to pin them, or onto a
 // workspace (the overview, the strip under the workspace indicator or a
 // pill, or the desktop of a monitor) to open them there. Escape, a click
-// outside or a 3-finger swipe up (followed 1:1) closes it.
+// outside or a 3-finger swipe up (followed 1:1) closes it. It fades in
+// sliding down as it opens (and back up as it closes); in Apps and Clipboard
+// the results grow out below the search box meanwhile, rather than the whole
+// thing scaling.
 //
 // From the keyboard it shows on the monitor of the focused window; from the
 // swipe or the dock, on the monitor with the pointer. Its search box sits a
@@ -117,9 +120,9 @@ export const GRID_COLUMNS = 7;
 const LIST_ICON_SIZE = 32;
 const GRID_ICON_SIZE = 56;
 const CLIP_IMAGE_SIZE = 48;
-const OPEN_TIME = 150;
-const CLOSE_TIME = 100;
-const CLOSED_SCALE = 0.96;
+const OPEN_TIME = 200;
+const CLOSE_TIME = 120;
+const SLIDE_DISTANCE = 32; // St px the frame slides down while it fades in
 const TOP_RATIO = 0.2; // the box's top, as a fraction of the monitor height
 const MIN_TOP = 44; // St px, at least, on short monitors (below the top bar)
 const MARGIN = 24; // St px kept clear below the results
@@ -440,10 +443,15 @@ export const Spotlight = GObject.registerClass({
             reactive: true,
             visible: false,
         });
-        // The frame (the boxes and their shadows) fades, scales and moves.
+        // The frame (the boxes and their shadows) fades and moves.
         this._frame = new Frame([this._box, this._appsPanel]);
-        this._frame.set_pivot_point(0.5, 0);
         this.add_child(this._frame);
+        // Opening, from 0 (closed) to 1 (open), eased or following a swipe
+        // 1:1: the frame fades in and slides down, and in Apps and Clipboard
+        // the results grow out below the search box (_startReveal()).
+        this._progress = new St.Adjustment({actor: this, lower: 0, upper: 1});
+        this._progress.connect('notify::value', () => this._syncProgress());
+        this._reveal = null; // {scroll, height}: the results growing
 
         this._menuManager = new PopupMenu.PopupMenuManager(this,
             {actionMode: Shell.ActionMode.POPUP});
@@ -937,6 +945,7 @@ export const Spotlight = GObject.registerClass({
             this._setList([]);
         this._setText(text);
         this._layout();
+        this._refreshReveal();
     }
 
     // --- 1:1 swipe (overview.js) -------------------------------------------
@@ -971,9 +980,11 @@ export const Spotlight = GObject.registerClass({
     _swipeBegin(tracker) {
         if (!this.isOpen)
             return;
-        this._frame.remove_all_transitions();
+        this._progress.remove_transition('value');
+        if (!this._reveal)
+            this._startReveal();
         tracker.confirmSwipe(global.screen_height, [-1, 0],
-            -this._frame.opacity / 255, -1);
+            -this._progress.value, -1);
     }
 
     _swipeUpdate(_tracker, progress) {
@@ -1017,11 +1028,12 @@ export const Spotlight = GObject.registerClass({
         const monitor = this._monitor(atPointer);
         if (!monitor)
             return false;
-        this._frame.remove_all_transitions();
+        this._progress.remove_transition('value');
         this.get_parent().set_child_above_sibling(this, null);
         this.show();
         this._monitorRect = monitor;
         this.setMode(mode, text);
+        this._startReveal();
         this._setProgress(0);
         return true;
     }
@@ -1124,28 +1136,68 @@ export const Spotlight = GObject.registerClass({
     }
 
     _setProgress(progress) {
-        this._frame.opacity = Math.round(255 * Math.clamp(progress, 0, 1));
-        const scale = CLOSED_SCALE + (1 - CLOSED_SCALE) * Math.clamp(progress, 0, 1);
-        this._frame.set_scale(scale, scale);
+        this._progress.remove_transition('value');
+        this._progress.value = Math.clamp(progress, 0, 1);
+        this._syncProgress(); // (also when the value was already that)
     }
 
     _animateTo(progress, duration, onComplete) {
-        const scale = CLOSED_SCALE + (1 - CLOSED_SCALE) * progress;
-        this._frame.ease({
-            opacity: Math.round(255 * progress),
-            scale_x: scale,
-            scale_y: scale,
+        if (!this._reveal)
+            this._startReveal();
+        this._progress.ease(progress, {
             duration,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             onStopped: finished => {
-                if (finished)
-                    onComplete?.();
+                if (!finished)
+                    return;
+                if (progress === 1)
+                    this._endReveal();
+                onComplete?.();
             },
         });
     }
 
+    _syncProgress() {
+        const progress = this._progress.value;
+        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+        this._frame.opacity = Math.round(255 * progress);
+        this._frame.translation_y = -Math.round(SLIDE_DISTANCE * scaleFactor * (1 - progress));
+        if (this._reveal)
+            this._reveal.scroll.height = Math.round(this._reveal.height * progress);
+    }
+
+    // In Apps and Clipboard, the results' scroll view grows from nothing to
+    // its height with the opening (and shrinks back with the closing): it
+    // gets a fixed height, a share of its own, until it is fully open.
+    _startReveal() {
+        this._endReveal();
+        const scroll = {
+            [Mode.APPS]: this._gridScroll,
+            [Mode.CLIPBOARD]: this._scroll,
+        }[this._mode];
+        if (!scroll?.visible)
+            return;
+        this._reveal = {scroll, height: scroll.get_preferred_height(-1)[1]};
+    }
+
+    _endReveal() {
+        if (this._reveal)
+            this._reveal.scroll.height = -1;
+        this._reveal = null;
+    }
+
+    // The results changed (or the view) while they grow: grow to their new
+    // height.
+    _refreshReveal() {
+        if (!this._reveal)
+            return;
+        this._startReveal();
+        this._syncProgress();
+    }
+
     _finishClose() {
-        this._frame.remove_all_transitions();
+        this._progress.remove_transition('value');
+        this._endReveal();
         this._hideTooltip();
         this._stopBlink();
         this.hide();
@@ -1212,6 +1264,7 @@ export const Spotlight = GObject.registerClass({
         // (the whole grid, unsearched: nothing chosen yet)
         const browsing = this._mode === Mode.APPS && !query;
         this._select(this._results.length > 0 && !browsing ? 0 : -1);
+        this._refreshReveal();
     }
 
     _setList(rows) {

@@ -185,8 +185,14 @@ async function swipe(steps, stop = false, tracker = Main.overview._swipeTracker)
         time += 16;
         gesture.emit('update', time, Math.sign(steps) * 20, 400);
         await Scripting.sleep(8); // eslint-disable-line no-await-in-loop
-        if (i === Math.floor(Math.abs(steps) / 2))
-            mid.opacity = Main.spotlight._frame.opacity;
+        if (i === Math.floor(Math.abs(steps) / 2)) {
+            const spotlight = Main.spotlight;
+            mid.opacity = spotlight._frame.opacity;
+            mid.translation = spotlight._frame.translation_y;
+            mid.grid = spotlight._gridScroll.natural_height_set
+                ? spotlight._gridScroll.natural_height : null;
+            mid.gridFull = spotlight._reveal?.height ?? null;
+        }
     }
     // Resting fingers: a real touchpad keeps sending updates with no motion.
     for (let i = 0; stop && i < 20; i++) {
@@ -232,7 +238,8 @@ const center = actor => {
 async function openWith(input, spotlight, keyval, mode) {
     await input.tap(keyval, [Clutter.KEY_Super_L]);
     await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255 &&
-        spotlight.mode === mode, `Super+${Clutter.keyval_name(keyval)} to open ${mode}`);
+        spotlight._reveal === null && spotlight.mode === mode,
+    `Super+${Clutter.keyval_name(keyval)} to open ${mode}`);
 }
 
 async function clear(spotlight) {
@@ -558,7 +565,22 @@ async function testClipboard(spotlight, input) {
     await copy('turtle clip two');
     await copy('turtle clip three');
 
+    // Opening, the box slides down and the list grows out (sampled each
+    // frame of the opening).
+    const grown = [];
+    const progressId = spotlight._progress.connect('notify::value', () => {
+        if (spotlight._reveal?.scroll === spotlight._scroll) {
+            grown.push({height: spotlight._scroll.natural_height, full: spotlight._reveal.height,
+                translation: spotlight._frame.translation_y});
+        }
+    });
     await openWith(input, spotlight, Clutter.KEY_v, 'clipboard');
+    spotlight._progress.disconnect(progressId);
+    check(grown.some(g => g.height > 0 && g.height < g.full && g.translation < 0),
+        `opening Clipboard slides the box down and grows the list (${
+            grown.map(g => `${g.height}/${g.full}@${g.translation}`).join(' ')})`);
+    check(!spotlight._scroll.natural_height_set && spotlight._frame.translation_y === 0,
+        'open, the list has its own height and the box is in place');
     check(texts(spotlight).join() === 'turtle clip three,turtle clip two,turtle clip one',
         `Super+V shows the copies, newest first (${texts(spotlight)})`);
     check(!spotlight._notice.visible && spotlight._moreButton.visible, 'no notice; the ⋯ button shows');
@@ -977,7 +999,16 @@ export async function run() {
     // A 3-finger swipe down opens it, following the fingers.
     const mid = await swipe(-30);
     check(mid.opacity > 0 && mid.opacity < 255, `Spotlight fades in with the swipe (${mid.opacity})`);
+    check(mid.translation < 0, `and slides down with it (translation ${mid.translation})`);
+    check(mid.grid !== null && mid.grid > 0 && mid.grid < mid.gridFull,
+        `and the grid grows out with it (${mid.grid} of ${mid.gridFull}px)`);
     await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255, 'a swipe down to open Spotlight');
+    await Scripting.sleep(100);
+    check(spotlight._frame.translation_y === 0 && spotlight._reveal === null &&
+        !spotlight._gridScroll.natural_height_set &&
+        spotlight._gridScroll.height === mid.gridFull,
+    `open, it is in place and the grid at its own height (translation ${spotlight._frame.translation_y}, ` +
+        `grid ${spotlight._gridScroll.height} of ${mid.gridFull}px, fixed ${spotlight._gridScroll.natural_height_set})`);
     check(!Main.overview.visible && spotlight.mode === 'apps',
         `a swipe down opens Spotlight's Apps view, not the overview (${spotlight.mode})`);
     await screenshot('swiped');
@@ -993,6 +1024,8 @@ export async function run() {
         `a short swipe up snaps back open (open ${spotlight.isOpen}, opacity ${spotlight._frame.opacity})`);
     const up = await swipe(30, false, spotlight._swipeTracker);
     check(up.opacity > 0 && up.opacity < 255, `Spotlight fades out with a swipe up (${up.opacity})`);
+    check(up.translation < 0 && up.grid !== null && up.grid < up.gridFull,
+        `slides up and the grid shrinks with it (translation ${up.translation}, grid ${up.grid} of ${up.gridFull}px)`);
     await waitClosed(spotlight, 'a swipe up to close Spotlight');
     await Scripting.sleep(400);
     check(!Main.overview.visible && Main.actionMode === Shell.ActionMode.NORMAL,
