@@ -147,6 +147,7 @@ libshell_private_headers = [
   'shell-app-cache-private.h',
   'shell-app-system-private.h',
   'shell-global-private.h',
+  'shell-scroll-hook-private.h',
   'shell-wm-private.h'
 ]
 
@@ -197,8 +198,12 @@ if have_networkmanager
   libshell_sources += 'shell-network-agent.c'
 endif
 
+# turtle-shell: shell-scroll-hook.c interposes a libinput symbol; keep it out
+# of the GIR, and never give libshell a version script (it would stop the
+# interposition).
 libshell_private_sources = [
   'shell-app-cache.c',
+  'shell-scroll-hook.c',
 ]
 
 libshell_enums = gnome.mkenums_simple('shell-enum-types',
