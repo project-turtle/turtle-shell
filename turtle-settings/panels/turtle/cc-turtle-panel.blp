@@ -102,6 +102,24 @@ template $CcTurtlePanel: $CcPanel {
       }
 
       Adw.PreferencesGroup {
+        title: _("Extensions");
+
+        Adw.ActionRow extensions_row {
+          title: _("_Extensions");
+          subtitle: _("Add controls to the top bar and quick settings");
+          use-underline: true;
+          activatable: true;
+          activated => $on_extensions_row_activated(template);
+
+          [suffix]
+          Image {
+            icon-name: "go-next-symbolic";
+            styles ["dim-label"]
+          }
+        }
+      }
+
+      Adw.PreferencesGroup {
         title: _("Spotlight");
 
         Adw.SwitchRow spotlight_swipe_row {

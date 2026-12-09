@@ -4,6 +4,7 @@
  */
 
 #include "cc-turtle-panel.h"
+#include "cc-turtle-extensions-page.h"
 #include "cc-turtle-resources.h"
 #include "shell/cc-window.h"
 
@@ -959,6 +960,31 @@ show_clipboard_idle (gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+/* ---- Extensions (Turtle Extensions subpage) ---------------------------- */
+
+static void
+show_extensions (CcTurtlePanel *self)
+{
+    CcTurtleExtensionsPage *page = cc_turtle_extensions_page_new ();
+
+    cc_panel_push_subpage (CC_PANEL (self), ADW_NAVIGATION_PAGE (page));
+}
+
+static void
+on_extensions_row_activated (CcTurtlePanel *self)
+{
+    show_extensions (self);
+}
+
+/* "gnome-control-center turtle extensions" (Manage Extensions… in Turtle
+ * Shell's Edit Mode, turtle-ext settings). */
+static gboolean
+show_extensions_idle (gpointer data)
+{
+    show_extensions (CC_TURTLE_PANEL (data));
+    return G_SOURCE_REMOVE;
+}
+
 static void
 cc_turtle_panel_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
 {
@@ -973,6 +999,10 @@ cc_turtle_panel_set_property (GObject *object, guint prop_id, const GValue *valu
             if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) &&
                 g_strcmp0 (g_variant_get_string (inner, NULL), "clipboard") == 0) {
                 g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_clipboard_idle,
+                                 g_object_ref (self), g_object_unref);
+            } else if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) &&
+                       g_strcmp0 (g_variant_get_string (inner, NULL), "extensions") == 0) {
+                g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_extensions_idle,
                                  g_object_ref (self), g_object_unref);
             }
         }
@@ -1034,6 +1064,9 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_dock_icon_size_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_spotlight_shortcut_activated);
+    gtk_widget_class_bind_template_callback (widget_class, on_extensions_row_activated);
+
+    g_type_ensure (CC_TYPE_TURTLE_EXTENSIONS_PAGE);
 }
 
 static void

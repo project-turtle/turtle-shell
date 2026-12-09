@@ -11,6 +11,7 @@ i18n.merge_file(
 )
 
 ui_sources = files(
+  'cc-turtle-extensions-page.blp',
   'cc-turtle-panel.blp',
 )
 
@@ -26,6 +27,7 @@ blueprints = custom_target(
 )
 
 sources = files(
+  'cc-turtle-extensions-page.c',
   'cc-turtle-panel.c',
 )
 
