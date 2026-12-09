@@ -1,0 +1,541 @@
+// turtle-shell: the actors that show Controls (control.js).
+//
+//  - CompactTile: the 1×1 quick settings tile ("Small") and the top row
+//    button of controls without a stock top row button.
+//  - ControlButton: the top bar button, with its dropdown (ControlPopupMenu).
+//  - createLargeTile(): the 2×1 tile of Turtle's own controls (stock
+//    controls keep their stock tile).
+//  - HeaderSwitch: the toggle switch at the far right of every control
+//    menu's header (quick settings and top bar alike).
+//  - InlineSlider: the slider shown under the header when a slider control's
+//    menu opens from a compact view.
+//  - StatusIcon: the quick settings status icon of Turtle's own controls.
+//
+// A control's menu is one quickSettings.js QuickToggleMenu, shown in one
+// place at a time: inline in quick settings (setSourceActor() moves it under
+// whichever view opened it) or in the dropdown of its top bar button, which
+// borrows the menu's box while it's open (ControlPopupMenu).
+
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import * as Main from '../../main.js';
+import * as PanelMenu from '../../panelMenu.js';
+import * as PopupMenu from '../../popupMenu.js';
+import {QuickMenuToggle, QuickToggle, SystemIndicator} from '../../quickSettings.js';
+import {Slider} from '../../slider.js';
+
+const SYNC = GObject.BindingFlags.SYNC_CREATE;
+const TOOLTIP_DELAY = 400;
+
+/**
+ * @param {TurtleControl} control
+ * @param {St.Icon} icon
+ */
+export function bindIcon(control, icon) {
+    control.bind_property('icon', icon, 'gicon', SYNC);
+    control.bind_property('fallback-icon-name', icon, 'fallback-icon-name', SYNC);
+}
+
+/**
+ * @param {Clutter.Event|null} event
+ * @returns {number} its button, or 0
+ */
+function eventButton(event) {
+    const type = event?.type();
+    if (type === Clutter.EventType.BUTTON_PRESS ||
+        type === Clutter.EventType.BUTTON_RELEASE)
+        return event.get_button();
+    return 0;
+}
+
+// --- Tooltip ---
+
+let tooltip = null;
+let tooltipTimeoutId = 0;
+
+function hideTooltip() {
+    if (tooltipTimeoutId) {
+        GLib.source_remove(tooltipTimeoutId);
+        tooltipTimeoutId = 0;
+    }
+    tooltip?.hide();
+}
+
+/**
+ * Shows the control's name below (or above) the actor on hover.
+ *
+ * @param {St.Widget} actor
+ * @param {TurtleControl} control
+ */
+export function addTooltip(actor, control) {
+    actor.track_hover = true;
+    actor.connect('notify::hover', () => {
+        hideTooltip();
+        if (!actor.hover)
+            return;
+        tooltipTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY, () => {
+            tooltipTimeoutId = 0;
+            if (!actor.hover || !actor.mapped)
+                return GLib.SOURCE_REMOVE;
+            if (!tooltip) {
+                tooltip = new St.Label({style_class: 'dash-label turtle-control-tooltip'});
+                Main.uiGroup.add_child(tooltip);
+            }
+            tooltip.text = control.subtitle && control.subtitle !== control.name
+                ? `${control.name} · ${control.subtitle}` : control.name;
+            Main.uiGroup.set_child_above_sibling(tooltip, null);
+            tooltip.show();
+            const [x, y] = actor.get_transformed_position();
+            const [w, h] = actor.get_transformed_size();
+            const [, tipW] = tooltip.get_preferred_width(-1);
+            const [, tipH] = tooltip.get_preferred_height(-1);
+            const monitor = Main.layoutManager.findMonitorForActor(actor);
+            let tipX = Math.round(x + (w - tipW) / 2);
+            let tipY = Math.round(y + h + 6);
+            if (monitor) {
+                tipX = Math.clamp(tipX, monitor.x, monitor.x + monitor.width - tipW);
+                if (tipY + tipH > monitor.y + monitor.height)
+                    tipY = Math.round(y - tipH - 6);
+            }
+            tooltip.set_position(tipX, tipY);
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+    actor.connect('destroy', hideTooltip);
+}
+
+// --- Menu header switch ---
+
+const HeaderSwitch = GObject.registerClass(
+class HeaderSwitch extends St.Button {
+    constructor(control) {
+        const toggle = new PopupMenu.Switch(control.active);
+        toggle.reactive = false;
+        super({
+            style_class: 'turtle-control-header-switch',
+            child: toggle,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.END,
+            accessible_name: control.name,
+        });
+        control.bind_property('active', toggle, 'state', SYNC);
+        control.bind_property('toggleable', this, 'visible', SYNC);
+        control.bind_property('sensitive', this, 'reactive', SYNC);
+        this.connect('clicked', () => control.activate());
+    }
+});
+
+/**
+ * Gives the control's menu the header switch (once).
+ *
+ * @param {TurtleControl} control
+ */
+export function prepareMenu(control) {
+    const menu = control.qsMenu;
+    if (!menu || control._headerSwitch)
+        return;
+    control._headerSwitch = new HeaderSwitch(control);
+    menu.setHeaderEndActor(control._headerSwitch);
+}
+
+// --- Inline slider ---
+
+const InlineSlider = GObject.registerClass(
+class InlineSlider extends St.BoxLayout {
+    constructor(control) {
+        super({style_class: 'turtle-control-inline-slider'});
+
+        const icon = new St.Icon();
+        bindIcon(control, icon);
+        const iconButton = new St.Button({
+            style_class: 'icon-button flat',
+            child: icon,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            accessible_name: control.name,
+        });
+        iconButton.connect('clicked', () => control.onSliderIconClick());
+        this.add_child(iconButton);
+
+        this.slider = new Slider(control.sliderValue);
+        this.slider.accessible_name = control.name;
+        const bin = new St.Bin({
+            style_class: 'slider-bin',
+            child: this.slider,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this.add_child(bin);
+
+        control.bind_property('slider-max', this.slider, 'maximum-value', SYNC);
+        control.bind_property('slider-value', this.slider, 'value', SYNC);
+        this.slider.connect('notify::value', () => {
+            if (control.sliderValue !== this.slider.value)
+                control.onSliderChanged(this.slider.value);
+        });
+        this.slider.connect('drag-begin', () => control.onSliderDragBegin());
+        this.slider.connect('drag-end', () => control.onSliderDragEnd());
+    }
+});
+
+/**
+ * @param {TurtleControl} control
+ * @returns {InlineSlider}
+ */
+export function inlineSlider(control) {
+    control._inlineSlider ??= new InlineSlider(control);
+    return control._inlineSlider;
+}
+
+/**
+ * Opens a control's menu inline in quick settings, below a compact view.
+ * Slider controls get the slider under the header.
+ *
+ * @param {TurtleControl} control
+ * @param {Clutter.Actor} view
+ */
+export function openQsMenu(control, view) {
+    const menu = control.qsMenu;
+    if (!menu)
+        return;
+    prepareMenu(control);
+    menu.setSourceActor(view);
+    if (control.hasSlider && view !== control.sliderTile) {
+        const slider = inlineSlider(control);
+        slider.get_parent()?.remove_child(slider);
+        menu.box.insert_child_at_index(slider, 1);
+        if (!control._inlineSliderCloseId) {
+            control._inlineSliderCloseId = menu.connect('menu-closed', () => {
+                if (control._inlineSlider?.get_parent() === menu.box && !menu.isOpen)
+                    menu.box.remove_child(control._inlineSlider);
+            });
+        }
+    }
+    menu.open();
+}
+
+// --- 2×1 tile of Turtle's own controls ---
+
+/**
+ * Builds the 2×1 tile (and so the menu) of a Turtle control.
+ *
+ * @param {TurtleControl} control
+ * @returns {QuickToggle|QuickMenuToggle}
+ */
+export function createLargeTile(control) {
+    const Tile = control.hasMenu ? QuickMenuToggle : QuickToggle;
+    const tile = new Tile({
+        title: control.title,
+        gicon: control.icon,
+        toggle_mode: false,
+        accessible_name: control.name,
+    });
+    control.bind_property('title', tile, 'title', SYNC);
+    control.bind_property('subtitle', tile, 'subtitle', SYNC);
+    control.bind_property('active', tile, 'checked', SYNC);
+    control.bind_property('icon', tile, 'gicon', SYNC);
+    control.bind_property('visible', tile, 'visible', SYNC);
+    control.bind_property('sensitive', tile, 'reactive', SYNC);
+    tile.connect('clicked', () => control.activate());
+
+    if (tile.menu) {
+        control.bind_property('has-menu', tile, 'menu-enabled', SYNC);
+        const syncHeader = () => tile.menu.setHeader(
+            control.menuIcon ?? control.icon, control.title, control.subtitle ?? '');
+        control.connectObject(
+            'notify::menu-icon', syncHeader,
+            'notify::icon', syncHeader,
+            'notify::title', syncHeader,
+            'notify::subtitle', syncHeader,
+            tile);
+        syncHeader();
+        const suffix = control.createHeaderSuffix();
+        if (suffix)
+            tile.menu.addHeaderSuffix(suffix);
+        control.buildMenu(tile.menu);
+        control._qsMenu = tile.menu;
+        control._menuOwner = tile;
+    }
+    control._largeTile = tile;
+    return tile;
+}
+
+// --- 1×1 tile / top row button ---
+
+export const CompactTile = GObject.registerClass(
+class CompactTile extends St.Button {
+    /**
+     * @param {TurtleControl} control
+     * @param {object} controls - the TurtleControls manager
+     * @param {object} params
+     * @param {boolean} params.topRow - styled as a top row button
+     */
+    constructor(control, controls, {topRow}) {
+        super({
+            style_class: topRow
+                ? 'icon-button turtle-control-top-row'
+                : 'button turtle-quick-toggle-small',
+            can_focus: true,
+            button_mask: St.ButtonMask.PRIMARY | St.ButtonMask.MIDDLE,
+            accessible_name: control.name,
+            x_expand: !topRow,
+        });
+        this.control = control;
+        this._topRow = topRow;
+
+        const icon = new St.Icon({
+            style_class: topRow ? null : 'quick-toggle-icon',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        bindIcon(control, icon);
+        this.set_child(icon);
+
+        control.bind_property('active', this, 'checked', SYNC);
+        control.bind_property('visible', this, 'visible', SYNC);
+        control.bind_property('sensitive', this, 'reactive', SYNC);
+
+        this.connect('clicked', (_b, button) =>
+            controls.compactClick(control, this, button));
+        addTooltip(this, control);
+    }
+
+    // The menu that opens below it in the quick settings grid (the grid
+    // leaves room for it).
+    get menu() {
+        const menu = this.control.qsMenu;
+        return menu?.sourceActor === this ? menu : null;
+    }
+
+    get topRow() {
+        return this._topRow;
+    }
+});
+
+// --- Top bar button and dropdown ---
+
+// Tells a borrowed menu's own listeners (Wi-Fi scanning, Bluetooth device
+// order) that it opened or closed, without quick settings dimming itself
+// for it: it isn't shown.
+function emitOpenState(menu, open) {
+    const qsMenu = Main.panel.statusArea.quickSettings?.menu;
+    const hadOwn = qsMenu && Object.hasOwn(qsMenu, '_setDimmed');
+    if (qsMenu)
+        qsMenu._setDimmed = () => {};
+    try {
+        menu.emit('open-state-changed', open);
+    } finally {
+        if (qsMenu && !hadOwn)
+            delete qsMenu._setDimmed;
+    }
+}
+
+class ControlPopupMenu extends PopupMenu.PopupMenu {
+    constructor(button, control, controls) {
+        super(button, 0.5, St.Side.TOP);
+        this._button = button;
+        this._control = control;
+        this._controls = controls;
+        this._hosted = null;
+        this.actor.add_style_class_name('turtle-control-popup');
+
+        this.connect('menu-closed', () => this._detach());
+        this.connect('open-state-changed', (_m, open) => {
+            if (!open && !this._boxPointer.visible)
+                this._detach();
+        });
+    }
+
+    isEmpty() {
+        return !this._control.qsMenu && !this._control.hasSlider;
+    }
+
+    // A click on the button (or Enter): the click action decides.
+    toggle() {
+        if (this.isOpen)
+            this.close();
+        else
+            this._controls.compactClick(this._control, this._button, Clutter.BUTTON_PRIMARY);
+    }
+
+    open(params) {
+        if (this.isOpen)
+            return false;
+        this._attach();
+        if (!super.open(params)) {
+            this._detach();
+            return false;
+        }
+        return true;
+    }
+
+    // Borrows the control's quick settings menu (its header with the switch,
+    // and its items) while open. Items that close "their" menu close this
+    // dropdown, and the menu's own manager (which would grab) is left out.
+    _attach() {
+        if (this._hosted)
+            return;
+        const control = this._control;
+        const menu = control.qsMenu;
+        const hosted = {menu, manager: null};
+        if (menu) {
+            prepareMenu(control);
+            if (menu.isOpen)
+                menu.close({animate: false});
+            hosted.manager = control._menuOwner?._menuManager ?? null;
+            hosted.manager?.removeMenu(menu);
+            menu.box.get_parent()?.remove_child(menu.box);
+            this.box.add_child(menu.box);
+            menu.box.opacity = 255;
+            menu._getTopMenu = () => this;
+            menu.close = params => this.close(params);
+            menu.open = params => {
+                this.close({animate: false});
+                this._detach();
+                return menu.open(params);
+            };
+            menu.isOpen = true;
+            emitOpenState(menu, true);
+        }
+        if (control.hasSlider) {
+            const slider = inlineSlider(control);
+            slider.get_parent()?.remove_child(slider);
+            if (menu)
+                menu.box.insert_child_at_index(slider, 1);
+            else
+                this.box.add_child(slider);
+        }
+        this._hosted = hosted;
+    }
+
+    _detach() {
+        const hosted = this._hosted;
+        if (!hosted)
+            return;
+        this._hosted = null;
+        const slider = this._control._inlineSlider;
+        slider?.get_parent()?.remove_child(slider);
+        const {menu} = hosted;
+        if (!menu)
+            return;
+        delete menu._getTopMenu;
+        delete menu.close;
+        delete menu.open;
+        menu.box.get_parent()?.remove_child(menu.box);
+        menu.actor.add_child(menu.box);
+        menu.box.opacity = 0;
+        menu.isOpen = false;
+        emitOpenState(menu, false);
+        hosted.manager?.addMenu(menu);
+    }
+
+    destroy() {
+        this._detach();
+        super.destroy();
+    }
+}
+
+export const ControlButton = GObject.registerClass(
+class ControlButton extends PanelMenu.Button {
+    constructor(control, controls) {
+        super(0.5, control.name, false);
+        this.control = control;
+        this._controls = controls;
+        this.add_style_class_name('turtle-control-button');
+
+        const box = new St.BoxLayout({style_class: 'panel-status-indicators-box'});
+        this.add_child(box);
+
+        this._custom = control.createIndicatorActor({surface: 'panel'});
+        if (this._custom) {
+            this._icon = this._custom;
+        } else {
+            this._icon = new St.Icon({style_class: 'system-status-icon'});
+            bindIcon(control, this._icon);
+        }
+        box.add_child(this._icon);
+
+        this._label = new St.Label({
+            style_class: 'turtle-control-label',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        box.add_child(this._label);
+
+        control.bind_property('visible', this, 'visible', SYNC);
+        control.connectObject('notify::short-text', () => this._syncLabel(), this);
+
+        this.setMenu(new ControlPopupMenu(this, control, controls));
+
+        // Only the primary button opens the dropdown; the middle button does
+        // the other action (toggle or open), the secondary one the context
+        // menu (contextMenu.js).
+        this._clickGesture.connect('may-recognize', () =>
+            eventButton(this._clickGesture.get_point_event(0)) <= Clutter.BUTTON_PRIMARY);
+        const middle = new Clutter.ClickGesture();
+        middle.connect('may-recognize', () =>
+            eventButton(middle.get_point_event(0)) === Clutter.BUTTON_MIDDLE);
+        middle.connect('recognize', () =>
+            controls.compactClick(control, this, Clutter.BUTTON_MIDDLE));
+        this.add_action(middle);
+
+        const scroll = new Clutter.ScrollController({
+            flags: Clutter.ScrollControllerFlags.SCROLL_VERTICAL |
+                Clutter.ScrollControllerFlags.PHYSICAL_DIRECTION,
+        });
+        scroll.connect('scroll', (_c, _sprite, _source, dx, dy) => {
+            control.onScroll(dx, dy);
+        });
+        this.add_action(scroll);
+
+        this._showIcon = true;
+        this._showText = false;
+        this._syncLabel();
+    }
+
+    /**
+     * @param {object} prefs - the control's display preferences
+     */
+    setPrefs(prefs) {
+        this._showIcon = prefs.showIcon;
+        this._showText = prefs.showText;
+        this._syncLabel();
+    }
+
+    _syncLabel() {
+        const text = this.control.shortText ?? '';
+        this._label.text = text;
+        const showText = this._showText && this.control.hasShortText && !!text;
+        this._label.visible = showText;
+        this._icon.visible = this._showIcon || !showText;
+    }
+});
+
+// --- Status icon of Turtle's own controls ---
+
+export const StatusIcon = GObject.registerClass(
+class StatusIcon extends SystemIndicator {
+    constructor(control) {
+        super();
+        this.control = control;
+        const custom = control.createIndicatorActor({surface: 'status-cluster'});
+        if (custom) {
+            this._indicator = custom;
+            this.add_child(custom);
+            custom.connect('notify::visible', () => this._syncIndicatorsVisible());
+        } else {
+            this._indicator = this._addIndicator();
+            bindIcon(control, this._indicator);
+        }
+        this._indicator.visible = false;
+        this._syncIndicatorsVisible();
+    }
+
+    setShown(shown) {
+        this._indicator.visible = shown;
+    }
+});

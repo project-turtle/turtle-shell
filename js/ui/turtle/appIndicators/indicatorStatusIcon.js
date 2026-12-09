@@ -59,6 +59,9 @@ export function addIconToPanel(statusIcon) {
 
     Main.panel.addToStatusArea(indicatorId, statusIcon, 1,
         settings.get_string('tray-pos'));
+    // turtle-shell: with Turtle controls the icons live in their own box,
+    // placed like a control (js/ui/turtle/controls/panelLayout.js)
+    Main.panel.turtleTray?.adopt(statusIcon);
     syncIconVisibility(statusIcon);
 
     Util.connectSmart(settings, 'changed::tray-pos', statusIcon, () =>

@@ -8,5 +8,6 @@
     "turtlePanel": true,
     "appIndicators": true,
     "blur": true,
+    "turtleControls": true,
     "showWelcomeDialog": false
 }

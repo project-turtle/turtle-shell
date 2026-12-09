@@ -1,0 +1,326 @@
+// turtle-shell: GNOME adapters: Controls wrapping the stock quick settings
+// items of js/ui/status/ (Wi-Fi, Bluetooth, Volume, Battery…).
+//
+// The stock code keeps doing all the work (NetworkManager, BlueZ, PulseAudio,
+// UPower…); an adapter only mirrors its item's state into a TurtleControl and
+// forwards actions to it. The stock 2×1 toggles and slider rows stay the
+// quick settings views of their controls (so they look and behave exactly
+// like stock), and their menus are the controls' menus.
+//
+// Primary actions: toggles in toggle mode (Night Light, Do Not Disturb) flip
+// "checked" (bound to their setting); the others act on "clicked" (Dark
+// Style reads "checked" there, St only flips it in its own click handler),
+// so a synthetic click is emitted instead of setting "checked".
+
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+
+import {QuickMenuToggle, QuickSlider, QuickToggle} from '../../quickSettings.js';
+
+import {
+    ClickAction,
+    LockPolicy,
+    StatusIconMode,
+    TurtleControl,
+    View,
+    Zone,
+    toGicon,
+} from './control.js';
+
+const SYNC = GObject.BindingFlags.SYNC_CREATE;
+
+const ADAPTER_STATUS_MODES = [StatusIconMode.OFF, StatusIconMode.ACTIVE];
+
+class ItemAdapter extends TurtleControl {
+    static {
+        GObject.registerClass(this);
+    }
+
+    /**
+     * @param {object} descriptor
+     * @param {St.Button} item - the stock quick settings item
+     * @param {object} [params]
+     * @param {object} [params.statusIndicator] - its SystemIndicator
+     * @param {object} [params.menuHeader] - {icon, title} for menus without one
+     */
+    constructor(descriptor, item, params = {}) {
+        super({
+            lockPolicy: LockPolicy.ALLOWED,
+            statusIconModes: ADAPTER_STATUS_MODES,
+            hasStatusIcon: !!params.statusIndicator,
+            ...descriptor,
+        });
+        this.item = item;
+        this.statusIndicator = params.statusIndicator ?? null;
+
+        item.bind_property('visible', this, 'visible', SYNC);
+        // A slider row itself never takes input; its slider does.
+        (item instanceof QuickSlider ? item.slider : item)
+            .bind_property('reactive', this, 'sensitive', SYNC);
+        if (item instanceof QuickToggle || item instanceof QuickMenuToggle ||
+            item instanceof QuickSlider)
+            item.bind_property('gicon', this, 'icon', SYNC);
+        else
+            this.icon = toGicon(descriptor.iconName ?? item.child?.gicon ?? item.icon_name);
+
+        this.menuIcon = toGicon(descriptor.menuIconName ?? null);
+
+        if (item.menu) {
+            this._qsMenu = item.menu;
+            this._menuOwner = item;
+            if (params.menuHeader)
+                item.menu.setHeader(params.menuHeader.icon, params.menuHeader.title);
+        }
+    }
+
+    get stockTile() {
+        return this.item;
+    }
+
+    activate() {
+        if (!this.item.reactive)
+            return;
+        if (this.item.toggle_mode)
+            this.item.checked = !this.item.checked;
+        else
+            this.item.emit('clicked', Clutter.BUTTON_PRIMARY);
+    }
+}
+
+// A 2×1 toggle (QuickToggle or QuickMenuToggle).
+class ToggleAdapter extends ItemAdapter {
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor(descriptor, item, params) {
+        super({
+            supportedViews: [View.LARGE, View.SMALL],
+            ...descriptor,
+        }, item, params);
+        this._largeTile = item;
+        this.toggleable = descriptor.toggleable ?? true;
+        item.bind_property('title', this, 'title', SYNC);
+        item.bind_property('subtitle', this, 'subtitle', SYNC);
+        item.bind_property('checked', this, 'active', SYNC);
+        if (item instanceof QuickMenuToggle)
+            item.bind_property('menu-enabled', this, 'has-menu', SYNC);
+    }
+}
+
+// A slider row (QuickSlider): Volume, Microphone, Brightness.
+class SliderAdapter extends ItemAdapter {
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor(descriptor, item, params) {
+        super({
+            supportedViews: [View.SLIDER, View.SMALL],
+            hasSlider: true,
+            hasShortText: true,
+            ...descriptor,
+        }, item, params);
+        this._sliderTile = item;
+        this.title = descriptor.name;
+        // The top bar's dropdown always has the slider, so always a menu.
+        this.hasMenu = true;
+        this.toggleable = false;
+
+        const {slider} = item;
+        slider.bind_property('maximum-value', this, 'slider-max', SYNC);
+        slider.bind_property('value', this, 'slider-value',
+            SYNC | GObject.BindingFlags.BIDIRECTIONAL);
+        this.connect('notify::slider-value', () => this._syncShortText());
+        this._syncShortText();
+    }
+
+    _syncShortText() {
+        this.shortText = `${Math.round(this.sliderValue * 100)}%`;
+    }
+
+    onSliderDragBegin() {
+        this.item.slider.emit('drag-begin');
+    }
+
+    onSliderDragEnd() {
+        this.item.slider.emit('drag-end');
+    }
+
+    onSliderIconClick() {
+        if (this.item.icon_reactive)
+            this.item.emit('icon-clicked');
+    }
+
+    activate() {
+        this.onSliderIconClick();
+    }
+
+    onScroll(_dx, dy) {
+        if (!dy)
+            return false;
+        this.item.slider.step(-dy);
+        if (!this.item.mapped)
+            this.item.showOSD?.();
+        return true;
+    }
+}
+
+// A button of the stock top row (Battery, Screenshot, Settings, Lock, Power
+// Off). Its top row view is the stock button.
+class TopRowAdapter extends ItemAdapter {
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor(descriptor, item, params) {
+        super({
+            supportedViews: [View.SMALL],
+            ...descriptor,
+        }, item, params);
+        this.title = descriptor.name;
+        this.hasMenu = !!item.menu;
+        this.toggleable = false;
+    }
+
+    get topRowActor() {
+        return this.item;
+    }
+}
+
+class BatteryAdapter extends TopRowAdapter {
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor(descriptor, item, params) {
+        super({hasShortText: true, ...descriptor}, item, params);
+        item.bind_property('gicon', this, 'icon', SYNC);
+        item.bind_property('fallback-icon-name', this, 'fallback-icon-name', SYNC);
+        item.bind_property('title', this, 'short-text', SYNC);
+        item.bind_property('title', this, 'subtitle', SYNC);
+    }
+}
+
+/**
+ * Wraps the stock quick settings items once they all exist.
+ *
+ * @param {object} qs - Main.panel.statusArea.quickSettings
+ * @returns {{controls: TurtleControl[], managedItems: Set<Clutter.Actor>,
+ *   systemItem: object, backgroundAppsItems: Clutter.Actor[]}}
+ */
+export function createAdapters(qs) {
+    const controls = [];
+    const managedItems = new Set();
+
+    const add = control => {
+        controls.push(control);
+        return control;
+    };
+
+    // The top row.
+    const systemItem = qs._system.quickSettingsItems[0];
+    managedItems.add(systemItem);
+    const {powerToggle} = systemItem;
+    const {screenshotItem, settingsItem, lockItem, shutdownItem} = systemItem.turtleItems;
+    const topRowZones = [Zone.PANEL, Zone.QS_TOP_ROW, Zone.QS_GRID];
+    add(new BatteryAdapter({
+        id: 'gnome.battery',
+        name: _('Battery'),
+        supportedZones: topRowZones,
+    }, powerToggle, {statusIndicator: qs._system}));
+    add(new TopRowAdapter({
+        id: 'gnome.screenshot',
+        name: _('Take Screenshot'),
+        iconName: 'screenshooter-symbolic',
+        supportedZones: topRowZones,
+    }, screenshotItem));
+    add(new TopRowAdapter({
+        id: 'gnome.settings',
+        name: _('Settings'),
+        supportedZones: topRowZones,
+    }, settingsItem));
+    add(new TopRowAdapter({
+        id: 'gnome.lock',
+        name: C_('action', 'Lock Screen'),
+        iconName: 'system-lock-screen-symbolic',
+        supportedZones: topRowZones,
+    }, lockItem));
+    add(new TopRowAdapter({
+        id: 'gnome.power',
+        name: C_('title', 'Power Off'),
+        iconName: 'system-shutdown-symbolic',
+        menuIconName: 'system-shutdown-symbolic',
+        supportedZones: topRowZones,
+        defaultCompactClick: ClickAction.MENU,
+    }, shutdownItem));
+
+    // Sliders.
+    const sliders = [
+        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true],
+        ['gnome.volume-input', _('Microphone'), qs._volumeInput, false],
+        ['gnome.brightness', _('Brightness'), qs._brightness, false],
+    ];
+    for (const [id, name, indicator, hasStatusIcon] of sliders) {
+        const item = indicator?.quickSettingsItems[0];
+        if (!item)
+            continue;
+        managedItems.add(item);
+        add(new SliderAdapter({id, name}, item,
+            {statusIndicator: hasStatusIcon ? indicator : null}));
+    }
+
+    // Toggles.
+    const network = qs._network;
+    const networkToggles = [
+        ['gnome.wired', _('Wired'), '_wiredToggle'],
+        ['gnome.wifi', _('Wi–Fi'), '_wirelessToggle'],
+        ['gnome.modem', _('Mobile Broadband'), '_modemToggle'],
+        ['gnome.nm-bluetooth', _('Bluetooth Tethering'), '_btToggle'],
+        ['gnome.vpn', _('VPN'), '_vpnToggle'],
+    ];
+    const toggles = [];
+    if (network) {
+        for (const [id, name, field] of networkToggles)
+            toggles.push([id, name, network[field], network]);
+    }
+    const first = indicator => indicator?.quickSettingsItems[0];
+    toggles.push(
+        ['gnome.bluetooth', _('Bluetooth'), first(qs._bluetooth), qs._bluetooth],
+        ['gnome.power-mode', _('Power Mode'), first(qs._powerProfiles), qs._powerProfiles],
+        ['gnome.night-light', _('Night Light'), first(qs._nightLight), qs._nightLight],
+        ['gnome.dark-mode', _('Dark Style'), first(qs._darkMode), null],
+        ['gnome.dnd', _('Do Not Disturb'), first(qs._doNotDisturb), qs._doNotDisturb],
+        ['gnome.keyboard-backlight', _('Keyboard'), first(qs._backlight), null, {
+            icon: 'keyboard-brightness-symbolic',
+            title: _('Keyboard Brightness'),
+        }],
+        ['gnome.airplane', _('Airplane Mode'), first(qs._rfkill), qs._rfkill],
+        ['gnome.auto-rotate', _('Auto Rotate'), first(qs._autoRotate), null]);
+    for (const [id, name, item, statusIndicator, menuHeader] of toggles) {
+        if (!item)
+            continue;
+        managedItems.add(item);
+        add(new ToggleAdapter({id, name}, item, {statusIndicator, menuHeader}));
+    }
+
+    const backgroundAppsItems = qs._backgroundApps?.quickSettingsItems ?? [];
+    backgroundAppsItems.forEach(item => managedItems.add(item));
+
+    return {controls, managedItems, systemItem, backgroundAppsItems};
+}
+
+/**
+ * The control whose state the network indicator's main icon shows (the
+ * primary connection's device), or null.
+ *
+ * @param {object} network - the stock network indicator
+ * @param {Map<string, TurtleControl>} controls
+ * @returns {TurtleControl|null}
+ */
+export function networkPrimaryControl(network, controls) {
+    const toggle = network?._primaryIndicatorBinding?.source ?? null;
+    if (!toggle)
+        return null;
+    return [...controls.values()].find(c => c.item === toggle) ?? null;
+}

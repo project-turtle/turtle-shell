@@ -14,6 +14,7 @@ import * as Config from '../misc/config.js';
 import * as Components from './components.js';
 import * as CtrlAltTab from './ctrlAltTab.js';
 import * as AppIndicators from './turtle/appIndicators.js';
+import * as TurtleControls from './turtle/controls/manager.js';
 import * as Blur from './turtle/blur.js';
 import * as Dock from './turtle/dock.js';
 import * as DockDrop from './turtle/dockDrop.js';
@@ -78,6 +79,7 @@ export let virtualWorkspaces = null;
 export let workspacePills = null;
 export let windowDrop = null;
 export let appIndicators = null;
+export let turtleControls = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -382,6 +384,19 @@ async function _initializeUI() {
             windowDrop = new WindowDrop.WindowDrop();
         } catch (e) {
             logError(e, 'turtle-window-drop: disabled');
+        }
+    }
+
+    // turtle-shell: controls in the top bar and quick settings. Before the
+    // app indicators, whose icons go in its tray box. TURTLE_CONTROLS=1
+    // turns them on in other modes (tests). Never fatal.
+    if (TurtleControls.isEnabled() && sessionMode.usesTurtlePanel) {
+        try {
+            if (!TurtleControls.isAvailable())
+                throw new Error('the org.gnome.shell.turtle.controls schema is not installed');
+            turtleControls = new TurtleControls.TurtleControls();
+        } catch (e) {
+            logError(e, 'turtle-controls: disabled');
         }
     }
 

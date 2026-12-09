@@ -1,0 +1,108 @@
+// turtle-shell: Turtle controls in the top bar and quick settings
+// (js/ui/turtle/controls/)
+
+// The 1×1 quick settings tile: icon only, half a 2×1 tile at most so it
+// never widens the menu (.quick-toggle forces 12em).
+.turtle-quick-toggle-small {
+  border-radius: $forced_circular_radius;
+  min-width: 0;
+  max-width: 5em;
+  min-height: $scalable_icon_size * 3;
+  &:checked { @extend %default_button; }
+  .quick-toggle-icon { icon-size: $scalable_icon_size; }
+}
+
+// A control's button in the quick settings top row.
+.turtle-control-top-row {
+  &:checked { @extend %default_button; }
+}
+
+// The toggle switch at the end of a control menu's header.
+.turtle-control-header-switch {
+  padding: 0;
+  margin-left: $base_padding;
+  border-radius: $forced_circular_radius;
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+}
+
+// The slider under the header of a slider control's menu opened from a
+// compact view.
+.turtle-control-inline-slider {
+  spacing: $base_padding;
+  padding-bottom: $base_padding * 2;
+  .icon-button { padding: $base_padding * 1.5; }
+  .slider-bin {
+    padding: $base_padding;
+    border-radius: $forced_circular_radius;
+    &:focus { @include button(focus); }
+  }
+}
+
+// A top bar control's dropdown shows the control's quick settings menu.
+.turtle-control-popup {
+  .popup-menu-content { padding: $base_padding * 2; }
+  .quick-toggle-menu {
+    min-width: 20em;
+    margin: 0;
+    padding: 0;
+    background-color: transparent !important;
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+// The text next to a top bar control's icon ("84%", "24m").
+.turtle-control-label {
+  max-width: 12em;
+  padding: 0 $base_padding * 0.5;
+}
+
+.turtle-control-tooltip { -y-offset: 0; }
+
+// Edit Mode: the Controls Palette.
+.turtle-controls-palette {
+  background-color: $bg_color;
+  color: $fg_color;
+  border: 1px solid $outer_borders_color;
+  border-radius: $modal_radius * 2;
+  padding: $base_padding * 3;
+  spacing: $base_padding * 2;
+}
+
+.turtle-controls-palette-header { spacing: $base_padding * 1.5; }
+.turtle-controls-palette-title { @extend %title_3; }
+.turtle-controls-palette-button { padding: $base_padding $base_padding * 3; }
+.turtle-controls-palette-hint {
+  @extend %caption;
+  color: transparentize($fg_color, 0.35);
+}
+
+.turtle-controls-palette-grid { spacing: $base_padding; }
+.turtle-controls-palette-row { spacing: $base_padding; }
+
+.turtle-controls-palette-item {
+  width: 7.5em;
+  padding: $base_padding * 1.5 $base_padding;
+  spacing: $base_padding * 0.5;
+  border-radius: $base_border_radius * 2;
+  background-color: transparentize($fg_color, 0.92);
+  &:hover { background-color: transparentize($fg_color, 0.84); }
+  &:placed { background-color: transparentize($fg_color, 0.88); }
+}
+
+.turtle-controls-palette-icon { icon-size: $scalable_icon_size * 1.5; }
+.turtle-controls-palette-name {
+  @extend %caption_heading;
+  text-align: center;
+}
+.turtle-controls-palette-badge {
+  @extend %caption;
+  color: transparentize($fg_color, 0.45);
+  text-align: center;
+}
+
+// Where a dragged control goes.
+.turtle-controls-drop-marker {
+  background-color: -st-accent-color;
+  border-radius: 1px;
+}

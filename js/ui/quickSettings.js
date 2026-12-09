@@ -368,9 +368,11 @@ class QuickToggleMenu extends PopupMenu.PopupMenuBase {
             coordinate: Clutter.BindCoordinate.Y,
             source: sourceActor,
         });
-        sourceActor.bind_property('height',
+        // turtle-shell: kept for setSourceActor()
+        this._sourceHeightBinding = sourceActor.bind_property('height',
             constraints, 'offset',
             GObject.BindingFlags.DEFAULT);
+        this._sourceConstraint = constraints;
 
         this.actor = new St.Widget({
             layout_manager: new Clutter.BinLayout(),
@@ -423,9 +425,46 @@ class QuickToggleMenu extends PopupMenu.PopupMenuBase {
         headerLayout.attach_next_to(this._headerSubtitle,
             this._headerTitle, Clutter.GridPosition.BOTTOM, 1, 1);
 
-        sourceActor.connect('notify::checked',
+        // turtle-shell: kept for setSourceActor()
+        this._sourceCheckedId = sourceActor.connect('notify::checked',
             () => this._syncChecked());
         this._syncChecked();
+    }
+
+    // turtle-shell: Turtle controls open this menu below another actor than
+    // the toggle that made it (a small tile or a top row button,
+    // js/ui/turtle/controls/views.js). The menu follows its position and
+    // its checked state.
+    setSourceActor(sourceActor) {
+        if (sourceActor === this.sourceActor)
+            return;
+        this.sourceActor.disconnect(this._sourceCheckedId);
+        this._sourceHeightBinding.unbind();
+        this.sourceActor = sourceActor;
+        this.focusActor = sourceActor;
+        this._sourceConstraint.source = sourceActor;
+        this._sourceHeightBinding = sourceActor.bind_property('height',
+            this._sourceConstraint, 'offset',
+            GObject.BindingFlags.SYNC_CREATE);
+        this._sourceCheckedId = sourceActor.connect('notify::checked',
+            () => this._syncChecked());
+        this._syncChecked();
+    }
+
+    // turtle-shell: an actor at the far end of the header, after any
+    // suffix (the toggle switch of Turtle controls). Set it after
+    // addHeaderSuffix().
+    setHeaderEndActor(actor) {
+        const {layoutManager: headerLayout} = this._header;
+        if (this._headerEndActor)
+            this._header.remove_child(this._headerEndActor);
+        this._headerEndActor = actor;
+        if (!actor)
+            return;
+        const side = this.actor.text_direction === Clutter.TextDirection.RTL
+            ? Clutter.GridPosition.LEFT
+            : Clutter.GridPosition.RIGHT;
+        headerLayout.attach_next_to(actor, this._headerSpacer, side, 1, 2);
     }
 
     setHeader(icon, title, subtitle = '') {
@@ -602,8 +641,11 @@ const QuickSettingsLayout = GObject.registerClass({
 
             const [childMin, childNat] = child.get_preferred_width(-1);
             const colSpan = this._getColSpan(container, child);
-            minWidth = Math.max(minWidth, childMin / colSpan);
-            natWidth = Math.max(natWidth, childNat / colSpan);
+            // turtle-shell: a spanning child also gets the spacing between
+            // its columns (keeps the 4-column Turtle grid as wide as stock)
+            const spacing = (colSpan - 1) * this.column_spacing;
+            minWidth = Math.max(minWidth, (childMin - spacing) / colSpan);
+            natWidth = Math.max(natWidth, (childNat - spacing) / colSpan);
         }
 
         return [minWidth, natWidth];

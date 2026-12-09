@@ -225,6 +225,46 @@ async function testAppDropOnWorkspaces() {
 // 7d. An app dragged out of Spotlight onto the workspace indicator drops
 // the strip; dropped on its trailing empty workspace, a new window of the
 // app opens there, without switching.
+// Turtle controls in the real session: quick settings (4 columns, blurred),
+// Caffeine placed in the top bar with its dropdown, and Edit Mode's palette.
+async function testControls() {
+    const controls = Main.turtleControls;
+    check(controls?.ready, 'Turtle controls are on in the turtle mode');
+    const {registry} = controls;
+    const caffeine = registry.get('turtle.caffeine');
+    const qs = Main.panel.statusArea.quickSettings;
+    Main.panel.toggleQuickSettings();
+    await waitFor(() => qs.menu.isOpen && caffeine.largeTile?.mapped, 'quick settings to open');
+    await settle(500);
+    check(qs.menu._grid.layout_manager.n_columns === 4, 'quick settings have the 4-column grid');
+    await screenshot('quick-settings');
+    qs.menu.close();
+    await waitFor(() => !qs.menu.isOpen, 'quick settings to close');
+
+    registry.place('turtle.caffeine', 'right');
+    registry.setPref(caffeine, 'compactClick', 'menu');
+    await settle(300);
+    const button = Main.panel.statusArea['turtle-control-turtle.caffeine'];
+    check(button?.mapped, 'Caffeine shows in the top bar');
+    await click(...actorCenter(button));
+    await waitFor(() => button.menu.isOpen, 'a click to open the Caffeine dropdown');
+    await settle(500);
+    await screenshot('caffeine-dropdown');
+    button.menu.close();
+    await waitFor(() => !button.menu.isOpen, 'the dropdown to close');
+
+    controls.editMode.enter();
+    await waitFor(() => controls.editMode.active && controls.editMode.palette.mapped,
+        'Edit Mode to show the palette');
+    await settle(600);
+    await screenshot('controls-edit-mode');
+    await key(Clutter.KEY_Escape);
+    await waitFor(() => !controls.editMode.active && !qs.menu.isOpen, 'Escape to end Edit Mode');
+    check(Main.modalCount === 0, 'no grab left after Edit Mode');
+    registry.reset();
+    await settle(300);
+}
+
 async function testSpotlightDropOnStrip() {
     const app = Shell.AppSystem.get_default().lookup_app(`${EDITOR}.desktop`);
     const editors = () => app.get_windows().filter(w => !w.get_transient_for());
@@ -756,6 +796,9 @@ export async function run() {
         'Enter to bring Text Editor back');
     check(true, 'Enter in Spotlight brings the running Text Editor to the front');
     await settle(500);
+
+    // 11. Turtle controls.
+    await testControls();
     await screenshot('end');
 
     dumpState('end');

@@ -298,6 +298,10 @@ class SystemItem extends QuickSettingsItem {
         this.child.add_child(shutdownItem);
 
         this.menu = shutdownItem.menu;
+
+        // turtle-shell: the row's buttons, placed by Turtle controls
+        // (js/ui/turtle/controls/qsLayout.js)
+        this.turtleItems = {screenshotItem, settingsItem, lockItem, shutdownItem};
     }
 
     get powerToggle() {

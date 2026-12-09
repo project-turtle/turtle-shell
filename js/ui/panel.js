@@ -765,6 +765,9 @@ export class Panel extends St.Widget {
 
     closeQuickSettings() {
         this._closeMenu(this.statusArea.quickSettings);
+        // turtle-shell: and the dropdowns of top bar controls showing quick
+        // settings menus (js/ui/turtle/controls/)
+        Main.turtleControls?.closeControlMenus();
     }
 
     set boxOpacity(value) {
