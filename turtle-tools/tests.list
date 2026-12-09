@@ -43,4 +43,4 @@ headlessStart         | all | user   | 1 | 90  | --hotplug | -                  
 # End-to-end real-app session test (Nautilus + Text Editor in turtle mode).
 # fatal=0 because Nautilus inherits G_DEBUG=fatal-warnings and aborts on missing Tracker miner;
 # the runner checks the shell log for CRITICAL / JS ERROR / recursion instead.
-turtleSession         | vm  | turtle | 0 | 200 | -         | REAL_APPS=1                                                         | core
+turtleSession         | vm  | turtle | 0 | 240 | -         | REAL_APPS=1                                                         | core

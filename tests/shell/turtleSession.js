@@ -267,6 +267,137 @@ async function testControls() {
     await settle(300);
 }
 
+// Turtle Extensions in the real session: examples/pomodoro linked over
+// D-Bus as Turtle Settings does (the shell asks first: Install is
+// clicked), placed in quick settings with a notification, its progress ring
+// in the top bar, Reload Extension and Auto Reload from its right-click
+// menu, and what Settings → Extensions reads.
+async function testExtensions() {
+    const controls = Main.turtleControls;
+    const manager = controls?.extensions;
+    check(manager, 'Turtle Extensions are on in the turtle mode');
+    await manager.ready;
+    const {registry} = controls;
+
+    // A copy of examples/pomodoro (edited below).
+    const src = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent().get_parent()
+        .get_child('examples').get_child('pomodoro');
+    const dir = GLib.dir_make_tmp('turtle-session-pomodoro-XXXXXX');
+    const copy = (name, text = null) => {
+        const to = Gio.File.new_for_path(`${dir}/${name}`);
+        if (text === null)
+            src.resolve_relative_path(name).copy(to, Gio.FileCopyFlags.OVERWRITE, null, null);
+        else
+            to.replace_contents(new TextEncoder().encode(text), null, false, 0, null);
+    };
+    Gio.File.new_for_path(`${dir}/icons`).make_directory(null);
+    for (const name of ['manifest.json', 'extension.js', 'timer.js', 'icons/pomodoro-symbolic.svg'])
+        copy(name);
+
+    const proxy = Gio.DBusProxy.new_sync(Gio.DBus.session,
+        Gio.DBusProxyFlags.DO_NOT_AUTO_START, null, 'org.gnome.Shell',
+        '/org/gnome/Shell/Turtle/Extensions', 'org.gnome.Shell.Turtle.Extensions', null);
+    check(proxy.get_cached_property('SafeMode')?.unpack() === false, 'Settings sees no Safe Mode');
+    let linked = null;
+    proxy.call('Link', new GLib.Variant('(s)', [dir]), Gio.DBusCallFlags.NONE, 60000, null,
+        (p, res) => {
+            try {
+                linked = p.call_finish(res).deepUnpack()[0];
+            } catch (e) {
+                linked = e;
+            }
+        });
+    const dialog = () => Main.layoutManager.modalDialogGroup.get_children()
+        .find(d => d.has_style_class_name?.('extension-dialog') && d.visible);
+    await waitFor(() => dialog()?.mapped, 'the shell to ask before linking');
+    await settle(500);
+    await screenshot('extension-install-dialog');
+    const install = dialog().buttonLayout.get_children().find(b => b.label === 'Install');
+    check(install, 'the dialog offers Install');
+    await click(...actorCenter(install));
+    await waitFor(() => linked !== null, 'the Link call to answer', 20000);
+    check(linked === 'com.example.pomodoro', `linked over D-Bus (${linked})`);
+    const cid = 'ext:com.example.pomodoro:timer';
+    check(registry.placement(cid).qs === 'qs-grid', 'a new extension\'s control is placed in quick settings');
+    await settle(500);
+    await screenshot('extension-notification');
+
+    const qs = Main.panel.statusArea.quickSettings;
+    Main.panel.toggleQuickSettings();
+    await waitFor(() => qs.menu.isOpen && registry.get(cid)?.largeTile?.mapped, 'Pomodoro in quick settings');
+    await settle(500);
+    await screenshot('extension-quick-settings');
+    qs.menu.close();
+    await waitFor(() => !qs.menu.isOpen, 'quick settings to close');
+
+    registry.place(cid, 'right');
+    await settle(400);
+    const button = () => Main.panel.statusArea[`turtle-control-${cid}`];
+    check(button()?._custom?.mapped, 'its progress ring (an St.DrawingArea) shows in the top bar');
+    registry.get(cid).activate();
+    await settle(1500);
+    await screenshot('extension-top-bar');
+
+    // Right-click → Reload Extension.
+    const ext = manager._extensions.get('com.example.pomodoro');
+    const rightClick = async () => {
+        const [x, y] = actorCenter(button());
+        await moveTo(x + 3, y + 2);
+        await moveTo(x, y);
+        pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(60);
+        pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+        await waitFor(() => controls.contextMenus.menu?.isOpen, 'its context menu');
+        await settle(400);
+        return controls.contextMenus.menu._getMenuItems();
+    };
+    let items = await rightClick();
+    await screenshot('extension-context-menu');
+    const reload = items.find(i => i.label?.text === 'Reload Extension');
+    check(reload && items.some(i => i.label?.text === 'Auto Reload'),
+        'a linked extension\'s control offers Reload Extension and Auto Reload');
+    const rev = ext.dir.get_path();
+    await click(...actorCenter(reload));
+    await waitFor(() => ext.dir && ext.dir.get_path() !== rev && button(), 'Reload Extension');
+    await settle(500);
+    check(Main.modalCount === 0 && !controls.contextMenus.menu, 'no menu or grab left after reloading');
+
+    // Auto Reload, then an editor's atomic save of timer.js.
+    items = await rightClick();
+    await click(...actorCenter(items.find(i => i.label?.text === 'Auto Reload')));
+    await waitFor(() => manager.watcher('com.example.pomodoro'), 'Auto Reload to watch the folder');
+    controls.contextMenus.close();
+    await settle(400);
+    const timer = Gio.File.new_for_path(`${dir}/timer.js`);
+    const [, bytes] = timer.load_contents(null);
+    const edited = new TextDecoder().decode(bytes).replace(
+        "return `${m}:${String(s).padStart(2, '0')}`;", "return `E ${m}:${String(s).padStart(2, '0')}`;");
+    const temp = Gio.File.new_for_path(`${dir}/.goutputstream-SESSION`);
+    temp.replace_contents(new TextEncoder().encode(edited), null, false, 0, null);
+    temp.move(timer, Gio.FileCopyFlags.OVERWRITE, null, null);
+    await waitFor(() => registry.get(cid)?.shortText?.startsWith('E '), 'Auto Reload after a save');
+    check(true, 'Auto Reload picked up an atomic save of timer.js');
+
+    // What Settings → Extensions shows.
+    const [list] = proxy.call_sync('ListExtensions', null, Gio.DBusCallFlags.NONE, -1, null).deepUnpack();
+    const row = list.map(d => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.recursiveUnpack()])))
+        .find(e => e.id === 'com.example.pomodoro');
+    check(row?.state === 'enabled' && row.sourceType === 'local' && row.autoReload,
+        'Settings → Extensions gets the extension (enabled, linked, Auto Reload on)');
+    const [logs] = proxy.call_sync('GetLogs', new GLib.Variant('(s)', ['com.example.pomodoro']),
+        Gio.DBusCallFlags.NONE, -1, null).deepUnpack();
+    check(logs.some(l => l.includes('Pomodoro enabled')), 'and its log');
+
+    registry.get(cid).activate();
+    proxy.call_sync('Uninstall', new GLib.Variant('(s)', ['com.example.pomodoro']),
+        Gio.DBusCallFlags.NONE, -1, null);
+    await settle(400);
+    check(!registry.get(cid) && !button(), 'unlinked: its control is gone');
+    check(Main.modalCount === 0, 'no grab left after Turtle Extensions');
+    registry.reset();
+    await settle(300);
+}
+
 async function testSpotlightDropOnStrip() {
     const app = Shell.AppSystem.get_default().lookup_app(`${EDITOR}.desktop`);
     const editors = () => app.get_windows().filter(w => !w.get_transient_for());
@@ -940,6 +1071,9 @@ export async function run() {
 
     // 11. Turtle controls.
     await testControls();
+
+    // 12. Turtle Extensions.
+    await testExtensions();
     await screenshot('end');
 
     dumpState('end');
