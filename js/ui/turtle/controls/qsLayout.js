@@ -19,6 +19,7 @@
 // their own status icon (views.js StatusIcon).
 
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from '../../main.js';
@@ -55,6 +56,7 @@ export class QsLayout {
         this._statusIcons = new Map(); // id → StatusIcon
         this._anchors = new Map(); // id → its view in quick settings
         this._ready = false;
+        this._syncLaterId = 0;
     }
 
     /**
@@ -74,10 +76,14 @@ export class QsLayout {
             get: () => this._openTopRowMenu() ?? shutdownMenu,
         });
 
+        // Network._updateIcon() changes the primary indicator by setting its
+        // GBindingGroup's source, which notifies with the group's mutex held:
+        // reading the source back (networkPrimaryControl()) right away would
+        // deadlock, so sync before the next frame instead.
         const network = this._qs._network;
         network?._primaryIndicator?.connectObject(
-            'notify::icon-name', () => this._syncStatusIcons(),
-            'notify::visible', () => this._syncStatusIcons(),
+            'notify::icon-name', () => this._queueSyncStatusIcons(),
+            'notify::visible', () => this._queueSyncStatusIcons(),
             this);
 
         this._ready = true;
@@ -355,7 +361,22 @@ export class QsLayout {
         return this._anchors.get(id) ?? null;
     }
 
+    _queueSyncStatusIcons() {
+        if (this._syncLaterId)
+            return;
+        this._syncLaterId = global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW, () => {
+                this._syncLaterId = 0;
+                this._syncStatusIcons();
+                return false;
+            });
+    }
+
     destroy() {
+        if (this._syncLaterId) {
+            global.compositor.get_laters().remove(this._syncLaterId);
+            this._syncLaterId = 0;
+        }
         this._qs._network?._primaryIndicator?.disconnectObject(this);
         for (const control of this._registry.controls)
             control.disconnectObject(this);

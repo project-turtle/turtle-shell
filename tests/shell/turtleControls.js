@@ -13,6 +13,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
@@ -480,6 +481,31 @@ async function testTouchpad() {
     }
 }
 
+// Network._updateIcon() switches the top bar network icon by setting its
+// GBindingGroup's source, which notifies with the group's mutex held. Reading
+// the source back from that notification deadlocked the shell at login on
+// the laptop (Wi-Fi became the primary connection).
+async function testNetworkPrimary() {
+    const network = qs()._network;
+    const binding = network?._primaryIndicatorBinding;
+    if (!binding) {
+        console.log('controls test: no network indicator, skipping the primary indicator check');
+        return;
+    }
+    const original = binding.source;
+    const originalIcon = network._primaryIndicator.icon_name;
+    const fake = new St.Icon({icon_name: 'turtle-test-network-symbolic'});
+    binding.source = fake;
+    check(network._primaryIndicator.icon_name === 'turtle-test-network-symbolic',
+        'the network icon follows a new primary toggle (no deadlock)');
+    await settle(100);
+    binding.source = original;
+    network._primaryIndicator.icon_name = originalIcon;
+    fake.destroy();
+    await settle(100);
+    check(!controls.qsLayout._syncLaterId, 'the status icons synced before the next frame');
+}
+
 async function testCaffeine() {
     const caffeine = registry.get('turtle.caffeine');
     caffeine.turnOn(30);
@@ -529,6 +555,7 @@ export async function run() {
     }
     check(volume.visible, 'the volume control follows its stock row');
 
+    await testNetworkPrimary();
     await testRegistry();
     await testQuickSettings();
     await testPanel();
