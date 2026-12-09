@@ -134,6 +134,43 @@ template $CcTurtlePanel: $CcPanel {
         }
       }
 
+      Adw.PreferencesGroup shake_group {
+        title: _("Pointer");
+
+        Adw.SwitchRow shake_enabled_row {
+          title: _("_Shake to Enlarge");
+          subtitle: _("Shake the pointer quickly back and forth to make it big for a moment, so it is easy to find");
+          use-underline: true;
+        }
+
+        Adw.ActionRow shake_sensitivity_row {
+          title: _("Shake Se_nsitivity");
+          subtitle: _("Low needs a longer, faster shake; High a short, gentle one");
+          use-underline: true;
+          activatable-widget: shake_sensitivity_scale;
+
+          [suffix]
+          Scale shake_sensitivity_scale {
+            orientation: horizontal;
+            valign: center;
+            width-request: 220;
+            draw-value: false;
+            has-origin: false;
+            digits: 0;
+            round-digits: 0;
+            adjustment: shake_sensitivity_adjustment;
+
+            marks [
+              mark (0, bottom, _("Low")),
+              mark (1, bottom, _("Medium")),
+              mark (2, bottom, _("High")),
+            ]
+
+            value-changed => $on_shake_sensitivity_changed(template);
+          }
+        }
+      }
+
       Adw.PreferencesGroup clipboard_group {
         title: _("Clipboard History");
         description: _("Copied items, shown in Spotlight. Choosing one copies it again, ready to paste");
@@ -196,6 +233,14 @@ Adjustment clipboard_max_items_adjustment {
   step-increment: 1.0;
   page-increment: 10.0;
   value: 20.0;
+}
+
+Adjustment shake_sensitivity_adjustment {
+  lower: 0.0;
+  upper: 2.0;
+  step-increment: 1.0;
+  page-increment: 1.0;
+  value: 1.0;
 }
 
 Adjustment dock_icon_size_adjustment {

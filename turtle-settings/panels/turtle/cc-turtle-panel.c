@@ -47,6 +47,13 @@ static const char *const DOCK_SENSITIVITIES[] = {
     "extra",
 };
 
+/* Shake to enlarge: the slider's notches, left to right. */
+static const char *const SHAKE_SENSITIVITIES[] = {
+    "low",
+    "medium",
+    "high",
+};
+
 static const char *const PANEL_HIDE_MODES[] = {
     "fullscreen",
     "fullscreen-maximized",
@@ -93,6 +100,11 @@ struct _CcTurtlePanel {
 
     AdwSwitchRow *spotlight_swipe_row;
     GtkShortcutLabel *spotlight_shortcut_label;
+
+    AdwPreferencesGroup *shake_group;
+    AdwSwitchRow *shake_enabled_row;
+    AdwActionRow *shake_sensitivity_row;
+    GtkAdjustment *shake_sensitivity_adjustment;
 
     AdwPreferencesGroup *clipboard_group;
     AdwSwitchRow *clipboard_enabled_row;
@@ -219,6 +231,73 @@ on_dock_icon_size_changed (CcTurtlePanel *self)
 
     if (g_settings_get_int (self->settings, "dock-icon-size") != size)
         g_settings_set_int (self->settings, "dock-icon-size", size);
+}
+
+/* ---- Shake to enlarge (org.gnome.shell.turtle shake-to-enlarge*) ------- */
+
+static void
+sync_shake_sensitivity_from_setting (CcTurtlePanel *self)
+{
+    g_autofree char *val = NULL;
+    guint idx;
+
+    if (!gtk_widget_get_visible (GTK_WIDGET (self->shake_group)))
+        return;
+
+    val = g_settings_get_string (self->settings, "shake-to-enlarge-sensitivity");
+    idx = find_choice_index (SHAKE_SENSITIVITIES, G_N_ELEMENTS (SHAKE_SENSITIVITIES), val);
+    if (g_strcmp0 (SHAKE_SENSITIVITIES[idx], val) != 0)
+        idx = 1; /* unknown value: medium */
+
+    self->updating = TRUE;
+    gtk_adjustment_set_value (self->shake_sensitivity_adjustment, (double) idx);
+    self->updating = FALSE;
+}
+
+static void
+on_shake_sensitivity_changed (CcTurtlePanel *self)
+{
+    double value;
+    guint idx;
+    g_autofree char *current = NULL;
+
+    if (self->updating || !self->settings ||
+        !gtk_widget_get_visible (GTK_WIDGET (self->shake_group)))
+        return;
+
+    /* Snap to the nearest notch. */
+    value = gtk_adjustment_get_value (self->shake_sensitivity_adjustment);
+    idx = (guint) CLAMP ((int) (value + 0.5), 0, (int) G_N_ELEMENTS (SHAKE_SENSITIVITIES) - 1);
+    if (value != (double) idx) {
+        self->updating = TRUE;
+        gtk_adjustment_set_value (self->shake_sensitivity_adjustment, (double) idx);
+        self->updating = FALSE;
+    }
+
+    current = g_settings_get_string (self->settings, "shake-to-enlarge-sensitivity");
+    if (g_strcmp0 (current, SHAKE_SENSITIVITIES[idx]) != 0)
+        g_settings_set_string (self->settings, "shake-to-enlarge-sensitivity",
+                               SHAKE_SENSITIVITIES[idx]);
+}
+
+static void
+setup_shake (CcTurtlePanel *self, GSettingsSchema *schema)
+{
+    /* A shell older than this panel has no shake keys. */
+    if (!g_settings_schema_has_key (schema, "shake-to-enlarge") ||
+        !g_settings_schema_has_key (schema, "shake-to-enlarge-sensitivity")) {
+        gtk_widget_set_visible (GTK_WIDGET (self->shake_group), FALSE);
+        return;
+    }
+
+    g_settings_bind (self->settings, "shake-to-enlarge",
+                     self->shake_enabled_row, "active",
+                     G_SETTINGS_BIND_DEFAULT);
+    /* The sensitivity only matters while it is on. */
+    g_settings_bind (self->settings, "shake-to-enlarge",
+                     self->shake_sensitivity_row, "sensitive",
+                     G_SETTINGS_BIND_GET);
+    sync_shake_sensitivity_from_setting (self);
 }
 
 static void
@@ -899,6 +978,8 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
         sync_combo_from_setting (self, self->panel_hide_mode_row, key,
                                  PANEL_HIDE_MODES, G_N_ELEMENTS (PANEL_HIDE_MODES));
         sync_panel_edge_reveal_sensitivity (self);
+    } else if (g_strcmp0 (key, "shake-to-enlarge-sensitivity") == 0) {
+        sync_shake_sensitivity_from_setting (self);
     } else if (g_strcmp0 (key, "toggle-spotlight") == 0) {
         sync_spotlight_shortcut (self);
     } else if (g_strcmp0 (key, "toggle-clipboard") == 0) {
@@ -1022,6 +1103,10 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_transparent_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_swipe_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_shortcut_label);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, shake_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, shake_enabled_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, shake_sensitivity_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, shake_sensitivity_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_enabled_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_images_row);
@@ -1034,6 +1119,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_dock_icon_size_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_spotlight_shortcut_activated);
+    gtk_widget_class_bind_template_callback (widget_class, on_shake_sensitivity_changed);
 }
 
 static void
@@ -1076,6 +1162,8 @@ cc_turtle_panel_init (CcTurtlePanel *self)
     g_settings_bind (self->settings, "spotlight-swipe-enabled",
                      self->spotlight_swipe_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
+
+    setup_shake (self, schema);
 
     g_signal_connect_object (self->settings, "changed",
                              G_CALLBACK (on_setting_changed), self, 0);
