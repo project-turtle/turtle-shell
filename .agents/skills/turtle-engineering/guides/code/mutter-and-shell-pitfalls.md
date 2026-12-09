@@ -98,3 +98,13 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 
 27. **DnD picks with `Clutter.PickMode.ALL`.**
     `dnd.js` picks drop targets including non-reactive actors, so a decoration drawn over a target (the strip's current-workspace frame over its thumbnail) swallows drops unless an ancestor has a `_delegate` with `handleDragOver`/`acceptDrop`. That made the current workspace's thumbnail undroppable; the strip itself is now the drop target and hit-tests thumbnails and gaps geometrically.
+
+## Gestures, grabs & menus (Turtle controls)
+
+35. **Clutter actions only see events on reactive actors.** A capture-phase gesture on a non-reactive container (the quick settings grid) never runs; put it on the nearest reactive ancestor (the menu's actor).
+36. **A recognizing gesture takes the press from everyone.** Moving to RECOGNIZING removes every actor from the event chain (`clutter_sprite_remove_all_actors_from_chain()`) and cancels the other gestures, so a capture-phase `ClickGesture` with `recognize_on_press` and a `may-recognize` filter (secondary button, Super) blocks St.Button clicks and `button-press-event` handlers under it: an input shield with no upstream hooks (`controls/editMode.js`).
+37. **`console.warn()` is fatal in headless tests.** GJS logs it at WARNING level and tests run with `G_DEBUG=fatal-warnings`; use `console.log()` for expected failures (no session manager, no audio stream). Same for GJS's "Falling back to slow path" warning, e.g. quick settings' `_setDimmed()` easing its effect while hidden.
+38. **ENTER/LEAVE handlers must return `EVENT_PROPAGATE`** (`clutter_actor_event()` warns otherwise): a grab actor's catch-all `event` handler must not stop crossing events.
+39. **`PopupMenuManager.removeMenu()` leaves `activeMenu` set.** It drops the grab but not the reference; closing the menu after adding it back then pops a grab twice ("incorrect pop"). Clear `activeMenu`, and close before `addMenu()`.
+40. **Writing several GSettings keys reloads in between.** `changed` fires synchronously on each write, so a handler that re-reads all keys overwrites in-memory edits not yet written; guard re-reads during your own writes (`controls/registry.js`).
+41. **Off-stage actors:** keep views waiting for a placement in a hidden child of `Main.uiGroup`, not an unparented actor: theme lookups on off-stage widgets are criticals, and actors never destroyed with the stage get finalized by GC with JS destroy handlers connected (critical at shutdown).

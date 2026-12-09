@@ -76,6 +76,24 @@ Three views (modes) sharing one search box (2026-12-08):
 - **Settings** (`org.gnome.shell.turtle.blur`, Turtle Settings → Dock/Overview/Popup Blur, temporary development settings): per group blur on/off, radius, background color and opacity; the dock also border (color, opacity, width) and drop shadow (opacity, size). The user tunes these, then the chosen values become the defaults.
 - The top bar stays clear / solid black (not blurred).
 
+## Controls: top bar & quick settings (approved 2026-12-08, phase 1)
+
+Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffeine…); installable plugins that add Controls are **Turtle Extensions** (on-disk loading is phase 2). A Control is a model; Turtle Shell draws it wherever it's placed, so the same Control can be in the top bar and quick settings at once, or nowhere (e.g. Wi-Fi on an Ethernet-only PC).
+
+- **Default look:** identical to stock quick settings (now a 4-column grid: stock pills are 2×1, sliders and the top row span the row) and the turtle top bar (clock left, workspace indicator centered, system menu right).
+- **Quick settings styles** (right-click → Style): **Large** (2×1 pill), **Small** (1×1 icon tile, never widens the menu, name as tooltip), **Slider** (4×1). The **top row** (battery, screenshot, settings, lock, power off) holds compact buttons and accepts other controls. Layout is an ordered list per zone, so tiles that come and go (Wired, Microphone) reflow; a 2×1 after a 1×1 in the last column starts a new row (no back-filling).
+- **Top bar zones:** after the clock, before / after the workspace indicator (which stays centered), and before the system menu. The clock, workspace indicator and system menu stay fixed. App indicator icons are one placeable item ("App Indicators", right by default).
+- **Status icons:** a control shown in the top bar hides its status icon in the system menu (the network one follows the primary connection). Right-click in quick settings → Top Bar Status Icon: Off / When Active / Always (stock controls: Off / When Active).
+- **Menus (rigid header):** every control menu has the same header: icon badge (accent when on), title, subtitle, optional suffix (Wi-Fi spinner) and, for toggles, a **toggle switch always shown at the far right**, in quick settings and in top bar dropdowns alike. A top bar dropdown shows the control's quick settings menu; slider controls get their slider right under the header.
+- **Clicks on compact views** (top bar, 1×1, top row): the click action (right-click → Click Action: Open Menu / Toggle, default from the control: Caffeine and Touchpad toggle, stock controls open the menu); the middle button does the other one. Scrolling a slider control in the top bar changes it.
+- **Right-click menu:** Style, Top Bar Status Icon, Show Icon / Show Text (top bar; one always stays on), Click Action, Remove from Top Bar / Remove from Quick Settings, the control's own settings (toggles, radio groups, buttons), then **Edit Layout…**. Right-clicking the top bar elsewhere (or the clock, the indicator, the system menu) offers Edit Layout…; app indicators keep their own right-click menu.
+- **Edit Mode** (Edit Layout…): quick settings open and stay open, a floating blurred **Controls Palette** lists every control with where it is placed (Reset, Done). Drag from the palette to add (keeping the other place), between the top bar and quick settings to move, onto the palette or the desktop to remove. Clicks don't activate anything while editing. Escape, Done, the lock screen or a system dialog end it.
+- **Super+drag** reorders controls within the top bar or within quick settings outside Edit Mode.
+- **Lock screen:** top bar controls are hidden; Turtle's own controls leave quick settings (stock ones stay as in stock GNOME); no context menus or Edit Mode.
+- **Caffeine** (built in): keeps the computer awake (no suspend, no blanking); click toggles with the default duration (right-click → Default Duration), the menu offers Until Turned Off / 5 / 15 / 30 min / 1 / 2 h; shows the time left ("24m"); always off after a restart.
+- **Touchpad** (built in, only with a touchpad): one click lets the touchpad work while typing (for games); the menu also has Disable While Typing and Touchpad Enabled. Turning it off never strands the pointer: without a mouse it is off only while one is connected, and it comes back on when the last mouse goes away.
+
 ## Deferred (not built yet — do not sneak in unasked)
 
-- Quick settings 1×1 / 2×1 rearrangeable tile registry.
+- Turtle Extensions loaded from disk (phase 2), and the controls they enable (Vitals, Bluetooth Battery Meter, GSConnect).
+- Moving the clock, workspace indicator or system menu; × remove badges in Edit Mode.
