@@ -72,6 +72,17 @@ function hideTooltip() {
  * @param {TurtleControl} control
  */
 export function addTooltip(actor, control) {
+    addTextTooltip(actor, () => control.subtitle && control.subtitle !== control.name
+        ? `${control.name} · ${control.subtitle}` : control.name);
+}
+
+/**
+ * Shows a tooltip below (or above) the actor on hover.
+ *
+ * @param {St.Widget} actor
+ * @param {Function} getText - returns the text, or null for none
+ */
+export function addTextTooltip(actor, getText) {
     actor.track_hover = true;
     actor.connect('notify::hover', () => {
         hideTooltip();
@@ -79,14 +90,14 @@ export function addTooltip(actor, control) {
             return;
         tooltipTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY, () => {
             tooltipTimeoutId = 0;
-            if (!actor.hover || !actor.mapped)
+            const text = actor.hover && actor.mapped ? getText() : null;
+            if (!text)
                 return GLib.SOURCE_REMOVE;
             if (!tooltip) {
                 tooltip = new St.Label({style_class: 'dash-label turtle-control-tooltip'});
                 Main.uiGroup.add_child(tooltip);
             }
-            tooltip.text = control.subtitle && control.subtitle !== control.name
-                ? `${control.name} · ${control.subtitle}` : control.name;
+            tooltip.text = text;
             Main.uiGroup.set_child_above_sibling(tooltip, null);
             tooltip.show();
             const [x, y] = actor.get_transformed_position();
@@ -279,7 +290,7 @@ class CompactTile extends St.Button {
         super({
             style_class: topRow
                 ? 'icon-button turtle-control-top-row'
-                : 'button turtle-quick-toggle-small',
+                : 'quick-toggle button turtle-quick-toggle-small',
             can_focus: true,
             button_mask: St.ButtonMask.PRIMARY | St.ButtonMask.MIDDLE,
             accessible_name: control.name,

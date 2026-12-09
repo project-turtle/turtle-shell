@@ -13,8 +13,10 @@
 // Edit Mode (Edit Layout… in a context menu): quick settings opens and stays
 // open (taken out of the panel's menu manager, whose grab would only let it
 // get input), one modal grab covers the whole UI group (bar, quick settings
-// and the palette), the bar is held shown (panelLook.holdReveal()) and a
-// floating, blurred Controls Palette lists every control. Dragging from the
+// and the palette), the bar is held shown and black (panelLook.holdReveal()),
+// everything else is dimmed, the top bar's controls are highlighted and a
+// floating, blurred Controls Palette lists every control (searchable;
+// controls this computer can't show are greyed out). Dragging from the
 // palette adds a control to the top bar or quick settings (keeping its other
 // place), dragging between them moves it, and dropping it off them (on the
 // palette or the desktop) removes it from where it came from. Escape, Done,
@@ -35,12 +37,13 @@ import * as Blur from '../blur.js';
 import {Zone} from './control.js';
 import {eventButton, superHeld} from './contextMenu.js';
 import {PANEL_ZONES, QS_ZONES, TRAY_ID} from './registry.js';
-import {bindIcon} from './views.js';
+import {addTextTooltip, bindIcon} from './views.js';
 
 const HOLD_TOKEN = 'turtle-edit-mode';
 const DRAG_OPACITY = 220;
 const SOURCE_OPACITY = 90;
 const PALETTE_COLUMNS = 5;
+const DIM_DURATION = 200;
 
 /**
  * @param {Clutter.Actor} actor
@@ -192,6 +195,27 @@ class PaletteItem extends St.BoxLayout {
             x_align: Clutter.ActorAlign.CENTER,
         });
         this.add_child(this._badge);
+
+        // Controls this computer can't show right now (no touchscreen for
+        // Auto Rotate, no modem…) can't be placed: they'd stay invisible.
+        this._control = control;
+        if (control) {
+            control.connectObject('notify::visible', () => this._syncAvailable(), this);
+            addTextTooltip(this, () => this.unavailable
+                ? _('Not available on this device') : null);
+        }
+        this._syncAvailable();
+    }
+
+    get unavailable() {
+        return !!this._control && !this._control.visible;
+    }
+
+    _syncAvailable() {
+        if (this.unavailable)
+            this.add_style_pseudo_class('insensitive');
+        else
+            this.remove_style_pseudo_class('insensitive');
     }
 
     setPlaces(places) {
@@ -216,12 +240,20 @@ class Palette extends St.BoxLayout {
         this._editor = editor;
 
         const header = new St.BoxLayout({style_class: 'turtle-controls-palette-header'});
-        header.add_child(new St.Label({
-            style_class: 'turtle-controls-palette-title',
-            text: _('Controls'),
+        this.searchEntry = new St.Entry({
+            style_class: 'turtle-controls-palette-search',
+            hint_text: _('Search controls…'),
+            can_focus: true,
+            track_hover: true,
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
-        }));
+            primary_icon: new St.Icon({
+                style_class: 'turtle-controls-palette-search-icon',
+                icon_name: 'edit-find-symbolic',
+            }),
+        });
+        this.searchEntry.clutter_text.connect('text-changed', () => this._rebuild());
+        header.add_child(this.searchEntry);
         const reset = new St.Button({
             style_class: 'button turtle-controls-palette-button',
             label: _('Reset'),
@@ -238,24 +270,44 @@ class Palette extends St.BoxLayout {
         header.add_child(done);
         this.add_child(header);
 
-        this.add_child(new St.Label({
-            style_class: 'turtle-controls-palette-hint',
-            text: _('Drag controls to the top bar or quick settings. Drag them here to remove them.'),
-        }));
-
         this._grid = new St.BoxLayout({
             style_class: 'turtle-controls-palette-grid',
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
         this.add_child(this._grid);
+        this._empty = new St.Label({
+            style_class: 'turtle-controls-palette-empty',
+            text: _('No Controls Found'),
+            x_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this.add_child(this._empty);
         this.doneButton = done;
         this.resetButton = reset;
+        this._entries = [];
     }
 
     /** @param {object[]} entries - {id, name, control, places} */
     setItems(entries) {
+        this._entries = entries;
+        this._rebuild();
+    }
+
+    clearSearch() {
+        this.searchEntry.text = '';
+    }
+
+    get searching() {
+        return this.searchEntry.text !== '';
+    }
+
+    _rebuild() {
+        const query = this.searchEntry.text.trim().toLocaleLowerCase();
+        const entries = this._entries.filter(({name}) =>
+            !query || name.toLocaleLowerCase().includes(query));
         this._grid.destroy_all_children();
+        this._empty.visible = entries.length === 0;
         let row = null;
         entries.forEach(({id, name, control, places}, i) => {
             if (i % PALETTE_COLUMNS === 0) {
@@ -292,12 +344,29 @@ export class Editor {
         this._drag = null;
         this._grab = null;
 
+        this._dim = new St.Widget({
+            style_class: 'turtle-controls-dim',
+            // Clicks on the dimmed screen reach nothing.
+            reactive: true,
+            opacity: 0,
+            visible: false,
+            constraints: new Clutter.BindConstraint({
+                source: Main.uiGroup,
+                coordinate: Clutter.BindCoordinate.SIZE,
+            }),
+        });
+        Main.uiGroup.add_child(this._dim);
+        this._raised = null;
+
         this._palette = new Palette(this);
         Main.uiGroup.add_child(this._palette);
         Blur.track(this._palette, Blur.Group.POPUPS);
         this._palette.connect('key-press-event', (_a, event) => {
             if (event.get_key_symbol() === Clutter.KEY_Escape) {
-                this.exit();
+                if (this._palette.searching)
+                    this._palette.clearSearch();
+                else
+                    this.exit();
                 return Clutter.EVENT_STOP;
             }
             return Clutter.EVENT_PROPAGATE;
@@ -440,6 +509,8 @@ export class Editor {
         const item = this._palette.itemAt(target);
         if (!item)
             return null;
+        if (item.unavailable)
+            return () => {};
         return () => this._startDrag({id: item.itemId, from: 'palette', actor: item, x, y});
     }
 
@@ -631,16 +702,59 @@ export class Editor {
                 this.exit();
         }, this);
 
-        Main.panelLook?.holdReveal(HOLD_TOKEN);
+        Main.panelLook?.holdReveal(HOLD_TOKEN, {solid: true});
+        this._controls.panelLayout.setEditing(true);
 
         this._grab = Main.pushModal(Main.uiGroup, {actionMode: Shell.ActionMode.POPUP});
 
+        this._showDim(qs.menu.actor);
+        this._palette.clearSearch();
         this._syncPalette();
         this._palette.show();
         Main.uiGroup.set_child_above_sibling(this._palette, null);
         this._placePalette();
-        global.stage.set_key_focus(this._palette);
+        global.stage.set_key_focus(this._palette.searchEntry);
         this._controls.emit('edit-mode-changed', true);
+    }
+
+    // Dims everything but the top bar, quick settings and the palette: the
+    // dim goes on top of the UI group, and they go above it (the bar and
+    // quick settings go back to their place afterwards).
+    _showDim(qsActor) {
+        const uiGroup = Main.uiGroup;
+        const {panelBox} = Main.layoutManager;
+        // Their places, by index: a sibling could be destroyed meanwhile.
+        const children = uiGroup.get_children();
+        this._raised = [panelBox, qsActor]
+            .map(actor => ({actor, index: children.indexOf(actor)}))
+            .sort((a, b) => a.index - b.index);
+        uiGroup.set_child_above_sibling(this._dim, null);
+        for (const {actor} of this._raised)
+            uiGroup.set_child_above_sibling(actor, null);
+        this._dim.show();
+        this._dim.ease({
+            opacity: 255,
+            duration: DIM_DURATION,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    _hideDim() {
+        const uiGroup = Main.uiGroup;
+        for (const {actor, index} of this._raised ?? []) {
+            if (actor.get_parent() === uiGroup && index >= 0)
+                uiGroup.set_child_at_index(actor, Math.min(index, uiGroup.get_n_children() - 1));
+        }
+        this._raised = null;
+        this._dim.ease({
+            opacity: 0,
+            duration: DIM_DURATION,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onStopped: () => {
+                if (!this._active)
+                    this._dim.hide();
+            },
+        });
     }
 
     exit() {
@@ -651,6 +765,7 @@ export class Editor {
         this._drag?.cancel();
         this._controls.contextMenus.close();
         this._palette.hide();
+        this._hideDim();
         if (this._grab) {
             Main.popModal(this._grab);
             this._grab = null;
@@ -659,6 +774,7 @@ export class Editor {
         qs.menu.disconnectObject(this);
         qs.menu.close();
         Main.panel.menuManager.addMenu(qs.menu);
+        this._controls.panelLayout.setEditing(false);
         Main.panelLook?.releaseReveal(HOLD_TOKEN);
         this._controls.emit('edit-mode-changed', false);
     }
@@ -671,9 +787,11 @@ export class Editor {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
+        // Sized for every control: searching doesn't change its width.
         this._palette.set_width(-1);
         const [, width] = this._palette.get_preferred_width(-1);
         const [, height] = this._palette.get_preferred_height(width);
+        this._palette.set_width(width);
         // Centered, left of quick settings when they'd overlap.
         let x = monitor.x + Math.round((monitor.width - width) / 2);
         const qsBox = Main.panel.statusArea.quickSettings?.menu?._boxPointer;
@@ -713,5 +831,6 @@ export class Editor {
         this._registry.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         this._palette.destroy();
+        this._dim.destroy();
     }
 }

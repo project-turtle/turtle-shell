@@ -249,6 +249,8 @@ async function testControls() {
     await click(...actorCenter(button));
     await waitFor(() => button.menu.isOpen, 'a click to open the Caffeine dropdown');
     await settle(500);
+    check(caffeine.qsMenu.box.get_theme_node().get_background_color().alpha === 0,
+        'the blurred dropdown shows the menu without its quick settings card');
     await screenshot('caffeine-dropdown');
     button.menu.close();
     await waitFor(() => !button.menu.isOpen, 'the dropdown to close');

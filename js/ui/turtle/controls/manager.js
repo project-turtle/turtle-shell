@@ -59,7 +59,7 @@ export class TurtleControls extends Signals.EventEmitter {
         Main.sessionMode.connectObject('updated', () => this._sessionUpdated(), this);
 
         this.registry.register(new CaffeineControl(this.registry.settings));
-        this.registry.register(new TouchpadControl(this.registry.settings));
+        this.registry.register(new TouchpadControl());
 
         this._waitForQuickSettings();
         this.apply();

@@ -3,6 +3,7 @@
 
 // The 1×1 quick settings tile: icon only, half a 2×1 tile at most so it
 // never widens the menu (.quick-toggle forces 12em).
+// It's also a .quick-toggle (same height and colors as the 2×1 tiles).
 .turtle-quick-toggle-small {
   border-radius: $forced_circular_radius;
   min-width: 0;
@@ -11,6 +12,7 @@
   &:checked { @extend %default_button; }
   .quick-toggle-icon { icon-size: $scalable_icon_size; }
 }
+.quick-settings .quick-toggle.turtle-quick-toggle-small.button { padding: 0; }
 
 // A control's button in the quick settings top row.
 .turtle-control-top-row {
@@ -39,8 +41,9 @@
 }
 
 // A top bar control's dropdown shows the control's quick settings menu.
+// (blurPopupStyle.js clears the card in blurred popups too.)
 .turtle-control-popup {
-  .popup-menu-content { padding: $base_padding * 2; }
+  .popup-menu-content { padding: $base_padding * 1.5; }
   .quick-toggle-menu {
     min-width: 20em;
     margin: 0;
@@ -59,6 +62,26 @@
 
 .turtle-control-tooltip { -y-offset: 0; }
 
+// The app indicators' box. In Edit Mode, an empty one shows a placeholder.
+.turtle-tray-placeholder-button {
+  padding: 0 $base_padding * 2;
+}
+
+// Edit Mode: the top bar's controls are highlighted (the bar is black then),
+// everything but the bar, quick settings and the palette is dimmed.
+#panel.turtle-clear .panel-button.turtle-control-editing,
+#panel .panel-button.turtle-control-editing {
+  @include panel_button_fill(transparentize($light_1, .83));
+  &:hover { @include panel_button_fill(transparentize($light_1, .72)); }
+}
+#panel .turtle-tray.turtle-control-editing {
+  background-color: transparentize($light_1, .83);
+  border-radius: $forced_circular_radius;
+  margin: 3px 0;
+}
+
+.turtle-controls-dim { background-color: transparentize(black, 0.5); }
+
 // Edit Mode: the Controls Palette.
 .turtle-controls-palette {
   background-color: $bg_color;
@@ -70,11 +93,40 @@
 }
 
 .turtle-controls-palette-header { spacing: $base_padding * 1.5; }
-.turtle-controls-palette-title { @extend %title_3; }
 .turtle-controls-palette-button { padding: $base_padding $base_padding * 3; }
-.turtle-controls-palette-hint {
-  @extend %caption;
-  color: transparentize($fg_color, 0.35);
+
+// A search box like Spotlight's.
+.turtle-controls-palette-search,
+.turtle-controls-palette-search:hover,
+.turtle-controls-palette-search:focus {
+  color: $fg_color;
+  background-color: transparentize($fg_color, 0.92);
+  border: none;
+  box-shadow: none;
+  border-radius: $forced_circular_radius;
+  padding: $base_padding * 1.5 $base_padding * 2;
+  caret-color: $fg_color;
+  selection-background-color: -st-accent-color;
+  selected-color: -st-accent-fg-color;
+
+  StLabel.hint-text {
+    color: transparentize($fg_color, 0.5);
+    margin-left: 2px;
+  }
+
+  .turtle-controls-palette-search-icon {
+    icon-size: $scalable_icon_size;
+    color: transparentize($fg_color, 0.3);
+    margin-right: $base_padding * 1.5;
+  }
+}
+.turtle-controls-palette-search:focus {
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4);
+}
+
+.turtle-controls-palette-empty {
+  color: transparentize($fg_color, 0.45);
+  padding: $base_padding * 3;
 }
 
 .turtle-controls-palette-grid { spacing: $base_padding; }
@@ -88,6 +140,11 @@
   background-color: transparentize($fg_color, 0.92);
   &:hover { background-color: transparentize($fg_color, 0.84); }
   &:placed { background-color: transparentize($fg_color, 0.88); }
+  // Not available on this computer.
+  &:insensitive, &:insensitive:hover {
+    background-color: transparentize($fg_color, 0.96);
+    color: transparentize($fg_color, 0.6);
+  }
 }
 
 .turtle-controls-palette-icon { icon-size: $scalable_icon_size * 1.5; }

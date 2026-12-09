@@ -433,13 +433,5 @@
         until turned off.
       </description>
     </key>
-    <key name="touchpad-previous-send-events" type="s">
-      <default>'enabled'</default>
-      <summary>Touchpad mode to restore</summary>
-      <description>
-        The touchpad's send-events mode before the Touchpad control turned it
-        off, restored when turned back on.
-      </description>
-    </key>
   </schema>
 </schemalist>

@@ -101,8 +101,44 @@ class CenterGroup extends St.Widget {
 // The app indicators' box.
 class Tray {
     constructor() {
-        this.box = new St.BoxLayout({name: 'turtleTray', style_class: 'turtle-tray'});
-        this.container = new St.Bin({child: this.box});
+        // As tall as the bar, so its buttons' hover pills are too.
+        this.box = new St.BoxLayout({name: 'turtleTray', style_class: 'turtle-tray', y_expand: true});
+        this.container = new St.Bin({child: this.box, y_expand: true});
+        // In Edit Mode an empty tray shows a placeholder, so it can be
+        // seen and moved.
+        this._placeholder = new St.Icon({
+            style_class: 'system-status-icon turtle-tray-placeholder',
+            icon_name: 'view-app-grid-symbolic',
+            visible: false,
+        });
+        this._placeholderButton = new St.Bin({
+            style_class: 'panel-button turtle-tray-placeholder-button',
+            child: this._placeholder,
+            visible: false,
+            y_expand: true,
+        });
+        this.box.add_child(this._placeholderButton);
+        this.box.connectObject(
+            'child-added', () => this._syncPlaceholder(),
+            'child-removed', () => this._syncPlaceholder(),
+            this);
+        this._editing = false;
+    }
+
+    /** @param {boolean} editing - whether Edit Mode is on */
+    setEditing(editing) {
+        this._editing = editing;
+        this._syncPlaceholder();
+    }
+
+    get icons() {
+        return this.box.get_children().filter(c => c !== this._placeholderButton);
+    }
+
+    _syncPlaceholder() {
+        const show = this._editing && !this.icons.some(c => c.visible);
+        this._placeholder.visible = show;
+        this._placeholderButton.visible = show;
     }
 
     // Called by the app indicators after adding an icon to the panel
@@ -113,11 +149,14 @@ class Tray {
             return;
         container.get_parent()?.remove_child(container);
         this.box.add_child(container);
+        container.connectObject('notify::visible', () => this._syncPlaceholder(), this);
     }
 
     destroy() {
+        this.box.disconnectObject(this);
         // Give the icons back to the right box.
-        for (const container of this.box.get_children()) {
+        for (const container of this.icons) {
+            container.disconnectObject(this);
             this.box.remove_child(container);
             Main.panel._rightBox.insert_child_at_index(container, 0);
         }
@@ -137,6 +176,31 @@ export class PanelLayout {
         this._stash = new St.Widget({name: 'turtlePanelStash', visible: false});
         Main.uiGroup.add_child(this._stash);
         this._panel.turtleTray = this._tray;
+        this._editing = false;
+    }
+
+    /**
+     * In Edit Mode the controls of the top bar (and the tray) are
+     * highlighted, and an empty tray shows a placeholder.
+     *
+     * @param {boolean} editing
+     */
+    setEditing(editing) {
+        this._editing = editing;
+        this._tray.setEditing(editing);
+        this._syncHighlights();
+    }
+
+    _syncHighlights() {
+        const highlight = (actor, on) => {
+            if (on)
+                actor.add_style_class_name('turtle-control-editing');
+            else
+                actor.remove_style_class_name('turtle-control-editing');
+        };
+        for (const button of this._buttons.values())
+            highlight(button, this._editing);
+        highlight(this._tray.box, this._editing);
     }
 
     /** @param {string} id - a control id or TRAY_ID */
@@ -192,6 +256,8 @@ export class PanelLayout {
                 button.destroy();
             }
         }
+
+        this._syncHighlights();
 
         const usable = !this._controls.locked && Main.sessionMode.usesTurtlePanel;
         for (const button of this._buttons.values())

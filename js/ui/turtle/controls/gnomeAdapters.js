@@ -58,10 +58,22 @@ class ItemAdapter extends TurtleControl {
         (item instanceof QuickSlider ? item.slider : item)
             .bind_property('reactive', this, 'sensitive', SYNC);
         if (item instanceof QuickToggle || item instanceof QuickMenuToggle ||
-            item instanceof QuickSlider)
-            item.bind_property('gicon', this, 'icon', SYNC);
-        else
+            item instanceof QuickSlider) {
+            // QuickMenuToggle forwards "gicon" and "icon-name" to its
+            // contents separately: one set by name (Bluetooth, Power Mode,
+            // Keyboard) leaves "gicon" null. The one set last wins.
+            item.connectObject(
+                'notify::gicon', () => {
+                    this.icon = item.gicon ?? toGicon(item.iconName);
+                },
+                'notify::icon-name', () => {
+                    this.icon = toGicon(item.iconName) ?? item.gicon;
+                },
+                this);
+            this.icon = item.gicon ?? toGicon(item.iconName);
+        } else {
             this.icon = toGicon(descriptor.iconName ?? item.child?.gicon ?? item.icon_name);
+        }
 
         this.menuIcon = toGicon(descriptor.menuIconName ?? null);
 

@@ -112,6 +112,7 @@ export class PanelLook {
         this._laterId = 0;
         this._grabbedWindow = null;
         this._revealHolds = new Set();
+        this._solidHolds = new Set();
 
         this._setupSettings();
 
@@ -138,15 +139,20 @@ export class PanelLook {
      * (e.g. while arranging controls in Edit Mode, js/ui/turtle/controls/).
      *
      * @param {string} token
+     * @param {object} [params]
+     * @param {boolean} [params.solid] - also keep it solid black
      */
-    holdReveal(token) {
+    holdReveal(token, {solid = false} = {}) {
         this._revealHolds.add(token);
+        if (solid)
+            this._solidHolds.add(token);
         this._sync();
     }
 
     /** @param {string} token */
     releaseReveal(token) {
-        if (this._revealHolds.delete(token))
+        const held = this._revealHolds.delete(token);
+        if (this._solidHolds.delete(token) || held)
             this._sync();
     }
 
@@ -544,7 +550,7 @@ export class PanelLook {
             })
             : 0;
 
-        const solid = !this._transparent
+        const solid = !this._transparent || this._solidHolds.size > 0
             ? 1
             : desktop * SwitchProgress.blend(index,
                 ws => this._shouldBeSolid(index, ws) ? 1 : 0);

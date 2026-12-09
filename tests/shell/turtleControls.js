@@ -163,6 +163,9 @@ async function testQuickSettings() {
         'Small shows a 1×1 tile in the grid');
     check(stockTile.get_parent() !== qs().menu._grid, 'the stock tile left the grid');
     check(spanOf(small) === 1, 'the 1×1 tile spans one column');
+    const dndTile = registry.get('gnome.dnd').largeTile;
+    check(Math.abs(small.height - dndTile.height) <= 1,
+        `the 1×1 tile is as tall as a 2×1 tile (${small.height} vs ${dndTile.height})`);
     check(Math.abs(qs().menu._boxPointer.width - width) <= 1,
         `quick settings keep their width (${width} → ${qs().menu._boxPointer.width})`);
     const widthBefore = width;
@@ -247,6 +250,8 @@ async function testPanel() {
     const menu = caffeine.qsMenu;
     check(menu.box.get_parent() === caffeineButton.menu.box, 'the dropdown shows the control menu');
     check(caffeine._headerSwitch?.mapped, 'the header has the toggle switch');
+    check(menu.box.get_theme_node().get_background_color().alpha === 0,
+        'the dropdown shows the menu without its quick settings card');
     await screenshot('panel-dropdown');
     await input.click(center(caffeine._headerSwitch));
     await waitFor(() => !caffeine.active, 'the header switch to turn Caffeine off');
@@ -294,7 +299,7 @@ async function testPanel() {
     check(!qs()._volumeOutput._turtleSuppressed, 'the volume status icon comes back');
 }
 
-function testTray() {
+async function testTray() {
     // App indicators go in the tray box, placed like a control (right by
     // default), not at a fixed index of the right box.
     check(registry.zoneIds('right').includes('turtle-tray'), 'the tray is in the right zone by default');
@@ -304,6 +309,9 @@ function testTray() {
     const tray = Main.panel.turtleTray;
     check(icon.container.get_parent() === tray.box, 'an app indicator icon goes in the tray box');
     check(tray.container.get_parent() === Main.panel._rightBox, 'the tray is in the right box');
+    await settle(200);
+    check(Math.abs(icon.height - Main.panel.height) <= 1,
+        `its icons are as tall as the bar, like other buttons (${icon.height} vs ${Main.panel.height})`);
     registry.place('turtle-tray', 'left');
     check(tray.container.get_parent() === Main.panel._leftBox && icon.container.get_parent() === tray.box,
         'moving the tray moves its icons');
@@ -322,16 +330,14 @@ async function testContextMenu() {
     check(!caffeineButton.menu.isOpen, 'not the dropdown');
     await settle(300);
     const labels = menus.menu._getMenuItems().map(i => i.label?.text).filter(t => t);
-    for (const label of ['Show Icon', 'Show Text', 'Open Menu', 'Toggle', 'Remove from Top Bar',
-        'Default Duration', 'Edit Layout…'])
-        check(labels.includes(label), `the context menu has ${label}`);
+    check(labels.length === 1 && labels[0] === 'Edit Layout…',
+        `outside Edit Mode a control's context menu only offers Edit Layout… (${labels})`);
     await screenshot('context-menu');
-    const showText = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Text');
-    await input.click(center(showText));
-    await waitFor(() => registry.prefs(caffeine).showText, 'Show Text to turn on');
-    await waitFor(() => !menus.menu, 'the context menu to go');
+    menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
 
     // Only the text: the icon goes; turning the text off brings it back.
+    registry.setPref(caffeine, 'showText', true);
     registry.setPref(caffeine, 'showIcon', false);
     caffeine.turnOn(0);
     await settle(300);
@@ -342,14 +348,13 @@ async function testContextMenu() {
         'turning off the last element turns the other back on');
     caffeine.turnOff();
 
-    // Empty top bar: Edit Layout….
+    // Empty top bar: Edit Layout… too.
     const panelRect = rect(Main.panel);
     const empty = [panelRect.x + panelRect.width * 0.3, panelRect.y + panelRect.height / 2];
     await input.click(empty, Clutter.BUTTON_SECONDARY);
     await waitFor(() => menus.menu?.isOpen, 'a right click on the empty bar to open its menu');
     const items = menus.menu._getMenuItems().map(i => i.label?.text).filter(t => t);
-    check(items.includes('Edit Layout…') && !items.includes('Show Icon'),
-        `the empty bar only offers Edit Layout… (${items})`);
+    check(items.length === 1 && items[0] === 'Edit Layout…', `the empty bar only offers Edit Layout… (${items})`);
     menus.close();
     await waitFor(() => !menus.menu, 'the menu to close');
 }
@@ -369,7 +374,75 @@ async function testEditMode() {
     check(!Main.panel.menuManager._menus.includes(qs().menu),
         'quick settings leave the panel menu manager (no grab of their own)');
     check(Main.panelLook._revealHolds.has('turtle-edit-mode'), 'the bar is held shown');
+    check(Main.panel.has_style_class_name('turtle-solid'), 'the bar is black');
+    check(caffeineButton.has_style_class_name('turtle-control-editing'), 'its controls are highlighted');
+    const tray = Main.panel.turtleTray;
+    check(tray.icons.length === 0 && tray.box.width > 0 &&
+        controls.panelLayout.views('right').some(v => v.id === 'turtle-tray'),
+    'the empty App Indicators box shows its placeholder (and can be dragged)');
+    const dim = editor._dim;
+    const uiChildren = Main.uiGroup.get_children();
+    check(dim.visible && uiChildren.indexOf(dim) > uiChildren.indexOf(global.window_group) &&
+        uiChildren.indexOf(Main.layoutManager.panelBox) > uiChildren.indexOf(dim) &&
+        uiChildren.indexOf(qs().menu.actor) > uiChildren.indexOf(dim) &&
+        uiChildren.indexOf(editor.palette) > uiChildren.indexOf(dim),
+    'everything but the bar, quick settings and the palette is dimmed');
+    const paletteLabels = editor.palette.get_children().flatMap(c => c instanceof St.Label ? [c.text] : []);
+    check(!paletteLabels.some(t => t.startsWith('Drag controls')), 'no instructions under the search box');
+    for (const item of editor.palette.items) {
+        const control = registry.get(item.itemId);
+        // (The volume row is forced visible here, with no stream to set
+        // its icon.)
+        if (control?.visible && item.itemId !== 'gnome.volume-output')
+            check(!!control.icon, `the palette shows an icon for ${item.itemId}`);
+    }
     await screenshot('edit-mode');
+
+    // Search: typing filters the palette; Escape clears it first.
+    check(global.stage.key_focus === editor.palette.searchEntry.clutter_text,
+        'the search box has the keyboard focus');
+    for (const key of [Clutter.KEY_c, Clutter.KEY_a, Clutter.KEY_f])
+        await input.tap(key); // eslint-disable-line no-await-in-loop
+    await settle(200);
+    const found = editor.palette.items.map(i => i.itemId);
+    check(found.length === 1 && found[0] === 'turtle.caffeine', `"caf" finds Caffeine (${found})`);
+    await screenshot('edit-mode-search');
+    await input.tap(Clutter.KEY_Escape);
+    await settle(200);
+    check(editor.active && editor.palette.searchEntry.text === '' &&
+        editor.palette.items.length > 1, 'Escape clears the search first');
+
+    // Controls this computer can't show are greyed out and can't be added.
+    const unavailable = editor.palette.items.find(i => i.unavailable);
+    if (unavailable) {
+        check(unavailable.has_style_pseudo_class('insensitive'), `${unavailable.itemId} is greyed out`);
+        const before = JSON.stringify(registry.placement(unavailable.itemId));
+        await input.drag(center(unavailable), [rect(Main.panel).x + rect(Main.panel).width * 0.3,
+            rect(Main.panel).y + rect(Main.panel).height / 2]);
+        await settle(200);
+        check(JSON.stringify(registry.placement(unavailable.itemId)) === before,
+            'an unavailable control can\'t be dragged into place');
+    } else {
+        console.log('controls test: every control is available here, skipping the greyed-out check');
+    }
+
+    // In Edit Mode, a control's context menu has its options.
+    await input.click(center(caffeineButton), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click in Edit Mode to open the context menu');
+    await settle(300);
+    const labels = menus.menu._getMenuItems().map(i => i.label?.text).filter(t => t);
+    for (const label of ['Show Icon', 'Show Text', 'Open Menu', 'Toggle', 'Remove from Top Bar',
+        'Default Duration'])
+        check(labels.includes(label), `the Edit Mode context menu has ${label}`);
+    check(!labels.includes('Edit Layout…'), 'but not Edit Layout…');
+    await screenshot('edit-mode-context-menu');
+    const showText = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Text');
+    await input.click(center(showText));
+    await waitFor(() => registry.prefs(registry.get('turtle.caffeine')).showText, 'Show Text to turn on');
+    await waitFor(() => !menus.menu, 'the context menu to go');
+    check(editor.active, 'still in Edit Mode');
+    registry.setPref(registry.get('turtle.caffeine'), 'showText', false);
+    await settle(200);
 
     // A click on a control does nothing while editing.
     const dark = registry.get('gnome.dark-mode');
@@ -404,6 +477,9 @@ async function testEditMode() {
     check(Main.panel.menuManager._menus.includes(qs().menu), 'quick settings are back in the menu manager');
     check(Main.modalCount === 0, `no grab left (${Main.modalCount})`);
     check(!Main.panelLook._revealHolds.size, 'the bar is released');
+    check(!caffeineButton.has_style_class_name('turtle-control-editing'), 'the highlights go');
+    await waitFor(() => tray.box.width === 0, 'the placeholder to go');
+    await waitFor(() => !dim.visible, 'the dim to go');
     registry.place('gnome.dark-mode', 'qs-grid', 'gnome.dnd');
     await settle();
 }
@@ -457,28 +533,12 @@ async function testTouchpad() {
     touchpad.activate();
     check(settings.get_boolean('disable-while-typing'), 'and back');
 
-    touchpad.setTouchpadEnabled(false);
-    const expected = touchpad.hasExternalMouse ? 'disabled' : 'disabled-on-external-mouse';
-    check(settings.get_string('send-events') === expected,
-        `turning it off without stranding the pointer (${settings.get_string('send-events')})`);
-    touchpad.setTouchpadEnabled(true);
-    check(settings.get_string('send-events') === 'enabled', 'turning it on restores the previous mode');
-
-    settings.set_string('send-events', 'disabled-on-external-mouse');
-    touchpad.setTouchpadEnabled(false);
-    touchpad.setTouchpadEnabled(true);
-    check(settings.get_string('send-events') === 'disabled-on-external-mouse',
-        'the previous mode is restored, not just "enabled"');
+    const labels = touchpad.getContextSettings().map(e => e.label);
+    check(!labels.some(l => /Enabled/.test(l ?? '')), 'it never offers turning the touchpad off');
+    settings.set_string('send-events', 'disabled');
+    await settle();
+    check(touchpad.subtitle === 'Off' && !touchpad.active, 'a touchpad turned off elsewhere shows as Off');
     settings.set_string('send-events', 'enabled');
-
-    if (!touchpad.hasExternalMouse) {
-        settings.set_string('send-events', 'disabled');
-        touchpad._devicesChanged();
-        check(settings.get_string('send-events') === 'enabled',
-            'with no mouse left, a disabled touchpad comes back on');
-    } else {
-        console.log('controls test: a mouse is listed, skipping the last-mouse check');
-    }
 }
 
 // Network._updateIcon() switches the top bar network icon by setting its
@@ -559,7 +619,7 @@ export async function run() {
     await testRegistry();
     await testQuickSettings();
     await testPanel();
-    testTray();
+    await testTray();
     await testContextMenu();
     await testEditMode();
     await testSuperDrag();

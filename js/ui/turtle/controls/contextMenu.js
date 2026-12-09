@@ -1,17 +1,16 @@
 // turtle-shell: the right-click menu of controls (and of the top bar).
 //
-// First the shell's own options for where the control was clicked:
+// Outside Edit Mode it only offers Edit Layout…. In Edit Mode, a control's
+// options for where it was clicked:
 //  - quick settings: Style (Large / Small / Slider, when it has several),
 //    Top Bar Status Icon (Off / When Active / Always), Remove from Quick
 //    Settings;
 //  - top bar: Show Icon and Show Text (one always stays on), Remove from
 //    Top Bar;
 //  - compact views (top bar, 1×1, top row) of controls that toggle and have
-//    a menu: Click Action (Open Menu / Toggle).
-// Then the control's own settings (getContextSettings(): toggle, radio,
-// button, separator), then Edit Layout…. Right-clicking the top bar outside
-// a control (or the clock, the workspace indicator, the system menu) only
-// offers Edit Layout….
+//    a menu: Click Action (Open Menu / Toggle);
+// then the control's own settings (getContextSettings(): toggle, radio,
+// button, separator).
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -64,6 +63,10 @@ export class ContextMenus {
         this._destroyMenu();
         if (this._controls.locked)
             return;
+        const editing = this._controls.editMode.active;
+        // In Edit Mode only controls have options.
+        if (editing && !target)
+            return;
 
         const sourceActor = target?.actor ?? this._anchor;
         if (!target) {
@@ -79,19 +82,17 @@ export class ContextMenus {
         this._manager = new PopupMenu.PopupMenuManager(sourceActor);
         this._manager.addMenu(menu);
 
-        if (target)
+        if (editing) {
             this._fillControl(menu, target);
-        else
-            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Top Bar')));
-
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        menu.addAction(_('Edit Layout…'), () => {
-            // After this menu's grab is gone.
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                this._controls.editMode.enter();
-                return GLib.SOURCE_REMOVE;
+        } else {
+            menu.addAction(_('Edit Layout…'), () => {
+                // After this menu's grab is gone.
+                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._controls.editMode.enter();
+                    return GLib.SOURCE_REMOVE;
+                });
             });
-        });
+        }
 
         menu.connect('open-state-changed', (_m, isOpen) => {
             if (!isOpen) {
