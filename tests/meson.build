@@ -161,6 +161,10 @@ shell_tests = [
     'env': {'TURTLE_BLUR': '1', 'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_SPOTLIGHT': '1'},
   },
   {
+    'name': 'turtlePopupLayer',
+    'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+  },
+  {
     'name': 'turtleTint',
     'env': {'TURTLE_BLUR': '1', 'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_SPOTLIGHT': '1'},
   },
