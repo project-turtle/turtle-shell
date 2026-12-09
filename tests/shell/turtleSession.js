@@ -270,6 +270,143 @@ async function testSpotlightDropOnStrip() {
     await settle(800);
 }
 
+function attentionSourceOf(window) {
+    return Main.messageTray.getSources().find(s => s._window === window) ?? null;
+}
+
+// 7e. An app dropped on another workspace in the overview opens there
+// quietly. A slow app (Firefox, Chrome) asks for the focus with its launch's
+// startup token only after its window was placed on that workspace:
+//  - nothing else happened since the drop: the token is still good, but the
+//    monitor doesn't switch to the window;
+//  - the user did something else meanwhile: the token is stale, mutter flags
+//    the window, and no "is ready" notification is posted.
+// (Text Editor maps at once, so the app's late request is made here with
+// the launch's timestamp, as mutter does for its token.) Dropped on the
+// shown workspace with nothing else going on, it takes the focus as usual.
+async function testAppDropStaysQuiet(files) {
+    const app = Shell.AppSystem.get_default().lookup_app(`${EDITOR}.desktop`);
+    const editors = () => app.get_windows().filter(w => !w.get_transient_for());
+    await showOverview(true);
+    const strip = Main.overview._overview.controls._thumbnailsBox; // m0's
+    const active0 = vws.getActive(0);
+    const icon = () => Main.dock.getAppItems().find(i => i.app === app).icon;
+    const launched = [];
+
+    const dropOnLast = async ({stale = false} = {}) => {
+        const before = editors();
+        const last = strip._thumbnails.length - 1;
+        await dragTo(actorCenter(icon()), () => actorCenter(strip._thumbnails[last]));
+        // No newer than the drop, like the launch's token (a drop in the
+        // overview isn't a user time itself).
+        const launchTime = global.display.get_last_user_time();
+        if (stale) // something else gets the user's attention first
+            files.activate(global.display.get_current_time_roundtrip());
+        await waitFor(() => editors().length === before.length + 1 &&
+            vws.getWorkspaceOf(editors().find(w => !before.includes(w))) !== undefined,
+        'a new Text Editor window', 20000);
+        await settle(1000);
+        const window = editors().find(w => !before.includes(w));
+        launched.push(window);
+        check(vws.getWorkspaceOf(window) === last && !vws.isWindowShown(window) &&
+            vws.getActive(0) === active0, `dropped on ws ${last}, it opens there (no switch)`);
+        // The app's own late request for the focus, with its launch token.
+        window.activate(launchTime);
+        await settle(1000);
+        dumpState(`late activation (${stale ? 'stale' : 'good'} token)`);
+        return window;
+    };
+
+    let window = await dropOnLast();
+    check(vws.getActive(0) === active0 && !vws.isWindowShown(window) &&
+        wm.get_active_workspace_index() === 0,
+    'its late activation with a good token doesn\'t switch the monitor to it');
+
+    window = await dropOnLast({stale: true});
+    check(!vws.isWindowShown(window) && vws.getActive(0) === active0,
+        'its late activation with a stale token doesn\'t switch either');
+    check(!attentionSourceOf(window) && !window.demands_attention,
+        'and posts no "is ready" notification');
+
+    const before = editors();
+    await dragTo(actorCenter(icon()), () => actorCenter(strip._thumbnails[active0]));
+    await waitFor(() => editors().length === before.length + 1, 'another new Text Editor window', 20000);
+    const shown = editors().find(w => !before.includes(w));
+    launched.push(shown);
+    // It can be focused at map, before its first frame places it.
+    await waitFor(() => display.focus_window === shown && vws.getWorkspaceOf(shown) !== undefined,
+        'the new window on the shown workspace to take the focus and be placed');
+    check(vws.getWorkspaceOf(shown) === active0 && !attentionSourceOf(shown),
+        'dropped on the shown workspace, the new window opens there with the focus');
+
+    await showOverview(false);
+    for (const w of launched)
+        w.delete(global.get_current_time());
+    await waitFor(() => editors().length === before.length - 2, 'the new windows to close');
+    await settle(800);
+}
+
+// 7f. The desktop menu's Settings pages raise a running Settings (not "is
+// ready"), even with another window focused over it.
+async function testSettingsFromDesktopMenu(files) {
+    if (!GLib.find_program_in_path('gnome-control-center')) {
+        console.log('session test: no gnome-control-center, skipping the Settings check');
+        return;
+    }
+    const oldDesktop = GLib.getenv('XDG_CURRENT_DESKTOP');
+    const filesRect = files.get_frame_rect();
+    GLib.setenv('XDG_CURRENT_DESKTOP', 'GNOME', true); // Settings refuses to run otherwise
+    let settings = null;
+    try {
+        Gio.Subprocess.new(['gnome-control-center', '--gapplication-service'], Gio.SubprocessFlags.NONE);
+        await waitFor(() => Gio.DBus.session.call_sync('org.freedesktop.DBus',
+            '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner',
+            new GLib.Variant('(s)', ['org.gnome.Settings']), null, Gio.DBusCallFlags.NONE, -1, null)
+            .deepUnpack()[0], 'Settings on the bus', 20000);
+        const settingsApp = Shell.AppSystem.get_default().lookup_app('org.gnome.Settings.desktop');
+        settingsApp.activate_full(-1, global.display.get_current_time_roundtrip());
+        await waitFor(() => settingsApp.get_windows().length > 0, 'a Settings window', 20000);
+        settings = settingsApp.get_windows()[0];
+        await waitFor(() => painted(settings), 'Settings to show');
+        await settle(800);
+
+        const m0 = Main.layoutManager.monitors[0];
+        settings.move_resize_frame(true, m0.x + 60, m0.y + 60, 800, 500);
+        files.move_resize_frame(true, m0.x + 360, m0.y + 160, 800, 500);
+        await settle(500);
+        const menus = () => Main.layoutManager._bgManagers
+            .map(m => m.backgroundActor?._backgroundMenu).filter(Boolean);
+        for (const label of ['Change Background…', 'Display Settings']) {
+            const fr = files.get_frame_rect();
+            await click(fr.x + fr.width - 80, fr.y + fr.height - 60); // eslint-disable-line no-await-in-loop
+            await waitFor(() => files.has_focus(), 'Files to take the focus'); // eslint-disable-line no-await-in-loop
+            await moveTo(m0.x + m0.width - 40, m0.y + 300); // eslint-disable-line no-await-in-loop
+            pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+            await Scripting.sleep(60); // eslint-disable-line no-await-in-loop
+            pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+            await waitFor(() => menus().some(m => m.isOpen), 'the desktop menu'); // eslint-disable-line no-await-in-loop
+            await settle(300); // eslint-disable-line no-await-in-loop
+            const item = menus().find(m => m.isOpen)._getMenuItems().find(i => i.label?.text === label);
+            check(item, `the desktop menu has "${label}"`);
+            await click(...actorCenter(item)); // eslint-disable-line no-await-in-loop
+            await waitFor(() => settings.has_focus(), `"${label}" to raise Settings`, 5000); // eslint-disable-line no-await-in-loop
+            await settle(500); // eslint-disable-line no-await-in-loop
+            check(!attentionSourceOf(settings) && !settings.demands_attention,
+                `"${label}" raises the running Settings, no "is ready"`);
+        }
+        await screenshot('settings-from-desktop-menu');
+    } finally {
+        settings?.delete(global.get_current_time());
+        files.move_resize_frame(true, filesRect.x, filesRect.y, filesRect.width, filesRect.height);
+        files.activate(global.display.get_current_time_roundtrip());
+        if (oldDesktop === null)
+            GLib.unsetenv('XDG_CURRENT_DESKTOP');
+        else
+            GLib.setenv('XDG_CURRENT_DESKTOP', oldDesktop, true);
+    }
+    await settle(800);
+}
+
 function launchWithToken(argv) {
     // As a launcher (or another app) does: the app gets an activation token
     // and presents its existing window with it.
@@ -588,6 +725,8 @@ export async function run() {
 
     await testAppDropOnWorkspaces();
     await testSpotlightDropOnStrip();
+    await testAppDropStaysQuiet(files);
+    await testSettingsFromDesktopMenu(files);
 
     // 8. Drag a file from Files onto Text Editor's dock icon.
     const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);

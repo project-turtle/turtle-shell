@@ -15,6 +15,7 @@ import * as MessageTray from '../messageTray.js';
 import * as ModemManager from '../../misc/modemManager.js';
 import * as Signals from '../../misc/signals.js';
 import * as Util from '../../misc/util.js';
+import {showRunningSettingsPage} from '../turtle/settingsPanels.js';
 
 import {Spinner} from '../animation.js';
 import {QuickMenuToggle, SystemIndicator} from '../quickSettings.js';
@@ -65,6 +66,10 @@ function ssidToLabel(ssid) {
 }
 
 function launchSettingsPanel(panel, ...args) {
+    // turtle-shell: raise a running Settings (settingsPanels.js).
+    if (showRunningSettingsPage(panel, args))
+        return;
+
     const param = new GLib.Variant('av',
         [new GLib.Variant('(sav)', [panel, args.map(s => new GLib.Variant('s', s))])]);
 

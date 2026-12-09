@@ -11,6 +11,7 @@ import UPower from 'gi://UPowerGlib';
 import * as SystemActions from '../../misc/systemActions.js';
 import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
+import {openSettingsApp} from '../turtle/settingsPanels.js';
 
 import {QuickSettingsItem, QuickToggle, SystemIndicator} from '../quickSettings.js';
 import {loadInterfaceXML} from '../../misc/fileUtils.js';
@@ -54,7 +55,7 @@ const PowerToggle = GObject.registerClass({
             const app = Shell.AppSystem.get_default().lookup_app('gnome-power-panel.desktop');
             Main.overview.hide();
             Main.panel.closeQuickSettings();
-            app.activate();
+            openSettingsApp(app); // turtle-shell: raise a running Settings
         });
 
         Main.sessionMode.connect('updated', () => this._sessionUpdated());

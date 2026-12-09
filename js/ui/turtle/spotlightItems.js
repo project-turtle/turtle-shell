@@ -19,6 +19,7 @@ import Shell from 'gi://Shell';
 import * as Main from '../main.js';
 import * as SystemActions from '../../misc/systemActions.js';
 import * as DockPlaces from './dockPlaces.js';
+import {openSettingsApp, showRunningSettingsPage} from './settingsPanels.js';
 
 const SHELL_KEYBINDINGS = 'org.gnome.shell.keybindings';
 const MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
@@ -147,7 +148,8 @@ export const TURTLE_PANEL = 'gnome-turtle-panel.desktop';
 function launchDesktopFile(id) {
     const app = Shell.AppSystem.get_default().lookup_app(id);
     if (app) {
-        app.app_info.launch([], global.create_app_launch_context(0, -1));
+        // Raises a running Settings rather than leaving it "ready".
+        openSettingsApp(app);
         return;
     }
     // Not installed as a desktop file: the panel by its name.
@@ -170,6 +172,8 @@ export function openTurtleSettings(section = null) {
     // The Settings binary the page's desktop file runs (Turtle's own).
     const app = Shell.AppSystem.get_default().lookup_app(TURTLE_PANEL);
     const exe = app?.app_info.get_executable() ?? 'gnome-control-center';
+    if (showRunningSettingsPage('turtle', [section], {exe}))
+        return;
     try {
         GLib.spawn_async(null, [exe, 'turtle', section], null,
             GLib.SpawnFlags.SEARCH_PATH, null);
