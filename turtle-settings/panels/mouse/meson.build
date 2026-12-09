@@ -13,6 +13,7 @@ i18n.merge_file(
 ui_sources = files(
   'cc-mouse-panel.blp',
   'cc-mouse-test.blp',
+  'cc-touchpad-calibration.blp',
 )
 
 ui_compiled = []
@@ -37,11 +38,13 @@ common_sources = gnome.compile_resources(
 sources = common_sources + files(
   'cc-mouse-panel.c',
   'cc-mouse-test.c',
+  'cc-touchpad-calibration.c',
 )
 
 deps = common_deps + [
   gnome_settings_dep,
   libdevice_dep,
+  m_dep,
 ]
 
 panels_libs += static_library(

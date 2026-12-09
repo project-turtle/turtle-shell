@@ -21,8 +21,12 @@
  *
  */
 
+#include <config.h>
+
 #include <gdesktop-enums.h>
+#include <glib/gi18n.h>
 #include <gtk/gtk.h>
+#include <math.h>
 
 #include "cc-illustrated-row.h"
 #include "cc-list-row-info-button.h"
@@ -32,6 +36,7 @@
 #include "cc-mouse-panel.h"
 #include "cc-mouse-resources.h"
 #include "cc-mouse-test.h"
+#include "cc-touchpad-calibration.h"
 #include "gsd-device-manager.h"
 #include "gsd-input-helper.h"
 
@@ -56,6 +61,15 @@ struct _CcMousePanel {
     AdwSwitchRow *touchpad_toggle_row;
     AdwSwitchRow *touchpad_typing_row;
     AdwSwitchRow *touchpad_external_mouse_row;
+
+    /* turtle-settings: touchpad scroll and gesture speed */
+    AdwPreferencesGroup *touchpad_speed_group;
+    AdwActionRow *touchpad_scroll_speed_row;
+    GtkScale *touchpad_scroll_speed_scale;
+    AdwActionRow *touchpad_gesture_speed_row;
+    GtkScale *touchpad_gesture_speed_scale;
+    AdwButtonRow *touchpad_calibrate_row;
+    GSettings *turtle_settings;
 
     GtkSwitch *pointingstick_accel_switch;
     AdwViewStackPage *pointingstick_stack_page;
@@ -269,6 +283,106 @@ pointingstick_accel_set_mapping (const GValue *value, const GVariantType *type, 
     return g_variant_new_string (g_value_get_boolean (value) ? "default" : "flat");
 }
 
+/* ---- turtle-settings: touchpad scroll and gesture speed ----------------
+ *
+ * Scroll speed is the upstream key org.gnome.desktop.peripherals.touchpad
+ * scroll-speed (what mutter!4952 / gnome-control-center!3358 use; Turtle
+ * Shell applies it itself on stock Mutter). Gesture speed is Turtle's
+ * org.gnome.shell.turtle touchpad-gesture-speed. The sliders are log2 scales
+ * from 0.1x to 4x; calibration can go a little past them. */
+
+#define TURTLE_SCHEMA "org.gnome.shell.turtle"
+#define GESTURE_SPEED_KEY "touchpad-gesture-speed"
+
+static gboolean
+speed_get_mapping (GValue *value, GVariant *variant, gpointer user_data)
+{
+    double speed = CLAMP (g_variant_get_double (variant), CC_TOUCHPAD_SPEED_MIN, CC_TOUCHPAD_SPEED_MAX);
+
+    g_value_set_double (value, log2 (speed));
+    return TRUE;
+}
+
+static GVariant *
+speed_set_mapping (const GValue *value, const GVariantType *type, gpointer user_data)
+{
+    double speed = exp2 (g_value_get_double (value));
+
+    /* Two decimals are plenty, and keep 1.0 exactly at the middle mark. */
+    speed = round (speed * 100.0) / 100.0;
+    return g_variant_new_double (CLAMP (speed, CC_TOUCHPAD_SPEED_MIN, CC_TOUCHPAD_SPEED_MAX));
+}
+
+static char *
+format_speed (GtkScale *scale, double value, gpointer user_data)
+{
+    /* Translators: a speed multiplier, e.g. "0.75×" */
+    return g_strdup_printf (_("%.2f×"), exp2 (value));
+}
+
+static gboolean
+schema_has_key (const char *schema_id, const char *key)
+{
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+    g_autoptr (GSettingsSchema) schema = NULL;
+
+    if (source)
+        schema = g_settings_schema_source_lookup (source, schema_id, TRUE);
+    return schema && g_settings_schema_has_key (schema, key);
+}
+
+static void
+setup_touchpad_speed (CcMousePanel *self)
+{
+    gboolean have_scroll_speed = schema_has_key ("org.gnome.desktop.peripherals.touchpad", "scroll-speed");
+    gboolean have_gesture_speed = schema_has_key (TURTLE_SCHEMA, GESTURE_SPEED_KEY);
+
+    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_speed_group), have_scroll_speed || have_gesture_speed);
+    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_scroll_speed_row), have_scroll_speed);
+    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_gesture_speed_row), have_gesture_speed);
+    /* Calibration divides out the current scroll speed, so it needs the key. */
+    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_calibrate_row), have_scroll_speed);
+
+    if (have_scroll_speed) {
+        gtk_scale_set_format_value_func (self->touchpad_scroll_speed_scale, format_speed, NULL, NULL);
+        g_settings_bind_with_mapping (self->touchpad_settings, "scroll-speed",
+                                      gtk_range_get_adjustment (GTK_RANGE (self->touchpad_scroll_speed_scale)),
+                                      "value", G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_NO_SENSITIVITY,
+                                      speed_get_mapping, speed_set_mapping, NULL, NULL);
+    }
+
+    if (have_gesture_speed) {
+        self->turtle_settings = g_settings_new (TURTLE_SCHEMA);
+        gtk_scale_set_format_value_func (self->touchpad_gesture_speed_scale, format_speed, NULL, NULL);
+        g_settings_bind_with_mapping (self->turtle_settings, GESTURE_SPEED_KEY,
+                                      gtk_range_get_adjustment (GTK_RANGE (self->touchpad_gesture_speed_scale)),
+                                      "value", G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_NO_SENSITIVITY,
+                                      speed_get_mapping, speed_set_mapping, NULL, NULL);
+    }
+}
+
+static void test_button_row_activated_cb (CcMousePanel *self);
+
+static void
+on_calibrated_cb (CcMousePanel *self, double scroll_speed, double gesture_speed)
+{
+    g_settings_set_double (self->touchpad_settings, "scroll-speed", scroll_speed);
+    if (self->turtle_settings)
+        g_settings_set_double (self->turtle_settings, GESTURE_SPEED_KEY, gesture_speed);
+
+    /* Try it out right away. */
+    test_button_row_activated_cb (self);
+}
+
+static void
+calibrate_button_row_activated_cb (CcMousePanel *self)
+{
+    CcTouchpadCalibration *dialog = cc_touchpad_calibration_new ();
+
+    g_signal_connect_object (dialog, "calibrated", G_CALLBACK (on_calibrated_cb), self, G_CONNECT_SWAPPED);
+    adw_dialog_present (ADW_DIALOG (dialog), GTK_WIDGET (self));
+}
+
 /* Set up the property editors in the dialog. */
 static void
 setup_dialog (CcMousePanel *self)
@@ -333,6 +447,8 @@ setup_dialog (CcMousePanel *self)
                                   G_SETTINGS_BIND_DEFAULT, touchpad_disable_on_external_mouse_get_mapping,
                                   touchpad_disable_on_external_mouse_set_mapping, NULL, NULL);
 
+    setup_touchpad_speed (self);
+
     /* Pointing stick section */
     g_settings_bind (self->pointingstick_settings, "speed",
                      gtk_range_get_adjustment (GTK_RANGE (self->pointingstick_speed_scale)), "value",
@@ -376,6 +492,7 @@ cc_mouse_panel_dispose (GObject *object)
 
     g_clear_object (&self->mouse_settings);
     g_clear_object (&self->touchpad_settings);
+    g_clear_object (&self->turtle_settings);
     g_clear_pointer (&self->mouse_test, gtk_window_destroy);
 
     G_OBJECT_CLASS (cc_mouse_panel_parent_class)->dispose (object);
@@ -435,6 +552,7 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     g_type_ensure (CC_TYPE_SPLIT_ROW);
     g_type_ensure (CC_TYPE_LIST_ROW_INFO_BUTTON);
     g_type_ensure (CC_TYPE_MOUSE_TEST);
+    g_type_ensure (CC_TYPE_TOUCHPAD_CALIBRATION);
 
     gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/control-center/mouse/cc-mouse-panel.ui");
 
@@ -457,9 +575,16 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_typing_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_external_mouse_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, two_finger_push_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_speed_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_scale);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_gesture_speed_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_gesture_speed_scale);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_calibrate_row);
 
     gtk_widget_class_bind_template_callback (widget_class, on_primary_button_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_touchpad_scroll_method_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, primary_toggle_right_click_pressed_cb);
     gtk_widget_class_bind_template_callback (widget_class, test_button_row_activated_cb);
+    gtk_widget_class_bind_template_callback (widget_class, calibrate_button_row_activated_cb);
 }

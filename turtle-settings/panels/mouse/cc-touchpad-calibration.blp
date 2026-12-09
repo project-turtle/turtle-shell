@@ -1,0 +1,63 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcTouchpadCalibration: Adw.Dialog {
+  title: _("Calibrate Touchpad");
+  content-width: 460;
+  content-height: 480;
+  map => $on_map_cb();
+  unmap => $on_unmap_cb();
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.StatusPage {
+      icon-name: "input-touchpad-symbolic";
+      title: _("Swipe Down With Two Fingers");
+      description: _("Put two fingers at the top edge of the touchpad, slide them all the way to the bottom edge, then lift them. Keep the pointer over this window.");
+
+      child: Box {
+        orientation: vertical;
+        spacing: 12;
+        halign: center;
+
+        Label progress_label {
+          styles [
+            "title-4",
+          ]
+        }
+
+        LevelBar progress_bar {
+          mode: discrete;
+          min-value: 0;
+          max-value: 3;
+          width-request: 180;
+          halign: center;
+        }
+
+        Label hint_label {
+          wrap: true;
+          justify: center;
+          max-width-chars: 40;
+
+          styles [
+            "dim-label",
+          ]
+        }
+
+        Button restart_button {
+          label: _("_Start Over");
+          use-underline: true;
+          halign: center;
+          margin-top: 12;
+          clicked => $on_restart_clicked_cb(template);
+
+          styles [
+            "pill",
+          ]
+        }
+      };
+    };
+  };
+}

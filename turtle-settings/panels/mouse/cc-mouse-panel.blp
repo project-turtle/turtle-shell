@@ -271,6 +271,75 @@ template $CcMousePanel: $CcPanel {
               }
             }
 
+            /* turtle-settings: touchpad scroll and gesture speed. Log
+             * scales (0 = 1x), 0.1x to 4x; see cc-touchpad-calibration.c. */
+            Adw.PreferencesGroup touchpad_speed_group {
+              title: _("Speed");
+              description: _("Calibrate by swiping across the whole touchpad, then fine-tune");
+              sensitive: bind touchpad_toggle_row.active;
+
+              Adw.ActionRow touchpad_scroll_speed_row {
+                title: _("Scroll S_peed");
+                subtitle: _("Two-finger and edge scrolling");
+                use-underline: true;
+                activatable-widget: touchpad_scroll_speed_scale;
+
+                [suffix]
+                Scale touchpad_scroll_speed_scale {
+                  hexpand: true;
+                  draw-value: true;
+                  value-pos: right;
+
+                  marks [
+                    mark (-3.321928, bottom, _("Slow")),
+                    mark (0),
+                    mark (2, bottom, _("Fast")),
+                  ]
+
+                  adjustment: Adjustment {
+                    lower: -3.321928;
+                    upper: 2;
+                    step-increment: 0.05;
+                    page-increment: 0.25;
+                  };
+                }
+              }
+
+              Adw.ActionRow touchpad_gesture_speed_row {
+                title: _("_Gesture Speed");
+                subtitle: _("Three- and four-finger swipes");
+                use-underline: true;
+                activatable-widget: touchpad_gesture_speed_scale;
+
+                [suffix]
+                Scale touchpad_gesture_speed_scale {
+                  hexpand: true;
+                  draw-value: true;
+                  value-pos: right;
+
+                  marks [
+                    mark (-3.321928, bottom, _("Slow")),
+                    mark (0),
+                    mark (2, bottom, _("Fast")),
+                  ]
+
+                  adjustment: Adjustment {
+                    lower: -3.321928;
+                    upper: 2;
+                    step-increment: 0.05;
+                    page-increment: 0.25;
+                  };
+                }
+              }
+
+              Adw.ButtonRow touchpad_calibrate_row {
+                title: _("Ca_librate…");
+                end-icon-name: "go-next-symbolic";
+                use-underline: true;
+                activated => $calibrate_button_row_activated_cb(template);
+              }
+            }
+
             Adw.PreferencesGroup {
               Adw.ButtonRow {
                 title: _("Test _Settings");
