@@ -99,7 +99,8 @@ $_spotlight_shadow_blur: 28px;
 .turtle-spotlight-item-icon { color: $osd_fg_color; }
 .turtle-spotlight-result:selected .turtle-spotlight-item-icon { color: -st-accent-fg-color; }
 
-.turtle-spotlight-clip-image { border-radius: 6px; }
+// (CLIP_IMAGE_SIZE in spotlight.js: the thumbnail is decoded at that size)
+.turtle-spotlight-clip-image { width: 48px; height: 48px; border-radius: 6px; }
 
 // The item's keyboard shortcut, muted, on the right.
 .turtle-spotlight-shortcut {

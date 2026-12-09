@@ -16,8 +16,14 @@
 // Choosing an item (select()) makes it the clipboard's content, for the
 // user to paste: nothing is pasted for them.
 //
+// Images: their pixel size is read from the PNG header (apps copy images as
+// PNG; other formats go without), and their thumbnail is decoded in a
+// thread (GdkPixbuf) once and kept.
+//
 // Settings: org.gnome.shell.turtle.clipboard.
 
+import Cogl from 'gi://Cogl';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -48,6 +54,17 @@ export function isAvailable() {
 
 let nextId = 1;
 
+// An image's width and height from its PNG header, else null.
+function pngSize(data) {
+    const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (data.length < 24 || SIGNATURE.some((b, i) => data[i] !== b))
+        return null;
+    // The first chunk, IHDR: its length, its type, then the size.
+    const view = new DataView(data.buffer, data.byteOffset, 24);
+    const width = view.getUint32(16), height = view.getUint32(20);
+    return width > 0 && height > 0 ? {width, height} : null;
+}
+
 class Item {
     constructor(params) {
         this.id = nextId++;
@@ -58,21 +75,84 @@ class Item {
         this.file = params.file ?? null; // or on disk (a saved image)
         this.hash = params.hash ?? null;
         this.size = params.size ?? 0;
+        // (an image's pixel size, when known)
+        this.width = Number.isInteger(params.width) ? params.width : 0;
+        this.height = Number.isInteger(params.height) ? params.height : 0;
         this.pinned = !!params.pinned;
         this.time = params.time ?? Date.now();
+        this._thumbnail = null; // {size, content, callbacks}
     }
 
     get isImage() {
         return this.kind === 'image';
     }
 
-    // The image, for an icon.
-    get gicon() {
-        if (!this.isImage)
-            return null;
-        if (this.bytes)
-            return Gio.BytesIcon.new(this.bytes);
-        return this.file ? new Gio.FileIcon({file: Gio.File.new_for_path(this.file)}) : null;
+    // Calls back with the image scaled to fit size×size (stage px), as a
+    // St.ImageContent, or null when it can't be read: at once when it is
+    // already loaded, else once it is (decoded in a thread, then kept).
+    loadThumbnail(size, callback) {
+        if (this._thumbnail?.size !== size) {
+            this._thumbnail = {size, content: undefined, callbacks: []};
+            this._decodeThumbnail(this._thumbnail);
+        }
+        const thumbnail = this._thumbnail;
+        if (thumbnail.content !== undefined)
+            callback(thumbnail.content);
+        else
+            thumbnail.callbacks.push(callback);
+    }
+
+    _decodeThumbnail(thumbnail) {
+        const done = content => {
+            if (this._thumbnail !== thumbnail)
+                return;
+            thumbnail.content = content;
+            thumbnail.callbacks.splice(0).forEach(callback => callback(content));
+        };
+        const fail = e => {
+            console.warn(`turtle-clipboard: can't show image item ${this.id}: ${e.message}`);
+            done(null);
+        };
+        const decode = stream => {
+            const {size} = thumbnail;
+            GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(stream, size, size, true, null,
+                (_source, result) => {
+                    let pixbuf;
+                    try {
+                        pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(result);
+                    } catch (e) {
+                        fail(e);
+                        return;
+                    }
+                    const content = St.ImageContent.new_with_preferred_size(
+                        pixbuf.width, pixbuf.height);
+                    try {
+                        content.set_bytes(
+                            global.stage.context.get_backend().get_cogl_context(),
+                            pixbuf.read_pixel_bytes(),
+                            pixbuf.has_alpha ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
+                            pixbuf.width, pixbuf.height, pixbuf.rowstride);
+                    } catch (e) {
+                        fail(e);
+                        return;
+                    }
+                    done(content);
+                });
+        };
+        if (this.bytes) {
+            decode(Gio.MemoryInputStream.new_from_bytes(this.bytes));
+        } else if (this.file) {
+            Gio.File.new_for_path(this.file).read_async(GLib.PRIORITY_DEFAULT, null,
+                (file, result) => {
+                    try {
+                        decode(file.read_finish(result));
+                    } catch (e) {
+                        fail(e);
+                    }
+                });
+        } else {
+            done(null);
+        }
     }
 
     getBytes() {
@@ -231,13 +311,18 @@ export class ClipboardHistory extends Signals.EventEmitter {
         const size = bytes?.get_size() ?? 0;
         if (size === 0 || size > MAX_IMAGE_SIZE || !this._recording())
             return;
+        // A copy: St frees its bytes once this callback returns (GJS doesn't
+        // take a reference), and they are kept and written later.
+        const data = bytes.get_data();
+        bytes = new GLib.Bytes(data);
         const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
         const existing = this._items.find(item => item.isImage && item.hash === hash);
         if (existing) {
             this._moveToTop(existing);
             return;
         }
-        this._add(new Item({kind: 'image', mimetype, bytes, hash, size}));
+        const {width = 0, height = 0} = pngSize(data) ?? {};
+        this._add(new Item({kind: 'image', mimetype, bytes, hash, size, width, height}));
     }
 
     _add(item) {
@@ -342,7 +427,10 @@ export class ClipboardHistory extends Signals.EventEmitter {
                     this._write(path, item.bytes);
                     item.file = path;
                 }
-                return {...entry, mimetype: item.mimetype, hash: item.hash, size: item.size};
+                return {
+                    ...entry, mimetype: item.mimetype, hash: item.hash, size: item.size,
+                    width: item.width, height: item.height,
+                };
             });
             this._write(GLib.build_filenamev([this._dir, INDEX_FILE]),
                 new GLib.Bytes(new TextEncoder().encode(JSON.stringify(entries))));

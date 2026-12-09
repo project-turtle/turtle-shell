@@ -10,6 +10,7 @@ import GLib from 'gi://GLib';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import System from 'system';
 
 import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -548,6 +549,53 @@ async function clickMenuItem(input, menu, label) {
 
 // The clipboard history: recording, the view, pinning, deleting, choosing,
 // the limit, pausing, secrets, saving.
+// A copied image: "PNG image", its size, a thumbnail, and (pinned) saved as
+// copied. St frees the bytes it hands over once its callback returns: the
+// history keeps a copy (else the shell wrote, and showed, freed memory).
+async function testClipboardImage(spotlight, input, history, clipboard) {
+    const settings = history.settings;
+    settings.set_boolean('save-images', true);
+    const pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, 30, 20);
+    pixbuf.fill(0x3366ccff);
+    const [, png] = pixbuf.save_to_bufferv('png', [], []);
+    clipboard.set_content(St.ClipboardType.CLIPBOARD, 'image/png', new GLib.Bytes(png));
+    await waitFor(() => history._items[0]?.isImage, 'the copied image to be recorded');
+    const image = history._items[0];
+    System.gc();
+    check(image.width === 30 && image.height === 20 && image.size === png.length,
+        `its size is read from the PNG (${image.width}×${image.height}, ${image.size} bytes)`);
+
+    await openWith(input, spotlight, Clutter.KEY_v, 'clipboard');
+    const row = spotlight._results.find(r => r.item === image);
+    check(row && findLabel(row, 'PNG image') && findLabel(row, '30 × 20 · 1 KB'),
+        'the row says "PNG image", "30 × 20 · 1 KB"');
+    await waitFor(() => row.iconActor.content, 'the thumbnail to load');
+    const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+    const [, w, h] = row.iconActor.content.get_preferred_size();
+    check(w === 48 * scaleFactor && h === 32 * scaleFactor,
+        `the thumbnail fits the image's box, keeping its shape (${w}×${h})`);
+    await screenshot('clipboard-image');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+
+    // Pinned, it is saved: the very bytes copied.
+    history.setPinned(image, true);
+    const file = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_data_dir(),
+        'turtle-shell', 'clipboard', image.hash]));
+    const savedHash = () => {
+        try {
+            const [, contents] = file.load_contents(null);
+            return GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, contents);
+        } catch {
+            return null;
+        }
+    };
+    await waitFor(() => savedHash() === image.hash, 'the pinned image to be saved as copied', 3000);
+    check(true, 'the saved image is the copied one');
+    history.remove(image);
+    settings.reset('save-images');
+}
+
 async function testClipboard(spotlight, input) {
     const history = spotlight.clipboard;
     check(history, 'the clipboard history is on');
@@ -687,6 +735,8 @@ async function testClipboard(spotlight, input) {
     await waitFor(() => !saved().includes('turtle clip six') && saved().includes('turtle clip one'),
         'turning persist off to leave only pinned items on disk', 3000);
     check(true, 'pinned items are always saved, the rest only with persist');
+
+    await testClipboardImage(spotlight, input, history, clipboard);
 
     // Clear All keeps pinned items; turned off, the history is cleared.
     await openWith(input, spotlight, Clutter.KEY_v, 'clipboard');
