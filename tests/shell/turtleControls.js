@@ -3,7 +3,8 @@
 // 4-column quick settings grid (a 1×1 tile doesn't widen it), controls in
 // the top bar (zones, the centered workspace indicator, status icon
 // de-duplication), the top bar dropdown borrowing the quick settings menu
-// (header switch, inline slider, items closing it, closeQuickSettings()),
+// (header switch, inline slider, items closing it, closeQuickSettings(),
+// gliding between dropdowns),
 // click actions, the context menu, Edit Mode (palette drags, removal, the
 // held bar, Escape), Super+drag reordering, the lock screen, and Caffeine's
 // and Touchpad's logic. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
@@ -342,6 +343,147 @@ async function testTray() {
 }
 
 const menuLabels = menu => menu._getMenuItems().map(i => i.label?.text).filter(t => t);
+
+// What's wrong with the top bar dropdowns, if anything: an open one must be
+// shown with its content, a closed one hidden, and no grab left behind.
+function dropdownProblems(buttons) {
+    const problems = [];
+    const open = buttons.filter(b => b.menu.isOpen);
+    if (open.length > 1)
+        problems.push(`${open.length} dropdowns open`);
+    for (const b of buttons) {
+        const {menu} = b;
+        const id = b.control.id;
+        if (menu.isOpen && !menu._boxPointer.visible)
+            problems.push(`${id} is open but not shown`);
+        if (menu.isOpen && menu.box.get_n_children() === 0)
+            problems.push(`${id} is open but empty`);
+        if (!menu.isOpen && menu._boxPointer.visible)
+            problems.push(`${id} is closed but shown`);
+        const hosted = b.control.qsMenu;
+        if (hosted && menu.isOpen !== (hosted.box.get_parent() === menu.box))
+            problems.push(`${id} ${menu.isOpen ? 'lost' : 'kept'} its menu`);
+    }
+    return problems;
+}
+
+// Gliding over the top bar with a dropdown open switches dropdowns; going
+// back and forth faster than their animations never leaves an empty one or
+// a grab behind. Like a laptop's bar: battery, Wi-Fi, two brightness
+// sliders, volume, plus a tray icon, the clock and the system menu.
+async function testHoverSwitch() {
+    const ids = ['gnome.battery', 'gnome.wifi', 'gnome.brightness',
+        'gnome.keyboard-backlight', 'gnome.volume-output', 'turtle.caffeine'];
+    const forced = [];
+    for (const id of ids) {
+        const control = registry.get(id);
+        check(control, `${id} is registered`);
+        if (!control.visible && control.item) {
+            control.item.visible = true;
+            forced.push(control);
+        }
+    }
+    for (const id of ids)
+        registry.place(id, 'right');
+    const tray = new PanelMenu.Button(0.5, 'Fake Tray Icon', false);
+    tray.add_child(new St.Icon({icon_name: 'face-smile-symbolic', style_class: 'system-status-icon'}));
+    tray.menu.addAction('Tray Item', () => {});
+    Main.panel.addToStatusArea('appindicator-turtle-hover', tray, 1, 'right');
+    Main.panel.turtleTray.adopt(tray);
+    await settle(400);
+    const buttons = ids.map(button);
+    check(buttons.every(b => b?.visible), `every control has a shown button (${ids})`);
+    const targets = [...buttons, tray, qs(), Main.panel.statusArea.dateMenu];
+    const points = targets.map(t => center(t));
+    const panelMenus = () => [...targets.map(t => t.menu)];
+
+    const problems = () => {
+        const found = dropdownProblems(buttons);
+        const open = panelMenus().filter(m => m.isOpen);
+        if (open.length > 1)
+            found.push(`${open.length} menus open`);
+        for (const m of [tray.menu, qs().menu, Main.panel.statusArea.dateMenu.menu]) {
+            if (m.isOpen && !m.actor.visible)
+                found.push('a stock menu is open but not shown');
+        }
+        if (open.length === 0 && (Main.modalCount !== 0 || global.stage.get_grab_actor()))
+            found.push(`no menu open but a grab is left (${Main.modalCount})`);
+        return found;
+    };
+
+    // A fixed pseudo-random walk (the same every run).
+    let seed = 7;
+    const random = () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648;
+    };
+    const delays = [0, 5, 15, 30, 60, 120, 200];
+    const failures = [];
+    await input.click(points[2]);
+    await waitFor(() => buttons[2].menu.isOpen, 'the brightness dropdown to open');
+    await settle(400);
+    for (let round = 0; round < 40 && failures.length < 10; round++) {
+        const steps = 2 + Math.floor(random() * 6);
+        const walk = [];
+        for (let i = 0; i < steps; i++) {
+            const target = Math.floor(random() * targets.length);
+            const delay = delays[Math.floor(random() * delays.length)];
+            const click = random() < 0.15;
+            walk.push(`${click ? 'click ' : ''}${target}/${delay}`);
+            // eslint-disable-next-line no-await-in-loop
+            await input.move(points[target], delay);
+            if (click) {
+                // eslint-disable-next-line no-await-in-loop
+                await input.button(Clutter.BUTTON_PRIMARY, true);
+                // eslint-disable-next-line no-await-in-loop
+                await input.button(Clutter.BUTTON_PRIMARY, false);
+            }
+        }
+        // eslint-disable-next-line no-await-in-loop
+        await settle(500);
+        const found = problems();
+        if (found.length) {
+            failures.push(`round ${round} [${walk}]: ${found.join(', ')}`);
+            // eslint-disable-next-line no-await-in-loop
+            await screenshot(`hover-switch-${round}`);
+        }
+        if (!panelMenus().some(m => m.isOpen)) {
+            // eslint-disable-next-line no-await-in-loop
+            await input.click(points[Math.floor(random() * 5) + 1]);
+        }
+    }
+    console.log(`controls test: targets ${targets.map(t => t.control?.id ?? t.constructor.name)}`);
+    check(failures.length === 0, `switching dropdowns by hovering stays consistent:\n${failures.join('\n')}`);
+
+    for (const m of panelMenus())
+        m.close({animate: false});
+    await settle(500);
+
+    // From the system menu to Volume: quick settings doesn't take the
+    // borrowed menu for its own open submenu, so closing doesn't close the
+    // dropdown that's opening.
+    await input.click(center(qs()));
+    await waitFor(() => qs().menu.isOpen, 'the system menu to open');
+    await settle(400);
+    const volume = registry.get('gnome.volume-output');
+    await input.move(center(button('gnome.volume-output')), 0);
+    await waitFor(() => !qs().menu.isOpen, 'gliding to Volume to close the system menu');
+    await settle(500);
+    check(button('gnome.volume-output').menu.isOpen &&
+        volume.qsMenu.box.get_parent() === button('gnome.volume-output').menu.box,
+    'and open the Volume dropdown with its menu');
+    check(qs().menu._activeMenu !== volume.qsMenu, 'quick settings has no open submenu');
+    button('gnome.volume-output').menu.close({animate: false});
+    await settle(400);
+    check(Main.modalCount === 0 && !global.stage.get_grab_actor(),
+        `no grab is left (${Main.modalCount}, ${global.stage.get_grab_actor()})`);
+    tray.destroy();
+    for (const id of ids)
+        registry.remove(id, 'panel');
+    for (const control of forced)
+        control.item.visible = false;
+    await settle(300);
+}
 
 async function testContextMenu() {
     registry.place('turtle.caffeine', 'right');
@@ -731,6 +873,7 @@ export async function run() {
     await testQuickSettings();
     await testPanel();
     await testTray();
+    await testHoverSwitch();
     await testContextMenu();
     await testEditMode();
     await testSuperDrag();

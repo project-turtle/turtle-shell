@@ -395,17 +395,23 @@ class GhostTile extends St.Button {
 
 // Tells a borrowed menu's own listeners (Wi-Fi scanning, Bluetooth device
 // order) that it opened or closed, without quick settings dimming itself
-// for it: it isn't shown.
+// for it or taking it for its open submenu: it isn't shown there. (Quick
+// settings closes its open submenu when it closes: gliding from the system
+// menu to a control would close the dropdown that's opening, mid-grab.)
 function emitOpenState(menu, open) {
     const qsMenu = Main.panel.statusArea.quickSettings?.menu;
     const hadOwn = qsMenu && Object.hasOwn(qsMenu, '_setDimmed');
+    const activeMenu = qsMenu?._activeMenu;
     if (qsMenu)
         qsMenu._setDimmed = () => {};
     try {
         menu.emit('open-state-changed', open);
     } finally {
-        if (qsMenu && !hadOwn)
-            delete qsMenu._setDimmed;
+        if (qsMenu) {
+            if (!hadOwn)
+                delete qsMenu._setDimmed;
+            qsMenu._activeMenu = activeMenu;
+        }
     }
 }
 
@@ -418,7 +424,11 @@ class ControlPopupMenu extends PopupMenu.PopupMenu {
         this._hosted = null;
         this.actor.add_style_class_name('turtle-control-popup');
 
-        this.connect('menu-closed', () => this._detach());
+        // (Not when it opened again while fading out.)
+        this.connect('menu-closed', () => {
+            if (!this.isOpen)
+                this._detach();
+        });
         this.connect('open-state-changed', (_m, open) => {
             if (!open && !this._boxPointer.visible)
                 this._detach();

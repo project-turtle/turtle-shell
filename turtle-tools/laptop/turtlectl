@@ -116,7 +116,13 @@ cmd_build() {
         install -m 755 "$TOOLS/session/turtle-session-cleanup" "$P/bin/turtle-session-cleanup"
 
         # Build the thin gnome-control-center fork (turtle-settings submodule)
-        # into the same /opt/turtle-shell/current prefix.
+        # into the same /opt/turtle-shell/current prefix. An empty checkout
+        # (a worktree without "git submodule update --init") would silently
+        # drop Turtle Settings from the build.
+        if [ -d "$SRC/turtle-settings" ] && [ ! -f "$SRC/turtle-settings/meson.build" ]; then
+            echo "turtle-settings is empty: run git submodule update --init turtle-settings" >&2
+            exit 1
+        fi
         if [ -f "$SRC/turtle-settings/meson.build" ]; then
             BS=$WORK/build-settings
             [ -f "$BS/build.ninja" ] || meson setup "$BS" "$SRC/turtle-settings" \
