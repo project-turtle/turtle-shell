@@ -59,6 +59,9 @@ const _modes = {
         // turtle-shell: Controls in the top bar and quick settings
         // (js/ui/turtle/controls/)
         turtleControls: false,
+        // turtle-shell: shake the pointer to enlarge it
+        // (js/ui/turtle/shakeToLocate.js)
+        shakeToLocate: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,
