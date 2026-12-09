@@ -111,6 +111,8 @@ export class PanelLook {
         this._constraint = new PanelFullHeightConstraint(this);
         this._laterId = 0;
         this._grabbedWindow = null;
+        this._revealHolds = new Set();
+        this._solidHolds = new Set();
 
         this._setupSettings();
 
@@ -130,6 +132,28 @@ export class PanelLook {
             Main.layoutManager.setPanelStrutDroppedOn(-1);
         }, this);
         this._syncEnabled();
+    }
+
+    /**
+     * Keeps the bar shown, even for fullscreen windows, until released
+     * (e.g. while arranging controls in Edit Mode, js/ui/turtle/controls/).
+     *
+     * @param {string} token
+     * @param {object} [params]
+     * @param {boolean} [params.solid] - also keep it solid black
+     */
+    holdReveal(token, {solid = false} = {}) {
+        this._revealHolds.add(token);
+        if (solid)
+            this._solidHolds.add(token);
+        this._sync();
+    }
+
+    /** @param {string} token */
+    releaseReveal(token) {
+        const held = this._revealHolds.delete(token);
+        if (this._solidHolds.delete(token) || held)
+            this._sync();
     }
 
     // Whether the bar is (or is turning) solid black.
@@ -516,7 +540,7 @@ export class PanelLook {
         const keptForWindow = this._edgeReveal &&
             (this._revealed || this._panel.hover || !!activeMenu);
 
-        const away = Main.sessionMode.hasWindows
+        const away = Main.sessionMode.hasWindows && this._revealHolds.size === 0
             ? SwitchProgress.blend(index, ws => {
                 if (SwitchProgress.fullscreenOn(index, ws))
                     return 1;
@@ -526,7 +550,7 @@ export class PanelLook {
             })
             : 0;
 
-        const solid = !this._transparent
+        const solid = !this._transparent || this._solidHolds.size > 0
             ? 1
             : desktop * SwitchProgress.blend(index,
                 ws => this._shouldBeSolid(index, ws) ? 1 : 0);

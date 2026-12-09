@@ -1,0 +1,286 @@
+// turtle-shell: the right-click menu of controls (and of the top bar).
+//
+// A control's options for where it was clicked:
+//  - compact views (top bar, 1×1, top row) of controls that toggle and have
+//    a menu, when a click toggles: Show Menu (first), and Click Action
+//    (Open Menu / Toggle);
+//  - quick settings: Style (Large / Small / Slider, when it has several),
+//    Top Bar Status Icon (Off / When Active / Always), Remove from Quick
+//    Settings;
+//  - top bar: Show Icon and Show Text (one always stays on), Remove from
+//    Top Bar;
+// then the control's own settings (getContextSettings(): toggle, radio,
+// button, separator). What changes the layout (Style, Remove) is only
+// offered in Edit Mode; outside it the menu ends with Edit Layout…, which
+// is all the empty top bar offers. (In Edit Mode the empty bar has no
+// menu, and Show Menu isn't offered: menus don't open then.)
+
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import St from 'gi://St';
+
+import * as Main from '../../main.js';
+import * as PopupMenu from '../../popupMenu.js';
+
+import {ClickAction, StatusIconMode, View, Zone} from './control.js';
+
+/**
+ * Runs a context menu action once the menu's grab is gone.
+ *
+ * @param {Function} callback
+ */
+function afterMenu(callback) {
+    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        callback();
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+const VIEW_LABELS = {
+    [View.LARGE]: () => _('Large'),
+    [View.SMALL]: () => _('Small'),
+    [View.SLIDER]: () => _('Slider'),
+};
+
+const STATUS_LABELS = {
+    [StatusIconMode.OFF]: () => _('Off'),
+    [StatusIconMode.ACTIVE]: () => _('When Active'),
+    [StatusIconMode.ALWAYS]: () => _('Always'),
+};
+
+export class ContextMenus {
+    constructor(controls) {
+        this._controls = controls;
+        this._registry = controls.registry;
+        this._menu = null;
+        this._manager = null;
+
+        // The menu points at the clicked point.
+        this._anchor = new St.Widget({width: 1, height: 1, opacity: 0, reactive: false});
+        Main.uiGroup.add_child(this._anchor);
+    }
+
+    get menu() {
+        return this._menu;
+    }
+
+    close() {
+        this._menu?.close({animate: false});
+    }
+
+    /**
+     * @param {object|null} target - {control, zone, actor} or null for the
+     *   top bar itself
+     * @param {number} x - stage x of the click
+     * @param {number} y - stage y of the click
+     */
+    open(target, x, y) {
+        this._destroyMenu();
+        if (this._controls.locked)
+            return;
+        const editing = this._controls.editMode.active;
+        // In Edit Mode only controls have options.
+        if (editing && !target)
+            return;
+
+        const sourceActor = target?.actor ?? this._anchor;
+        if (!target) {
+            this._anchor.set_position(Math.round(x), Math.round(y));
+            Main.uiGroup.set_child_above_sibling(this._anchor, null);
+        }
+
+        const menu = new PopupMenu.PopupMenu(sourceActor, 0.5, St.Side.TOP);
+        menu.actor.add_style_class_name('turtle-control-context-menu');
+        Main.uiGroup.add_child(menu.actor);
+        menu.actor.hide();
+        this._menu = menu;
+        this._manager = new PopupMenu.PopupMenuManager(sourceActor);
+        this._manager.addMenu(menu);
+
+        if (target)
+            this._fillControl(menu, target, editing);
+        if (!editing) {
+            if (target)
+                menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            menu.addAction(_('Edit Layout…'),
+                () => afterMenu(() => this._controls.editMode.enter()));
+        }
+
+        menu.connect('open-state-changed', (_m, isOpen) => {
+            if (!isOpen) {
+                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    if (this._menu === menu)
+                        this._destroyMenu();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+        });
+        menu.open();
+    }
+
+    _destroyMenu() {
+        const menu = this._menu;
+        if (!menu)
+            return;
+        this._menu = null;
+        this._manager?.removeMenu(menu);
+        this._manager = null;
+        menu.destroy();
+    }
+
+    _section(menu, title) {
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(title));
+    }
+
+    _radio(menu, options, current, onChange) {
+        for (const {value, label, sensitive = true} of options) {
+            const item = menu.addAction(label, () => onChange(value));
+            item.setOrnament(value === current ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+            item.setSensitive(sensitive);
+        }
+    }
+
+    // The view a control's menu opens from.
+    _menuView({control, zone, actor}) {
+        if (zone === Zone.PANEL)
+            return this._controls.panelLayout.button(control.id);
+        return actor;
+    }
+
+    _fillControl(menu, target, editing) {
+        const {control, zone, compact} = target;
+        const registry = this._registry;
+        const prefs = registry.prefs(control);
+        const set = (key, value) => registry.setPref(control, key, value);
+        const inPanel = zone === Zone.PANEL;
+        const clickMenu = (inPanel || compact) && control.toggleable && control.hasMenu;
+
+        this._section(menu, control.name);
+
+        // A click toggles it: its menu is here.
+        if (!editing && clickMenu && prefs.compactClick === ClickAction.TOGGLE) {
+            const view = this._menuView(target);
+            if (view) {
+                menu.addAction(_('Show Menu'),
+                    () => afterMenu(() => this._controls.openMenu(control, view)));
+            }
+        }
+
+        if (editing && zone === Zone.QS_GRID && control.supportedViews.length > 1) {
+            this._section(menu, _('Style'));
+            this._radio(menu, control.supportedViews.map(v => ({
+                value: v,
+                label: VIEW_LABELS[v](),
+            })), prefs.qsView, v => set('qsView', v));
+        }
+
+        if (!inPanel && control.hasStatusIcon) {
+            this._section(menu, _('Top Bar Status Icon'));
+            const shownInBar = registry.isInPanel(control.id);
+            this._radio(menu, control.statusIconModes.map(m => ({
+                value: m,
+                label: STATUS_LABELS[m](),
+                sensitive: !shownInBar,
+            })), shownInBar ? StatusIconMode.OFF : prefs.statusIconMode,
+            m => set('statusIconMode', m));
+        }
+
+        if (inPanel) {
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            const showIcon = new PopupMenu.PopupSwitchMenuItem(_('Show Icon'), prefs.showIcon);
+            showIcon.connect('toggled', (_i, state) => set('showIcon', state));
+            menu.addMenuItem(showIcon);
+            if (control.hasShortText) {
+                const showText = new PopupMenu.PopupSwitchMenuItem(_('Show Text'), prefs.showText);
+                showText.connect('toggled', (_i, state) => set('showText', state));
+                menu.addMenuItem(showText);
+                // One of them always stays on.
+                showIcon.setSensitive(prefs.showText);
+                showText.setSensitive(prefs.showIcon);
+            } else {
+                showIcon.setSensitive(false);
+            }
+        }
+
+        if (clickMenu) {
+            this._section(menu, _('Click Action'));
+            this._radio(menu, [
+                {value: ClickAction.MENU, label: _('Open Menu')},
+                {value: ClickAction.TOGGLE, label: _('Toggle')},
+            ], prefs.compactClick, a => set('compactClick', a));
+        }
+
+        if (editing) {
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            if (inPanel) {
+                menu.addAction(_('Remove from Top Bar'),
+                    () => registry.remove(control.id, 'panel'));
+            } else {
+                menu.addAction(_('Remove from Quick Settings'),
+                    () => registry.remove(control.id, 'qs'));
+            }
+        }
+
+        const settings = control.getContextSettings();
+        if (settings.length > 0)
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        for (const entry of settings)
+            this._addSetting(menu, entry);
+    }
+
+    _addSetting(menu, entry) {
+        switch (entry.type) {
+        case 'separator':
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(entry.label ?? ''));
+            break;
+        case 'toggle': {
+            const item = new PopupMenu.PopupSwitchMenuItem(entry.label, !!entry.value);
+            item.connect('toggled', (_i, state) => entry.onChange?.(state));
+            if (entry.sensitive === false)
+                item.setSensitive(false);
+            menu.addMenuItem(item);
+            break;
+        }
+        case 'radio':
+            if (entry.label)
+                this._section(menu, entry.label);
+            this._radio(menu, entry.options ?? [], entry.value,
+                value => entry.onChange?.(value));
+            break;
+        case 'button': {
+            const item = menu.addAction(entry.label, () => entry.onClick?.());
+            if (entry.sensitive === false)
+                item.setSensitive(false);
+            break;
+        }
+        default:
+            console.warn(`turtle-controls: unknown context setting type ${entry.type}`);
+        }
+    }
+
+    destroy() {
+        this._destroyMenu();
+        this._anchor.destroy();
+    }
+}
+
+/**
+ * @param {Clutter.Event} event
+ * @returns {number} its button (0 for other events)
+ */
+export function eventButton(event) {
+    const type = event?.type();
+    if (type === Clutter.EventType.BUTTON_PRESS ||
+        type === Clutter.EventType.BUTTON_RELEASE)
+        return event.get_button();
+    return 0;
+}
+
+/**
+ * @param {Clutter.Event} event
+ * @returns {boolean} whether Super is held
+ */
+export function superHeld(event) {
+    const state = event?.get_state() ?? 0;
+    return (state & (Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK)) !== 0;
+}

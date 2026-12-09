@@ -95,6 +95,17 @@
     <file>ui/turtle/blur.js</file>
     <file>ui/turtle/blurPopupStyle.js</file>
     <file>ui/turtle/clipboardHistory.js</file>
+    <file>ui/turtle/controls/builtin/caffeine.js</file>
+    <file>ui/turtle/controls/builtin/touchpad.js</file>
+    <file>ui/turtle/controls/contextMenu.js</file>
+    <file>ui/turtle/controls/control.js</file>
+    <file>ui/turtle/controls/editMode.js</file>
+    <file>ui/turtle/controls/gnomeAdapters.js</file>
+    <file>ui/turtle/controls/manager.js</file>
+    <file>ui/turtle/controls/panelLayout.js</file>
+    <file>ui/turtle/controls/qsLayout.js</file>
+    <file>ui/turtle/controls/registry.js</file>
+    <file>ui/turtle/controls/views.js</file>
     <file>ui/turtle/dynamicColors.js</file>
     <file>ui/turtle/materialColor.js</file>
     <file>ui/turtle/dock.js</file>

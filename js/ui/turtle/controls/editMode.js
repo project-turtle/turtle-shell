@@ -1,0 +1,832 @@
+// turtle-shell: arranging controls: Edit Mode, Super+drag and right clicks.
+//
+// Input: capture-phase gestures on the top bar, the quick settings grid and
+// the Controls Palette claim the presses meant for us before the buttons
+// under them see them (a recognizing gesture takes the press away from every
+// other gesture and actor):
+//  - secondary button: the context menu (contextMenu.js);
+//  - Super + primary: drag a control to reorder it within the top bar or
+//    within quick settings;
+//  - in Edit Mode, any primary press: drag (nothing gets activated).
+// App indicator icons keep their own right click (the app's menu); in Edit
+// Mode the App Indicators box is dragged as a whole.
+//
+// Edit Mode (Edit Layout… in a context menu): quick settings opens and stays
+// open (taken out of the panel's menu manager, whose grab would only let it
+// get input), one modal grab covers the whole UI group (bar, quick settings
+// and the palette), the bar is held shown and black (panelLook.holdReveal()),
+// everything else is dimmed, the top bar's controls are highlighted and a
+// floating, blurred Controls Palette lists every control (searchable).
+// Placed controls that are hidden right now (no device, nothing
+// recording…) show greyed out where they are. Dragging from the palette
+// adds a control to the top bar or quick settings (keeping its other place),
+// dragging between them moves it, and dropping it off them (on the palette
+// or the desktop) removes it from where it came from. Over a place it can't
+// go, the cursor says so and a tooltip says why. Escape, Done, the lock
+// screen or a system modal dialog end it.
+//
+// Drops are hit-tested geometrically (dnd.js picks with PickMode.ALL, which
+// decorations would swallow): the nearest insertion point of the zone under
+// the pointer.
+
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Main from '../../main.js';
+import * as Blur from '../blur.js';
+
+import {Zone} from './control.js';
+import {eventButton, superHeld} from './contextMenu.js';
+import {PANEL_ZONES, QS_ZONES, SPACER_ID, TRAY_ID} from './registry.js';
+import {bindIcon} from './views.js';
+
+const HOLD_TOKEN = 'turtle-edit-mode';
+const DRAG_OPACITY = 220;
+const SOURCE_OPACITY = 90;
+const PALETTE_COLUMNS = 5;
+const DIM_DURATION = 200;
+
+/**
+ * @param {Clutter.Actor} actor
+ * @returns {{x: number, y: number, width: number, height: number}}
+ */
+function rectOf(actor) {
+    const [x, y] = actor.get_transformed_position();
+    const [width, height] = actor.get_transformed_size();
+    return {x, y, width, height};
+}
+
+function contains(rect, x, y) {
+    return x >= rect.x && x < rect.x + rect.width &&
+        y >= rect.y && y < rect.y + rect.height;
+}
+
+/**
+ * @param {Clutter.Gesture} gesture
+ * @returns {[Clutter.Event, Clutter.Actor]} its press and the actor under it
+ */
+function pressOf(gesture) {
+    const event = gesture.get_point_event(0);
+    return [event, event ? global.stage.get_event_actor(event) : null];
+}
+
+// --- Dragging ---
+
+class Drag {
+    /**
+     * @param {object} editor - the Editor
+     * @param {object} params
+     * @param {string} params.id - the control (or TRAY_ID)
+     * @param {string} params.from - the zone it comes from, or 'palette'
+     * @param {Clutter.Actor} params.actor - what is dragged
+     * @param {number} params.x - pointer x
+     * @param {number} params.y - pointer y
+     */
+    constructor(editor, {id, from, actor, x, y}) {
+        this._editor = editor;
+        this.id = id;
+        this.from = from;
+        this._source = actor;
+        this._target = null;
+
+        const rect = rectOf(actor);
+        this._offsetX = x - rect.x;
+        this._offsetY = y - rect.y;
+        this._clone = new Clutter.Clone({
+            source: actor,
+            opacity: DRAG_OPACITY,
+            width: rect.width,
+            height: rect.height,
+            reactive: false,
+        });
+        Main.uiGroup.add_child(this._clone);
+        Main.uiGroup.set_child_above_sibling(this._clone, null);
+        this._sourceOpacity = actor.opacity;
+        actor.opacity = SOURCE_OPACITY;
+
+        this._marker = new St.Widget({style_class: 'turtle-controls-drop-marker', visible: false});
+        Main.uiGroup.add_child(this._marker);
+        // Why it can't go where it is.
+        this._reason = new St.Label({
+            style_class: 'dash-label turtle-controls-drop-reason',
+            visible: false,
+        });
+        Main.uiGroup.add_child(this._reason);
+
+        // Everything goes to us until the button is released.
+        this._grabActor = new Clutter.Actor({reactive: true});
+        Main.uiGroup.add_child(this._grabActor);
+        this._grabActor.connect('event', (_a, event) => this._onEvent(event));
+        this._grab = global.stage.grab(this._grabActor);
+        this._move(x, y);
+    }
+
+    _onEvent(event) {
+        switch (event.type()) {
+        case Clutter.EventType.MOTION: {
+            const [x, y] = event.get_coords();
+            this._move(x, y);
+            return Clutter.EVENT_STOP;
+        }
+        case Clutter.EventType.BUTTON_RELEASE:
+            if (event.get_button() === Clutter.BUTTON_PRIMARY)
+                this._end(true);
+            return Clutter.EVENT_STOP;
+        case Clutter.EventType.KEY_PRESS:
+            if (event.get_key_symbol() === Clutter.KEY_Escape)
+                this._end(false);
+            return Clutter.EVENT_STOP;
+        default:
+            // Crossing events must propagate.
+            return Clutter.EVENT_PROPAGATE;
+        }
+    }
+
+    get reason() {
+        return this._reason.visible ? this._reason.text : null;
+    }
+
+    _move(x, y) {
+        this._clone.set_position(Math.round(x - this._offsetX), Math.round(y - this._offsetY));
+        this._target = this._editor.dropTarget(this, x, y);
+        const reason = this._target?.invalid ?? null;
+        this._grabActor.set_cursor_type(reason
+            ? Clutter.CursorType.NOT_ALLOWED : Clutter.CursorType.DEFAULT);
+        this._reason.visible = !!reason;
+        if (reason) {
+            this._reason.text = reason;
+            const [, width] = this._reason.get_preferred_width(-1);
+            const monitor = Main.layoutManager.currentMonitor;
+            let rx = Math.round(x + 12);
+            if (monitor)
+                rx = Math.min(rx, monitor.x + monitor.width - width);
+            this._reason.set_position(rx, Math.round(y + 24));
+            Main.uiGroup.set_child_above_sibling(this._reason, null);
+        }
+        const marker = this._target?.marker;
+        this._marker.visible = !!marker;
+        if (marker) {
+            this._marker.set_position(Math.round(marker.x), Math.round(marker.y));
+            this._marker.set_size(Math.max(2, Math.round(marker.width)), Math.round(marker.height));
+            Main.uiGroup.set_child_above_sibling(this._marker, null);
+        }
+    }
+
+    _end(drop) {
+        if (this._ended)
+            return;
+        this._ended = true;
+        this._grab?.dismiss();
+        this._grab = null;
+        this._grabActor.destroy();
+        this._clone.destroy();
+        this._marker.destroy();
+        this._reason.destroy();
+        if (this._source && !this._source.is_finalized?.())
+            this._source.opacity = this._sourceOpacity;
+        const target = this._target?.invalid ? null : this._target;
+        this._editor.dragEnded(this, drop ? target : null);
+    }
+
+    cancel() {
+        this._end(false);
+    }
+}
+
+// --- The Controls Palette ---
+
+const PaletteItem = GObject.registerClass(
+class PaletteItem extends St.BoxLayout {
+    constructor(id, name, control) {
+        super({
+            style_class: 'turtle-controls-palette-item',
+            orientation: Clutter.Orientation.VERTICAL,
+            reactive: true,
+            track_hover: true,
+            accessible_name: name,
+        });
+        this.itemId = id;
+        const icon = new St.Icon({style_class: 'turtle-controls-palette-icon'});
+        if (control)
+            bindIcon(control, icon);
+        else
+            icon.icon_name = 'view-app-grid-symbolic';
+        this.add_child(icon);
+        this.add_child(new St.Label({
+            style_class: 'turtle-controls-palette-name',
+            text: name,
+            x_align: Clutter.ActorAlign.CENTER,
+        }));
+    }
+});
+
+const Palette = GObject.registerClass(
+class Palette extends St.BoxLayout {
+    constructor(editor) {
+        super({
+            style_class: 'turtle-controls-palette',
+            orientation: Clutter.Orientation.VERTICAL,
+            reactive: true,
+            can_focus: true,
+            visible: false,
+        });
+        this._editor = editor;
+
+        const header = new St.BoxLayout({style_class: 'turtle-controls-palette-header'});
+        this.searchEntry = new St.Entry({
+            style_class: 'turtle-controls-palette-search',
+            hint_text: _('Search controls…'),
+            can_focus: true,
+            track_hover: true,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            primary_icon: new St.Icon({
+                style_class: 'turtle-controls-palette-search-icon',
+                icon_name: 'edit-find-symbolic',
+            }),
+        });
+        this.searchEntry.clutter_text.connect('text-changed', () => this._rebuild());
+        header.add_child(this.searchEntry);
+        const reset = new St.Button({
+            style_class: 'button turtle-controls-palette-button',
+            label: _('Reset'),
+            can_focus: true,
+        });
+        reset.connect('clicked', () => editor.reset());
+        header.add_child(reset);
+        const done = new St.Button({
+            style_class: 'button default turtle-controls-palette-button',
+            label: _('Done'),
+            can_focus: true,
+        });
+        done.connect('clicked', () => editor.exit());
+        header.add_child(done);
+        this.add_child(header);
+
+        this._grid = new St.BoxLayout({
+            style_class: 'turtle-controls-palette-grid',
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
+        this.add_child(this._grid);
+        this._empty = new St.Label({
+            style_class: 'turtle-controls-palette-empty',
+            text: _('No Controls Found'),
+            x_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this.add_child(this._empty);
+        this.doneButton = done;
+        this.resetButton = reset;
+        this._entries = [];
+    }
+
+    /** @param {object[]} entries - {id, name, control} */
+    setItems(entries) {
+        this._entries = entries;
+        this._rebuild();
+    }
+
+    clearSearch() {
+        this.searchEntry.text = '';
+    }
+
+    get searching() {
+        return this.searchEntry.text !== '';
+    }
+
+    _rebuild() {
+        const query = this.searchEntry.text.trim().toLocaleLowerCase();
+        const entries = this._entries.filter(({name}) =>
+            !query || name.toLocaleLowerCase().includes(query));
+        this._grid.destroy_all_children();
+        this._empty.visible = entries.length === 0;
+        let row = null;
+        entries.forEach(({id, name, control}, i) => {
+            if (i % PALETTE_COLUMNS === 0) {
+                row = new St.BoxLayout({style_class: 'turtle-controls-palette-row'});
+                this._grid.add_child(row);
+            }
+            row.add_child(new PaletteItem(id, name, control));
+        });
+    }
+
+    get items() {
+        return this._grid.get_children().flatMap(row => row.get_children());
+    }
+
+    itemAt(actor) {
+        while (actor && actor !== this) {
+            if (actor instanceof PaletteItem)
+                return actor;
+            actor = actor.get_parent();
+        }
+        return null;
+    }
+});
+
+// --- The editor ---
+
+export class Editor {
+    constructor(controls) {
+        this._controls = controls;
+        this._registry = controls.registry;
+        this._active = false;
+        this._drag = null;
+        this._grab = null;
+
+        this._dim = new St.Widget({
+            style_class: 'turtle-controls-dim',
+            // Clicks on the dimmed screen reach nothing.
+            reactive: true,
+            opacity: 0,
+            visible: false,
+            constraints: new Clutter.BindConstraint({
+                source: Main.uiGroup,
+                coordinate: Clutter.BindCoordinate.SIZE,
+            }),
+        });
+        Main.uiGroup.add_child(this._dim);
+        this._raised = null;
+
+        this._palette = new Palette(this);
+        Main.uiGroup.add_child(this._palette);
+        Blur.track(this._palette, Blur.Group.POPUPS);
+        this._palette.connect('key-press-event', (_a, event) => {
+            if (event.get_key_symbol() === Clutter.KEY_Escape) {
+                if (this._palette.searching)
+                    this._palette.clearSearch();
+                else
+                    this.exit();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+
+        this._gestures = [];
+        this._addGesture(Main.panel, press => this._panelPress(press));
+        this._addGesture(this._palette, press => this._palettePress(press));
+
+        this._registry.connectObject('changed', () => {
+            if (this._active)
+                this._syncPalette();
+        }, this);
+        Main.layoutManager.connectObject('system-modal-opened', () => this.exit(), this);
+    }
+
+    get active() {
+        return this._active;
+    }
+
+    get palette() {
+        return this._palette;
+    }
+
+    get dragging() {
+        return this._drag !== null;
+    }
+
+    /** Quick settings exist: route its presses too. */
+    quickSettingsReady() {
+        // Actions only see events on reactive actors: the menu's, not the
+        // grid's.
+        this._addGesture(this._controls.qsLayout.menu.actor, press => this._qsPress(press));
+    }
+
+    // A capture-phase gesture on actor; handler(press) returns an action to
+    // run when the press is ours (it then never reaches what's under it),
+    // or null.
+    _addGesture(actor, handler) {
+        const gesture = new Clutter.ClickGesture({recognize_on_press: true});
+        let pending = null;
+        gesture.connect('may-recognize', () => {
+            pending = null;
+            if (this._controls.locked || this._drag)
+                return false;
+            const [event, target] = pressOf(gesture);
+            if (!event || !target)
+                return false;
+            const [x, y] = event.get_coords();
+            pending = handler({event, target, x, y, button: eventButton(event)});
+            return pending !== null;
+        });
+        gesture.connect('recognize', () => {
+            const action = pending;
+            pending = null;
+            action?.();
+        });
+        actor.add_action_full('turtle-controls', Clutter.EventPhase.CAPTURE, gesture);
+        this._gestures.push([actor, gesture]);
+    }
+
+    // --- Presses ---
+
+    _panelTarget(target) {
+        const layout = this._controls.panelLayout;
+        for (let actor = target; actor && actor !== Main.panel; actor = actor.get_parent()) {
+            if (actor.name === 'turtleTray') {
+                // Dragged as a whole (when it's placed).
+                for (const zone of PANEL_ZONES) {
+                    const view = layout.views(zone).find(v => v.id === TRAY_ID);
+                    if (view)
+                        return {tray: true, id: TRAY_ID, zone, actor: view.actor};
+                }
+                return {tray: true};
+            }
+            for (const zone of PANEL_ZONES) {
+                for (const view of layout.views(zone)) {
+                    if (view.actor === actor)
+                        return {id: view.id, zone, actor};
+                }
+            }
+        }
+        return {};
+    }
+
+    _panelPress({event, target, x, y, button}) {
+        const hit = this._panelTarget(target);
+        if (button === Clutter.BUTTON_SECONDARY) {
+            if (hit.tray) // the app's own menu; the box has no options
+                return this._active ? () => {} : null;
+            return () => this._openContextMenu(hit.id ? {...hit, zone: Zone.PANEL} : null, x, y);
+        }
+        if (button !== Clutter.BUTTON_PRIMARY)
+            return null;
+        if (this._active) {
+            if (hit.id)
+                return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+            return () => {}; // nothing gets activated while editing
+        }
+        if (hit.id && superHeld(event))
+            return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+        return null;
+    }
+
+    _qsTarget(target) {
+        const layout = this._controls.qsLayout;
+        for (let actor = target; actor; actor = actor.get_parent()) {
+            if (actor === layout.menu.actor)
+                break;
+            for (const zone of QS_ZONES) {
+                for (const view of layout.views(zone)) {
+                    if (view.actor === actor && view.id !== SPACER_ID)
+                        return {id: view.id, zone, actor};
+                }
+            }
+        }
+        return {};
+    }
+
+    _qsPress({event, target, x, y, button}) {
+        const hit = this._qsTarget(target);
+        if (button === Clutter.BUTTON_SECONDARY) {
+            if (!hit.id)
+                return this._active ? () => {} : null;
+            const control = this._registry.get(hit.id);
+            if (!control)
+                return null;
+            const compact = hit.zone === Zone.QS_TOP_ROW ||
+                this._registry.prefs(control).qsView === 'small';
+            return () => this._openContextMenu({...hit, control, compact}, x, y);
+        }
+        if (button !== Clutter.BUTTON_PRIMARY)
+            return this._active ? () => {} : null;
+        if (this._active) {
+            if (hit.id)
+                return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+            return () => {};
+        }
+        if (hit.id && superHeld(event))
+            return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+        return null;
+    }
+
+    _palettePress({target, x, y, button}) {
+        if (!this._active || button !== Clutter.BUTTON_PRIMARY)
+            return null;
+        const item = this._palette.itemAt(target);
+        if (!item)
+            return null;
+        return () => this._startDrag({id: item.itemId, from: 'palette', actor: item, x, y});
+    }
+
+    _openContextMenu(target, x, y) {
+        if (target?.id && !target.control) {
+            const control = this._registry.get(target.id);
+            if (!control)
+                return;
+            target = {...target, control, compact: true};
+        }
+        this._controls.contextMenus.open(target, x, y);
+    }
+
+    // --- Dragging ---
+
+    _startDrag(params) {
+        this._drag = new Drag(this, params);
+    }
+
+    // Where a drop at (x, y) goes: {zone, beforeId, marker} or {remove},
+    // {invalid: why} (a place it can't go) or null (nothing happens).
+    dropTarget(drag, x, y) {
+        const control = this._registry.get(drag.id);
+        const supports = zone => drag.id === TRAY_ID
+            ? PANEL_ZONES.includes(zone)
+            : !!control?.supportedZones.includes(PANEL_ZONES.includes(zone) ? Zone.PANEL : zone);
+        const fromPanel = PANEL_ZONES.includes(drag.from);
+        const fromQs = QS_ZONES.includes(drag.from);
+
+        const panelRect = rectOf(Main.panel);
+        if (contains(panelRect, x, y)) {
+            if (!this._active && !fromPanel)
+                return null;
+            if (!PANEL_ZONES.some(supports))
+                return {invalid: _('Can’t be placed in the Top Bar')};
+            return this._panelDrop(drag, x, supports) ?? null;
+        }
+
+        const qsLayout = this._controls.qsLayout;
+        const qsMenu = qsLayout.menu;
+        if (qsMenu?.isOpen && qsLayout.gridActor.mapped) {
+            const qsRect = rectOf(qsMenu._boxPointer);
+            if (contains(qsRect, x, y)) {
+                if (!this._active && !fromQs)
+                    return null;
+                return this._qsDrop(drag, x, y, supports) ?? null;
+            }
+        }
+
+        if (!this._active || drag.from === 'palette')
+            return null;
+        // Dropped off: removed from where it came from.
+        return {remove: true};
+    }
+
+    _panelDrop(drag, x, supports) {
+        const layout = this._controls.panelLayout;
+        const {statusArea} = Main.panel;
+        const points = [];
+        const addPoints = (zone, endX) => {
+            if (!supports(zone))
+                return;
+            const views = layout.views(zone).filter(v => v.id !== drag.id || drag.from !== zone);
+            for (const view of views) {
+                const r = rectOf(view.actor);
+                points.push({zone, beforeId: view.id, x: r.x, y: r.y, height: r.height});
+            }
+            const last = views.at(-1);
+            const lastRect = last ? rectOf(last.actor) : null;
+            const px = lastRect ? lastRect.x + lastRect.width : endX;
+            if (px !== null)
+                points.push({zone, beforeId: null, x: px, y: rectOf(Main.panel).y, height: Main.panel.height});
+        };
+        const clock = statusArea.dateMenu?.container;
+        const indicator = statusArea.workspaceIndicator?.container;
+        const system = statusArea.quickSettings?.container;
+        const clockRect = clock?.mapped ? rectOf(clock) : null;
+        const indicatorRect = indicator?.mapped ? rectOf(indicator) : null;
+        addPoints('left', clockRect ? clockRect.x + clockRect.width : rectOf(Main.panel).x);
+        if (indicatorRect) {
+            addPoints('centerBefore', indicatorRect.x);
+            addPoints('centerAfter', indicatorRect.x + indicatorRect.width);
+            // An empty "before" zone ends at the indicator, not after it.
+            const before = points.filter(p => p.zone === 'centerBefore');
+            if (before.length === 1)
+                before[0].x = indicatorRect.x;
+        }
+        const rightViews = layout.views('right');
+        const rightEnd = system?.mapped ? rectOf(system).x : null;
+        addPoints('right', rightViews.length ? null : rightEnd);
+
+        if (!points.length)
+            return null;
+        let best = points[0];
+        for (const p of points) {
+            if (Math.abs(p.x - x) < Math.abs(best.x - x))
+                best = p;
+        }
+        return {
+            zone: best.zone,
+            beforeId: best.beforeId,
+            marker: {x: best.x - 1, y: best.y, width: 2, height: best.height},
+        };
+    }
+
+    _qsDrop(drag, x, y, supports) {
+        const layout = this._controls.qsLayout;
+        const rowBox = layout.topRowActor;
+        const rowRect = rowBox?.mapped ? rectOf(rowBox) : null;
+        const zone = rowRect && y < rowRect.y + rowRect.height + 4
+            ? Zone.QS_TOP_ROW : Zone.QS_GRID;
+        if (!supports(zone)) {
+            return {
+                invalid: QS_ZONES.some(supports)
+                    ? _('Can’t be placed in this row')
+                    : _('Can’t be placed in Quick Settings'),
+            };
+        }
+        const views = layout.views(zone).filter(v => v.id !== drag.id);
+        if (!views.length) {
+            const r = rectOf(zone === Zone.QS_TOP_ROW ? rowBox : layout.gridActor);
+            return {zone, beforeId: null, marker: {x: r.x, y: r.y, width: 2, height: Math.min(r.height, 48)}};
+        }
+        // Reading order: the first view the pointer is before.
+        let best = null;
+        for (const view of views) {
+            const r = rectOf(view.actor);
+            const before = zone === Zone.QS_TOP_ROW
+                ? x < r.x + r.width / 2
+                : y < r.y || (y < r.y + r.height && x < r.x + r.width / 2);
+            if (before) {
+                best = {view, r};
+                break;
+            }
+        }
+        if (best) {
+            return {
+                zone,
+                beforeId: best.view.id,
+                marker: {x: best.r.x - 3, y: best.r.y, width: 2, height: best.r.height},
+            };
+        }
+        const last = rectOf(views.at(-1).actor);
+        return {
+            zone,
+            beforeId: null,
+            marker: {x: last.x + last.width + 1, y: last.y, width: 2, height: last.height},
+        };
+    }
+
+    dragEnded(drag, target) {
+        this._drag = null;
+        if (!target)
+            return;
+        const registry = this._registry;
+        const kind = zone => PANEL_ZONES.includes(zone) ? 'panel' : 'qs';
+        if (target.remove) {
+            if (drag.from !== 'palette')
+                registry.remove(drag.id, kind(drag.from));
+            return;
+        }
+        const fromKind = drag.from === 'palette' ? null : kind(drag.from);
+        const toKind = kind(target.zone);
+        registry.place(drag.id, target.zone, target.beforeId);
+        // Between the top bar and quick settings it moves.
+        if (fromKind && fromKind !== toKind)
+            registry.remove(drag.id, fromKind);
+    }
+
+    // --- Edit Mode ---
+
+    enter() {
+        if (this._active || this._controls.locked)
+            return;
+        this._controls.contextMenus.close();
+        if (Main.overview.visible)
+            Main.overview.hide();
+        if (Main.spotlight?.isOpen)
+            Main.spotlight.close(false);
+        Main.panel.menuManager.activeMenu?.close({animate: false});
+
+        const qs = Main.panel.statusArea.quickSettings;
+        if (!qs?.menu || !qs.mapped)
+            return;
+        this._active = true;
+        console.log('turtle-controls: edit mode');
+
+        qs.menu._activeMenu?.close({animate: false});
+        qs.menu.open();
+        // Its grab would keep the palette from getting input. (removeMenu()
+        // drops the grab but leaves it the active menu.)
+        Main.panel.menuManager.removeMenu(qs.menu);
+        Main.panel.menuManager.activeMenu = null;
+        qs.menu.connectObject('open-state-changed', (_m, isOpen) => {
+            if (!isOpen)
+                this.exit();
+        }, this);
+
+        Main.panelLook?.holdReveal(HOLD_TOKEN, {solid: true});
+        this._controls.panelLayout.setEditing(true);
+        this._controls.qsLayout.setEditing(true);
+
+        this._grab = Main.pushModal(Main.uiGroup, {actionMode: Shell.ActionMode.POPUP});
+
+        this._showDim(qs.menu.actor);
+        this._palette.clearSearch();
+        this._syncPalette();
+        this._palette.show();
+        Main.uiGroup.set_child_above_sibling(this._palette, null);
+        this._placePalette();
+        global.stage.set_key_focus(this._palette.searchEntry);
+        this._controls.emit('edit-mode-changed', true);
+    }
+
+    // Dims everything but the top bar, quick settings and the palette: the
+    // dim goes on top of the UI group, and they go above it (the bar and
+    // quick settings go back to their place afterwards).
+    _showDim(qsActor) {
+        const uiGroup = Main.uiGroup;
+        const {panelBox} = Main.layoutManager;
+        // Their places, by index: a sibling could be destroyed meanwhile.
+        const children = uiGroup.get_children();
+        this._raised = [panelBox, qsActor]
+            .map(actor => ({actor, index: children.indexOf(actor)}))
+            .sort((a, b) => a.index - b.index);
+        uiGroup.set_child_above_sibling(this._dim, null);
+        for (const {actor} of this._raised)
+            uiGroup.set_child_above_sibling(actor, null);
+        this._dim.show();
+        this._dim.ease({
+            opacity: 255,
+            duration: DIM_DURATION,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    _hideDim() {
+        const uiGroup = Main.uiGroup;
+        for (const {actor, index} of this._raised ?? []) {
+            if (actor.get_parent() === uiGroup && index >= 0)
+                uiGroup.set_child_at_index(actor, Math.min(index, uiGroup.get_n_children() - 1));
+        }
+        this._raised = null;
+        this._dim.ease({
+            opacity: 0,
+            duration: DIM_DURATION,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onStopped: () => {
+                if (!this._active)
+                    this._dim.hide();
+            },
+        });
+    }
+
+    exit() {
+        if (!this._active)
+            return;
+        this._active = false;
+        console.log('turtle-controls: edit mode ended');
+        this._drag?.cancel();
+        this._controls.contextMenus.close();
+        this._palette.hide();
+        this._hideDim();
+        if (this._grab) {
+            Main.popModal(this._grab);
+            this._grab = null;
+        }
+        const qs = Main.panel.statusArea.quickSettings;
+        qs.menu.disconnectObject(this);
+        qs.menu.close();
+        Main.panel.menuManager.addMenu(qs.menu);
+        this._controls.panelLayout.setEditing(false);
+        this._controls.qsLayout.setEditing(false);
+        Main.panelLook?.releaseReveal(HOLD_TOKEN);
+        this._controls.emit('edit-mode-changed', false);
+    }
+
+    reset() {
+        this._registry.reset();
+    }
+
+    _placePalette() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return;
+        // Sized for every control: searching doesn't change its width.
+        this._palette.set_width(-1);
+        const [, width] = this._palette.get_preferred_width(-1);
+        const [, height] = this._palette.get_preferred_height(width);
+        this._palette.set_width(width);
+        // Centered, left of quick settings when they'd overlap.
+        let x = monitor.x + Math.round((monitor.width - width) / 2);
+        const qsBox = Main.panel.statusArea.quickSettings?.menu?._boxPointer;
+        if (qsBox?.mapped) {
+            const qsRect = rectOf(qsBox);
+            if (x + width > qsRect.x - 16)
+                x = Math.max(monitor.x + 16, qsRect.x - 16 - width);
+        }
+        x = Math.max(x, monitor.x);
+        const y = monitor.y + Math.round((monitor.height - height) / 2);
+        this._palette.set_position(x, y);
+    }
+
+    _syncPalette() {
+        const entries = [{id: TRAY_ID, name: _('App Indicators'), control: null}];
+        for (const control of this._registry.controls)
+            entries.push({id: control.id, name: control.name, control});
+        this._palette.setItems(entries);
+    }
+
+    destroy() {
+        this.exit();
+        for (const [actor, gesture] of this._gestures)
+            actor.remove_action(gesture);
+        this._gestures = [];
+        this._registry.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
+        this._palette.destroy();
+        this._dim.destroy();
+    }
+}

@@ -36,6 +36,7 @@ theme_sources = files([
   'gnome-shell-sass/widgets/_search-results.scss',
   'gnome-shell-sass/widgets/_spotlight.scss',
   'gnome-shell-sass/widgets/_turtle-dock.scss',
+  'gnome-shell-sass/widgets/_turtle-controls.scss',
   'gnome-shell-sass/widgets/_workspace-strip.scss',
   'gnome-shell-sass/widgets/_slider.scss',
   'gnome-shell-sass/widgets/_switcher-popup.scss',

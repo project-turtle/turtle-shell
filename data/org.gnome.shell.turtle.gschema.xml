@@ -387,4 +387,51 @@
       </description>
     </key>
   </schema>
+  <!-- turtle-shell: Controls in the top bar and quick settings
+       (js/ui/turtle/controls/). Lists hold Control ids; ids of controls
+       that aren't there (yet, or on this machine) are kept in place. -->
+  <schema id="org.gnome.shell.turtle.controls" path="/org/gnome/shell/turtle/controls/">
+    <key name="panel-layout" type="s">
+      <default>'{"left":[],"centerBefore":[],"centerAfter":[],"right":["turtle-tray"]}'</default>
+      <summary>Controls in the top bar</summary>
+      <description>
+        JSON object with the Control ids of each top bar zone, in order:
+        "left" (after the clock), "centerBefore" and "centerAfter" (around the
+        workspace indicator) and "right" (before the system menu).
+        "turtle-tray" stands for the app indicator icons.
+      </description>
+    </key>
+    <key name="qs-top-row" type="as">
+      <default>['gnome.battery', 'spacer', 'gnome.screenshot', 'gnome.settings', 'gnome.lock', 'gnome.power']</default>
+      <summary>Controls in the quick settings top row</summary>
+      <description>
+        Control ids of the row of small buttons at the top of quick settings,
+        in order. "spacer" is the gap between the left and right groups.
+      </description>
+    </key>
+    <key name="qs-grid" type="as">
+      <default>['gnome.volume-output', 'gnome.volume-input', 'gnome.brightness', 'gnome.wired', 'gnome.wifi', 'gnome.modem', 'gnome.nm-bluetooth', 'gnome.vpn', 'gnome.bluetooth', 'gnome.power-mode', 'gnome.night-light', 'gnome.dark-mode', 'gnome.dnd', 'gnome.keyboard-backlight', 'gnome.airplane', 'gnome.auto-rotate', 'turtle.caffeine', 'turtle.touchpad']</default>
+      <summary>Controls in the quick settings grid</summary>
+      <description>Control ids of the quick settings grid, in order.</description>
+    </key>
+    <key name="control-prefs" type="s">
+      <default>'{}'</default>
+      <summary>Per-control display preferences</summary>
+      <description>
+        JSON object mapping Control ids to their display preferences:
+        "qsView" (large, small, slider), "showIcon", "showText" (top bar),
+        "statusIconMode" (off, active, always) and "compactClick" (menu,
+        toggle).
+      </description>
+    </key>
+    <key name="caffeine-default-duration" type="i">
+      <range min="0" max="1440"/>
+      <default>0</default>
+      <summary>Caffeine default duration</summary>
+      <description>
+        Minutes Caffeine stays on when turned on with a click; 0 keeps it on
+        until turned off.
+      </description>
+    </key>
+  </schema>
 </schemalist>

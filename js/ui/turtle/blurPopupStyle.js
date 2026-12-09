@@ -29,6 +29,13 @@ export const POPUP_CSS = `
     background: rgba(255, 255, 255, 0.08) !important;
     border-color: rgba(255, 255, 255, 0.06);
 }
+/* turtle-shell: a top bar control's dropdown shows its quick settings menu
+   without the card (js/ui/turtle/controls/views.js ControlPopupMenu) */
+.turtle-control-popup .quick-toggle-menu {
+    background: transparent !important;
+    border-color: transparent;
+    box-shadow: none;
+}
 .unlock-dialog .message {
     background-color: rgba(255, 255, 255, 0.1) !important;
 }

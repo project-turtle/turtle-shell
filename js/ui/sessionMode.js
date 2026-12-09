@@ -56,6 +56,9 @@ const _modes = {
         // turtle-shell: blur behind the dock, overview, menus and popups
         // (js/ui/turtle/blur.js)
         blur: false,
+        // turtle-shell: Controls in the top bar and quick settings
+        // (js/ui/turtle/controls/)
+        turtleControls: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,
