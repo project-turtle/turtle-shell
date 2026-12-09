@@ -81,6 +81,27 @@
         top-edge reveal). When disabled, the top bar is always solid black.
       </description>
     </key>
+    <key name="shake-to-enlarge" type="b">
+      <default>true</default>
+      <summary>Shake the pointer to enlarge it</summary>
+      <description>
+        When enabled (default), shaking the mouse or touchpad pointer quickly
+        back and forth makes it big for a moment, so it is easy to find.
+      </description>
+    </key>
+    <key name="shake-to-enlarge-sensitivity" type="s">
+      <choices>
+        <choice value="low"/>
+        <choice value="medium"/>
+        <choice value="high"/>
+      </choices>
+      <default>'medium'</default>
+      <summary>Shake to enlarge sensitivity</summary>
+      <description>
+        How easily shaking enlarges the pointer: 'low' (a longer, faster
+        shake), 'medium' (default), or 'high' (a short, gentle shake).
+      </description>
+    </key>
     <key name="spotlight-swipe-enabled" type="b">
       <default>true</default>
       <summary>Open Spotlight with three-finger swipe down</summary>

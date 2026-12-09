@@ -93,6 +93,14 @@ Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffein
 - **Caffeine** (built in): keeps the computer awake (no suspend, no blanking); click toggles with the default duration (right-click → Default Duration), the menu offers Until Turned Off / 5 / 15 / 30 min / 1 / 2 h; shows the time left ("24m"); always off after a restart.
 - **Touchpad** (built in, only with a touchpad): one click lets the touchpad work while typing (for games); the menu also has Disable While Typing. It never turns the touchpad off (no soft lock); one turned off in Settings shows as Off.
 
+## Pointer: shake to enlarge (added 2026-12-09 at the user's request, like macOS)
+
+- Shaking the mouse/touchpad pointer quickly back and forth (horizontally or diagonally; vertical shakes don't count) makes it big for a moment: a crisp vector arrow (black with a white outline and a soft shadow, drawn in code) replaces the cursor, its tip on the hotspot so clicks land where they would. It grows smoothly with how vigorously and how long the pointer is shaken (up to 5× the cursor size), then shrinks back with an ease and the real cursor returns, ~0.5 s after the shake stops. With animations off it jumps to a fixed 3.5× and back.
+- It's drawn above all shell chrome (dock, top bar, Spotlight, popups, OSDs, the screenshot UI), on every monitor, crisp on HiDPI.
+- **Never** while a mouse button is held (drawing, selecting, dragging), during a window move/resize or shell drag, while the pointer is hidden (games, pointer lock), over a monitor with a fullscreen window, on the lock screen, or with the magnifier on. A button press while enlarged ends it at once.
+- **Settings** (`org.gnome.shell.turtle` `shake-to-enlarge`, on by default, and `shake-to-enlarge-sensitivity` low / medium / high, medium by default; Turtle Settings → Pointer: a switch and a 3-notch slider Low / Medium / High, insensitive while off). Changes apply live.
+- **Open (not confirmed by the user):** the generic arrow is shown whatever the current cursor shape is (I-beam, hand…), since the shell isn't told the shape and themed cursors stop at ~96 px. `ArrowActor` in `shakeToLocate.js` is the one place to change it.
+
 ## Deferred (not built yet — do not sneak in unasked)
 
 - Turtle Extensions loaded from disk (phase 2), and the controls they enable (Vitals, Bluetooth Battery Meter, GSConnect).

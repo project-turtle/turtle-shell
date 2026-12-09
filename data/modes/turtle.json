@@ -9,5 +9,6 @@
     "appIndicators": true,
     "blur": true,
     "turtleControls": true,
+    "shakeToLocate": true,
     "showWelcomeDialog": false
 }
