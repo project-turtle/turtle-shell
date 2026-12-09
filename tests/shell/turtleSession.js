@@ -575,6 +575,35 @@ async function testSettingsFromDesktopMenu(files) {
     await settle(800);
 }
 
+// Shake to enlarge over a real app window: the big arrow shows above
+// everything with the system cursor hidden, the focus stays, and the cursor
+// comes back after.
+async function testShakeOverApp(files) {
+    const shaker = Main.shakeToLocate;
+    check(!!shaker, 'shake to enlarge runs in the turtle session');
+    const tracker = global.backend.get_cursor_tracker();
+    const rect = painted(files) ? files.get_frame_rect() : Main.layoutManager.monitors[0];
+    const y = rect.y + rect.height / 2;
+    let x = rect.x + rect.width / 2 - 100;
+    await moveTo(x, y);
+    const focus = global.display.focus_window;
+    for (let i = 0; i < 10; i++) {
+        const dx = i % 2 === 0 ? 200 : -200;
+        for (let s = 1; s <= 12; s++) {
+            pointer.notify_absolute_motion(now(), x + dx * s / 12, y);
+            await Scripting.sleep(8); // eslint-disable-line no-await-in-loop
+        }
+        x += dx;
+    }
+    check(shaker.active && !tracker.get_pointer_visible(),
+        `shaking over ${painted(files) ? 'Files' : 'the desktop'} enlarges the pointer`);
+    check(Main.uiGroup.get_last_child() === shaker.arrowActor, 'the arrow is above all chrome');
+    await screenshot('shake-enlarged');
+    await waitFor(() => !shaker.active, 'the arrow goes away after the shake', 2000);
+    check(tracker.get_pointer_visible() && !shaker.cursorHidden, 'the system cursor is back');
+    check(global.display.focus_window === focus, 'shaking doesn\'t change the focus');
+}
+
 function launchWithToken(argv) {
     // As a launcher (or another app) does: the app gets an activation token
     // and presents its existing window with it.
@@ -895,6 +924,7 @@ export async function run() {
     await testSpotlightDropOnStrip();
     await testAppDropStaysQuiet(files);
     await testSettingsFromDesktopMenu(files);
+    await testShakeOverApp(files);
 
     // 8. Drag a file from Files onto Text Editor's dock icon.
     const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);

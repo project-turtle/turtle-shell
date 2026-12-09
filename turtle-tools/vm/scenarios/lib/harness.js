@@ -160,6 +160,16 @@ export function createHarness(prefix = 'probe') {
     // Configures virtual monitors via Mutter DisplayConfig D-Bus.
     // Supported layouts: 'side-by-side', 'stacked-primary-bottom', 'stacked-primary-top', 'scaled-2x'.
     async function applyLayout(layout) {
+        // The test tool's 1280x720 virtual monitor is too small for 2x
+        // (mutter refuses a 640x360 logical monitor): add a 2560x1440 one,
+        // made the scaled primary below.
+        if (layout === 'scaled-2x' && !globalThis.turtleScenarioHiDpiMonitor) {
+            const added = monitorsChanged();
+            globalThis.turtleScenarioHiDpiMonitor =
+                MetaTest.TestMonitor.new(global.context, 2560, 1440, 60.0);
+            await added;
+            await settle(300);
+        }
         const bus = Gio.DBus.session;
         const call = (method, params) => bus.call(
             'org.gnome.Mutter.DisplayConfig',
@@ -174,11 +184,15 @@ export function createHarness(prefix = 'probe') {
 
         let logical;
         if (layout === 'scaled-2x') {
-            const a = parsed[0];
+            // The largest monitor is the 2x primary; the others stay 1x to
+            // its right.
+            const sorted = [...parsed].sort((m, n) => n.width * n.height - m.width * m.height);
+            const a = sorted[0];
             logical = [[0, 0, 2.0, 0, true, [[a.connector, a.mode, {}]]]];
-            if (parsed.length > 1) {
-                const b = parsed[1];
-                logical.push([Math.round(a.width / 2), 0, 2.0, 0, false, [[b.connector, b.mode, {}]]]);
+            let x = Math.round(a.width / 2);
+            for (const b of sorted.slice(1)) {
+                logical.push([x, 0, 1.0, 0, false, [[b.connector, b.mode, {}]]]);
+                x += b.width;
             }
         } else if (layout === 'stacked-primary-top' && parsed.length >= 2) {
             const [a, b] = parsed;

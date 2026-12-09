@@ -22,6 +22,7 @@ import * as DockFolders from './turtle/dockFolders.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as PanelLook from './turtle/panelLook.js';
 import * as PopupLayer from './turtle/popupLayer.js';
+import * as ShakeToLocate from './turtle/shakeToLocate.js';
 import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import * as WindowDrop from './turtle/windowDrop.js';
 import * as WorkspacePills from './turtle/workspacePills.js';
@@ -81,6 +82,7 @@ export let workspacePills = null;
 export let windowDrop = null;
 export let appIndicators = null;
 export let turtleControls = null;
+export let shakeToLocate = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -421,6 +423,19 @@ async function _initializeUI() {
             appIndicators = new AppIndicators.AppIndicators();
         } catch (e) {
             logError(e, 'turtle-app-indicators: disabled');
+        }
+    }
+
+    // turtle-shell: shake the pointer to enlarge it.
+    // TURTLE_SHAKE_TO_LOCATE=1 turns it on in other modes (tests). Never
+    // fatal.
+    if (ShakeToLocate.isEnabled()) {
+        try {
+            if (!ShakeToLocate.isAvailable())
+                throw new Error('the org.gnome.shell.turtle schema has no shake-to-enlarge keys');
+            shakeToLocate = new ShakeToLocate.ShakeToLocate();
+        } catch (e) {
+            logError(e, 'turtle-shake: disabled');
         }
     }
 

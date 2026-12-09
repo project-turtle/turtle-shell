@@ -125,6 +125,7 @@
     <file>ui/turtle/panelLook.js</file>
     <file>ui/turtle/popupLayer.js</file>
     <file>ui/turtle/settingsPanels.js</file>
+    <file>ui/turtle/shakeToLocate.js</file>
     <file>ui/turtle/switchProgress.js</file>
     <file>ui/turtle/workspaceStrip.js</file>
     <file>ui/turtle/virtualWorkspaces.js</file>
