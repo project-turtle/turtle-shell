@@ -145,7 +145,29 @@ async function testRegistry() {
 }
 
 async function testQuickSettings() {
+    // With no status icon shown, the system menu button shows a placeholder.
+    const indicators = qs()._indicators;
+    const placeholder = controls.qsLayout._emptyIcon;
+    const others = () => indicators.get_children().filter(c => c !== placeholder);
+    check(placeholder.get_parent() === indicators && indicators.get_last_child() === placeholder,
+        'the placeholder is last in the system menu button');
+    check(placeholder.visible === !others().some(c => c.visible), 'it shows only without status icons');
+    const wasVisible = others().map(c => [c, c.visible]);
+    others().forEach(c => (c.visible = false));
+    await settle(100);
+    check(placeholder.visible && placeholder.mapped && qs().width > 0,
+        'with no status icon, the system menu button shows the placeholder');
+    await screenshot('qs-placeholder');
+    wasVisible.forEach(([c, visible]) => (c.visible = visible));
+    await settle(100);
+    check(placeholder.visible === !others().some(c => c.visible), 'and hides with status icons back');
+
     await openQs();
+    // Power Mode's menu header has no switch (its profiles aren't on/off).
+    const powerMode = registry.get('gnome.power-mode');
+    if (powerMode)
+        check(powerMode._headerSwitch && !powerMode._headerSwitch.visible, 'no header switch for Power Mode');
+    check(registry.get('turtle.caffeine')._headerSwitch?.visible, 'Caffeine keeps its header switch');
     await screenshot('qs-default');
     const dark = registry.get('gnome.dark-mode');
     const stockTile = dark.largeTile;
@@ -319,6 +341,8 @@ async function testTray() {
     icon.destroy();
 }
 
+const menuLabels = menu => menu._getMenuItems().map(i => i.label?.text).filter(t => t);
+
 async function testContextMenu() {
     registry.place('turtle.caffeine', 'right');
     await settle(300);
@@ -329,12 +353,35 @@ async function testContextMenu() {
     await waitFor(() => menus.menu?.isOpen, 'a right click to open the context menu');
     check(!caffeineButton.menu.isOpen, 'not the dropdown');
     await settle(300);
-    const labels = menus.menu._getMenuItems().map(i => i.label?.text).filter(t => t);
-    check(labels.length === 1 && labels[0] === 'Edit Layout…',
-        `outside Edit Mode a control's context menu only offers Edit Layout… (${labels})`);
+    // Outside Edit Mode: its settings, but nothing that changes the layout.
+    let labels = menuLabels(menus.menu);
+    check(labels[1] === 'Show Menu',
+        `a control whose click toggles offers Show Menu first (${labels})`);
+    for (const label of ['Show Icon', 'Show Text', 'Open Menu', 'Toggle', 'Default Duration'])
+        check(labels.includes(label), `outside Edit Mode the context menu has ${label}`);
+    check(!labels.includes('Remove from Top Bar'), 'but not Remove');
+    check(labels.at(-1) === 'Edit Layout…', 'and ends with Edit Layout…');
     await screenshot('context-menu');
+    const showMenu = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Menu');
+    await input.click(center(showMenu));
+    await waitFor(() => caffeineButton.menu.isOpen, 'Show Menu to open the dropdown');
+    check(!caffeine.active, 'without toggling Caffeine');
+    caffeineButton.menu.close({animate: false});
+    await waitFor(() => !menus.menu, 'the menu to close');
+    await settle(200);
+
+    // In quick settings: no Style or Remove outside Edit Mode.
+    await openQs();
+    await input.click(center(caffeine.largeTile), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on a quick settings tile');
+    await settle(300);
+    labels = menuLabels(menus.menu);
+    check(labels.includes('Top Bar Status Icon') && labels.includes('Edit Layout…') &&
+        !labels.includes('Style') && !labels.includes('Remove from Quick Settings'),
+    `a quick settings tile's menu has its settings but no Style or Remove (${labels})`);
     menus.close();
     await waitFor(() => !menus.menu, 'the menu to close');
+    await closeQs();
 
     // Only the text: the icon goes; turning the text off brings it back.
     registry.setPref(caffeine, 'showText', true);
@@ -353,13 +400,20 @@ async function testContextMenu() {
     const empty = [panelRect.x + panelRect.width * 0.3, panelRect.y + panelRect.height / 2];
     await input.click(empty, Clutter.BUTTON_SECONDARY);
     await waitFor(() => menus.menu?.isOpen, 'a right click on the empty bar to open its menu');
-    const items = menus.menu._getMenuItems().map(i => i.label?.text).filter(t => t);
+    const items = menuLabels(menus.menu);
     check(items.length === 1 && items[0] === 'Edit Layout…', `the empty bar only offers Edit Layout… (${items})`);
     menus.close();
     await waitFor(() => !menus.menu, 'the menu to close');
 }
 
 async function testEditMode() {
+    // Hidden controls stay hidden through Edit Mode (moving a hidden stock
+    // tile to the stash and back mustn't show it: show-on-set-parent).
+    const hiddenBefore = registry.controls.filter(c => !c.visible).map(c => c.id);
+    const stillHidden = when => {
+        for (const id of hiddenBefore)
+            check(!registry.get(id).visible, `${id} stays hidden ${when}`);
+    };
     const editor = controls.editMode;
     const menus = controls.contextMenus;
     const caffeineButton = button('turtle.caffeine');
@@ -391,11 +445,13 @@ async function testEditMode() {
     check(!paletteLabels.some(t => t.startsWith('Drag controls')), 'no instructions under the search box');
     for (const item of editor.palette.items) {
         const control = registry.get(item.itemId);
-        // (The volume row is forced visible here, with no stream to set
-        // its icon.)
-        if (control?.visible && item.itemId !== 'gnome.volume-output')
-            check(!!control.icon, `the palette shows an icon for ${item.itemId}`);
+        if (control)
+            check(!!control.icon, `the palette shows an icon for ${item.itemId} (visible: ${control.visible})`);
+        check(!item.has_style_pseudo_class('insensitive'), `${item.itemId} isn't greyed out in the palette`);
     }
+    check(!editor.palette.items.some(i => i.get_children().length > 2),
+        'palette items have no "where it\'s placed" subtitle');
+    check(Main.panel.turtleTray.box.track_hover, 'the App Indicators box is hovered as a whole');
     await screenshot('edit-mode');
 
     // Search: typing filters the palette; Escape clears it first.
@@ -412,19 +468,69 @@ async function testEditMode() {
     check(editor.active && editor.palette.searchEntry.text === '' &&
         editor.palette.items.length > 1, 'Escape clears the search first');
 
-    // Controls this computer can't show are greyed out and can't be added.
-    const unavailable = editor.palette.items.find(i => i.unavailable);
-    if (unavailable) {
-        check(unavailable.has_style_pseudo_class('insensitive'), `${unavailable.itemId} is greyed out`);
-        const before = JSON.stringify(registry.placement(unavailable.itemId));
-        await input.drag(center(unavailable), [rect(Main.panel).x + rect(Main.panel).width * 0.3,
-            rect(Main.panel).y + rect(Main.panel).height / 2]);
+    // Hidden controls placed in quick settings show greyed out there (and
+    // their hidden stock tiles stay hidden).
+    stillHidden('in Edit Mode');
+    const hidden = registry.controls.find(c => !c.visible && registry.placement(c.id).qs);
+    if (hidden) {
+        const ghost = controls.qsLayout.viewFor(hidden.id);
+        check(ghost?.constructor.name.includes('GhostTile') && ghost.mapped && ghost.opacity < 255,
+            `hidden ${hidden.id} shows greyed out in quick settings (${ghost?.constructor.name})`);
+        // And in the top bar.
+        registry.place(hidden.id, 'right');
+        await settle(300);
+        const hiddenButton = button(hidden.id);
+        check(hiddenButton?.visible && hiddenButton.mapped && hiddenButton.opacity < 255,
+            `and in the top bar (${hiddenButton?.visible} ${hiddenButton?.opacity})`);
+        await screenshot('edit-mode-hidden');
+        registry.remove(hidden.id, 'panel');
         await settle(200);
-        check(JSON.stringify(registry.placement(unavailable.itemId)) === before,
-            'an unavailable control can\'t be dragged into place');
     } else {
-        console.log('controls test: every control is available here, skipping the greyed-out check');
+        console.log('controls test: no hidden control here, skipping the greyed-out check');
     }
+
+    // The App Indicators box is dragged as a whole, and can't go in quick
+    // settings (the cursor and a tooltip say so).
+    const trayFrom = center(tray.container);
+    const clockRect = rect(Main.panel.statusArea.dateMenu.container);
+    await input.drag(trayFrom, [clockRect.x + clockRect.width + 4, clockRect.y + clockRect.height / 2]);
+    await waitFor(() => registry.placement('turtle-tray').panel === 'left',
+        'dragging the App Indicators box after the clock');
+    await settle(300);
+    const gridRect = rect(qs().menu._grid);
+    await input.move(center(tray.container), 200);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    const gridPoint = [gridRect.x + gridRect.width / 2, gridRect.y + gridRect.height / 2];
+    for (let i = 1; i <= 8; i++) {
+        const [fx, fy] = center(tray.container);
+        // eslint-disable-next-line no-await-in-loop
+        await input.move([fx + (gridPoint[0] - fx) * i / 8, fy + (gridPoint[1] - fy) * i / 8], 25);
+    }
+    await settle(100);
+    const reason = editor._drag?.reason ?? null;
+    check(reason === 'Can’t be placed in Quick Settings', `over quick settings, a tooltip says why (${reason})`);
+    await screenshot('edit-mode-invalid-drop');
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(200);
+    check(!registry.placement('turtle-tray').qs && registry.placement('turtle-tray').panel === 'left',
+        'dropping it there does nothing');
+    registry.place('turtle-tray', 'right');
+    await settle(200);
+
+    // The top row: with its left side empty, a control can go there again.
+    registry.remove('gnome.battery', 'qs');
+    await settle(300);
+    const screenshotView = controls.qsLayout.viewFor('gnome.screenshot');
+    const rowRect = rect(controls.qsLayout.topRowActor);
+    await input.drag(center(screenshotView), [rowRect.x + 6, rowRect.y + rowRect.height / 2]);
+    await waitFor(() => {
+        const row = registry.zoneIds('qs-top-row');
+        return row.indexOf('gnome.screenshot') < row.indexOf('spacer');
+    }, 'dragging Take Screenshot to the empty left side of the top row');
+    await settle(300);
+    await screenshot('edit-mode-top-row-left');
+    registry.settings.reset('qs-top-row');
+    await settle(200);
 
     // In Edit Mode, a control's context menu has its options.
     await input.click(center(caffeineButton), Clutter.BUTTON_SECONDARY);
@@ -434,7 +540,7 @@ async function testEditMode() {
     for (const label of ['Show Icon', 'Show Text', 'Open Menu', 'Toggle', 'Remove from Top Bar',
         'Default Duration'])
         check(labels.includes(label), `the Edit Mode context menu has ${label}`);
-    check(!labels.includes('Edit Layout…'), 'but not Edit Layout…');
+    check(!labels.includes('Edit Layout…') && !labels.includes('Show Menu'), 'but not Edit Layout… or Show Menu');
     await screenshot('edit-mode-context-menu');
     const showText = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Text');
     await input.click(center(showText));
@@ -480,6 +586,11 @@ async function testEditMode() {
     check(!caffeineButton.has_style_class_name('turtle-control-editing'), 'the highlights go');
     await waitFor(() => tray.box.width === 0, 'the placeholder to go');
     await waitFor(() => !dim.visible, 'the dim to go');
+    await settle(300);
+    const grid = qs().menu._grid;
+    check(!grid.get_children().some(c => c.constructor.name.includes('GhostTile')),
+        'hidden controls hide again');
+    stillHidden('after Edit Mode');
     registry.place('gnome.dark-mode', 'qs-grid', 'gnome.dnd');
     await settle();
 }

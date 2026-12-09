@@ -8,19 +8,22 @@
 //  - Super + primary: drag a control to reorder it within the top bar or
 //    within quick settings;
 //  - in Edit Mode, any primary press: drag (nothing gets activated).
-// App indicator icons keep their own right click (the app's menu).
+// App indicator icons keep their own right click (the app's menu); in Edit
+// Mode the App Indicators box is dragged as a whole.
 //
 // Edit Mode (Edit Layout… in a context menu): quick settings opens and stays
 // open (taken out of the panel's menu manager, whose grab would only let it
 // get input), one modal grab covers the whole UI group (bar, quick settings
 // and the palette), the bar is held shown and black (panelLook.holdReveal()),
 // everything else is dimmed, the top bar's controls are highlighted and a
-// floating, blurred Controls Palette lists every control (searchable;
-// controls this computer can't show are greyed out). Dragging from the
-// palette adds a control to the top bar or quick settings (keeping its other
-// place), dragging between them moves it, and dropping it off them (on the
-// palette or the desktop) removes it from where it came from. Escape, Done,
-// the lock screen or a system modal dialog end it.
+// floating, blurred Controls Palette lists every control (searchable).
+// Placed controls that are hidden right now (no device, nothing
+// recording…) show greyed out where they are. Dragging from the palette
+// adds a control to the top bar or quick settings (keeping its other place),
+// dragging between them moves it, and dropping it off them (on the palette
+// or the desktop) removes it from where it came from. Over a place it can't
+// go, the cursor says so and a tooltip says why. Escape, Done, the lock
+// screen or a system modal dialog end it.
 //
 // Drops are hit-tested geometrically (dnd.js picks with PickMode.ALL, which
 // decorations would swallow): the nearest insertion point of the zone under
@@ -36,8 +39,8 @@ import * as Blur from '../blur.js';
 
 import {Zone} from './control.js';
 import {eventButton, superHeld} from './contextMenu.js';
-import {PANEL_ZONES, QS_ZONES, TRAY_ID} from './registry.js';
-import {addTextTooltip, bindIcon} from './views.js';
+import {PANEL_ZONES, QS_ZONES, SPACER_ID, TRAY_ID} from './registry.js';
+import {bindIcon} from './views.js';
 
 const HOLD_TOKEN = 'turtle-edit-mode';
 const DRAG_OPACITY = 220;
@@ -105,6 +108,12 @@ class Drag {
 
         this._marker = new St.Widget({style_class: 'turtle-controls-drop-marker', visible: false});
         Main.uiGroup.add_child(this._marker);
+        // Why it can't go where it is.
+        this._reason = new St.Label({
+            style_class: 'dash-label turtle-controls-drop-reason',
+            visible: false,
+        });
+        Main.uiGroup.add_child(this._reason);
 
         // Everything goes to us until the button is released.
         this._grabActor = new Clutter.Actor({reactive: true});
@@ -135,9 +144,27 @@ class Drag {
         }
     }
 
+    get reason() {
+        return this._reason.visible ? this._reason.text : null;
+    }
+
     _move(x, y) {
         this._clone.set_position(Math.round(x - this._offsetX), Math.round(y - this._offsetY));
         this._target = this._editor.dropTarget(this, x, y);
+        const reason = this._target?.invalid ?? null;
+        this._grabActor.set_cursor_type(reason
+            ? Clutter.CursorType.NOT_ALLOWED : Clutter.CursorType.DEFAULT);
+        this._reason.visible = !!reason;
+        if (reason) {
+            this._reason.text = reason;
+            const [, width] = this._reason.get_preferred_width(-1);
+            const monitor = Main.layoutManager.currentMonitor;
+            let rx = Math.round(x + 12);
+            if (monitor)
+                rx = Math.min(rx, monitor.x + monitor.width - width);
+            this._reason.set_position(rx, Math.round(y + 24));
+            Main.uiGroup.set_child_above_sibling(this._reason, null);
+        }
         const marker = this._target?.marker;
         this._marker.visible = !!marker;
         if (marker) {
@@ -156,9 +183,11 @@ class Drag {
         this._grabActor.destroy();
         this._clone.destroy();
         this._marker.destroy();
+        this._reason.destroy();
         if (this._source && !this._source.is_finalized?.())
             this._source.opacity = this._sourceOpacity;
-        this._editor.dragEnded(this, drop ? this._target : null);
+        const target = this._target?.invalid ? null : this._target;
+        this._editor.dragEnded(this, drop ? target : null);
     }
 
     cancel() {
@@ -190,40 +219,6 @@ class PaletteItem extends St.BoxLayout {
             text: name,
             x_align: Clutter.ActorAlign.CENTER,
         }));
-        this._badge = new St.Label({
-            style_class: 'turtle-controls-palette-badge',
-            x_align: Clutter.ActorAlign.CENTER,
-        });
-        this.add_child(this._badge);
-
-        // Controls this computer can't show right now (no touchscreen for
-        // Auto Rotate, no modem…) can't be placed: they'd stay invisible.
-        this._control = control;
-        if (control) {
-            control.connectObject('notify::visible', () => this._syncAvailable(), this);
-            addTextTooltip(this, () => this.unavailable
-                ? _('Not available on this device') : null);
-        }
-        this._syncAvailable();
-    }
-
-    get unavailable() {
-        return !!this._control && !this._control.visible;
-    }
-
-    _syncAvailable() {
-        if (this.unavailable)
-            this.add_style_pseudo_class('insensitive');
-        else
-            this.remove_style_pseudo_class('insensitive');
-    }
-
-    setPlaces(places) {
-        this._badge.text = places.join(' · ');
-        if (places.length)
-            this.add_style_pseudo_class('placed');
-        else
-            this.remove_style_pseudo_class('placed');
     }
 });
 
@@ -288,7 +283,7 @@ class Palette extends St.BoxLayout {
         this._entries = [];
     }
 
-    /** @param {object[]} entries - {id, name, control, places} */
+    /** @param {object[]} entries - {id, name, control} */
     setItems(entries) {
         this._entries = entries;
         this._rebuild();
@@ -309,14 +304,12 @@ class Palette extends St.BoxLayout {
         this._grid.destroy_all_children();
         this._empty.visible = entries.length === 0;
         let row = null;
-        entries.forEach(({id, name, control, places}, i) => {
+        entries.forEach(({id, name, control}, i) => {
             if (i % PALETTE_COLUMNS === 0) {
                 row = new St.BoxLayout({style_class: 'turtle-controls-palette-row'});
                 this._grid.add_child(row);
             }
-            const item = new PaletteItem(id, name, control);
-            item.setPlaces(places);
-            row.add_child(item);
+            row.add_child(new PaletteItem(id, name, control));
         });
     }
 
@@ -433,8 +426,15 @@ export class Editor {
     _panelTarget(target) {
         const layout = this._controls.panelLayout;
         for (let actor = target; actor && actor !== Main.panel; actor = actor.get_parent()) {
-            if (actor.name === 'turtleTray')
+            if (actor.name === 'turtleTray') {
+                // Dragged as a whole (when it's placed).
+                for (const zone of PANEL_ZONES) {
+                    const view = layout.views(zone).find(v => v.id === TRAY_ID);
+                    if (view)
+                        return {tray: true, id: TRAY_ID, zone, actor: view.actor};
+                }
                 return {tray: true};
+            }
             for (const zone of PANEL_ZONES) {
                 for (const view of layout.views(zone)) {
                     if (view.actor === actor)
@@ -448,8 +448,8 @@ export class Editor {
     _panelPress({event, target, x, y, button}) {
         const hit = this._panelTarget(target);
         if (button === Clutter.BUTTON_SECONDARY) {
-            if (hit.tray && !hit.id)
-                return null; // the app's own menu
+            if (hit.tray) // the app's own menu; the box has no options
+                return this._active ? () => {} : null;
             return () => this._openContextMenu(hit.id ? {...hit, zone: Zone.PANEL} : null, x, y);
         }
         if (button !== Clutter.BUTTON_PRIMARY)
@@ -471,7 +471,7 @@ export class Editor {
                 break;
             for (const zone of QS_ZONES) {
                 for (const view of layout.views(zone)) {
-                    if (view.actor === actor)
+                    if (view.actor === actor && view.id !== SPACER_ID)
                         return {id: view.id, zone, actor};
                 }
             }
@@ -509,8 +509,6 @@ export class Editor {
         const item = this._palette.itemAt(target);
         if (!item)
             return null;
-        if (item.unavailable)
-            return () => {};
         return () => this._startDrag({id: item.itemId, from: 'palette', actor: item, x, y});
     }
 
@@ -530,8 +528,8 @@ export class Editor {
         this._drag = new Drag(this, params);
     }
 
-    // Where a drop at (x, y) goes: {zone, beforeId, marker} or {remove} or
-    // null (nothing happens).
+    // Where a drop at (x, y) goes: {zone, beforeId, marker} or {remove},
+    // {invalid: why} (a place it can't go) or null (nothing happens).
     dropTarget(drag, x, y) {
         const control = this._registry.get(drag.id);
         const supports = zone => drag.id === TRAY_ID
@@ -544,6 +542,8 @@ export class Editor {
         if (contains(panelRect, x, y)) {
             if (!this._active && !fromPanel)
                 return null;
+            if (!PANEL_ZONES.some(supports))
+                return {invalid: _('Can’t be placed in the Top Bar')};
             return this._panelDrop(drag, x, supports) ?? null;
         }
 
@@ -620,8 +620,13 @@ export class Editor {
         const rowRect = rowBox?.mapped ? rectOf(rowBox) : null;
         const zone = rowRect && y < rowRect.y + rowRect.height + 4
             ? Zone.QS_TOP_ROW : Zone.QS_GRID;
-        if (!supports(zone))
-            return null;
+        if (!supports(zone)) {
+            return {
+                invalid: QS_ZONES.some(supports)
+                    ? _('Can’t be placed in this row')
+                    : _('Can’t be placed in Quick Settings'),
+            };
+        }
         const views = layout.views(zone).filter(v => v.id !== drag.id);
         if (!views.length) {
             const r = rectOf(zone === Zone.QS_TOP_ROW ? rowBox : layout.gridActor);
@@ -704,6 +709,7 @@ export class Editor {
 
         Main.panelLook?.holdReveal(HOLD_TOKEN, {solid: true});
         this._controls.panelLayout.setEditing(true);
+        this._controls.qsLayout.setEditing(true);
 
         this._grab = Main.pushModal(Main.uiGroup, {actionMode: Shell.ActionMode.POPUP});
 
@@ -775,6 +781,7 @@ export class Editor {
         qs.menu.close();
         Main.panel.menuManager.addMenu(qs.menu);
         this._controls.panelLayout.setEditing(false);
+        this._controls.qsLayout.setEditing(false);
         Main.panelLook?.releaseReveal(HOLD_TOKEN);
         this._controls.emit('edit-mode-changed', false);
     }
@@ -806,20 +813,9 @@ export class Editor {
     }
 
     _syncPalette() {
-        const registry = this._registry;
-        const entries = [];
-        const placesOf = id => {
-            const {panel, qs} = registry.placement(id);
-            const places = [];
-            if (panel)
-                places.push(_('Top Bar'));
-            if (qs)
-                places.push(_('Quick Settings'));
-            return places;
-        };
-        entries.push({id: TRAY_ID, name: _('App Indicators'), control: null, places: placesOf(TRAY_ID)});
-        for (const control of registry.controls)
-            entries.push({id: control.id, name: control.name, control, places: placesOf(control.id)});
+        const entries = [{id: TRAY_ID, name: _('App Indicators'), control: null}];
+        for (const control of this._registry.controls)
+            entries.push({id: control.id, name: control.name, control});
         this._palette.setItems(entries);
     }
 

@@ -13,10 +13,15 @@
 // child whose menu is the Power Off menu, so the system item reports the
 // menu of any top row control that is open instead.
 //
+// In Edit Mode, a hidden control (no device, nothing recording…) shows
+// where it's placed as a greyed-out GhostTile, so it can be moved.
+//
 // Status icons: a control shown in the top bar, or whose status icon is
 // turned off, hides its stock status icon (one SystemIndicator; the network
 // one follows the primary connection's control). Turtle's own controls get
-// their own status icon (views.js StatusIcon).
+// their own status icon (views.js StatusIcon). When no status icon is shown,
+// the quick settings button shows a placeholder icon, so it's still there
+// to click.
 
 import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
@@ -27,7 +32,13 @@ import * as Main from '../../main.js';
 import {LockPolicy, StatusIconMode, View, Zone} from './control.js';
 import {networkPrimaryControl} from './gnomeAdapters.js';
 import {SPACER_ID} from './registry.js';
-import {CompactTile, StatusIcon, createLargeTile, prepareMenu} from './views.js';
+import {
+    CompactTile,
+    GhostTile,
+    StatusIcon,
+    createLargeTile,
+    prepareMenu
+} from './views.js';
 
 export const N_COLUMNS = 4;
 
@@ -55,8 +66,11 @@ export class QsLayout {
         this._ownTiles = new Set();
         this._statusIcons = new Map(); // id → StatusIcon
         this._anchors = new Map(); // id → its view in quick settings
+        this._ghosts = new Map(); // `${id}:${shape}` → GhostTile
         this._ready = false;
+        this._editing = false;
         this._syncLaterId = 0;
+        this._applyLaterId = 0;
     }
 
     /**
@@ -86,8 +100,49 @@ export class QsLayout {
             'notify::visible', () => this._queueSyncStatusIcons(),
             this);
 
+        this._emptyIcon = new St.Icon({
+            style_class: 'system-status-icon turtle-qs-placeholder',
+            icon_name: 'turtle-control-center-symbolic',
+            visible: false,
+        });
+        const indicators = this._qs._indicators;
+        indicators.add_child(this._emptyIcon);
+        indicators.get_children().forEach(c => this._watchIndicator(c));
+        indicators.connectObject(
+            'child-added', (_b, child) => {
+                this._watchIndicator(child);
+                // Stays last.
+                indicators.set_child_above_sibling(this._emptyIcon, null);
+                this._syncEmptyIcon();
+            },
+            'child-removed', (_b, child) => {
+                child.disconnectObject(this);
+                this._syncEmptyIcon();
+            },
+            this);
+        this._syncEmptyIcon();
+
         this._ready = true;
         this._registry.controls.forEach(c => this.controlAdded(c));
+    }
+
+    _watchIndicator(child) {
+        if (child !== this._emptyIcon)
+            child.connectObject('notify::visible', () => this._syncEmptyIcon(), this);
+    }
+
+    _syncEmptyIcon() {
+        const icon = this._emptyIcon;
+        icon.visible = !this._qs._indicators.get_children()
+            .some(c => c !== icon && c.visible);
+    }
+
+    /** @param {boolean} editing - whether Edit Mode is on */
+    setEditing(editing) {
+        if (this._editing === editing)
+            return;
+        this._editing = editing;
+        this.apply();
     }
 
     /** @param {TurtleControl} control - a newly registered control */
@@ -101,8 +156,7 @@ export class QsLayout {
             this._ownTiles.add(tile);
             // Puts its menu in the grid's menu layer.
             this._menu.addItem(tile, SPANS[View.LARGE]);
-            this._grid.remove_child(tile);
-            this._stash.add_child(tile);
+            this._reparent(tile, this._stash);
         }
         if (control.hasStatusIcon && !control.statusIndicator &&
             !this._statusIcons.has(control.id)) {
@@ -112,7 +166,12 @@ export class QsLayout {
         }
         control.connectObject(
             'notify::active', () => this._syncStatusIcons(),
-            'notify::visible', () => this._syncStatusIcons(),
+            'notify::visible', () => {
+                this._syncStatusIcons();
+                // Its ghost and its view swap.
+                if (this._editing)
+                    this._queueApply();
+            },
             this);
     }
 
@@ -121,12 +180,29 @@ export class QsLayout {
         control.disconnectObject(this);
         this._statusIcons.get(control.id)?.destroy();
         this._statusIcons.delete(control.id);
-        for (const [key, tile] of this._compactTiles) {
-            if (tile.control === control) {
-                tile.destroy();
-                this._compactTiles.delete(key);
+        for (const tiles of [this._compactTiles, this._ghosts]) {
+            for (const [key, tile] of tiles) {
+                if (tile.control === control) {
+                    tile.destroy();
+                    tiles.delete(key);
+                }
             }
         }
+    }
+
+    _ghost(control, shape) {
+        const key = `${control.id}:${shape}`;
+        let ghost = this._ghosts.get(key);
+        if (!ghost) {
+            ghost = new GhostTile(control, shape);
+            this._ghosts.set(key, ghost);
+        }
+        return ghost;
+    }
+
+    // In Edit Mode, hidden controls show as ghosts.
+    _showsGhost(control) {
+        return this._editing && !control.visible;
     }
 
     _compactTile(control, topRow) {
@@ -157,23 +233,48 @@ export class QsLayout {
      * @returns {[Clutter.Actor, number]} its grid view and span
      */
     _gridView(control) {
+        const ghost = this._showsGhost(control);
         const {qsView} = this._registry.prefs(control);
+        let view = View.SMALL;
         if (qsView === View.SLIDER && control.sliderTile)
-            return [control.sliderTile, SPANS[View.SLIDER]];
-        if (qsView === View.LARGE && control.largeTile)
-            return [control.largeTile, SPANS[View.LARGE]];
-        if (qsView !== View.SMALL && control.sliderTile)
-            return [control.sliderTile, SPANS[View.SLIDER]];
-        return [this._compactTile(control, false), SPANS[View.SMALL]];
+            view = View.SLIDER;
+        else if (qsView === View.LARGE && control.largeTile)
+            view = View.LARGE;
+        else if (qsView !== View.SMALL && control.sliderTile)
+            view = View.SLIDER;
+
+        if (ghost)
+            return [this._ghost(control, view), SPANS[view]];
+        if (view === View.SLIDER)
+            return [control.sliderTile, SPANS[view]];
+        if (view === View.LARGE)
+            return [control.largeTile, SPANS[view]];
+        return [this._compactTile(control, false), SPANS[view]];
     }
 
     _topRowView(control) {
+        if (this._showsGhost(control))
+            return this._ghost(control, 'top-row');
         return control.topRowActor ?? this._compactTile(control, true);
     }
 
     _isOurs(actor) {
         return this._managed.has(actor) || this._ownTiles.has(actor) ||
-            actor instanceof CompactTile;
+            actor instanceof CompactTile || actor instanceof GhostTile;
+    }
+
+    // Clutter shows an actor that was hidden while it had a parent again
+    // when it gets a new one (show-on-set-parent): a hidden stock tile
+    // (Wired without a cable) would show up empty. (New actors are shown
+    // by their first parent.)
+    _reparent(actor, parent, index = -1) {
+        const oldParent = actor.get_parent();
+        if (oldParent) {
+            if (!actor.visible)
+                actor.show_on_set_parent = false;
+            oldParent.remove_child(actor);
+        }
+        parent.insert_child_at_index(actor, index);
     }
 
     _stashActor(actor) {
@@ -182,8 +283,7 @@ export class QsLayout {
             if (menu?.isOpen && menu.sourceActor === actor)
                 menu.close({animate: false});
         }
-        actor.get_parent()?.remove_child(actor);
-        this._stash.add_child(actor);
+        this._reparent(actor, this._stash);
     }
 
     _arrange(box, actors, keep = () => false) {
@@ -193,8 +293,7 @@ export class QsLayout {
         }
         actors.forEach((actor, i) => {
             if (actor.get_parent() !== box) {
-                actor.get_parent()?.remove_child(actor);
-                box.insert_child_at_index(actor, i);
+                this._reparent(actor, box, i);
             } else {
                 box.set_child_at_index(actor, i);
             }
@@ -264,7 +363,8 @@ export class QsLayout {
                 continue;
             prepareMenu(control);
             const anchor = this._anchors.get(control.id);
-            if (anchor && !menu.isOpen && anchor !== menu.sourceActor)
+            if (anchor && !(anchor instanceof GhostTile) && !menu.isOpen &&
+                anchor !== menu.sourceActor)
                 menu.setSourceActor(anchor);
         }
 
@@ -331,15 +431,21 @@ export class QsLayout {
 
     /**
      * @param {string} zone - Zone.QS_GRID or Zone.QS_TOP_ROW
-     * @returns {{id: string, actor: Clutter.Actor}[]} the shown views, in order
+     * @returns {{id: string, actor: Clutter.Actor}[]} the shown views, in
+     *   order (in the top row, with the spacer: SPACER_ID, which can be
+     *   dropped before but not dragged)
      */
     views(zone) {
         if (!this._ready)
             return [];
         const box = zone === Zone.QS_TOP_ROW ? this._systemItem.child : this._grid;
+        const ids = new Map([...this._anchors].map(([id, actor]) => [actor, id]));
+        if (zone === Zone.QS_TOP_ROW)
+            ids.set(this._spacer, SPACER_ID);
         const result = [];
-        for (const [id, actor] of this._anchors) {
-            if (actor.get_parent() === box && actor.visible && actor.mapped)
+        for (const actor of box.get_children()) {
+            const id = ids.get(actor);
+            if (id && actor.visible && actor.mapped)
                 result.push({id, actor});
         }
         return result;
@@ -361,6 +467,17 @@ export class QsLayout {
         return this._anchors.get(id) ?? null;
     }
 
+    _queueApply() {
+        if (this._applyLaterId)
+            return;
+        this._applyLaterId = global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW, () => {
+                this._applyLaterId = 0;
+                this.apply();
+                return false;
+            });
+    }
+
     _queueSyncStatusIcons() {
         if (this._syncLaterId)
             return;
@@ -373,15 +490,22 @@ export class QsLayout {
     }
 
     destroy() {
-        if (this._syncLaterId) {
-            global.compositor.get_laters().remove(this._syncLaterId);
-            this._syncLaterId = 0;
+        for (const later of ['_syncLaterId', '_applyLaterId']) {
+            if (this[later]) {
+                global.compositor.get_laters().remove(this[later]);
+                this[later] = 0;
+            }
         }
         this._qs._network?._primaryIndicator?.disconnectObject(this);
+        const indicators = this._qs._indicators;
+        indicators?.disconnectObject(this);
+        indicators?.get_children().forEach(c => c.disconnectObject(this));
+        this._emptyIcon?.destroy();
         for (const control of this._registry.controls)
             control.disconnectObject(this);
         this._statusIcons.forEach(icon => icon.destroy());
         this._compactTiles.forEach(tile => tile.destroy());
+        this._ghosts.forEach(tile => tile.destroy());
         if (!this._stash.is_finalized?.())
             this._stash.destroy();
     }

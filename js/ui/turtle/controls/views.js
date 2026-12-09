@@ -2,6 +2,8 @@
 //
 //  - CompactTile: the 1×1 quick settings tile ("Small") and the top row
 //    button of controls without a stock top row button.
+//  - GhostTile: what stands in, greyed out, for a hidden control (no
+//    device, nothing recording…) in quick settings during Edit Mode.
 //  - ControlButton: the top bar button, with its dropdown (ControlPopupMenu).
 //  - createLargeTile(): the 2×1 tile of Turtle's own controls (stock
 //    controls keep their stock tile).
@@ -30,6 +32,16 @@ import {Slider} from '../../slider.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
 const TOOLTIP_DELAY = 400;
+// Hidden controls shown in Edit Mode.
+export const HIDDEN_OPACITY = 110;
+
+/**
+ * @param {TurtleControl} control
+ * @returns {string} the tooltip of a hidden control shown in Edit Mode
+ */
+export function hiddenTooltip(control) {
+    return `${control.name} · ${_('Hidden right now')}`;
+}
 
 /**
  * @param {TurtleControl} control
@@ -135,7 +147,10 @@ class HeaderSwitch extends St.Button {
             accessible_name: control.name,
         });
         control.bind_property('active', toggle, 'state', SYNC);
-        control.bind_property('toggleable', this, 'visible', SYNC);
+        if (control.headerSwitch)
+            control.bind_property('toggleable', this, 'visible', SYNC);
+        else
+            this.visible = false;
         control.bind_property('sensitive', this, 'reactive', SYNC);
         this.connect('clicked', () => control.activate());
     }
@@ -327,6 +342,55 @@ class CompactTile extends St.Button {
     }
 });
 
+// --- Stand-in for a hidden control in Edit Mode ---
+
+export const GhostTile = GObject.registerClass(
+class GhostTile extends St.Button {
+    /**
+     * @param {TurtleControl} control
+     * @param {string} shape - 'small', 'large', 'slider' or 'top-row'
+     */
+    constructor(control, shape) {
+        const styles = {
+            'small': 'quick-toggle button turtle-quick-toggle-small',
+            'large': 'quick-toggle button',
+            'slider': 'quick-toggle button turtle-control-ghost-slider',
+            'top-row': 'icon-button turtle-control-top-row',
+        };
+        super({
+            style_class: `${styles[shape]} turtle-control-ghost`,
+            accessible_name: control.name,
+            x_expand: shape !== 'top-row',
+            opacity: HIDDEN_OPACITY,
+        });
+        this.control = control;
+        this.shape = shape;
+
+        const icon = new St.Icon({
+            style_class: shape === 'top-row' ? null : 'quick-toggle-icon',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        bindIcon(control, icon);
+        if (shape === 'small' || shape === 'top-row') {
+            this.set_child(icon);
+        } else {
+            const box = new St.BoxLayout({x_expand: true});
+            box.add_child(icon);
+            const label = new St.Label({
+                style_class: 'quick-toggle-title',
+                text: control.name,
+                y_align: Clutter.ActorAlign.CENTER,
+                x_expand: true,
+            });
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            box.add_child(label);
+            this.set_child(box);
+        }
+        addTextTooltip(this, () => hiddenTooltip(control));
+    }
+});
+
 // --- Top bar button and dropdown ---
 
 // Tells a borrowed menu's own listeners (Wi-Fi scanning, Bluetooth device
@@ -477,8 +541,15 @@ class ControlButton extends PanelMenu.Button {
         this._label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         box.add_child(this._label);
 
-        control.bind_property('visible', this, 'visible', SYNC);
-        control.connectObject('notify::short-text', () => this._syncLabel(), this);
+        // Hidden while the control is, except in Edit Mode (greyed out).
+        this._editing = false;
+        control.connectObject(
+            'notify::short-text', () => this._syncLabel(),
+            'notify::visible', () => this._syncVisible(),
+            this);
+        this._syncVisible();
+        addTextTooltip(this, () => this._editing && !control.visible
+            ? hiddenTooltip(control) : null);
 
         this.setMenu(new ControlPopupMenu(this, control, controls));
 
@@ -506,6 +577,18 @@ class ControlButton extends PanelMenu.Button {
         this._showIcon = true;
         this._showText = false;
         this._syncLabel();
+    }
+
+    /** @param {boolean} editing - whether Edit Mode is on */
+    setEditing(editing) {
+        this._editing = editing;
+        this._syncVisible();
+    }
+
+    _syncVisible() {
+        const {visible} = this.control;
+        this.visible = visible || this._editing;
+        this.opacity = visible ? 255 : HIDDEN_OPACITY;
     }
 
     /**

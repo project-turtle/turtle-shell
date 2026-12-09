@@ -19,6 +19,13 @@
   &:checked { @extend %default_button; }
 }
 
+// Edit Mode: what stands in for a hidden control (greyed out in code).
+.turtle-control-ghost StBoxLayout { spacing: $base_padding * 1.5; }
+.quick-settings .quick-toggle.turtle-control-ghost-slider {
+  min-width: 0;
+  max-width: 100em;
+}
+
 // The toggle switch at the end of a control menu's header.
 .turtle-control-header-switch {
   padding: 0;
@@ -78,6 +85,9 @@
   background-color: transparentize($light_1, .83);
   border-radius: $forced_circular_radius;
   margin: 3px 0;
+  &:hover { background-color: transparentize($light_1, .72); }
+  // Hovered as a whole: its icons don't light up on their own.
+  .panel-button { box-shadow: none !important; }
 }
 
 .turtle-controls-dim { background-color: transparentize(black, 0.5); }
@@ -139,12 +149,6 @@
   border-radius: $base_border_radius * 2;
   background-color: transparentize($fg_color, 0.92);
   &:hover { background-color: transparentize($fg_color, 0.84); }
-  &:placed { background-color: transparentize($fg_color, 0.88); }
-  // Not available on this computer.
-  &:insensitive, &:insensitive:hover {
-    background-color: transparentize($fg_color, 0.96);
-    color: transparentize($fg_color, 0.6);
-  }
 }
 
 .turtle-controls-palette-icon { icon-size: $scalable_icon_size * 1.5; }
@@ -152,11 +156,9 @@
   @extend %caption_heading;
   text-align: center;
 }
-.turtle-controls-palette-badge {
-  @extend %caption;
-  color: transparentize($fg_color, 0.45);
-  text-align: center;
-}
+
+// Dragged over a place it can't go: why.
+.turtle-controls-drop-reason { -y-offset: 0; }
 
 // Where a dragged control goes.
 .turtle-controls-drop-marker {

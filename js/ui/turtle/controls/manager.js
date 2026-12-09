@@ -148,10 +148,21 @@ export class TurtleControls extends Signals.EventEmitter {
                 return;
             openMenu = !openMenu;
         }
-        if (!openMenu) {
+        if (openMenu)
+            this.openMenu(control, view);
+        else
             control.activate();
+    }
+
+    /**
+     * Opens a control's menu from one of its views.
+     *
+     * @param {TurtleControl} control
+     * @param {Clutter.Actor} view - its top bar button or quick settings view
+     */
+    openMenu(control, view) {
+        if (this.editMode.active || !control.hasMenu)
             return;
-        }
         if (view instanceof ControlButton)
             view.menu.open();
         else

@@ -1,16 +1,19 @@
 // turtle-shell: the right-click menu of controls (and of the top bar).
 //
-// Outside Edit Mode it only offers Edit Layout…. In Edit Mode, a control's
-// options for where it was clicked:
+// A control's options for where it was clicked:
+//  - compact views (top bar, 1×1, top row) of controls that toggle and have
+//    a menu, when a click toggles: Show Menu (first), and Click Action
+//    (Open Menu / Toggle);
 //  - quick settings: Style (Large / Small / Slider, when it has several),
 //    Top Bar Status Icon (Off / When Active / Always), Remove from Quick
 //    Settings;
 //  - top bar: Show Icon and Show Text (one always stays on), Remove from
 //    Top Bar;
-//  - compact views (top bar, 1×1, top row) of controls that toggle and have
-//    a menu: Click Action (Open Menu / Toggle);
 // then the control's own settings (getContextSettings(): toggle, radio,
-// button, separator).
+// button, separator). What changes the layout (Style, Remove) is only
+// offered in Edit Mode; outside it the menu ends with Edit Layout…, which
+// is all the empty top bar offers. (In Edit Mode the empty bar has no
+// menu, and Show Menu isn't offered: menus don't open then.)
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -20,6 +23,18 @@ import * as Main from '../../main.js';
 import * as PopupMenu from '../../popupMenu.js';
 
 import {ClickAction, StatusIconMode, View, Zone} from './control.js';
+
+/**
+ * Runs a context menu action once the menu's grab is gone.
+ *
+ * @param {Function} callback
+ */
+function afterMenu(callback) {
+    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        callback();
+        return GLib.SOURCE_REMOVE;
+    });
+}
 
 const VIEW_LABELS = {
     [View.LARGE]: () => _('Large'),
@@ -82,16 +97,13 @@ export class ContextMenus {
         this._manager = new PopupMenu.PopupMenuManager(sourceActor);
         this._manager.addMenu(menu);
 
-        if (editing) {
-            this._fillControl(menu, target);
-        } else {
-            menu.addAction(_('Edit Layout…'), () => {
-                // After this menu's grab is gone.
-                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                    this._controls.editMode.enter();
-                    return GLib.SOURCE_REMOVE;
-                });
-            });
+        if (target)
+            this._fillControl(menu, target, editing);
+        if (!editing) {
+            if (target)
+                menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            menu.addAction(_('Edit Layout…'),
+                () => afterMenu(() => this._controls.editMode.enter()));
         }
 
         menu.connect('open-state-changed', (_m, isOpen) => {
@@ -128,15 +140,33 @@ export class ContextMenus {
         }
     }
 
-    _fillControl(menu, {control, zone, compact}) {
+    // The view a control's menu opens from.
+    _menuView({control, zone, actor}) {
+        if (zone === Zone.PANEL)
+            return this._controls.panelLayout.button(control.id);
+        return actor;
+    }
+
+    _fillControl(menu, target, editing) {
+        const {control, zone, compact} = target;
         const registry = this._registry;
         const prefs = registry.prefs(control);
         const set = (key, value) => registry.setPref(control, key, value);
         const inPanel = zone === Zone.PANEL;
+        const clickMenu = (inPanel || compact) && control.toggleable && control.hasMenu;
 
         this._section(menu, control.name);
 
-        if (zone === Zone.QS_GRID && control.supportedViews.length > 1) {
+        // A click toggles it: its menu is here.
+        if (!editing && clickMenu && prefs.compactClick === ClickAction.TOGGLE) {
+            const view = this._menuView(target);
+            if (view) {
+                menu.addAction(_('Show Menu'),
+                    () => afterMenu(() => this._controls.openMenu(control, view)));
+            }
+        }
+
+        if (editing && zone === Zone.QS_GRID && control.supportedViews.length > 1) {
             this._section(menu, _('Style'));
             this._radio(menu, control.supportedViews.map(v => ({
                 value: v,
@@ -172,7 +202,7 @@ export class ContextMenus {
             }
         }
 
-        if ((inPanel || compact) && control.toggleable && control.hasMenu) {
+        if (clickMenu) {
             this._section(menu, _('Click Action'));
             this._radio(menu, [
                 {value: ClickAction.MENU, label: _('Open Menu')},
@@ -180,13 +210,15 @@ export class ContextMenus {
             ], prefs.compactClick, a => set('compactClick', a));
         }
 
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        if (inPanel) {
-            menu.addAction(_('Remove from Top Bar'),
-                () => registry.remove(control.id, 'panel'));
-        } else {
-            menu.addAction(_('Remove from Quick Settings'),
-                () => registry.remove(control.id, 'qs'));
+        if (editing) {
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            if (inPanel) {
+                menu.addAction(_('Remove from Top Bar'),
+                    () => registry.remove(control.id, 'panel'));
+            } else {
+                menu.addAction(_('Remove from Quick Settings'),
+                    () => registry.remove(control.id, 'qs'));
+            }
         }
 
         const settings = control.getContextSettings();

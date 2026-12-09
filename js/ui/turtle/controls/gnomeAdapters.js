@@ -61,16 +61,19 @@ class ItemAdapter extends TurtleControl {
             item instanceof QuickSlider) {
             // QuickMenuToggle forwards "gicon" and "icon-name" to its
             // contents separately: one set by name (Bluetooth, Power Mode,
-            // Keyboard) leaves "gicon" null. The one set last wins.
+            // Keyboard) leaves "gicon" null. The one set last wins. Without
+            // a device, network toggles have no icon: the descriptor's
+            // iconName stands in.
+            const fallback = toGicon(descriptor.iconName ?? null);
             item.connectObject(
                 'notify::gicon', () => {
-                    this.icon = item.gicon ?? toGicon(item.iconName);
+                    this.icon = item.gicon ?? toGicon(item.iconName) ?? fallback;
                 },
                 'notify::icon-name', () => {
-                    this.icon = toGicon(item.iconName) ?? item.gicon;
+                    this.icon = toGicon(item.iconName) ?? item.gicon ?? fallback;
                 },
                 this);
-            this.icon = item.gicon ?? toGicon(item.iconName);
+            this.icon = item.gicon ?? toGicon(item.iconName) ?? fallback;
         } else {
             this.icon = toGicon(descriptor.iconName ?? item.child?.gicon ?? item.icon_name);
         }
@@ -207,7 +210,12 @@ class BatteryAdapter extends TopRowAdapter {
 
     constructor(descriptor, item, params) {
         super({hasShortText: true, ...descriptor}, item, params);
-        item.bind_property('gicon', this, 'icon', SYNC);
+        // (No icon without a battery.)
+        const fallback = toGicon('battery-level-100-symbolic');
+        item.connectObject('notify::gicon', () => {
+            this.icon = item.gicon ?? fallback;
+        }, this);
+        this.icon = item.gicon ?? fallback;
         item.bind_property('fallback-icon-name', this, 'fallback-icon-name', SYNC);
         item.bind_property('title', this, 'short-text', SYNC);
         item.bind_property('title', this, 'subtitle', SYNC);
@@ -269,51 +277,56 @@ export function createAdapters(qs) {
 
     // Sliders.
     const sliders = [
-        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true],
-        ['gnome.volume-input', _('Microphone'), qs._volumeInput, false],
-        ['gnome.brightness', _('Brightness'), qs._brightness, false],
+        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true, 'audio-volume-high-symbolic'],
+        ['gnome.volume-input', _('Microphone'), qs._volumeInput, false,
+            'audio-input-microphone-high-symbolic'],
+        ['gnome.brightness', _('Brightness'), qs._brightness, false, 'display-brightness-symbolic'],
     ];
-    for (const [id, name, indicator, hasStatusIcon] of sliders) {
+    for (const [id, name, indicator, hasStatusIcon, iconName] of sliders) {
         const item = indicator?.quickSettingsItems[0];
         if (!item)
             continue;
         managedItems.add(item);
-        add(new SliderAdapter({id, name}, item,
+        add(new SliderAdapter({id, name, iconName}, item,
             {statusIndicator: hasStatusIcon ? indicator : null}));
     }
 
     // Toggles.
     const network = qs._network;
+    // (With the icon they show without a device.)
     const networkToggles = [
-        ['gnome.wired', _('Wired'), '_wiredToggle'],
-        ['gnome.wifi', _('Wi–Fi'), '_wirelessToggle'],
-        ['gnome.modem', _('Mobile Broadband'), '_modemToggle'],
-        ['gnome.nm-bluetooth', _('Bluetooth Tethering'), '_btToggle'],
-        ['gnome.vpn', _('VPN'), '_vpnToggle'],
+        ['gnome.wired', _('Wired'), '_wiredToggle', 'network-wired-symbolic'],
+        ['gnome.wifi', _('Wi–Fi'), '_wirelessToggle', 'network-wireless-symbolic'],
+        ['gnome.modem', _('Mobile Broadband'), '_modemToggle',
+            'network-cellular-signal-excellent-symbolic'],
+        ['gnome.nm-bluetooth', _('Bluetooth Tethering'), '_btToggle', 'bluetooth-active-symbolic'],
+        ['gnome.vpn', _('VPN'), '_vpnToggle', 'network-vpn-symbolic'],
     ];
     const toggles = [];
     if (network) {
-        for (const [id, name, field] of networkToggles)
-            toggles.push([id, name, network[field], network]);
+        for (const [id, name, field, iconName] of networkToggles)
+            toggles.push([id, name, network[field], network, null, {iconName}]);
     }
     const first = indicator => indicator?.quickSettingsItems[0];
     toggles.push(
         ['gnome.bluetooth', _('Bluetooth'), first(qs._bluetooth), qs._bluetooth],
-        ['gnome.power-mode', _('Power Mode'), first(qs._powerProfiles), qs._powerProfiles],
+        // Its profiles aren't on/off: no switch in its menu header.
+        ['gnome.power-mode', _('Power Mode'), first(qs._powerProfiles), qs._powerProfiles,
+            null, {headerSwitch: false, iconName: 'power-profile-balanced-symbolic'}],
         ['gnome.night-light', _('Night Light'), first(qs._nightLight), qs._nightLight],
         ['gnome.dark-mode', _('Dark Style'), first(qs._darkMode), null],
         ['gnome.dnd', _('Do Not Disturb'), first(qs._doNotDisturb), qs._doNotDisturb],
         ['gnome.keyboard-backlight', _('Keyboard'), first(qs._backlight), null, {
             icon: 'keyboard-brightness-symbolic',
             title: _('Keyboard Brightness'),
-        }],
+        }, {iconName: 'keyboard-brightness-symbolic'}],
         ['gnome.airplane', _('Airplane Mode'), first(qs._rfkill), qs._rfkill],
         ['gnome.auto-rotate', _('Auto Rotate'), first(qs._autoRotate), null]);
-    for (const [id, name, item, statusIndicator, menuHeader] of toggles) {
+    for (const [id, name, item, statusIndicator, menuHeader, extra = {}] of toggles) {
         if (!item)
             continue;
         managedItems.add(item);
-        add(new ToggleAdapter({id, name}, item, {statusIndicator, menuHeader}));
+        add(new ToggleAdapter({id, name, ...extra}, item, {statusIndicator, menuHeader}));
     }
 
     const backgroundAppsItems = qs._backgroundApps?.quickSettingsItems ?? [];

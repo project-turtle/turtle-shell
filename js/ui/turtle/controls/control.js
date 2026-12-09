@@ -9,8 +9,10 @@
 //  1. Base state: icon (dynamic, follows the state), menuIcon (the menu
 //     header's icon, defaults to icon), title, subtitle, shortText (e.g.
 //     "84%", "24m", shown next to the icon in the top bar), active (the accent
-//     "on" look), toggleable (a toggle switch in the menu header, click
-//     toggles), hasMenu, visible (e.g. follows hardware presence).
+//     "on" look), toggleable (click toggles; a toggle switch in the menu
+//     header unless the descriptor says headerSwitch: false, e.g. Power
+//     Mode, which isn't on/off), hasMenu, visible (e.g. follows hardware
+//     presence).
 //  2. Optional slider: sliderValue in 0..sliderMax, onSliderChanged(),
 //     onSliderDragBegin/End(), onSliderIconClick().
 //  3. Optional custom indicator: createIndicatorActor({surface}) for top bar
@@ -75,6 +77,8 @@ const DESCRIPTOR_DEFAULTS = {
     defaultCompactClick: ClickAction.MENU,
     lockPolicy: LockPolicy.HIDDEN,
     hasSlider: false,
+    // A toggleable control's menu header has a switch.
+    headerSwitch: true,
     // Adapters (whose status icon is upstream's) offer Off / When Active only.
     statusIconModes: [StatusIconMode.OFF, StatusIconMode.ACTIVE, StatusIconMode.ALWAYS],
 };

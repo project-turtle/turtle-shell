@@ -128,6 +128,12 @@ class Tray {
     /** @param {boolean} editing - whether Edit Mode is on */
     setEditing(editing) {
         this._editing = editing;
+        // Pressed (to drag it, even empty) and hovered as a whole, like a
+        // control (its icons don't light up).
+        this.box.reactive = editing;
+        this.box.track_hover = editing;
+        if (!editing)
+            this.box.hover = false;
         this._syncPlaceholder();
     }
 
@@ -181,7 +187,8 @@ export class PanelLayout {
 
     /**
      * In Edit Mode the controls of the top bar (and the tray) are
-     * highlighted, and an empty tray shows a placeholder.
+     * highlighted, hidden controls show greyed out, and an empty tray shows
+     * a placeholder.
      *
      * @param {boolean} editing
      */
@@ -198,8 +205,10 @@ export class PanelLayout {
             else
                 actor.remove_style_class_name('turtle-control-editing');
         };
-        for (const button of this._buttons.values())
+        for (const button of this._buttons.values()) {
             highlight(button, this._editing);
+            button.setEditing(this._editing);
+        }
         highlight(this._tray.box, this._editing);
     }
 
