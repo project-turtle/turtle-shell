@@ -270,8 +270,8 @@ async function testControls() {
 // Turtle Extensions in the real session: examples/pomodoro linked over
 // D-Bus as Turtle Settings does (the shell asks first: Install is
 // clicked), placed in quick settings with a notification, its progress ring
-// in the top bar, Reload Extension and Auto Reload from its right-click
-// menu, and what Settings → Extensions reads.
+// in the top bar, Reload Extension from its right-click menu, Auto Reload
+// over D-Bus, and what Settings → Extensions reads.
 async function testExtensions() {
     const controls = Main.turtleControls;
     const manager = controls?.extensions;
@@ -349,22 +349,21 @@ async function testExtensions() {
         await settle(400);
         return controls.contextMenus.menu._getMenuItems();
     };
-    let items = await rightClick();
+    const items = await rightClick();
     await screenshot('extension-context-menu');
     const reload = items.find(i => i.label?.text === 'Reload Extension');
-    check(reload && items.some(i => i.label?.text === 'Auto Reload'),
-        'a linked extension\'s control offers Reload Extension and Auto Reload');
+    check(reload && !items.some(i => i.label?.text === 'Auto Reload'),
+        'a linked extension\'s control offers Reload Extension (no Auto Reload)');
     const rev = ext.dir.get_path();
     await click(...actorCenter(reload));
     await waitFor(() => ext.dir && ext.dir.get_path() !== rev && button(), 'Reload Extension');
     await settle(500);
     check(Main.modalCount === 0 && !controls.contextMenus.menu, 'no menu or grab left after reloading');
 
-    // Auto Reload, then an editor's atomic save of timer.js.
-    items = await rightClick();
-    await click(...actorCenter(items.find(i => i.label?.text === 'Auto Reload')));
+    // Auto Reload turned on as Settings → Extensions does, then an editor's
+    // atomic save of timer.js.
+    await shellCall('SetAutoReload', new GLib.Variant('(sb)', ['com.example.pomodoro', true]));
     await waitFor(() => manager.watcher('com.example.pomodoro'), 'Auto Reload to watch the folder');
-    controls.contextMenus.close();
     await settle(400);
     const timer = Gio.File.new_for_path(`${dir}/timer.js`);
     const [, bytes] = timer.load_contents(null);

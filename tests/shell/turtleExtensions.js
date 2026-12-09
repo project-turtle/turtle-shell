@@ -539,18 +539,19 @@ export default class {
         'the error is in the extension\'s log');
     write(`${dir}/extension.js`, good);
 
-    // The context menu of a linked extension's control: Reload, Auto Reload.
+    // The context menu of a linked extension's control offers Reload only
+    // (Auto Reload is in Settings → Extensions and `turtle-ext watch`).
     await input.click(center(statusButton(cid)), Clutter.BUTTON_SECONDARY);
     await waitFor(() => controls.contextMenus.menu?.isOpen, 'the context menu');
     const menuItems = controls.contextMenus.menu._getMenuItems();
-    const auto = menuItems.find(i => i.label?.text === 'Auto Reload');
-    check(menuItems.some(i => i.label?.text === 'Reload Extension') && auto,
-        'a linked extension\'s control offers Reload Extension and Auto Reload');
+    check(menuItems.some(i => i.label?.text === 'Reload Extension') &&
+        !menuItems.some(i => i.label?.text === 'Auto Reload'),
+    'a linked extension\'s control offers Reload Extension (no Auto Reload)');
     await screenshot('pomodoro-context-menu');
-    auto.toggle();
-    await settle(200);
     controls.contextMenus.close();
     await settle(300);
+    await manager.setAutoReload(id, true);
+    await settle(200);
     check(manager.watcher(id), 'Auto Reload watches the folder');
     check(manager.watcher(id).watchedFolders.includes(`${dir}/icons`) &&
         !manager.watcher(id).watchedFolders.some(p => p.includes('.git')),

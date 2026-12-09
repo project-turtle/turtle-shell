@@ -280,9 +280,6 @@ export class ContextMenus {
                 // Failures are in the extension's log.
                 extensions.reload(ext.id).catch(() => {});
             }));
-            const auto = new PopupMenu.PopupSwitchMenuItem(_('Auto Reload'), ext.autoReload);
-            auto.connect('toggled', (_i, state) => extensions.setAutoReload(ext.id, state));
-            menu.addMenuItem(auto);
         }
     }
 

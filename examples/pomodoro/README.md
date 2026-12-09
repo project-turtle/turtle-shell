@@ -13,8 +13,9 @@ turtle-ext logs com.example.pomodoro --follow
 ```
 
 The control shows up in quick settings the first time (a notification says
-so; Edit Layout… moves it to the top bar). Right-click it for its settings,
-**Reload Extension** and **Auto Reload**.
+so; Edit Layout… moves it to the top bar). Right-click it for its settings and
+**Reload Extension**; turn on Auto Reload with `turtle-ext watch` or in
+Settings → Extensions.
 
 ## What it uses
 
