@@ -294,21 +294,19 @@ async function testExtensions() {
     for (const name of ['manifest.json', 'extension.js', 'timer.js', 'icons/pomodoro-symbolic.svg'])
         copy(name);
 
-    const proxy = Gio.DBusProxy.new_sync(Gio.DBus.session,
-        Gio.DBusProxyFlags.DO_NOT_AUTO_START, null, 'org.gnome.Shell',
-        '/org/gnome/Shell/Turtle/Extensions', 'org.gnome.Shell.Turtle.Extensions', null);
-    check(proxy.get_cached_property('SafeMode')?.unpack() === false, 'Settings sees no Safe Mode');
+    // Async only: a sync call from the shell to itself would block it.
+    const shellCall = (method, args = null, iface = 'org.gnome.Shell.Turtle.Extensions') =>
+        Gio.DBus.session.call('org.gnome.Shell', '/org/gnome/Shell/Turtle/Extensions', iface,
+            method, args, null, Gio.DBusCallFlags.NO_AUTO_START, 60000, null)
+            .then(reply => reply.deepUnpack());
+    const [safeMode] = await shellCall('Get',
+        new GLib.Variant('(ss)', ['org.gnome.Shell.Turtle.Extensions', 'SafeMode']),
+        'org.freedesktop.DBus.Properties');
+    check(safeMode.unpack() === false, 'Settings sees no Safe Mode');
     let linked = null;
-    proxy.call('Link', new GLib.Variant('(s)', [dir]), Gio.DBusCallFlags.NONE, 60000, null,
-        (p, res) => {
-            try {
-                linked = p.call_finish(res).deepUnpack()[0];
-            } catch (e) {
-                linked = e;
-            }
-        });
+    shellCall('Link', new GLib.Variant('(s)', [dir])).then(([id]) => (linked = id), e => (linked = e));
     const dialog = () => Main.layoutManager.modalDialogGroup.get_children()
-        .find(d => d.has_style_class_name?.('extension-dialog') && d.visible);
+        .find(d => d.visible && d.buttonLayout?.get_children().some(b => b.label === 'Install'));
     await waitFor(() => dialog()?.mapped, 'the shell to ask before linking');
     await settle(500);
     await screenshot('extension-install-dialog');
@@ -379,18 +377,16 @@ async function testExtensions() {
     check(true, 'Auto Reload picked up an atomic save of timer.js');
 
     // What Settings → Extensions shows.
-    const [list] = proxy.call_sync('ListExtensions', null, Gio.DBusCallFlags.NONE, -1, null).deepUnpack();
+    const [list] = await shellCall('ListExtensions');
     const row = list.map(d => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.recursiveUnpack()])))
         .find(e => e.id === 'com.example.pomodoro');
     check(row?.state === 'enabled' && row.sourceType === 'local' && row.autoReload,
         'Settings → Extensions gets the extension (enabled, linked, Auto Reload on)');
-    const [logs] = proxy.call_sync('GetLogs', new GLib.Variant('(s)', ['com.example.pomodoro']),
-        Gio.DBusCallFlags.NONE, -1, null).deepUnpack();
+    const [logs] = await shellCall('GetLogs', new GLib.Variant('(s)', ['com.example.pomodoro']));
     check(logs.some(l => l.includes('Pomodoro enabled')), 'and its log');
 
     registry.get(cid).activate();
-    proxy.call_sync('Uninstall', new GLib.Variant('(s)', ['com.example.pomodoro']),
-        Gio.DBusCallFlags.NONE, -1, null);
+    await shellCall('Uninstall', new GLib.Variant('(s)', ['com.example.pomodoro']));
     await settle(400);
     check(!registry.get(cid) && !button(), 'unlinked: its control is gone');
     check(Main.modalCount === 0, 'no grab left after Turtle Extensions');
