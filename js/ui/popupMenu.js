@@ -10,6 +10,7 @@ import * as Signals from '../misc/signals.js';
 import * as BoxPointer from './boxpointer.js';
 import * as Main from './main.js';
 import * as Params from '../misc/params.js';
+import {openSettingsApp} from './turtle/settingsPanels.js';
 
 /** @enum {number} */
 export const Ornament = {
@@ -708,7 +709,7 @@ export class PopupMenuBase extends Signals.EventEmitter {
     }
 
     addSettingsAction(title, desktopFile) {
-        const menuItem = this.addAction(title, () => {
+        const menuItem = this.addAction(title, event => {
             const app = Shell.AppSystem.get_default().lookup_app(desktopFile);
 
             if (!app) {
@@ -718,7 +719,8 @@ export class PopupMenuBase extends Signals.EventEmitter {
 
             Main.overview.hide();
             Main.panel.closeQuickSettings();
-            app.activate();
+            // turtle-shell: raise a running Settings (settingsPanels.js).
+            openSettingsApp(app, event?.get_time());
         });
 
         menuItem.visible = Main.sessionMode.allowSettings;

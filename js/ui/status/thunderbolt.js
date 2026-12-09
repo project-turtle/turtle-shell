@@ -9,6 +9,7 @@ import * as Signals from '../../misc/signals.js';
 
 import * as Main from '../main.js';
 import * as MessageTray from '../messageTray.js';
+import {openSettingsApp} from '../turtle/settingsPanels.js';
 import {SystemIndicator} from '../quickSettings.js';
 
 import {loadInterfaceXML} from '../../misc/fileUtils.js';
@@ -270,7 +271,8 @@ class Indicator extends SystemIndicator {
         });
         this._notification.connect('activated', () => {
             const app = Shell.AppSystem.get_default().lookup_app('gnome-thunderbolt-panel.desktop');
-            app?.activate();
+            if (app)
+                openSettingsApp(app); // turtle-shell: raise a running Settings
         });
         source.addNotification(this._notification);
     }

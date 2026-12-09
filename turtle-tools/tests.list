@@ -25,6 +25,7 @@ turtleSettings        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURT
 appIndicators         | all | user   | 1 | 120 | -         | TURTLE_APP_INDICATORS=1 TURTLE_PANEL=1                              | core
 turtleControls        | all | user   | 1 | 180 | -         | TURTLE_CONTROLS=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_FAKE_TOUCHPAD=1 | core
 turtleBlur            | all | user   | 1 | 150 | -         | TURTLE_BLUR=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1 | core
+turtlePopupLayer      | all | user   | 1 | 120 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 | core
 turtleTint            | all | user   | 1 | 150 | -         | TURTLE_BLUR=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1 | core
 dockPlaces            | all | user   | 1 | 150 | -         | -                                                                   | core
 # Settled heavy Turtle subsystems (DnD & folder popups)

@@ -159,6 +159,10 @@ export function shellKeybindingSettings(key) {
 const formatSize = size => size >= 1 << 20
     ? `${(size / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
 
+// "PNG image", from its MIME type.
+const imageTitle = item =>
+    `${item.mimetype?.replace(/^image\//, '').toUpperCase() ?? ''} image`.trim();
+
 // What an app result gives a drag (as the dock's icons do): the dock pins
 // it (dash.js getAppFromSource()), workspaces open a new window of it.
 class AppDragSource {
@@ -1429,7 +1433,7 @@ export const Spotlight = GObject.registerClass({
         const folded = Items.fold(query);
         const items = clipboard.enabled || clipboard.items.length > 0
             ? clipboard.items.filter(item => !folded ||
-                Items.fold(item.isImage ? 'image' : item.text).includes(folded))
+                Items.fold(item.isImage ? imageTitle(item) : item.text).includes(folded))
             : [];
         this._setList(items.map(item => this._clipRow(item)));
 
@@ -1447,15 +1451,12 @@ export const Spotlight = GObject.registerClass({
     _clipRow(item) {
         let icon, name, description;
         if (item.isImage) {
-            icon = new St.Icon({
-                style_class: 'turtle-spotlight-clip-image',
-                gicon: item.gicon,
-                icon_size: CLIP_IMAGE_SIZE,
-            });
-            name = 'Image';
-            const type = item.mimetype?.replace(/^image\//, '').toUpperCase();
-            description = [type, item.size ? formatSize(item.size) : null]
-                .filter(s => s).join(' · ');
+            icon = this._clipImage(item);
+            name = imageTitle(item);
+            description = [
+                item.width ? `${item.width} × ${item.height}` : null,
+                item.size ? formatSize(item.size) : null,
+            ].filter(s => s).join(' · ');
         } else {
             icon = null; // (text needs no icon)
             const lines = item.text.split('\n');
@@ -1478,6 +1479,28 @@ export const Spotlight = GObject.registerClass({
         rightClick.connect('recognize', () => row.menu.open(true));
         row.add_action(rightClick);
         return row;
+    }
+
+    // An image item's thumbnail (a generic icon if it can't be read).
+    _clipImage(item) {
+        const image = new St.Bin({style_class: 'turtle-spotlight-clip-image'});
+        image.set_content_gravity(Clutter.ContentGravity.RESIZE_ASPECT);
+        let destroyed = false;
+        image.connect('destroy', () => (destroyed = true));
+        const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+        item.loadThumbnail(CLIP_IMAGE_SIZE * scaleFactor, content => {
+            if (destroyed)
+                return;
+            if (content) {
+                image.set_content(content);
+            } else {
+                image.set_child(new St.Icon({
+                    icon_name: 'image-x-generic-symbolic',
+                    icon_size: CLIP_IMAGE_SIZE / 2,
+                }));
+            }
+        });
+        return image;
     }
 
     // Rebuilds the clipboard list after the history changed (not from

@@ -18,7 +18,10 @@
 //  - launchOn() opens a new window of an app on a given workspace (apps
 //    dropped on a workspace in the overview). The workspace is kept for it
 //    (even a new, empty one) until the window comes, which then goes there
-//    instead of the current workspace.
+//    instead of the current workspace. It opens there quietly: until it is
+//    first focused (at most LAUNCH_TIMEOUT_MS), isLaunching() keeps the
+//    "is ready" notification away, and the launch's own activation doesn't
+//    switch the monitor to it.
 //  - Switch order: show the new windows, focus one, then hide the old ones.
 //  - Like GNOME's dynamic workspaces, an empty workspace disappears once the
 //    monitor shows another one (in the overview too); there is always one
@@ -106,6 +109,13 @@ export function isEnabled() {
         Main.sessionMode.hasWorkspaces;
 }
 
+// The event's timestamp; outside an event, the last user time. (0 makes
+// mutter use the current time as a new user time, which makes the startup
+// token of any app still launching look stale: "is ready" instead of focus.)
+function eventTime() {
+    return global.get_current_time() || global.display.get_last_user_time();
+}
+
 function vwsLog(message) {
     console.log(`turtle-vws: ${message}`);
 }
@@ -186,7 +196,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._home = new Map();         // root moved off an unplugged monitor -> {key, ws}
         this._compactionHolds = new Map(); // holder -> monitor whose compaction waits
         this._compactionDeferred = false;  // a held monitor has empty workspaces to drop
-        this._expected = [];               // launchOn(): {app, monitor, ws, timeoutId}
+        this._expected = [];               // launchOn(): {app, monitor, ws, time, timeoutId}
+        this._launched = new Map();        // window launched by launchOn() -> {time, until}
 
         this._pinSettings();
         this._ensureWorkspaces(true);
@@ -203,6 +214,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             (_d, monitor, window) => this._onWindowEnteredMonitor(monitor, window));
         display.connect('notify::focus-window', () => {
             const focus = display.focus_window;
+            if (focus)
+                this._launched.delete(focus);
             if (focus && !this._backend.isHidden(focus))
                 this._lastFocus = focus;
         });
@@ -305,7 +318,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
     activateWindow(window, time) {
         if (!time)
-            time = global.get_current_time();
+            time = eventTime();
         // The activation hook reveals the window's virtual workspace.
         window.activate(time);
     }
@@ -448,7 +461,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._insert(monitor, index);
         }
         index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
-        const expected = {app, monitor, ws: index, timeoutId: 0};
+        // The launch's timestamp (the drop), which mutter gives the startup
+        // token the new window activates itself with.
+        const expected = {app, monitor, ws: index, time: global.get_current_time(), timeoutId: 0};
         expected.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, LAUNCH_TIMEOUT_MS, () => {
             expected.timeoutId = 0;
             this._dropExpected(expected, 'timed out');
@@ -465,6 +480,24 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return false;
         }
         return true;
+    }
+
+    // Whether window is the new window of an app launched with launchOn()
+    // (dropped on a workspace in the overview), still launching: until it
+    // is first focused, for at most LAUNCH_TIMEOUT_MS. Before its first map
+    // (where it is placed), any new window of such an app.
+    isLaunching(window) {
+        const launch = this._launched.get(window);
+        if (launch) {
+            if (GLib.get_monotonic_time() < launch.until)
+                return true;
+            this._launched.delete(window);
+            return false;
+        }
+        if (!this._pending.has(window) || this._expected.length === 0)
+            return false;
+        const app = Shell.WindowTracker.get_default().get_window_app(window);
+        return this._expected.some(e => e.app === app);
     }
 
     // The window launched for a launchOn() of its app, if any.
@@ -896,6 +929,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         if (this._ws.delete(window))
             this._queueChanged();
         this._lastUserTime.delete(window);
+        this._launched.delete(window);
         this._home.delete(window);
         const timeoutId = this._pending.get(window);
         if (timeoutId)
@@ -949,10 +983,21 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             // on PARK, e.g. an X11 _NET_WM_DESKTOP hint), or the workspace it
             // was launched onto (launchOn()). A dialog follows its root.
             const expected = root === window ? this._takeExpected(window) : null;
-            if (expected && this._placeLaunched(window, expected))
+            if (expected && this._placeLaunched(window, expected)) {
                 reason += `, launched onto m${expected.monitor} ws ${expected.ws}`;
-            else if (root === window)
+                if (global.display.focus_window !== window) {
+                    this._launched.set(window, {
+                        time: expected.time,
+                        until: GLib.get_monotonic_time() + LAUNCH_TIMEOUT_MS * 1000,
+                    });
+                }
+                // Flagged while it had the focus at its map (a refused token,
+                // no notification then): a later real request still counts.
+                if (this._backend.isHidden(window) && window.demands_attention)
+                    window.unset_demands_attention();
+            } else if (root === window) {
                 this._ws.set(window, this.getActive(this._monitorOf(window)));
+            }
             this._reconcile(window);
             this._queueChanged();
             vwsLog(`new ${describe(window)} (${reason}) root=${describe(root)} ` +
@@ -1068,6 +1113,15 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const time = window.get_user_time();
         const last = this._lastUserTime.get(window) ?? 0;
         this._lastUserTime.set(window, time);
+        // A window launched onto a hidden workspace activating itself with
+        // its launch's token (time of the drop, or older): it stays there.
+        // mutter's switch to PARK for it is then undone like any stray one.
+        const launch = this._launched.get(rootOf(window));
+        if (launch?.time && time <= launch.time && this._backend.isHidden(rootOf(window)) &&
+            this.isLaunching(rootOf(window))) {
+            vwsLog(`launched ${describe(window)} activated itself: stays on its workspace`);
+            return;
+        }
         // mutter sets the user time right before it activates a window; a
         // stray switch right after this is that activation (see below).
         this._userTimeWindow = window;
@@ -1245,7 +1299,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._changing++;
         try {
             if (target && !this._backend.isHidden(target))
-                this._backend.stage.activate_with_focus(target, time);
+                this._backend.stage.activate_with_focus(target, time || eventTime());
             else
                 this._backend.stage.activate(time);
         } finally {

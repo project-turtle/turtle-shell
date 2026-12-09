@@ -21,6 +21,7 @@ import * as DockDrop from './turtle/dockDrop.js';
 import * as DockFolders from './turtle/dockFolders.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as PanelLook from './turtle/panelLook.js';
+import * as PopupLayer from './turtle/popupLayer.js';
 import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import * as WindowDrop from './turtle/windowDrop.js';
 import * as WorkspacePills from './turtle/workspacePills.js';
@@ -317,6 +318,16 @@ async function _initializeUI() {
     // overview to exist. Greeter-only sessions (GDM) have no overview.
     if (sessionMode.hasOverview)
         dock = new Dock.Dock();
+
+    // turtle-shell: app popups (Wayland dropdowns, popovers) above the dock
+    // and other chrome, like X11 menus. Never fatal.
+    if (dock) {
+        try {
+            new PopupLayer.PopupLayer();
+        } catch (e) {
+            logError(e, 'turtle-popup-layer: disabled');
+        }
+    }
 
     // turtle-shell: drop files from apps onto dock icons. Never fatal.
     if (dock && sessionMode.dockFileDrop) {

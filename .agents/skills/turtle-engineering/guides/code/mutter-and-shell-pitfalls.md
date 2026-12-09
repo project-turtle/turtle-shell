@@ -41,6 +41,12 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     - A vertical swipe that never opens the overview still called overview hide (`HIDDEN -> HIDING`, fixed for Spotlight swipe-down).
     - Shutdown destroys `uiGroup` children (`workspacePills`, `panelLook`) before manager teardown — always guard against disposed actors on destroy.
 
+35. **"X is ready" means Mutter refused an activation (focus-stealing prevention).**
+    Mutter refuses when the request's timestamp (event time, or the startup token's launch time) is older than `display.get_last_user_time()`, then flags the window (`demands_attention`) only if it is obscured (overlapped, minimized, or on another workspace; parked windows always are). `windowAttentionHandler.js` turns the flag into the banner unless the window has the focus. Traps:
+    - Activating with timestamp `0` outside an event makes Mutter use *now* as a new user time, so every app still launching gets refused. Use the event time, else `global.display.get_last_user_time()` (`eventTime()` in `virtualWorkspaces.js`).
+    - Settings pages (`gnome-<page>-panel.desktop`) start a second `gnome-control-center` that hands off over D-Bus. The running Settings then presents with its own token (GTK dropped the forwarded one) and is always refused (VM-confirmed 2026-12-08). `settingsPanels.js` raises Settings with the event time, then uses its `launch-panel` action.
+    - New Wayland windows with no matching startup sequence take the focus at map, so a fast app (Text Editor) is focused when its stale token is refused (flag, no banner). Slow apps (Firefox, Chrome) ask later, after Turtle has placed them. To test that, call `window.activate(<old time>)` after placement (`turtleSession` step 7e).
+
 34. **Mutter re-constrains a window from its *unconstrained* rect.**
     A work-area change (struts set with `set_builtin_struts()`) or a workspace change queues a move-resize (`meta_window_idle_move_resize()`, MOVE|RESIZE flags) that constrains `window->unconstrained_rect` again: where the user or app last asked for it, not where it is. So a window pushed below the top bar by its strut goes back up into the bar's space as soon as the strut is dropped again. `panelLook.js` drops the bar's strut only on `STAGE` (workspace 0) while the shown workspace hides the bar. `PARK` keeps the strut, so its external constraint stops parked windows of such a workspace from being pushed down (`_keepInBarSpace()`). `getWorkAreaForMonitor()` still leaves the bar out, so the overview layout doesn't move.
 

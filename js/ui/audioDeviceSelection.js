@@ -10,6 +10,7 @@ import * as Dialog from './dialog.js';
 import * as ModalDialog from './modalDialog.js';
 
 import * as Main from './main.js';
+import {openSettingsApp} from './turtle/settingsPanels.js';
 import {emitSignalToDestination} from '../misc/dbusUtils.js';
 import {loadInterfaceXML} from '../misc/fileUtils.js';
 
@@ -147,7 +148,7 @@ const AudioDeviceSelectionDialog = GObject.registerClass({
 
         this.close();
         Main.overview.hide();
-        app.activate();
+        openSettingsApp(app); // turtle-shell: raise a running Settings
     }
 });
 

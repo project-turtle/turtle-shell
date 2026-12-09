@@ -46,6 +46,14 @@ export class WindowAttentionHandler {
         if (!window || window.has_focus() || window.is_skip_taskbar())
             return;
 
+        // turtle-shell: an app dropped on a workspace in the overview opens
+        // there quietly (virtualWorkspaces.js launchOn()). Clear the hint so
+        // a real request after its launch still gets a notification.
+        if (Main.virtualWorkspaces?.isLaunching(window)) {
+            window.unset_demands_attention();
+            return;
+        }
+
         if (this._acceleratorActivatedAt > 0) {
             const elapsed = GLib.get_monotonic_time() - this._acceleratorActivatedAt;
             this._acceleratorActivatedAt = 0;
