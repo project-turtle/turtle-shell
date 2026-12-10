@@ -65,9 +65,6 @@ struct _CcTouchpadCalibration {
 
     GSettings *touchpad_settings;
 
-    GtkWidget *capture_root;
-    GtkEventController *scroll_controller;
-
     gboolean in_swipe;
     gboolean swipe_valid;
     double swipe_dx;
@@ -282,40 +279,9 @@ on_restart_clicked_cb (CcTouchpadCalibration *self)
     restart (self);
 }
 
-/* Scrolls anywhere in the window count, and nothing under them scrolls:
- * the controller sits on the toplevel in the capture phase. */
 static void
-on_map_cb (GtkWidget *widget)
+on_unmap_cb (CcTouchpadCalibration *self)
 {
-    CcTouchpadCalibration *self = CC_TOUCHPAD_CALIBRATION (widget);
-    GtkEventController *controller;
-
-    if (self->capture_root)
-        return;
-
-    controller = gtk_event_controller_scroll_new (GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
-    gtk_event_controller_set_propagation_phase (controller, GTK_PHASE_CAPTURE);
-    g_signal_connect (controller, "scroll-begin", G_CALLBACK (on_scroll_begin), self);
-    g_signal_connect (controller, "scroll", G_CALLBACK (on_scroll), self);
-    g_signal_connect (controller, "scroll-end", G_CALLBACK (on_scroll_end), self);
-
-    self->capture_root = GTK_WIDGET (gtk_widget_get_root (widget));
-    g_object_add_weak_pointer (G_OBJECT (self->capture_root), (gpointer *) &self->capture_root);
-    gtk_widget_add_controller (self->capture_root, controller);
-    self->scroll_controller = controller;
-}
-
-static void
-on_unmap_cb (GtkWidget *widget)
-{
-    CcTouchpadCalibration *self = CC_TOUCHPAD_CALIBRATION (widget);
-
-    if (self->capture_root) {
-        gtk_widget_remove_controller (self->capture_root, self->scroll_controller);
-        g_object_remove_weak_pointer (G_OBJECT (self->capture_root), (gpointer *) &self->capture_root);
-    }
-    self->capture_root = NULL;
-    self->scroll_controller = NULL;
     self->in_swipe = FALSE;
 }
 
@@ -324,7 +290,6 @@ cc_touchpad_calibration_dispose (GObject *object)
 {
     CcTouchpadCalibration *self = CC_TOUCHPAD_CALIBRATION (object);
 
-    on_unmap_cb (GTK_WIDGET (self));
     g_clear_object (&self->touchpad_settings);
 
     G_OBJECT_CLASS (cc_touchpad_calibration_parent_class)->dispose (object);
@@ -360,7 +325,6 @@ cc_touchpad_calibration_class_init (CcTouchpadCalibrationClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTouchpadCalibration, progress_bar);
     gtk_widget_class_bind_template_child (widget_class, CcTouchpadCalibration, hint_label);
 
-    gtk_widget_class_bind_template_callback (widget_class, on_map_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_unmap_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_restart_clicked_cb);
 }
@@ -370,8 +334,20 @@ cc_touchpad_calibration_init (CcTouchpadCalibration *self)
 {
     GSettingsSchemaSource *source;
     g_autoptr (GSettingsSchema) schema = NULL;
+    GtkEventController *controller;
 
     gtk_widget_init_template (GTK_WIDGET (self));
+
+    /* Scrolls anywhere over the dialog count, and nothing in it scrolls.
+     * The controller has to be on the dialog itself: while an AdwDialog is
+     * open, events start propagating at the dialog, so a controller on the
+     * window never sees them. */
+    controller = gtk_event_controller_scroll_new (GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+    gtk_event_controller_set_propagation_phase (controller, GTK_PHASE_CAPTURE);
+    g_signal_connect (controller, "scroll-begin", G_CALLBACK (on_scroll_begin), self);
+    g_signal_connect (controller, "scroll", G_CALLBACK (on_scroll), self);
+    g_signal_connect (controller, "scroll-end", G_CALLBACK (on_scroll_end), self);
+    gtk_widget_add_controller (GTK_WIDGET (self), controller);
 
     source = g_settings_schema_source_get_default ();
     if (source)

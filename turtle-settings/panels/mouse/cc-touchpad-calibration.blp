@@ -5,8 +5,7 @@ template $CcTouchpadCalibration: Adw.Dialog {
   title: _("Calibrate Touchpad");
   content-width: 460;
   content-height: 480;
-  map => $on_map_cb();
-  unmap => $on_unmap_cb();
+  unmap => $on_unmap_cb(template);
 
   child: Adw.ToolbarView {
     [top]
@@ -14,6 +13,11 @@ template $CcTouchpadCalibration: Adw.Dialog {
 
     content: Adw.StatusPage {
       icon-name: "input-touchpad-symbolic";
+
+      styles [
+        "compact",
+      ]
+
       title: _("Swipe Down With Two Fingers");
       description: _("Put two fingers at the top edge of the touchpad, slide them all the way to the bottom edge, then lift them. Keep the pointer over this window.");
 
