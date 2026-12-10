@@ -397,6 +397,7 @@ export async function run() {
     await screenshot('08-app-here');
 
     await testMinimizeIntoIcon(win, app);
+    await testOverviewFromIcon(win, app);
     await waitFor(() => dotDimmed(app), 'minimizing to dim the dot');
     check(dotDimmed(app), 'minimizing its only window dims the dot');
     win.unminimize();
@@ -459,6 +460,68 @@ export async function run() {
 // here.
 // Minimizing the window shrinks it into its app's dock icon (not the
 // monitor's top-left corner); it ends minimized.
+// The overview's preview of a window, or null.
+function overviewPreview(win) {
+    const find = actor => {
+        if (actor.metaWindow === win && actor.constructor.name.includes('WindowPreview'))
+            return actor;
+        for (const child of actor.get_children()) {
+            const found = find(child);
+            if (found)
+                return found;
+        }
+        return null;
+    };
+    return find(Main.layoutManager.overviewGroup);
+}
+
+// Entering the overview, the minimized window grows out of its dock icon
+// into its place; leaving it, it shrinks back into the icon.
+async function testOverviewFromIcon(win, app) {
+    const icon = Main.dock.itemRect(itemFor(app).child._delegate.icon.icon);
+    const iconCenter = [icon.x + icon.width / 2, icon.y + icon.height / 2];
+    const sample = () => {
+        const preview = overviewPreview(win);
+        if (!preview?.mapped)
+            return null;
+        const [x, y] = preview.get_transformed_position();
+        const [width, height] = preview.get_transformed_size();
+        // (Before its first allocation it has no size.)
+        if (!Number.isFinite(width + x + y) || width <= 0)
+            return null;
+        return {
+            width,
+            distance: Math.hypot(x + width / 2 - iconCenter[0], y + height / 2 - iconCenter[1]),
+        };
+    };
+    const describe = samples => samples.map(s =>
+        `${Math.round(s.width)}@${Math.round(s.distance)}`).join(' ');
+
+    const settings = St.Settings.get();
+    settings.slow_down_factor = 4;
+    let stop = startSampling(sample);
+    await showOverview();
+    let samples = stop().filter(Boolean);
+    const end = sample();
+    console.log(`dock test: overview in (width@distance): ${describe(samples)}`);
+    check(end !== null && end.width > icon.width * 2,
+        `in the overview the minimized window has its place (width ${Math.round(end?.width ?? 0)})`);
+    check(samples.length > 2 && samples[0].width <= icon.width + 2 && samples[0].distance < icon.width,
+        `entering the overview it starts at the dock icon (${describe(samples.slice(0, 1))})`);
+    check(samples.every((s, i) => i === 0 || s.distance >= samples[i - 1].distance - 1),
+        'it moves steadily away from the icon');
+
+    stop = startSampling(sample);
+    await hideOverview();
+    samples = stop().filter(Boolean);
+    settings.slow_down_factor = 1;
+    console.log(`dock test: overview out (width@distance): ${describe(samples)}`);
+    const last = samples[samples.length - 1];
+    check(samples.length > 2 && last.width < icon.width * 2 && last.distance < icon.width,
+        `leaving the overview it shrinks back into the dock icon (${describe([last ?? {width: 0, distance: 0}])})`);
+    check(win.minimized, 'the window stays minimized');
+}
+
 async function testMinimizeIntoIcon(win, app) {
     const actor = win.get_compositor_private();
     const iconActor = itemFor(app)?.child._delegate.icon.icon;

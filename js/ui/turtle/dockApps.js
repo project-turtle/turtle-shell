@@ -12,8 +12,10 @@
 //    more than one window, opens the window picker.
 //  - Minimizing a window shrinks it into its app's icon (where the icon
 //    rests, even while the dock is slid away), and unminimizing grows it
-//    back out (windowManager.js, via the window's icon geometry). Windows
-//    without an icon here keep the stock animation.
+//    back out (windowManager.js, via the window's icon geometry). In the
+//    overview's transitions, minimized windows grow out of their icon into
+//    their place and shrink back into it (workspace.js). Windows without an
+//    icon here keep the stock animations.
 //  - Window picker: a popup above the icon with a live preview and the
 //    title of each of the app's windows, on every monitor and workspace,
 //    in the order they were opened (never by recent use or by where they
@@ -418,7 +420,16 @@ export class DockApps {
             () => dock.dash.refreshRunningStyle(), this);
         dock.dash.setRunningStyle(icon => this._style(icon));
         dock.dash.setActivateHandler((icon, button) => this._onActivate(icon, button));
-        Main.overview.connectObject('showing', () => this._picker?.close(), this);
+        // The icons may have moved since the windows were minimized.
+        const updateMinimized = () => global.display.list_all_windows()
+            .filter(w => w.minimized).forEach(w => this.updateIconGeometry(w));
+        Main.overview.connectObject(
+            'showing', () => {
+                this._picker?.close();
+                updateMinimized();
+            },
+            'hiding', updateMinimized,
+            this);
         dock.connect('destroy', () => this.destroy());
     }
 
