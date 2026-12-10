@@ -25,7 +25,7 @@ Commands:
   reload <id>                   load it again (a linked folder: from a new copy)
   watch <id>                    reload a linked extension when its files change
   unwatch <id> | stop <id>      stop watching
-  install <file.zip>            install from a ZIP file
+  install <file.turtle-ext>     install from a .turtle-ext file (a renamed ZIP)
   install github:owner/repo[@tag] [--sha256 <hex>]
                                 install from GitHub releases (@tag pins it)
   check-updates                 look for new releases now
@@ -86,7 +86,7 @@ function pad(s, n) {
 function describe(e) {
     const source = {
         local: `folder ${e.path}${e.autoReload ? ' (auto reload)' : ''}`,
-        zip: 'ZIP file',
+        file: 'extension file',
         github: `github.com/${e.repo} ${e.tag}${e.pinned ? ' (pinned)' : ''}`,
         manual: 'copied by hand',
     }[e.sourceType] ?? e.sourceType;
@@ -136,11 +136,11 @@ function info(id) {
 function install(target, sha256) {
     const file = Gio.File.new_for_commandline_arg(target);
     const isFile = !target.startsWith('github:') &&
-        (target.endsWith('.zip') || file.query_exists(null));
+        (target.endsWith('.turtle-ext') || file.query_exists(null));
     let id;
     if (isFile) {
         print('Confirm the installation in Turtle Shell…');
-        [id] = call('InstallZip', [file.get_path(), sha256 ?? ''], '(ss)', LONG_TIMEOUT);
+        [id] = call('InstallFile', [file.get_path(), sha256 ?? ''], '(ss)', LONG_TIMEOUT);
     } else {
         print('Downloading; confirm the installation in Turtle Shell…');
         [id] = call('InstallGitHub', [target, sha256 ?? ''], '(ss)', LONG_TIMEOUT);
@@ -216,7 +216,7 @@ function main(argv) {
         break;
     case 'install': {
         const sha256 = take('--sha256');
-        install(need(args[0], 'a ZIP file or github:owner/repo'), sha256);
+        install(need(args[0], 'a .turtle-ext file or github:owner/repo'), sha256);
         break;
     }
     case 'check-updates': {

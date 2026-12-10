@@ -12,7 +12,7 @@
   repo, tag, pinned (b), sha256, disableUpdates (b), autoReload (b),
   updateAvailable (a tag, or ""), controls (as), loadedFrom.
 
-  Installing (Link, InstallZip, InstallGitHub) asks the user in a shell
+  Installing (Link, InstallFile, InstallGitHub) asks the user in a shell
   dialog first. Long calls (installs, updates, reloads) answer when done:
   call them with a long timeout.
 -->
@@ -46,7 +46,8 @@
       <arg type="s" direction="in" name="path"/>
       <arg type="s" direction="out" name="id"/>
     </method>
-    <method name="InstallZip">
+    <!-- path: a .turtle-ext file (a renamed ZIP) -->
+    <method name="InstallFile">
       <arg type="s" direction="in" name="path"/>
       <arg type="s" direction="in" name="sha256"/>
       <arg type="s" direction="out" name="id"/>

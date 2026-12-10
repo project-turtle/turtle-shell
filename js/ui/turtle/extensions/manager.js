@@ -6,7 +6,7 @@
 // Sources (extensions.json):
 //  - local: a folder linked in place while it's being developed; loaded
 //    from copies (reloader.js), with Reload Extension / Auto Reload;
-//  - zip: installed once from a ZIP file;
+//  - file: installed once from a .turtle-ext file (a renamed ZIP);
 //  - github: installed from a repository's releases, updated every day
 //    (unless pinned to a tag or updates are turned off for it).
 // Installed revisions live in extensions/<id>/<version>-<sha8>/.
@@ -43,6 +43,7 @@ import {ExtensionsDBus, confirmInstall} from './dbus.js';
 import {
     GitHubClient,
     InstallError,
+    PACKAGE_SUFFIX,
     cleanStaging,
     hashFile,
     installArchive,
@@ -961,7 +962,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
     }
 
     /**
-     * Installs (or updates) from a ZIP file.
+     * Installs (or updates) from a .turtle-ext file (a renamed ZIP).
      *
      * @param {string} path
      * @param {object} [params]
@@ -969,20 +970,22 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
      * @param {boolean} [params.confirm]
      * @returns {Promise<string>} the extension's id
      */
-    async installZip(path, {sha256 = null, confirm = true} = {}) {
+    async installFile(path, {sha256 = null, confirm = true} = {}) {
         this._checkAllowed();
         const zip = Gio.File.new_for_path(path);
+        if (!zip.get_basename().endsWith(PACKAGE_SUFFIX))
+            throw new InstallError(`Turtle Extensions are installed from ${PACKAGE_SUFFIX} files`);
         const pin = normalizeSha256(sha256);
         const actual = await hashFile(zip);
         if (pin && pin !== actual)
             throw new InstallError(`The file's SHA-256 is ${actual}, expected ${pin}: refused`);
         const result = await installArchive(zip, {sha256: actual});
         return this._installed(result, {
-            type: 'zip',
+            type: 'file',
             file: zip.get_basename(),
             sha256: result.sha256,
             installedAt: nowIso(),
-        }, {confirm, sourceLabel: _('ZIP file %s').format(zip.get_basename())});
+        }, {confirm, sourceLabel: _('Extension file %s').format(zip.get_basename())});
     }
 
     _github_() {

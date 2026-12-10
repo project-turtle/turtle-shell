@@ -1,23 +1,23 @@
-// turtle-shell: installing Turtle Extensions from ZIP files and GitHub
-// Releases.
+// turtle-shell: installing Turtle Extensions from .turtle-ext files and
+// GitHub Releases.
 //
-// ZIPs are unpacked with GnomeAutoar into a job folder of
-// $XDG_DATA_HOME/turtle-shell/staging/ (the same file system as the
-// installed extensions, so the final move is a rename), refused when they
-// would unpack to too many files or bytes, then checked file by file
-// without following links: only regular files and folders are accepted
-// (no symlinks, devices or pipes). A flat ZIP and a ZIP with one top
-// folder both work. Each installed revision gets a folder of its own,
-// extensions/<id>/<version>-<sha8>/, so an update is a new module URL and
-// hot-loads without logging out.
+// A .turtle-ext file is a renamed ZIP (PACKAGE_SUFFIX). It's unpacked with
+// GnomeAutoar into a job folder of $XDG_DATA_HOME/turtle-shell/staging/
+// (the same file system as the installed extensions, so the final move is a
+// rename), refused when it would unpack to too many files or bytes, then
+// checked file by file without following links: only regular files and
+// folders are accepted (no symlinks, devices or pipes). A flat archive and
+// one with a single top folder both work. Each installed revision gets a
+// folder of its own, extensions/<id>/<version>-<sha8>/, so an update is a
+// new module URL and hot-loads without logging out.
 //
 // GitHub Releases: owner/repo follows /releases/latest; owner/repo@tag pins
-// /releases/tags/<tag> (and turns updates off for it). The release's ZIP
-// asset (*.turtle-ext.zip preferred, else the first .zip; never the source
-// zipball) is downloaded with a size cap while hashing it, and checked
-// against a SHA-256 pin given with the install request, or the digest
-// GitHub publishes for the asset. Release JSON is cached with its ETag per
-// URL (a 304 still has the release), and GitHub's rate limit is respected.
+// /releases/tags/<tag> (and turns updates off for it). The release's
+// *.turtle-ext asset (never the source zipball) is downloaded with a size
+// cap while hashing it, and checked against a SHA-256 pin given with the
+// install request, or the digest GitHub publishes for the asset. Release
+// JSON is cached with its ETag per URL (a 304 still has the release), and
+// GitHub's rate limit is respected.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -45,6 +45,8 @@ Gio._promisify(Gio.OutputStream.prototype, 'write_bytes_async');
 Gio._promisify(Gio.OutputStream.prototype, 'close_async');
 Gio._promisify(Gio.File.prototype, 'replace_async');
 
+/** A Turtle Extension package: a ZIP renamed to <name>.turtle-ext. */
+export const PACKAGE_SUFFIX = '.turtle-ext';
 export const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 export const MAX_UNPACKED_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 1000;
@@ -358,14 +360,12 @@ export async function installArchive(zip, {expectedId = null, sha256 = null} = {
 
 /**
  * @param {object} release - a GitHub release
- * @returns {object|null} its extension ZIP asset
+ * @returns {object|null} its .turtle-ext asset
  */
 export function pickAsset(release) {
-    const assets = (release?.assets ?? []).filter(a =>
-        typeof a?.name === 'string' && typeof a.browser_download_url === 'string');
-    return assets.find(a => a.name.endsWith('.turtle-ext.zip')) ??
-        assets.find(a => a.name === 'turtle-extension.zip') ??
-        assets.find(a => a.name.toLowerCase().endsWith('.zip')) ?? null;
+    return (release?.assets ?? []).find(a =>
+        typeof a?.name === 'string' && typeof a.browser_download_url === 'string' &&
+        a.name.endsWith(PACKAGE_SUFFIX)) ?? null;
 }
 
 export class RateLimitError extends InstallError {
@@ -579,11 +579,11 @@ export class GitHubClient {
     async fetchReleaseZip(release, {sha256 = null, cancellable = null} = {}) {
         const asset = pickAsset(release);
         if (!asset) {
-            throw new InstallError(`Release ${release.tag_name} has no .zip asset ` +
-                '(attach a <name>.turtle-ext.zip to the release)');
+            throw new InstallError(`Release ${release.tag_name} has no ${PACKAGE_SUFFIX} asset ` +
+                `(attach a <name>${PACKAGE_SUFFIX} to the release)`);
         }
         const job = newJob();
-        const zip = job.get_child('download.zip');
+        const zip = job.get_child(`download${PACKAGE_SUFFIX}`);
         try {
             const actual = await this.download(asset, zip, {sha256, cancellable});
             return {zip, job, asset, sha256: actual};

@@ -96,7 +96,7 @@ Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffein
 ## Turtle Extensions (phase 2, plan finalized 2026-12-09)
 
 Plugins that add Controls (not GNOME Shell extensions, which stay off in the turtle session).
-- **Sources:** a local folder linked in place for development (hot reload from copies; right-click its control → **Reload Extension**; Auto Reload is in Settings → Extensions and `turtle-ext watch`), a ZIP file, or GitHub Releases (`owner/repo` follows the latest release, `owner/repo@tag` pins it, optional SHA-256). Pins live in Turtle's `extensions.json`, never in the manifest.
+- **Sources:** a local folder linked in place for development (hot reload from copies; right-click its control → **Reload Extension**; Auto Reload is in Settings → Extensions and `turtle-ext watch`), a `.turtle-ext` file (a renamed ZIP), or GitHub Releases (the release's `*.turtle-ext` asset; `owner/repo` follows the latest release, `owner/repo@tag` pins it, optional SHA-256). Pins live in Turtle's `extensions.json`, never in the manifest.
 - **Installing asks first:** a shell dialog (name, version, author, source, "only install extensions you trust") for every link/install request from Settings or `turtle-ext`.
 - **First time:** each new control is placed once in quick settings (or the top bar if it can't go there) with a notification ("Added Pomodoro to Quick Settings", Edit Layout…). Disabling or reloading keeps placements; uninstalling forgets them.
 - **Updates:** every 24 h, on by default (global switch); per-extension Disable Updates (on for pinned installs); updates hot-load; the previous version is kept until the next good start and comes back after a crash.

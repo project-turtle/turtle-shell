@@ -159,9 +159,9 @@ export class ExtensionsDBus {
         this._answer(invocation, '(s)', async () => [await this._manager.link(path)]);
     }
 
-    InstallZipAsync([path, sha256], invocation) {
+    InstallFileAsync([path, sha256], invocation) {
         this._answer(invocation, '(s)', async () =>
-            [await this._manager.installZip(path, {sha256: sha256 || null})]);
+            [await this._manager.installFile(path, {sha256: sha256 || null})]);
     }
 
     InstallGitHubAsync([spec, sha256], invocation) {

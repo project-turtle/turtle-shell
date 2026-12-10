@@ -5,8 +5,9 @@
 //    bar dropdown, its context menu and an Edit Mode drag open, leaving no
 //    actors, menus or grabs behind;
 //  - manifests and control ids;
-//  - ZIP installs: flat and one-folder ZIPs, links, too many files, Zip Slip
-//    and API versions refused; an upgrade keeps ctx.store and placements;
+//  - .turtle-ext installs (renamed ZIPs): flat and one-folder archives;
+//    .zip names, links, too many files, Zip Slip and API versions refused;
+//    an upgrade keeps ctx.store and placements;
 //  - linked folders: examples/pomodoro hot-reloaded 3 times (its timer.js
 //    too), GObject classes of two extensions (and of each revision) with
 //    their own GType names, a SyntaxError keeping the running revision,
@@ -597,17 +598,19 @@ export default class {
     check(!registry.zoneIds('right').includes(cid), 'and its placements');
 }
 
-// --- ZIP files ---
+// --- .turtle-ext files (renamed ZIPs) ---
 
 async function testZip() {
     const base = Manifest.paths.extensions.get_path();
     const id = 'com.test.zipped';
     const cid = `ext:${id}:probe`;
 
-    const flat = await makeZip('flat.zip', extensionZipEntries(id, '1.0.0', {source: probeSource({label: 'z1'})}));
-    const installed = await manager.installZip(flat, {confirm: false});
-    check(installed === id, 'a flat ZIP installs');
+    const flat = await makeZip('flat.turtle-ext', extensionZipEntries(id, '1.0.0', {source: probeSource({label: 'z1'})}));
+    const installed = await manager.installFile(flat, {confirm: false});
+    check(installed === id, 'a flat .turtle-ext installs');
     const entry = () => manager.index.get(id);
+    check(entry().source.type === 'file' && entry().source.file === 'flat.turtle-ext',
+        'its source is the extension file');
     const dir1 = entry().activeDir;
     check(/^1\.0\.0-[0-9a-f]{8}$/.test(dir1) && exists(`${base}/${id}/${dir1}/extension.js`),
         `into a revision folder of its own (${dir1})`);
@@ -617,11 +620,11 @@ async function testZip() {
     manager._extensions.get(id).ctx.store.set('kept', 'yes');
 
     // Upgrade: a ZIP with one top folder.
-    const nested = await makeZip('nested.zip', extensionZipEntries(id, '1.1.0', {
+    const nested = await makeZip('nested.turtle-ext', extensionZipEntries(id, '1.1.0', {
         prefix: 'pkg/', source: probeSource({label: 'z2'}),
     }));
     const control1 = registry.get(cid);
-    await manager.installZip(nested, {confirm: false});
+    await manager.installFile(nested, {confirm: false});
     await settle(200);
     check(entry().activeDir.startsWith('1.1.0-'), 'a ZIP with one top folder upgrades it');
     check(registry.get(cid)?.shortText === 'z2' && registry.get(cid) !== control1,
@@ -632,27 +635,31 @@ async function testZip() {
         'the replaced version waits in extensions-prev/');
 
     // Refused archives.
+    const asZip = `${tmp}/zips/flat.zip`;
+    file(flat).copy(file(asZip), Gio.FileCopyFlags.OVERWRITE, null, null);
+    await expectReject(manager.installFile(asZip, {confirm: false}), /\.turtle-ext files/,
+        'a file not named .turtle-ext is refused');
     const refusals = [
-        ['link.zip', [...extensionZipEntries('com.test.link', '1.0.0'), {name: 'evil.js', symlink: '/etc/passwd'}],
+        ['link.turtle-ext', [...extensionZipEntries('com.test.link', '1.0.0'), {name: 'evil.js', symlink: '/etc/passwd'}],
             /link/i, 'a ZIP with a symlink is refused'],
-        ['slip.zip', [...extensionZipEntries('com.test.slip', '1.0.0', {prefix: 'pkg/'}),
+        ['slip.turtle-ext', [...extensionZipEntries('com.test.slip', '1.0.0', {prefix: 'pkg/'}),
             {name: '../../../slip-escaped.js', data: 'x'}], /./, 'a Zip Slip path never lands outside'],
-        ['many.zip', [...extensionZipEntries('com.test.many', '1.0.0'),
+        ['many.turtle-ext', [...extensionZipEntries('com.test.many', '1.0.0'),
             ...Array.from({length: 1001}, (_, i) => ({name: `f/${i}.txt`, data: ''}))],
         /more than 1000 files/, 'a ZIP with too many files is refused'],
-        ['api2.zip', [{name: 'manifest.json', data: manifestJson('com.test.api2', '1.0.0', {apiVersion: 2})},
+        ['api2.turtle-ext', [{name: 'manifest.json', data: manifestJson('com.test.api2', '1.0.0', {apiVersion: 2})},
             {name: 'extension.js', data: probeSource()}], /API version 2/, 'apiVersion 2 is refused'],
-        ['noentry.zip', [{name: 'manifest.json', data: manifestJson('com.test.noentry', '1.0.0')}],
+        ['noentry.turtle-ext', [{name: 'manifest.json', data: manifestJson('com.test.noentry', '1.0.0')}],
             /entry/i, 'a manifest without its entry is refused'],
-        ['nomanifest.zip', [{name: 'a/x.js', data: ''}, {name: 'b/y.js', data: ''}],
+        ['nomanifest.turtle-ext', [{name: 'a/x.js', data: ''}, {name: 'b/y.js', data: ''}],
             /manifest/, 'a ZIP without a manifest is refused'],
     ];
     for (const [name, entries, pattern, message] of refusals) {
         // eslint-disable-next-line no-await-in-loop
         const zip = await makeZip(name, entries);
         // eslint-disable-next-line no-await-in-loop
-        const result = await manager.installZip(zip, {confirm: false}).then(() => null, e => e);
-        if (name === 'slip.zip') {
+        const result = await manager.installFile(zip, {confirm: false}).then(() => null, e => e);
+        if (name === 'slip.turtle-ext') {
             check(!exists(`${GLib.get_user_data_dir()}/slip-escaped.js`) &&
                 !exists(`${GLib.get_user_data_dir()}/turtle-shell/slip-escaped.js`) &&
                 !exists(`${tmp}/slip-escaped.js`), message);
@@ -669,12 +676,12 @@ async function testZip() {
         Manifest.listChildren(Manifest.paths.staging).length === 0, 'staging/ is empty again');
 
     // A SHA-256 pin on a ZIP.
-    await expectReject(manager.installZip(flat, {confirm: false, sha256: '0'.repeat(64)}),
+    await expectReject(manager.installFile(flat, {confirm: false, sha256: '0'.repeat(64)}),
         /SHA-256/, 'a ZIP not matching its SHA-256 pin is refused');
 
     // The user can say no.
     ExtDBus.setConfirmHook(() => false);
-    await expectReject(manager.installZip(flat), /Cancelled/, 'cancelling the install dialog installs nothing');
+    await expectReject(manager.installFile(flat), /Cancelled/, 'cancelling the install dialog installs nothing');
     ExtDBus.setConfirmHook(() => true);
     check(entry().activeDir.startsWith('1.1.0-'), 'the installed version is untouched');
 
@@ -712,6 +719,7 @@ class FakeGitHub {
             name: r.tag,
             assets: [
                 {name: 'source.tar.gz', size: 1, browser_download_url: `${this.base}/dl/none`},
+                {name: 'other.zip', size: 1, browser_download_url: `${this.base}/dl/none`},
                 {
                     name: r.asset,
                     size: this.files[r.asset]?.length ?? 0,
@@ -759,7 +767,7 @@ class FakeGitHub {
 
     async publish(repo, tag, zipPath, {digest = null} = {}) {
         const [, bytes] = file(zipPath).load_contents(null);
-        const asset = `${repo.replace('/', '-')}-${tag}.turtle-ext.zip`;
+        const asset = `${repo.replace('/', '-')}-${tag}.turtle-ext`;
         this.files[asset] = bytes;
         (this.releases[repo] ??= []).push({tag, asset, digest});
         return asset;
@@ -781,7 +789,7 @@ async function testGitHub() {
     const id = 'com.test.gh';
     const cid = `ext:${id}:probe`;
     const repo = 'turtle/gh-ext';
-    const v1 = await makeZip('gh-1.zip', extensionZipEntries(id, '1.0.0', {source: probeSource({label: 'g1'})}));
+    const v1 = await makeZip('gh-1.turtle-ext', extensionZipEntries(id, '1.0.0', {source: probeSource({label: 'g1'})}));
     await gh.publish(repo, 'v1.0.0', v1);
 
     await expectReject(manager.installGitHub('not a repo', {confirm: false}), /isn't a GitHub repository/,
@@ -794,7 +802,7 @@ async function testGitHub() {
     const entry = () => manager.index.get(id);
     check(entry()?.source?.type === 'github' && entry().source.tag === 'v1.0.0' && !entry().source.pinned,
         'installs the latest release');
-    check(entry().source.assetName.endsWith('.turtle-ext.zip'), 'the .turtle-ext.zip asset, not the source');
+    check(entry().source.assetName.endsWith('.turtle-ext'), 'the .turtle-ext asset, not the source or a .zip');
     check(entry().source.sha256 === sha256Of(v1), 'its SHA-256 is recorded');
     check(registry.get(cid)?.shortText === 'g1', 'and it runs');
     check(!entry().disableUpdates, 'updates are on for it');
@@ -805,7 +813,7 @@ async function testGitHub() {
 
     // A new release: found, then installed hot.
     manager._extensions.get(id).ctx.store.set('kept', 'gh');
-    const v2 = await makeZip('gh-2.zip', extensionZipEntries(id, '1.1.0', {source: probeSource({label: 'g2'})}));
+    const v2 = await makeZip('gh-2.turtle-ext', extensionZipEntries(id, '1.1.0', {source: probeSource({label: 'g2'})}));
     await gh.publish(repo, 'v1.1.0', v2);
     updates = await manager.checkUpdates();
     check(updates.length === 1 && updates[0].latest === 'v1.1.0', 'Check Now finds v1.1.0');
@@ -821,7 +829,7 @@ async function testGitHub() {
     check(exists(`${Manifest.paths.previous.get_path()}/${id}/${oldDir}`), 'the previous version is kept');
 
     // An update whose enable() throws: back to the running version.
-    const v3 = await makeZip('gh-3.zip', extensionZipEntries(id, '1.2.0', {source: probeSource({label: 'g3', fail: true})}));
+    const v3 = await makeZip('gh-3.turtle-ext', extensionZipEntries(id, '1.2.0', {source: probeSource({label: 'g3', fail: true})}));
     await gh.publish(repo, 'v1.2.0', v3);
     const dirBefore = entry().activeDir;
     await expectReject(manager.update(id).then(r => {
@@ -874,9 +882,9 @@ async function testGitHub() {
 
     // Pinned to a tag, with a SHA-256.
     const pid = 'com.test.pinned';
-    const p1 = await makeZip('pin-1.zip', extensionZipEntries(pid, '1.0.0', {source: probeSource({controlId: 'pin', label: 'p1'})}));
+    const p1 = await makeZip('pin-1.turtle-ext', extensionZipEntries(pid, '1.0.0', {source: probeSource({controlId: 'pin', label: 'p1'})}));
     await gh.publish('turtle/pinned', 'v1.0.0', p1);
-    const p2 = await makeZip('pin-2.zip', extensionZipEntries(pid, '2.0.0', {source: probeSource({controlId: 'pin', label: 'p2'})}));
+    const p2 = await makeZip('pin-2.turtle-ext', extensionZipEntries(pid, '2.0.0', {source: probeSource({controlId: 'pin', label: 'p2'})}));
     await gh.publish('turtle/pinned', 'v2.0.0', p2, {digest: `sha256:${'0'.repeat(64)}`});
     await expectReject(manager.installGitHub('turtle/pinned@v1.0.0', {confirm: false, sha256: 'f'.repeat(64)}),
         /SHA-256/, 'a release not matching its SHA-256 pin is refused');
@@ -942,6 +950,17 @@ async function testCli(id) {
     check(r.ok && !manager.watcher('com.test.cli'), 'turtle-ext stop');
     r = await cli('uninstall', 'com.test.cli');
     check(r.ok && !registry.get('ext:com.test.cli:cli'), 'turtle-ext uninstall');
+
+    // Install a .turtle-ext file.
+    const pkg = await makeZip('cli.turtle-ext', extensionZipEntries('com.test.clifile', '1.0.0',
+        {source: probeSource({controlId: 'clifile', label: 'cf'})}));
+    r = await cli('install', pkg);
+    check(r.ok && registry.get('ext:com.test.clifile:clifile') &&
+        manager.index.get('com.test.clifile')?.source?.type === 'file',
+    `turtle-ext install <file.turtle-ext> (${r.stderr.trim()})`);
+    r = await cli('info', 'com.test.clifile');
+    check(r.ok && r.stdout.includes('extension file'), 'turtle-ext info names the extension file');
+    await manager.uninstall('com.test.clifile');
 }
 
 export async function run() {

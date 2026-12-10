@@ -32,5 +32,7 @@ Settings → Extensions.
 
 ## Packaging
 
-Zip the folder's contents (or the folder) and attach it to a GitHub release as
-`pomodoro.turtle-ext.zip`; then `turtle-ext install github:owner/repo`.
+A `.turtle-ext` file is a ZIP of the folder's contents (or of the folder)
+renamed: `cd examples/pomodoro && zip -r ../pomodoro.turtle-ext .`. Install it
+with `turtle-ext install pomodoro.turtle-ext` (or Settings → Extensions → +),
+or attach it to a GitHub release and `turtle-ext install github:owner/repo`.
