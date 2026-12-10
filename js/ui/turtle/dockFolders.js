@@ -23,14 +23,13 @@
 //    dragged into it from Files; after a drop into it, it gets the focus
 //    back, after a drop elsewhere it closes.
 //    It grows out of its icon as it opens and shrinks back into it as it
-//    closes, like macOS stacks.
+//    closes, like macOS stacks (popupGrow.js, where the timing is tuned).
 //    Without the helper, a click opens the folder in Files instead.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
@@ -40,6 +39,7 @@ import * as IconGrid from '../iconGrid.js';
 import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as Blur from './blur.js';
+import * as PopupGrow from './popupGrow.js';
 import {launchUri, openFolder, PlacesSection} from './dockPlaces.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
@@ -47,11 +47,6 @@ const KEY = 'dock-folders';
 
 const POPUP_GAP = 8; // px between the dash and the popup
 const POPUP_MARGIN = 8; // px from the monitor edges
-// The popup grows out of its icon and shrinks back into it (like macOS
-// stacks): scaled about the icon's center, from the icon's size.
-const POPUP_OPEN_TIME = 280; // ms
-const POPUP_OPEN_FADE_TIME = 100; // ms
-const POPUP_CLOSE_TIME = 180; // ms
 const POPUP_RESIZE_TIMEOUT = 300; // ms to wait for the popup's new size
 // The border radius of the helper's .turtle-popup-frame (the popup window).
 const POPUP_CORNER_RADIUS = 24; // px
@@ -556,9 +551,8 @@ export class FolderPopup {
         this._ready = false;
         this.openIcon = null;
         this._shown = false;
-        // Set by _place() (see POPUP_OPEN_TIME).
-        this._pivot = new Graphene.Point({x: 0.5, y: 1});
-        this._iconScale = 1;
+        // Where the popup grows from (popupGrow.js), set by _place().
+        this._growFrom = {pivot: null, scale: 1};
         this._resizeTimeoutId = 0;
         this._prevFocus = null;
         this._overviewHiddenTag = {};
@@ -889,12 +883,7 @@ export class FolderPopup {
 
         const window = this._window;
         window.move_resize_frame(false, x, y, width, height);
-        // The icon's center, relative to the popup, and its size there.
-        this._pivot = new Graphene.Point({
-            x: (iconCenter - x) / width,
-            y: (iconRect.y + iconRect.height / 2 - y) / height,
-        });
-        this._iconScale = Math.min(1, iconRect.width / width, iconRect.height / height);
+        this._growFrom = PopupGrow.origin(iconRect, {x, y, width, height});
 
         // Show it once the client drew the new size (or soon anyway).
         const matches = () => {
@@ -946,30 +935,13 @@ export class FolderPopup {
         const window = this._window;
         const actor = window.get_compositor_private();
         actor.remove_all_transitions();
-        actor.set({
-            pivot_point: this._pivot,
-            opacity: 0,
-            scale_x: this._iconScale,
-            scale_y: this._iconScale,
-        });
+        actor.opacity = 0;
         // (Still mapped if it was reopened while closing.)
         this._setInhibited(false);
         this._syncHolder();
         // Mutter maps it on its next showing pass, and unmapped actors
         // don't animate.
-        const grow = () => {
-            actor.ease({
-                scale_x: 1,
-                scale_y: 1,
-                duration: POPUP_OPEN_TIME,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-            });
-            actor.ease({
-                opacity: 255,
-                duration: POPUP_OPEN_FADE_TIME,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
-        };
+        const grow = () => PopupGrow.grow(actor, this._growFrom);
         actor.disconnectObject(this._growTag);
         if (actor.mapped) {
             grow();
@@ -1044,19 +1016,7 @@ export class FolderPopup {
             hide();
             return;
         }
-        actor.pivot_point = this._pivot;
-        actor.ease({
-            opacity: 0,
-            duration: POPUP_CLOSE_TIME,
-            mode: Clutter.AnimationMode.EASE_IN_CUBIC,
-        });
-        actor.ease({
-            scale_x: this._iconScale,
-            scale_y: this._iconScale,
-            duration: POPUP_CLOSE_TIME,
-            mode: Clutter.AnimationMode.EASE_IN_QUAD,
-            onStopped: hide,
-        });
+        PopupGrow.shrink(actor, this._growFrom, hide);
     }
 
     _onCapturedEvent(event) {

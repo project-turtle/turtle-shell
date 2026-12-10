@@ -23,6 +23,11 @@
 //  - mutter maximizes a window released at the top edge by where its last
 //    pointer motion was, so a quick release on the strip can maximize it:
 //    the drop undoes that.
+//  - Resting on the dock (or the primary monitor's bottom edge, unless a
+//    monitor is below it) turns the window translucent, brings up the dock
+//    and highlights its app's icon. Released there, the window shrinks
+//    into the icon, minimized, and goes back where it was before the drag,
+//    so it unminimizes there.
 //  - With a monitor above the top bar's monitor, a moved window passes
 //    behind the bar without stopping there (BarPass). Released with its top
 //    behind the bar, it moves down below the bar.
@@ -47,6 +52,10 @@ import St from 'gi://St';
 
 import * as Signals from '../../misc/signals.js';
 import * as Main from '../main.js';
+import {
+    MINIMIZE_WINDOW_ANIMATION_TIME,
+    MINIMIZE_WINDOW_ANIMATION_MODE,
+} from '../windowManager.js';
 import * as Blur from './blur.js';
 import {WorkspaceStrip} from './workspaceStrip.js';
 
@@ -63,6 +72,13 @@ const GHOST_MAX_SIZE = 256; // px
 const GHOST_OPACITY = 100;
 const GHOST_SCALE_TIME = 200; // ms
 const GHOST_DROP_TIME = 200; // ms
+
+// Dropping on the dock: around the dock, at the screen's bottom edge, and
+// how translucent the window turns there.
+const DOCK_MARGIN = 8; // px
+const BOTTOM_EDGE = 2; // px
+const DOCK_DROP_OPACITY = 140;
+const DOCK_DROP_FADE_TIME = 150; // ms
 
 // How far past an edge mutter holds a moved window (edge-resistance.c).
 const EDGE_RESISTANCE = 32; // px
@@ -194,6 +210,8 @@ export class WindowDrop extends Signals.EventEmitter {
         this._leaveSince = 0;
         this._shown = null; // {monitor, trigger, holder, box, strip}
         this._ghost = null; // see _updateGhost()
+        this._dockDwell = 0; // when the pointer reached the dock
+        this._dockDrop = null; // see _setDockDrop()
         this._barPass = new BarPass();
 
         global.display.connectObject(
@@ -283,6 +301,10 @@ export class WindowDrop extends Signals.EventEmitter {
         const type = event?.type();
         const released = type === Clutter.EventType.BUTTON_RELEASE ||
             type === Clutter.EventType.TOUCH_END;
+        if (released && this._dockDrop) {
+            this._minimizeIntoDock(drag);
+            return;
+        }
         let target = null;
         if (this._shown && released) {
             const [x, y] = event.get_coords();
@@ -352,13 +374,10 @@ export class WindowDrop extends Signals.EventEmitter {
         }
     }
 
-    _drop(drag, monitor, index, insert = false) {
+    // Puts the window back where it was before the drag. mutter may have
+    // maximized it at the release (see the top).
+    _restorePlace(drag) {
         const {window, rect} = drag;
-        if (window.get_compositor_private() === null)
-            return; // gone meanwhile
-        // Back where it was before the drag; moveWindowTo() keeps its place
-        // relative to the monitor when it changes monitor. mutter may have
-        // maximized it at the release (see the top).
         if (drag.maximized) {
             window.maximize();
         } else {
@@ -367,6 +386,15 @@ export class WindowDrop extends Signals.EventEmitter {
                 window.unmaximize();
             window.move_resize_frame(true, rect.x, rect.y, rect.width, rect.height);
         }
+    }
+
+    _drop(drag, monitor, index, insert = false) {
+        const {window} = drag;
+        if (window.get_compositor_private() === null)
+            return; // gone meanwhile
+        // Back where it was before the drag; moveWindowTo() keeps its place
+        // relative to the monitor when it changes monitor.
+        this._restorePlace(drag);
         const moved = Main.virtualWorkspaces?.moveWindowTo(window, monitor, index, {insert});
         console.log(`turtle-window-drop: ${window.get_title()} -> m${monitor} ` +
             `${insert ? 'new ' : ''}ws ${index}${moved ? '' : ' (not moved)'}`);
@@ -386,6 +414,8 @@ export class WindowDrop extends Signals.EventEmitter {
             this._ghost.clone.destroy();
             this._ghost = null;
         }
+        this._setDockDrop(false);
+        this._dockDwell = 0;
         this._drag = null;
         this._dwell = null;
         this._leaveSince = 0;
@@ -413,6 +443,7 @@ export class WindowDrop extends Signals.EventEmitter {
         const [x, y] = global.get_pointer();
         const now = GLib.get_monotonic_time() / 1000;
         this._updateGhost(x, y, now);
+        this._updateDockDrop(x, y, now);
         const triggers = this._triggers();
         const over = triggers.find(t => contains(stageRect(t.actor), x, y));
 
@@ -516,6 +547,151 @@ export class WindowDrop extends Signals.EventEmitter {
             onStopped: () => shown.holder.destroy(),
         });
         this.emit('strip-hidden');
+    }
+
+    // --- dropping on the dock ---------------------------------------------
+
+    // Whether the pointer is on the dock or the bottom edge (see the top).
+    _onDock(x, y) {
+        const dock = Main.dock;
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!dock?.apps || !dock.dash.visible || !monitor)
+            return false;
+        const bottom = monitor.y + monitor.height;
+        if (x < monitor.x || x >= monitor.x + monitor.width || y >= bottom)
+            return false;
+        const dash = dock.dashRect;
+        if (x >= dash.x - DOCK_MARGIN && x < dash.x + dash.width + DOCK_MARGIN &&
+            y >= dash.y - DOCK_MARGIN)
+            return true;
+        return y >= bottom - BOTTOM_EDGE && !Main.layoutManager.monitors.some(m =>
+            m.y === bottom && m.x < monitor.x + monitor.width && m.x + m.width > monitor.x);
+    }
+
+    // Every poll of a move: on the dock for the dwell time, the window can
+    // be dropped there.
+    _updateDockDrop(x, y, now) {
+        const drag = this._drag;
+        const on = !drag.shell && !this._shown && drag.window.can_minimize() &&
+            this._onDock(x, y);
+        if (!on) {
+            this._dockDwell = 0;
+            this._setDockDrop(false);
+        } else if (!this._dockDwell) {
+            this._dockDwell = now;
+        } else if (now - this._dockDwell >= DWELL_TIME) {
+            this._setDockDrop(true);
+        }
+    }
+
+    // The window over the dock: translucent, the dock up and its app's
+    // icon highlighted.
+    _setDockDrop(active) {
+        if (!!this._dockDrop === active)
+            return;
+        const dock = Main.dock;
+        if (!active) {
+            const {actor, opacity, icon} = this._dockDrop;
+            this._dockDrop = null;
+            if (actor.get_stage()) {
+                actor.remove_transition('opacity');
+                actor.ease({
+                    opacity,
+                    duration: DOCK_DROP_FADE_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            }
+            if (icon)
+                icon.checked = false;
+            dock.hold('window-drop', false);
+            return;
+        }
+        const {window} = this._drag;
+        const actor = window.get_compositor_private();
+        if (!actor)
+            return;
+        dock.apps.updateIconGeometry(window);
+        const icon = dock.apps.itemFor(window)?.icon ?? null;
+        if (icon)
+            icon.checked = true;
+        dock.hold('window-drop', true);
+        this._dockDrop = {actor, opacity: actor.opacity, icon};
+        actor.ease({
+            opacity: DOCK_DROP_OPACITY,
+            duration: DOCK_DROP_FADE_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        console.log(`turtle-window-drop: ${window.get_title()} over the dock`);
+    }
+
+    // Released on the dock: a copy of the window shrinks into its app's
+    // icon (like a minimize) while the window minimizes without its own
+    // animation and goes back where it was.
+    _minimizeIntoDock(drag) {
+        const {window} = drag;
+        const {actor, opacity, icon} = this._dockDrop;
+        this._dockDrop = null;
+        this._stop();
+        actor.remove_transition('opacity');
+        const dock = Main.dock;
+        dock.apps.updateIconGeometry(window);
+        const [hasIcon, geom] = window.get_icon_geometry();
+        const [x, y] = actor.get_transformed_position();
+        const copy = new Clutter.Clone({
+            source: actor,
+            reactive: false,
+            x,
+            y,
+            width: actor.width,
+            height: actor.height,
+            opacity: actor.opacity,
+        });
+        Main.layoutManager.uiGroup.add_child(copy);
+        actor.opacity = 0;
+        dock.hold('window-drop', true);
+        const done = () => {
+            copy.destroy();
+            if (icon)
+                icon.checked = false;
+            dock.hold('window-drop', false);
+        };
+        if (hasIcon) {
+            copy.ease({
+                opacity: 0,
+                x: geom.x,
+                y: geom.y,
+                scale_x: geom.width / Math.max(actor.width, 1),
+                scale_y: geom.height / Math.max(actor.height, 1),
+                duration: MINIMIZE_WINDOW_ANIMATION_TIME,
+                mode: MINIMIZE_WINDOW_ANIMATION_MODE,
+                onStopped: done,
+            });
+        } else {
+            copy.ease({
+                opacity: 0,
+                duration: MINIMIZE_WINDOW_ANIMATION_TIME,
+                mode: MINIMIZE_WINDOW_ANIMATION_MODE,
+                onStopped: done,
+            });
+        }
+
+        // After mutter is done with the move; the window shows again once
+        // it's hidden (see _onGrabEnd()).
+        const laters = global.compositor.get_laters();
+        laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+            if (window.get_compositor_private() === null)
+                return false;
+            this._restorePlace(drag);
+            Main.wm.skipNextEffect(actor);
+            window.minimize();
+            console.log(`turtle-window-drop: ${window.get_title()} dropped on the dock, minimized`);
+            laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+                if (actor.get_stage())
+                    actor.opacity = opacity;
+                return false;
+            });
+            return false;
+        });
     }
 
     // --- the window's shrunken copy ------------------------------------

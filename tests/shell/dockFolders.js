@@ -308,14 +308,15 @@ export async function run() {
                 samples.push({
                     width,
                     distance: Math.hypot(x + width / 2 - ix, y + height / 2 - iy),
+                    opacity: popupActor.opacity,
                 });
             }
             return GLib.SOURCE_CONTINUE;
         });
         return () => {
             GLib.source_remove(id);
-            console.log(`dock folders test: popup (width@distance): ${samples.map(
-                v => `${Math.round(v.width)}@${Math.round(v.distance)}`).join(' ')}`);
+            console.log(`dock folders test: popup (width@distance/opacity): ${samples.map(
+                v => `${Math.round(v.width)}@${Math.round(v.distance)}/${v.opacity}`).join(' ')}`);
             return samples;
         };
     };
@@ -333,6 +334,8 @@ export async function run() {
         `${Math.round(opening[0]?.distance)}px from it; ${frame.width} wide open)`);
     check(opening.every((v, i) => i === 0 || v.width >= opening[i - 1].width - 1),
         'and only grows while opening');
+    check(opening[0].opacity < 200 && opening.some(v => v.opacity > 0 && v.opacity < 255),
+        `it fades in (first opacity ${opening[0]?.opacity})`);
     const dash = dock.dashRect;
     const [ax] = iconAt(DIR_A);
     check(frame.y + frame.height <= dash.y && dash.y - (frame.y + frame.height) <= 12 &&
@@ -371,6 +374,7 @@ export async function run() {
         lastClosing.distance < iconSize * 2,
     `closing, it shrinks back into its icon (last ${Math.round(lastClosing?.width)} wide, ` +
         `${Math.round(lastClosing?.distance)}px from it)`);
+    check(lastClosing.opacity < 160, `and fades out (last opacity ${lastClosing?.opacity})`);
     check(source.window.has_focus(), 'Escape closes the popup and gives the focus back');
 
     // 5. A click on the icon again closes it (and doesn't reopen it).

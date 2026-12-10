@@ -1,7 +1,8 @@
 // turtle-shell: checks dragging windows onto the workspace indicators
-// (windowDrop.js) and the workspace pills on other monitors
-// (workspacePills.js), headless with two monitors and a real GTK4 client
-// window moved by its titlebar with a virtual pointer. Run with
+// (windowDrop.js), the workspace pills on other monitors (workspacePills.js),
+// the desktop (out of the dock's window picker) and the dock, headless with
+// two monitors and a real GTK4 client window moved by its titlebar with a
+// virtual pointer. Run with
 // TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -534,6 +535,216 @@ async function testPickerDrop(window) {
     await screenshot('picker-dropped');
 }
 
+// Samples an actor's stage size, distance from a point and opacity every few
+// ms until the returned function is called, which returns the samples.
+// getActor() returns null once the actor is gone.
+function sampleActor(getActor, [px, py], label) {
+    const samples = [];
+    const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+        const actor = getActor();
+        if (actor?.visible && actor.opacity > 0) {
+            const [x, y] = actor.get_transformed_position();
+            const [width, height] = actor.get_transformed_size();
+            samples.push({
+                width,
+                distance: Math.hypot(x + width / 2 - px, y + height / 2 - py),
+                opacity: actor.opacity,
+            });
+        }
+        return GLib.SOURCE_CONTINUE;
+    });
+    return () => {
+        GLib.source_remove(id);
+        console.log(`drop test: ${label} (width@distance/opacity): ${samples.map(
+            v => `${Math.round(v.width)}@${Math.round(v.distance)}/${v.opacity}`).join(' ')}`);
+        return samples;
+    };
+}
+
+// The window picker grows out of its icon and shrinks back into it; a
+// window dragged out of it onto the desktop grows into the window, shrinks
+// again back over the dock, and is placed where it was dropped.
+async function testPickerDesktopDrop(window) {
+    const primary = Main.layoutManager.primaryIndex;
+    const m0 = Main.layoutManager.primaryMonitor;
+    const dock = Main.dock;
+    const settings = St.Settings.get();
+    const actor = window.get_compositor_private();
+    const active = vws.getActive(primary);
+    check(!vws.isWindowShown(window), 'the window is on another workspace');
+
+    const app = Shell.WindowTracker.get_default().get_window_app(window);
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await settle(300);
+    const icon = dock.getAppItems().find(i => i.app === app)?.icon;
+    const iconCenter = center(icon);
+
+    // Opening: grows out of the icon, fading in.
+    settings.slow_down_factor = 4;
+    let picker = dock.apps.openPicker(icon);
+    // (destroyed once closed)
+    const pickerActor = () => picker._destroyed ? null : picker.actor;
+    const stopOpening = sampleActor(pickerActor, iconCenter, 'picker opening');
+    await waitFor(() => picker.actor.visible && picker.actor.opacity === 255 &&
+        picker.actor.scale_x === 1, 'the picker to open', 4000);
+    const opening = stopOpening();
+    const [openWidth] = picker.actor.get_transformed_size();
+    check(opening.length > 2 && opening[0].width < openWidth / 2 && opening[0].opacity < 200,
+        `the picker grows out of its icon, fading in (first ${Math.round(opening[0]?.width)} wide, ` +
+        `opacity ${opening[0]?.opacity}; ${Math.round(openWidth)} open)`);
+    check(opening.every((v, i) => i === 0 || v.width >= opening[i - 1].width - 1),
+        'and only grows while opening');
+
+    // Closing: shrinks back into it, fading out.
+    const stopClosing = sampleActor(pickerActor, iconCenter, 'picker closing');
+    picker.close();
+    await waitFor(() => !pickerActor()?.visible, 'the picker to close', 4000);
+    const closing = stopClosing();
+    const lastClosing = closing[closing.length - 1];
+    check(closing.length > 2 && lastClosing.width < openWidth / 2 && lastClosing.opacity < 160,
+        `closing, it shrinks back into the icon and fades (last ${Math.round(lastClosing?.width)} wide, ` +
+        `${Math.round(lastClosing?.distance)}px away, opacity ${lastClosing?.opacity})`);
+    settings.slow_down_factor = 1;
+    await settle(300);
+
+    // Dragged out onto the desktop: the copy grows into the window.
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    picker = dock.apps.openPicker(icon);
+    await waitFor(() => picker.actor.visible && picker.actor.opacity === 255, 'the picker');
+    await settle(300);
+    const item = picker.items.find(i => i.metaWindow === window);
+    const [x, y] = center(item._clone);
+    await moveTo(x, y, 6);
+    await Scripting.sleep(150);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(100);
+    await moveTo(x + 10, y - 20, 6);
+    await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
+    await settle(300);
+    const copy = () => item._drag?.clone;
+    const copySize = () => copy()?.get_transformed_size() ?? [0, 0];
+    check(item._drag && !item._drag.grown && Math.max(...copySize()) <= 260,
+        `over the picker's place it stays shrunken (${copySize().map(Math.round)})`);
+    const target = [m0.x + m0.width / 2 + 80, m0.y + m0.height / 2 - 40];
+    await moveTo(...target, 20);
+    await waitFor(() => item._drag?.grown, 'the copy to grow over the desktop', 2000);
+    await settle(400);
+    let [cw, ch] = copySize();
+    check(near(cw, actor.width, 2) && near(ch, actor.height, 2) && copy().opacity === 255,
+        `over the desktop it grows into the window (${Math.round(cw)}x${Math.round(ch)} ` +
+        `vs ${actor.width}x${actor.height}, opacity ${copy()?.opacity})`);
+    const [cx, cy] = copy().get_transformed_position();
+    check(target[0] >= cx && target[0] <= cx + cw && target[1] >= cy && target[1] <= cy + ch,
+        'under the pointer');
+    await screenshot('picker-drag-grown');
+
+    // Back over the dock it shrinks again.
+    const dash = dock.dashRect;
+    await moveTo(dash.x + dash.width / 2, dash.y + dash.height / 2, 15);
+    await waitFor(() => item._drag && !item._drag.grown, 'the copy to shrink over the dock', 2000);
+    await settle(400);
+    [cw, ch] = copySize();
+    check(Math.max(cw, ch) <= 260 && copy().opacity < 255,
+        `back over the dock it shrinks (${Math.round(cw)}x${Math.round(ch)}, opacity ${copy()?.opacity})`);
+
+    // Dropped on the desktop: placed where the copy shows it.
+    await moveTo(...target, 20);
+    await waitFor(() => item._drag?.grown, 'the copy to grow again', 2000);
+    await settle(400);
+    const expected = item.grownFrame();
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => vws.isWindowShown(window), 'the dropped window to show', 3000);
+    await settle(500);
+    const frame = window.get_frame_rect();
+    check(expected && near(frame.x, expected.x, 2) && near(frame.y, expected.y, 2),
+        `dropped on the desktop, the window is placed where its copy was ` +
+        `(${frame.x},${frame.y} vs ${expected?.x},${expected?.y})`);
+    check(vws.getWorkspaceOf(window) === active && vws.getActive(primary) === active &&
+        display.focus_window === window,
+    'on the current workspace (no switch), focused');
+    check(actor.opacity === 255 && !drop.dragging && !dock.apps._picker,
+        'the window shows again, the drag and the picker are gone');
+    await screenshot('picker-dropped-desktop');
+}
+
+// A window moved by its titlebar onto the dock minimizes into its icon, and
+// unminimizes where it was before the drag.
+async function testDockDrop(window) {
+    const dock = Main.dock;
+    const m0 = Main.layoutManager.primaryMonitor;
+    const actor = window.get_compositor_private();
+    window.move_frame(true, m0.x + 200, m0.y + 150);
+    await settle(400);
+    const before = window.get_frame_rect();
+    const icon = dock.apps.itemFor(window)?.icon;
+    check(icon && vws.isWindowShown(window) && !window.minimized,
+        'the window is shown, its app in the dock');
+    const dashCenter = () => {
+        const dash = dock.dashRect;
+        return [dash.x + dash.width / 2, dash.y + dash.height / 2];
+    };
+
+    // Onto the dock and away again: nothing happens.
+    await startDrag(window);
+    await moveTo(...dashCenter(), 20);
+    await waitFor(() => drop._dockDrop, 'the dock to take the window', 2000);
+    await settle(300);
+    check(actor.opacity < 255 && dock.isShown && icon.checked,
+        `over the dock the window turns translucent (${actor.opacity}), the dock shows ` +
+        'and the app\'s icon is highlighted');
+    await screenshot('over-dock');
+    await moveTo(m0.x + m0.width / 2, m0.y + m0.height / 2, 15);
+    await waitFor(() => !drop._dockDrop, 'the dock to let go', 2000);
+    button(Clutter.ButtonState.RELEASED);
+    await settle(500);
+    check(!window.minimized && actor.opacity === 255 && !icon.checked,
+        'moved away and released elsewhere, it stays (opaque, the icon not highlighted)');
+
+    // Released on the dock: minimized into the icon, back in its place.
+    window.move_frame(true, before.x, before.y);
+    await settle(300);
+    await startDrag(window);
+    await moveTo(...dashCenter(), 20);
+    await waitFor(() => drop._dockDrop, 'the dock to take the window', 2000);
+    await settle(300);
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => window.minimized, 'the window to minimize', 2000);
+    await settle(700);
+    let frame = window.get_frame_rect();
+    check(frame.equal(before),
+        `released on the dock, it minimizes and goes back where it was ` +
+        `(${frame.x},${frame.y} ${frame.width}x${frame.height} vs ${before.x},${before.y})`);
+    check(actor.opacity === 255 && !icon.checked && !drop.dragging,
+        'the window is no longer hidden behind the effect, the icon not highlighted');
+    await screenshot('dropped-on-dock');
+    window.unminimize();
+    await waitFor(() => vws.isWindowShown(window), 'the window to unminimize');
+    await settle(600);
+    frame = window.get_frame_rect();
+    check(frame.equal(before), `it unminimizes where it was (${frame.x},${frame.y})`);
+
+    // The bottom edge, away from the dock, takes it too.
+    const dash = dock.dashRect;
+    const edgeX = dash.x > m0.x + 60 ? m0.x + 30 : m0.x + m0.width - 30;
+    const below = Main.layoutManager.monitors.some(m => m.y === m0.y + m0.height &&
+        m.x < m0.x + m0.width && m.x + m.width > m0.x);
+    if (!below) {
+        await startDrag(window);
+        await moveTo(edgeX, m0.y + m0.height - 1, 20);
+        await waitFor(() => drop._dockDrop, 'the bottom edge to take the window', 2000);
+        button(Clutter.ButtonState.RELEASED);
+        await waitFor(() => window.minimized, 'the window to minimize at the edge', 2000);
+        await settle(700);
+        frame = window.get_frame_rect();
+        check(frame.equal(before), 'released at the bottom edge, it minimizes too, back in its place');
+        window.unminimize();
+        await waitFor(() => vws.isWindowShown(window), 'the window to unminimize');
+        await settle(400);
+    }
+}
+
 export async function run() {
     if (!Main.layoutManager._startingUp) {
         await Scripting.sleep(0);
@@ -590,6 +801,8 @@ export async function run() {
     await testPill(window);
     await testGapDrop(window);
     await testPickerDrop(window);
+    await testPickerDesktopDrop(window);
+    await testDockDrop(window);
 
     for (const w of clientWindows())
         w.delete(display.get_current_time_roundtrip());
