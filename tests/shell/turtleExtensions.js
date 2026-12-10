@@ -611,7 +611,7 @@ export default class {
 
 // examples/vitals: placed in the top bar, its Cairo blocks drawn from real
 // /proc and /sys samples (with the bar's shadow from the shell), per-core
-// bars and its other styles from its right-click settings, the red sign
+// bars and its other styles from its right-click settings, the + sign
 // when nothing is shown, and its menu (submenus of live values; its
 // settings change without closing it), without an error in its log.
 async function testVitals() {
@@ -678,7 +678,7 @@ async function testVitals() {
     shown.forEach(e => e.onChange(false));
     await settle(500);
     check(blocks().length === 1 && /Empty/.test(blocks()[0].constructor.name) && blocks()[0].mapped,
-        'nothing shown: a red sign stands in');
+        'nothing shown: a + sign stands in');
     await screenshot('vitals-empty');
     shown.forEach(e => e.onChange(true));
     await settle(2500);

@@ -54,7 +54,7 @@ shows. It's green while tasks wait for memory less than 5% of the time (PSI
 `some avg10`), yellow below 20%, and red above that, or when every task is
 stalled (`full avg10`) 5% of the time or more.
 
-With nothing chosen, a red + in a circle (also the extension's icon) stands in, so the control can still be
+With nothing chosen, a + in a circle (also the extension's icon) stands in, so the control can still be
 found and right-clicked.
 
 The menu has a per-core graph and these submenus: **Processor** (usage,

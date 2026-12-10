@@ -6,7 +6,7 @@
 //  - ValueBlock: "CPU" over "7% 40°";
 //  - RateBlock: "↑66Kb" over "↓754Kb", the numbers lined up;
 //  - StackBlock: "PWR" over "12W", "CPU°C" over "40°";
-//  - EmptyBlock: a red + in a circle, when nothing is chosen.
+//  - EmptyBlock: a + in a circle, when nothing is chosen.
 //
 // Every block takes a model callback that returns what to draw now; the
 // extension calls update() on each sample. Colors follow the theme's
@@ -471,7 +471,7 @@ class StackBlock extends VitalsBlock {
     }
 });
 
-// --- Nothing chosen: a red + in a circle ---
+// --- Nothing chosen: a + in a circle (the extension's icon) ---
 
 export const EmptyBlock = GObject.registerClass(
 class EmptyBlock extends VitalsBlock {
@@ -494,7 +494,6 @@ class EmptyBlock extends VitalsBlock {
         cr.setLineWidth(1.5);
         cr.arc(cx, cy, r, 0, 2 * Math.PI);
         cr.stroke();
-        source(Colors.red);
         cr.setLineWidth(2);
         cr.setLineCap(1); // ROUND
         cr.moveTo(cx - 3.5, cy);
