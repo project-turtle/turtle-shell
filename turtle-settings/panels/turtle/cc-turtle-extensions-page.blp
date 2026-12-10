@@ -1,0 +1,89 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcTurtleExtensionsPage: Adw.NavigationPage {
+  title: _("Extensions");
+  tag: "extensions";
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      [end]
+      MenuButton install_button {
+        icon-name: "list-add-symbolic";
+        tooltip-text: _("Install Extension");
+        menu-model: install_menu;
+      }
+    }
+
+    [top]
+    Adw.Banner unavailable_banner {
+      title: _("Turtle Shell isn’t running, so extensions can’t be managed right now");
+    }
+
+    [top]
+    Adw.Banner safe_mode_banner {
+      title: _("Safe Mode: Turtle Shell didn’t start properly, so extensions weren’t loaded. Turn them back on below.");
+    }
+
+    content: Adw.ToastOverlay toast_overlay {
+      child: Adw.PreferencesPage page {
+        description: _("Turtle Extensions add controls to the top bar and quick settings. They run inside Turtle Shell: only install extensions you trust.");
+
+        Adw.PreferencesGroup {
+          title: _("Updates");
+
+          Adw.SwitchRow auto_update_row {
+            title: _("Update _Automatically");
+            subtitle: _("Install new releases of extensions from GitHub once a day");
+            use-underline: true;
+          }
+
+          Adw.ActionRow {
+            title: _("Check for Updates");
+            subtitle: _("Look for new releases now");
+
+            [suffix]
+            Button check_button {
+              label: _("_Check Now");
+              use-underline: true;
+              valign: center;
+              clicked => $on_check_clicked(template);
+            }
+          }
+        }
+
+        Adw.PreferencesGroup installed_group {
+          title: _("Installed");
+
+          ListBox list_box {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+        }
+      };
+    };
+  };
+}
+
+menu install_menu {
+  section {
+    item {
+      label: _("_Local Folder…");
+      action: "extensions.install-folder";
+    }
+
+    item {
+      label: _("_Extension File…");
+      action: "extensions.install-file";
+    }
+
+    item {
+      label: _("_GitHub Repository…");
+      action: "extensions.install-github";
+    }
+  }
+}
