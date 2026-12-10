@@ -316,6 +316,45 @@ async function testViews(spotlight, input) {
         check(true, 'the scrollbar shows while scrolling, then hides');
         adjustment.value = 0;
     }
+    {
+        // Touchpad scrolling is kinetic: a flick keeps gliding after the
+        // fingers lift; a slow lift (a pause, then lift) doesn't. (Mutter
+        // gives continuous scrolls a tenth of the delta, as for libinput.)
+        input.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
+            ...center(spotlight._gridScroll));
+        await Scripting.sleep(60);
+        const swipe = async (steps, pause) => {
+            for (let i = 0; i < steps; i++) {
+                input.pointer.notify_scroll_continuous(GLib.get_monotonic_time(),
+                    0, 1, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
+                await Scripting.sleep(16);
+            }
+            await Scripting.sleep(pause);
+            input.pointer.notify_scroll_continuous(GLib.get_monotonic_time(),
+                0, 0, Clutter.ScrollSource.FINGER,
+                Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
+        };
+        const max = adjustment.upper - adjustment.page_size;
+        await swipe(5, 0);
+        await Scripting.sleep(30);
+        const lifted = adjustment.value;
+        check(lifted > 0, `the fingers scroll the grid (${lifted.toFixed(1)})`);
+        await waitFor(() => adjustment.value > lifted + 20 || adjustment.value >= max - 0.5,
+            'the grid to keep gliding after a flick');
+        await Scripting.sleep(1200);
+        const rest = adjustment.value;
+        await Scripting.sleep(200);
+        check(adjustment.value === rest && !adjustment.get_transition('value'),
+            `then it slows to a stop (${lifted.toFixed(1)} → ${rest.toFixed(1)} of ${max.toFixed(1)})`);
+
+        adjustment.value = 0;
+        await swipe(3, 200);
+        await Scripting.sleep(30);
+        const slow = adjustment.value;
+        await Scripting.sleep(300);
+        check(adjustment.value === slow, `no glide after a pause before lifting (${slow.toFixed(1)})`);
+        adjustment.value = 0;
+    }
     spotlight._monitorRect = realMonitor;
     spotlight._layout();
     await Scripting.sleep(100);

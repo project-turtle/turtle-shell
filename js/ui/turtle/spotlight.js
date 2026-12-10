@@ -71,6 +71,7 @@ import {ensureActorVisibleInScrollView} from '../../misc/animationUtils.js';
 import * as Blur from './blur.js';
 import * as ClipboardHistory from './clipboardHistory.js';
 import * as DockApps from './dockApps.js';
+import {addKineticScrolling} from './kineticScroll.js';
 import * as Items from './spotlightItems.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
@@ -485,6 +486,10 @@ export const Spotlight = GObject.registerClass({
         this._box.add_child(this._scroll);
         this._autoHideScrollbar(this._scroll);
         this._autoHideScrollbar(this._gridScroll);
+        this._kinetic = [
+            addKineticScrolling(this._scroll),
+            addKineticScrolling(this._gridScroll),
+        ];
 
         // A result's description, on hover.
         this._tooltip = new St.Label({
@@ -1248,6 +1253,7 @@ export const Spotlight = GObject.registerClass({
             return;
         const query = this._text.text.trim();
         this._resettingScroll = true;
+        this._kinetic.forEach(kinetic => kinetic.stop());
         this._scroll.vadjustment.value = 0;
         this._gridScroll.vadjustment.value = 0;
         this._resettingScroll = false;
