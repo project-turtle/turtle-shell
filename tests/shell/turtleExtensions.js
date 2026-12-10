@@ -1039,7 +1039,7 @@ async function testGitHub() {
     manager._github.rateLimitedUntil = 0;
 
     // turtle-ext, over D-Bus.
-    await testCli(id);
+    await testCli(id, gh);
 
     await manager.uninstall(id);
     await manager.uninstall(pid);
@@ -1051,7 +1051,7 @@ async function cli(...args) {
     return run_(['gjs', '-m', SRC.get_child('data').get_child('turtle-ext.js').get_path(), ...args]);
 }
 
-async function testCli(id) {
+async function testCli(id, gh) {
     let r = await cli('list', '--json');
     check(r.ok, `turtle-ext list works (${r.stderr.trim()})`);
     const list = JSON.parse(r.stdout);
@@ -1092,6 +1092,106 @@ async function testCli(id) {
     r = await cli('info', 'com.test.clifile');
     check(r.ok && r.stdout.includes('extension file'), 'turtle-ext info names the extension file');
     await manager.uninstall('com.test.clifile');
+
+    await testInstallLinks(gh);
+}
+
+// Stands in for org.freedesktop.Notifications (a session's notification
+// service; headless tests have none): counts turtle-ext open's "couldn't
+// install" notifications. On its own connection, since the shell exports
+// /org/freedesktop/Notifications on the session one.
+let failureNotices = 0;
+async function fakeNotifications() {
+    const conn = Gio.DBusConnection.new_for_address_sync(
+        Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, null),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+        null, null);
+    const impl = Gio.DBusExportedObject.wrapJSObject(`<node>
+      <interface name="org.freedesktop.Notifications">
+        <method name="Notify">
+          <arg type="s" direction="in"/><arg type="u" direction="in"/>
+          <arg type="s" direction="in"/><arg type="s" direction="in"/>
+          <arg type="s" direction="in"/><arg type="as" direction="in"/>
+          <arg type="a{sv}" direction="in"/><arg type="i" direction="in"/>
+          <arg type="u" direction="out"/>
+        </method>
+      </interface></node>`, {
+        Notify(_app, _replaces, _icon, summary) {
+            if (summary === 'Couldn\'t install the extension')
+                failureNotices++;
+            return 1;
+        },
+    });
+    impl.export(conn, '/org/freedesktop/Notifications');
+    const owned = await new Promise(resolve => {
+        Gio.bus_own_name_on_connection(conn, 'org.freedesktop.Notifications',
+            Gio.BusNameOwnerFlags.NONE, () => resolve(true), () => resolve(false));
+    });
+    check(owned, 'the stand-in notification service has its name');
+    return () => {
+        impl.unexport();
+        conn.close_sync(null);
+    };
+}
+
+// turtle-ext open: turtle-ext://install links (the extension site's Install
+// button, via org.gnome.Shell.Turtle.Extensions.desktop).
+async function testInstallLinks(gh) {
+    const uid = 'com.test.url';
+    const ucid = `ext:${uid}:url`;
+    const pkg = await makeZip('url.turtle-ext', extensionZipEntries(uid, '1.0.0',
+        {source: probeSource({controlId: 'url', label: 'u'})}));
+    await gh.publish('turtle/url-ext', 'v1.0.0', pkg);
+    const stopNotifications = await fakeNotifications();
+    const requests = gh.requests.length;
+    for (const bad of [
+        'https://example.com/',
+        'turtle-ext://remove?repo=turtle/url-ext',
+        'turtle-ext://install',
+        'turtle-ext://install?repo=../etc',
+        'turtle-ext://install?repo=turtle/url-ext&tag=a%40b',
+        'turtle-ext://install?repo=turtle/url-ext&sha256=xyz',
+    ]) {
+        // eslint-disable-next-line no-await-in-loop
+        const r = await cli('open', bad);
+        check(r.status === 2, `turtle-ext open refuses ${bad}`);
+    }
+    check(gh.requests.length === requests, 'without asking GitHub');
+    await waitFor(() => failureNotices >= 6, 'a notification for each bad link', 5000);
+
+    // Saying no: nothing installed, and no "couldn't install" notification.
+    let asked = null;
+    ExtDBus.setConfirmHook(info => {
+        asked = info;
+        return false;
+    });
+    let notices = failureNotices;
+    let r = await cli('open', 'turtle-ext://install?repo=turtle/url-ext');
+    ExtDBus.setConfirmHook(() => true);
+    check(!r.ok && asked?.id === uid && asked.source.includes('turtle/url-ext'),
+        `an install link asks first (${r.stderr.trim()})`);
+    check(!manager.index.get(uid), 'saying no installs nothing');
+    await settle(300);
+    check(failureNotices === notices, 'and needs no notification');
+
+    // A link pinned to a tag and SHA-256 (percent-encoded).
+    const sha = sha256Of(pkg);
+    r = await cli('open', `turtle-ext://install?repo=turtle%2Furl-ext&tag=v1.0.0&sha256=${sha}`);
+    const entry = manager.index.get(uid);
+    check(r.ok && r.stdout.includes(`Installed ${uid}`), `turtle-ext open installs (${r.stderr.trim()})`);
+    check(entry?.source?.type === 'github' && entry.source.repo === 'turtle/url-ext' &&
+        entry.source.pinned && entry.source.tag === 'v1.0.0' && entry.source.sha256 === sha,
+    'from GitHub, pinned to the link\'s tag and SHA-256');
+    await settle(200);
+    check(registry.get(ucid)?.shortText === 'u', 'and it runs');
+    await manager.uninstall(uid);
+
+    // A failure the user didn't cause is reported.
+    notices = failureNotices;
+    r = await cli('open', 'turtle-ext://install?repo=turtle/missing');
+    check(!r.ok && r.status === 1, 'a link to a repository without releases fails');
+    await waitFor(() => failureNotices > notices, 'a notification saying why', 5000);
+    stopNotifications();
 }
 
 export async function run() {

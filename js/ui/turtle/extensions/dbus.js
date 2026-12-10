@@ -11,6 +11,7 @@ import * as Dialog from '../../dialog.js';
 import * as ModalDialog from '../../modalDialog.js';
 import {loadInterfaceXML} from '../../../misc/fileUtils.js';
 
+import {InstallCancelled} from './installer.js';
 import {API_VERSION} from './manifest.js';
 
 const IFACE = loadInterfaceXML('org.gnome.Shell.Turtle.Extensions');
@@ -122,7 +123,9 @@ export class ExtensionsDBus {
             const result = await fn();
             invocation.return_value(signature ? new GLib.Variant(signature, result) : null);
         } catch (e) {
-            invocation.return_dbus_error(ERROR_NAME, e.message ?? String(e));
+            // Cancelled: the user said no (turtle-ext open stays quiet then).
+            const name = e instanceof InstallCancelled ? `${ERROR_NAME}.Cancelled` : ERROR_NAME;
+            invocation.return_dbus_error(name, e.message ?? String(e));
         }
     }
 

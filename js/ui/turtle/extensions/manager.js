@@ -42,6 +42,7 @@ import {ExtensionContext, controlId, extensionIdOf, installRegisterClassWrapper}
 import {ExtensionsDBus, confirmInstall} from './dbus.js';
 import {
     GitHubClient,
+    InstallCancelled,
     InstallError,
     PACKAGE_SUFFIX,
     cleanStaging,
@@ -937,7 +938,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             name: manifest.name, id: manifest.id, version: manifest.version,
             source: _('Folder %s').format(dir.get_path()), author: manifest.author,
         }))
-            throw new InstallError(_('Cancelled'));
+            throw new InstallCancelled();
         return this._queue(manifest.id, async () => {
             const ext = this._extensions.get(manifest.id);
             if (ext)
@@ -1074,7 +1075,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             update: !!existing,
         })) {
             cleanup();
-            throw new InstallError(_('Cancelled'));
+            throw new InstallCancelled();
         }
         await this._queue(id, () => this._switchTo(id, dirName, source, {disableUpdates, manifest}));
         return id;

@@ -72,6 +72,14 @@ export class InstallError extends Error {
     }
 }
 
+/** The user said no in the install dialog (D-Bus: Error.Cancelled). */
+export class InstallCancelled extends InstallError {
+    constructor() {
+        super(_('Cancelled'));
+        this.name = 'InstallCancelled';
+    }
+}
+
 /**
  * @param {string} spec - "owner/repo", "owner/repo@tag" or
  *   "github:owner/repo[@tag]"

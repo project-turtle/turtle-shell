@@ -107,6 +107,7 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 - **Crash guard:** the extension being enabled at a crash is turned off; two unexplained startup crashes → Extensions Safe Mode (notification + Settings banner).
 - **Extension controls are hidden on the lock screen.**
 - **Management:** Turtle Settings → Extensions (subpage of the Turtle panel; Edit Mode palette → Manage Extensions… ends Edit Mode first) and the `turtle-ext` command.
+- **Install links (added 2026-12-10):** the extension site's Install button opens `turtle-ext://install?repo=owner/repo[&tag=…][&sha256=…]`; `org.gnome.Shell.Turtle.Extensions.desktop` (session-data only, so stock GNOME ignores the links) runs `turtle-ext open`, which goes through the same install dialog. Failures show a notification; Cancel doesn't.
 
 ## Pointer: shake to enlarge (added 2026-12-09 at the user's request, like macOS)
 
@@ -123,5 +124,5 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 
 ## Deferred (not built yet — do not sneak in unasked)
 
-- Ports of the controls extensions would enable (Vitals, Bluetooth Battery Meter, GSConnect); `turtle-ext://` install links.
+- Ports of the controls extensions would enable (Vitals, Bluetooth Battery Meter, GSConnect).
 - Moving the clock, workspace indicator or system menu; × remove badges in Edit Mode.
