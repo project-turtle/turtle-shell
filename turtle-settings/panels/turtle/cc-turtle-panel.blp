@@ -1,0 +1,270 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcTurtlePanel: $CcPanel {
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage page {
+      Adw.PreferencesGroup {
+        title: _("Dock");
+
+        Adw.ComboRow dock_hide_mode_row {
+          title: _("Dock _Hiding");
+          subtitle: _("Choose when the bottom dock slides out of view");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Dodge Windows"),
+              _("Always Hide"),
+            ]
+          };
+
+          notify::selected => $on_dock_hide_mode_changed(template);
+        }
+
+        Adw.ComboRow dock_sensitivity_row {
+          title: _("Reveal _Sensitivity");
+          subtitle: _("Edge pressure required at the bottom of the screen to show the dock");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Sensitive"),
+              _("Standard"),
+              _("Extra"),
+            ]
+          };
+
+          notify::selected => $on_dock_sensitivity_changed(template);
+        }
+
+        Adw.ActionRow dock_icon_size_row {
+          title: _("_Icon Size");
+          subtitle: _("Maximum size of icons on the dock");
+          use-underline: true;
+
+          [suffix]
+          Box {
+            spacing: 12;
+            valign: center;
+
+            Scale dock_icon_size_scale {
+              orientation: horizontal;
+              width-request: 160;
+              draw-value: false;
+              round-digits: 0;
+              adjustment: dock_icon_size_adjustment;
+              value-changed => $on_dock_icon_size_changed(template);
+            }
+
+            Label dock_icon_size_label {
+              width-chars: 5;
+              xalign: 1;
+              styles ["dim-label", "numeric"]
+            }
+          }
+        }
+      }
+
+      Adw.PreferencesGroup {
+        title: _("Top Bar");
+
+        Adw.ComboRow panel_hide_mode_row {
+          title: _("Top Bar _Hiding");
+          subtitle: _("Choose which window states hide the top bar");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Fullscreen Only"),
+              _("Fullscreen and Maximized"),
+              _("Fullscreen, Maximized, and Tiled"),
+            ]
+          };
+
+          notify::selected => $on_panel_hide_mode_changed(template);
+        }
+
+        Adw.SwitchRow panel_edge_reveal_row {
+          title: _("Reveal on Top _Edge");
+          subtitle: _("Push the top edge of the screen to show the hidden top bar");
+          use-underline: true;
+        }
+
+        Adw.SwitchRow panel_transparent_row {
+          title: _("_Transparent");
+          subtitle: _("Clear on the desktop, solid black behind maximized or tiled windows");
+          use-underline: true;
+        }
+      }
+
+      Adw.PreferencesGroup {
+        title: _("Extensions");
+
+        Adw.ActionRow extensions_row {
+          title: _("_Extensions");
+          subtitle: _("Add controls to the top bar and quick settings");
+          use-underline: true;
+          activatable: true;
+          activated => $on_extensions_row_activated(template);
+
+          [suffix]
+          Image {
+            icon-name: "go-next-symbolic";
+            styles ["dim-label"]
+          }
+        }
+      }
+
+      Adw.PreferencesGroup {
+        title: _("Spotlight");
+
+        Adw.SwitchRow spotlight_swipe_row {
+          title: _("_Three-Finger Swipe Down");
+          subtitle: _("Swipe down with three fingers on the desktop to open Spotlight");
+          use-underline: true;
+        }
+
+        Adw.ActionRow spotlight_shortcut_row {
+          title: _("_Keyboard Shortcut");
+          subtitle: _("Customize Spotlight and other Turtle Shell shortcuts");
+          use-underline: true;
+          activatable: true;
+          activated => $on_spotlight_shortcut_activated(template);
+
+          [suffix]
+          Box {
+            spacing: 8;
+            valign: center;
+
+            ShortcutLabel spotlight_shortcut_label {
+              disabled-text: _("Disabled");
+            }
+
+            Image {
+              icon-name: "go-next-symbolic";
+              styles ["dim-label"]
+            }
+          }
+        }
+      }
+
+      Adw.PreferencesGroup shake_group {
+        title: _("Pointer");
+
+        Adw.SwitchRow shake_enabled_row {
+          title: _("_Shake to Enlarge");
+          subtitle: _("Shake the pointer quickly back and forth to make it big for a moment, so it is easy to find");
+          use-underline: true;
+        }
+
+        Adw.ActionRow shake_sensitivity_row {
+          title: _("Shake Se_nsitivity");
+          subtitle: _("Low needs a longer, faster shake; High a short, gentle one");
+          use-underline: true;
+          activatable-widget: shake_sensitivity_scale;
+
+          [suffix]
+          Scale shake_sensitivity_scale {
+            orientation: horizontal;
+            valign: center;
+            width-request: 220;
+            draw-value: false;
+            has-origin: false;
+            digits: 0;
+            round-digits: 0;
+            adjustment: shake_sensitivity_adjustment;
+
+            marks [
+              mark (0, bottom, _("Low")),
+              mark (1, bottom, _("Medium")),
+              mark (2, bottom, _("High")),
+            ]
+
+            value-changed => $on_shake_sensitivity_changed(template);
+          }
+        }
+      }
+
+      Adw.PreferencesGroup clipboard_group {
+        title: _("Clipboard History");
+        description: _("Copied items, shown in Spotlight. Choosing one copies it again, ready to paste");
+
+        Adw.SwitchRow clipboard_enabled_row {
+          title: _("_Clipboard History");
+          subtitle: _("Keep a history of copied items. Turning it off clears the history; pinned items stay");
+          use-underline: true;
+        }
+
+        Adw.SwitchRow clipboard_images_row {
+          title: _("Save _Images");
+          subtitle: _("Also keep copied images");
+          use-underline: true;
+        }
+
+        Adw.SpinRow clipboard_max_items_row {
+          title: _("_Maximum Items");
+          subtitle: _("The oldest items go first. Pinned items don't count");
+          use-underline: true;
+          adjustment: clipboard_max_items_adjustment;
+        }
+
+        Adw.SwitchRow clipboard_persist_row {
+          title: _("Keep After _Logout");
+          subtitle: _("Save the history so it is still there after logging out or restarting. Pinned items are always kept");
+          use-underline: true;
+        }
+
+        Adw.ActionRow clipboard_shortcut_row {
+          title: _("_Keyboard Shortcut");
+          subtitle: _("Customize the clipboard history shortcut");
+          use-underline: true;
+          activatable: true;
+          activated => $on_spotlight_shortcut_activated(template);
+
+          [suffix]
+          Box {
+            spacing: 8;
+            valign: center;
+
+            ShortcutLabel clipboard_shortcut_label {
+              disabled-text: _("Disabled");
+            }
+
+            Image {
+              icon-name: "go-next-symbolic";
+              styles ["dim-label"]
+            }
+          }
+        }
+      }
+    };
+  };
+}
+
+Adjustment clipboard_max_items_adjustment {
+  lower: 1.0;
+  upper: 100.0;
+  step-increment: 1.0;
+  page-increment: 10.0;
+  value: 20.0;
+}
+
+Adjustment shake_sensitivity_adjustment {
+  lower: 0.0;
+  upper: 2.0;
+  step-increment: 1.0;
+  page-increment: 1.0;
+  value: 1.0;
+}
+
+Adjustment dock_icon_size_adjustment {
+  lower: 24.0;
+  upper: 64.0;
+  step-increment: 2.0;
+  page-increment: 8.0;
+  value: 48.0;
+}

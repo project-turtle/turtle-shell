@@ -8,7 +8,7 @@ import subprocess
 import sys
 from typing import List
 
-from . import laptop, vms
+from . import laptop, settings, vms
 from .config import TurtleError, dim, info, load_tests, ok, repo_root, source_dir, step
 from .locks import LockManager, resolve_owner
 
@@ -59,6 +59,11 @@ Laptop (ryly@rylys-laptop, safe wrapper over turtle-tools/laptop/turtlectl):
 Reference repos (gitignored in ref/, manifest in turtle-tools/refs.json):
   ./turtle ref status                      list reference clones and their checked-out commit
   ./turtle ref sync [names...]             shallow-clone or update read-only ref/* repos
+
+Turtle Settings (turtle-settings/, a gnome-control-center fork):
+  ./turtle settings vendor <tag> [--branch NAME]
+                                           add an upstream snapshot to vendor/gnome-control-center
+                                           (then merge that branch; see the settings-upstream guide)
 
 Other:
   ./turtle tests                           list all tests in turtle-tools/tests.list
@@ -492,6 +497,8 @@ def main(argv: List[str] | None = None) -> int:
             _run_laptop(rest, g["src"], g["owner"])
         elif cmd == "ref":
             _run_ref(rest)
+        elif cmd == "settings":
+            settings.run(rest, g["src"])
         elif cmd == "tests":
             specs = load_tests(source_dir(g["src"]))
             for s in specs.values():

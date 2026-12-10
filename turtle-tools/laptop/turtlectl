@@ -115,12 +115,12 @@ cmd_build() {
         install -m 755 "$TOOLS/session/turtle-shell-launch" "$P/bin/turtle-shell-launch"
         install -m 755 "$TOOLS/session/turtle-session-cleanup" "$P/bin/turtle-session-cleanup"
 
-        # Build the thin gnome-control-center fork (turtle-settings submodule)
-        # into the same /opt/turtle-shell/current prefix. An empty checkout
-        # (a worktree without "git submodule update --init") would silently
-        # drop Turtle Settings from the build.
+        # Build the thin gnome-control-center fork (turtle-settings/) into the
+        # same /opt/turtle-shell/current prefix. An empty folder (a branch
+        # from before turtle-settings moved into this repo, when it was a
+        # submodule) would silently drop Turtle Settings from the build.
         if [ -d "$SRC/turtle-settings" ] && [ ! -f "$SRC/turtle-settings/meson.build" ]; then
-            echo "turtle-settings is empty: run git submodule update --init turtle-settings" >&2
+            echo "turtle-settings is empty: merge main into this branch (it used to be a submodule)" >&2
             exit 1
         fi
         if [ -f "$SRC/turtle-settings/meson.build" ]; then

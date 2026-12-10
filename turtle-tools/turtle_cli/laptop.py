@@ -86,8 +86,8 @@ def sync_laptop(src_override: Optional[str] = None) -> None:
     # Turtle Settings out without a word.
     if (src / "turtle-settings").is_dir() and not (src / "turtle-settings" / "meson.build").is_file():
         raise TurtleError(
-            f"{src}/turtle-settings is empty (submodule not checked out); "
-            "run 'git submodule update --init turtle-settings' there first")
+            f"{src}/turtle-settings is empty (a branch from before it moved into "
+            "this repo, when it was a submodule); merge main into it first")
 
     step(f"syncing {src.name} -> {cfg['host']}:{cfg['remote_dir']}/")
     # --checksum --no-times: copy files whose content changed and give them

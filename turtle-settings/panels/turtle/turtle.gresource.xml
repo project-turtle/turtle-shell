@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/org/gnome/control-center/turtle">
+    <file preprocess="xml-stripblanks">cc-turtle-extensions-page.ui</file>
+    <file preprocess="xml-stripblanks">cc-turtle-panel.ui</file>
+  </gresource>
+</gresources>

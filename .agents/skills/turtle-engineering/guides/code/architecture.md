@@ -48,6 +48,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 - `ref/paperwm/` — reference for per-monitor virtual workspaces and clones
 - `ref/desktop-icons-ng/` — reference for `Meta.WaylandClient` GTK4 DnD helpers
 - `ref/appindicator/` — upstream of the vendored `js/ui/turtle/appIndicators/` (diff against it when updating)
+- `turtle-settings/` — Turtle's gnome-control-center fork (a plain folder, not a submodule); upstream snapshots live on `vendor/gnome-control-center`, see [settings-upstream](settings-upstream.md)
 
 ## Session data & schemas on the laptop
 

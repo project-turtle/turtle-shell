@@ -29,3 +29,4 @@ Small guides, one topic each. Read the ones matching your task. When you hit a n
 |---|---|
 | [architecture](guides/code/architecture.md) | Finding where code lives, adding modules/schemas/modes, keeping the upstream diff small |
 | [mutter-and-shell-pitfalls](guides/code/mutter-and-shell-pitfalls.md) | Debugging workspace switches, struts, grabs, DnD, GTK4 helpers, or headless test flakes |
+| [settings-upstream](guides/code/settings-upstream.md) | Updating `turtle-settings/` to a new gnome-control-center release (vendor branch, `./turtle settings vendor`) |
