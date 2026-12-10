@@ -17,6 +17,8 @@
 //    with SHA-256, digest mismatch, rate limits, updates (hot), an update
 //    whose enable() fails rolling back, the crash guard (rollback after a
 //    crash, the extension enabling at a crash turned off, Safe Mode);
+//  - examples/vitals in the top bar (real samples, styles, the shell's
+//    shadow, a menu whose settings leave it open);
 //  - turtle-ext (gjs -m data/turtle-ext.js) over D-Bus;
 //  - uninstalling forgets placements.
 // Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1 (tests/meson.build); user
@@ -31,6 +33,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as ExtDBus from 'resource:///org/gnome/shell/ui/turtle/extensions/dbus.js';
 import {CrashGuard} from 'resource:///org/gnome/shell/ui/turtle/extensions/manager.js';
 import * as Manifest from 'resource:///org/gnome/shell/ui/turtle/extensions/manifest.js';
@@ -481,6 +484,12 @@ async function testPomodoro() {
     check(fifty, 'its menu has the focus lengths');
     fifty.activate(Clutter.get_current_event());
     await settle(400);
+    check(timer().qsMenu.isOpen, 'picking a focus length (a radio group) leaves its menu open');
+    // Animated: closing quick settings at once with a control's menu open
+    // sets the stock dim effect's brightness directly, which GJS warns
+    // about (quickSettings.js _setDimmed()).
+    timer().qsMenu.close();
+    await settle(400);
     qs().menu.close({animate: false});
     await settle(300);
     check(ext.store.get('durations')?.focus === 50, 'choosing 50 minutes is saved in ctx.store');
@@ -599,6 +608,128 @@ export default class {
 }
 
 // --- .turtle-ext files (renamed ZIPs) ---
+
+// examples/vitals: placed in the top bar, its Cairo blocks drawn from real
+// /proc and /sys samples (with the bar's shadow from the shell), per-core
+// bars and its other styles from its right-click settings, the red sign
+// when nothing is shown, and its menu (submenus of live values; its
+// settings change without closing it), without an error in its log.
+async function testVitals() {
+    const id = await manager.link(SRC.get_child('examples').get_child('vitals').get_path(), {confirm: false});
+    const cid = 'ext:com.example.vitals:vitals';
+    const control = () => registry.get(cid);
+    const bar = () => statusButton(cid)?._custom;
+    const blocks = () => bar().get_children();
+    const setting = label => control().getContextSettings().find(e => e.label === label);
+    await settle(300);
+    check(control(), 'System Vitals\' control is registered');
+    check(registry.placement(cid).panel === 'right', 'the first time, it\'s placed in the top bar');
+    await waitFor(() => bar()?.mapped && /^CPU \d+% · RAM \d+%$/.test(control().subtitle ?? ''),
+        'its first samples', 5000);
+    await settle(2500);
+    // The pointer away (no hover pill), and a CPU temperature (the VM has
+    // no sensor) shown next to the usage, as on real machines.
+    await input.move([640, 400], 300);
+    const vitals = manager._extensions.get(id).instance;
+    vitals._sensors.hasTemperature = true;
+    const sample = vitals._sensors.sample.bind(vitals._sensors);
+    vitals._sensors.sample = async params => {
+        const snap = await sample(params);
+        if (snap)
+            snap.cpu.temp ??= 47;
+        return snap;
+    };
+    vitals._bars.forEach(b => vitals._fillBar(b));
+    await settle(2500);
+    const sizes = () => blocks().map(b => `${b.width}x${b.height}`).join(' ');
+    check(blocks().length >= 3 && blocks().every(b => b.mapped && b.width > 4 && b.height > 10),
+        `it shows its blocks (${sizes()})`);
+    const wrapper = statusButton(cid)._icon;
+    check(wrapper !== bar() && wrapper.child === bar() && wrapper.get_theme_node().get_text_shadow(),
+        'the shell draws the clear bar\'s shadow under it');
+    await screenshot('vitals-top-bar');
+
+    const kinds = () => blocks().map(b => b.constructor.name.replace(/.*_/, '')).join(' ');
+    check(/^MeterBlock StackBlock MeterBlock/.test(kinds()),
+        `the CPU temperature ("CPU°C" over "47°") follows its bar (${kinds()})`);
+    const overall = blocks()[0].width;
+    setting('CPU Usage').onChange('cores');
+    await settle(2500);
+    check(blocks()[0].width > overall,
+        `one bar per core is wider (${overall} → ${blocks()[0].width})`);
+    await screenshot('vitals-per-core');
+
+    for (const style of ['value', 'precise', 'gauge']) {
+        setting('Style').onChange(style);
+        // eslint-disable-next-line no-await-in-loop
+        await settle(2500);
+        check(blocks().every(b => b.mapped && b.width > 4) && (style === 'gauge'
+            ? /^GaugeBlock StackBlock GaugeBlock/.test(kinds())
+            // As values, the temperature joins the usage.
+            : /^ValueBlock ValueBlock/.test(kinds())),
+        `the ${style} style (${kinds()}: ${sizes()})`);
+        // eslint-disable-next-line no-await-in-loop
+        await screenshot(`vitals-style-${style}`);
+    }
+    setting('CPU Usage').onChange('overall');
+    setting('Style').onChange('bar');
+
+    const shown = control().getContextSettings().filter(e => e.type === 'toggle');
+    shown.forEach(e => e.onChange(false));
+    await settle(500);
+    check(blocks().length === 1 && /Empty/.test(blocks()[0].constructor.name) && blocks()[0].mapped,
+        'nothing shown: a red sign stands in');
+    await screenshot('vitals-empty');
+    shown.forEach(e => e.onChange(true));
+    await settle(2500);
+
+    const button = statusButton(cid);
+    controls.openMenu(control(), button);
+    await waitFor(() => button.menu.isOpen, 'its menu');
+    await settle(500);
+    const items = control().qsMenu._getMenuItems();
+    const memory = items.find(i => i.label?.text === 'Memory');
+    check(memory, 'its menu has a Memory submenu');
+    memory.setSubmenuShown(true);
+    await settle(2500);
+    const values = memory.menu._getMenuItems()
+        .flatMap(i => i.get_children()).flatMap(b => b.get_children?.() ?? [])
+        .map(l => l.text).filter(Boolean);
+    check(values.some(t => /^\d+%$/.test(t)) && values.some(t => / GB$/.test(t)),
+        `the Memory submenu shows live values (${values.join(', ')})`);
+    await screenshot('vitals-menu');
+    memory.setSubmenuShown(false);
+
+    // Its settings (MenuBuilder radio groups and toggles) leave it open.
+    const topBar = items.find(i => i.label?.text === 'Top Bar');
+    topBar.setSubmenuShown(true);
+    await settle(400);
+    const settingItems = topBar.menu._getMenuItems();
+    // Real clicks, scrolled into view.
+    const clickSetting = async item => {
+        ensureActorVisibleInScrollView(topBar.menu.actor, item);
+        await settle(400);
+        await input.click(center(item));
+        await settle(400);
+    };
+    const fiveSeconds = settingItems.find(i => i.label?.text === '5 Seconds');
+    await clickSetting(fiveSeconds);
+    check(button.menu.isOpen && topBar.menu.isOpen, 'picking Update Every → 5 Seconds leaves the menu open');
+    check(manager._extensions.get(id).store.get('settings')?.interval === 5, 'and it\'s saved');
+    const colors = settingItems.find(i => i.label?.text === 'Colors');
+    await clickSetting(colors);
+    check(button.menu.isOpen && manager._extensions.get(id).store.get('settings')?.colors === false,
+        'flipping Colors leaves the menu open');
+    await screenshot('vitals-settings-open');
+    button.menu.close();
+    await waitFor(() => !button.menu.isOpen, 'its menu to close');
+    await settle(300);
+
+    const errors = manager._extensions.get(id).logs.filter(l => /(ERROR|WARNING): /.test(l));
+    check(errors.length === 0, `no errors in its log (${errors.join(' | ')})`);
+    check(Main.modalCount === 0, 'no grab left after its menu');
+    await manager.uninstall(id);
+}
 
 async function testZip() {
     const base = Manifest.paths.extensions.get_path();
@@ -997,6 +1128,7 @@ export async function run() {
         testManifests();
         await testHardening();
         await testPomodoro();
+        await testVitals();
         await testZip();
         await testGitHub();
     } finally {

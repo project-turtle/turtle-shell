@@ -1,0 +1,11 @@
+{
+  "id": "com.example.vitals",
+  "name": "System Vitals",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "CPU, GPU, memory, network, power and sensor readings in the top bar.",
+  "author": "Turtle Shell",
+  "license": "GPL-2.0-or-later",
+  "entry": "extension.js",
+  "icon": "icons/vitals-symbolic.svg"
+}

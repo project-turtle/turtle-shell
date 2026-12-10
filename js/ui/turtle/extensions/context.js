@@ -21,6 +21,11 @@
 //       disable() {}
 //   }
 //
+// A custom indicator (createIndicatorActor) gets the top bar's shadow from
+// the shell, made from what it draws: it shouldn't draw one itself. Menu
+// toggles and radio groups (and addItem(..., {keepOpen: true})) change in
+// place: the menu stays open.
+//
 // Controls get the id ext:<extension id>:<control id>. GObject classes
 // defined by extensions (St.DrawingArea subclasses…) get a GType name of
 // their own, also across reloads (registerClass wrapper below).
@@ -196,9 +201,10 @@ export class MenuBuilder {
      * @param {Gio.Icon|string} [params.icon]
      * @param {string} [params.subtitle]
      * @param {boolean} [params.sensitive]
+     * @param {boolean} [params.keepOpen] - a click doesn't close the menu
      * @returns {object} the item ({setLabel, setSensitive, destroy})
      */
-    addItem(label, onClick, {icon = null, subtitle = null, sensitive = true} = {}) {
+    addItem(label, onClick, {icon = null, subtitle = null, sensitive = true, keepOpen = false} = {}) {
         let item;
         if (icon) {
             item = new PopupMenu.PopupImageMenuItem(label, toGicon(icon));
@@ -215,13 +221,19 @@ export class MenuBuilder {
             });
             item.add_child(sub);
         }
-        item.connect('activate', () => this._guard(onClick)());
+        if (keepOpen)
+            stayOpen(item, () => this._guard(onClick)());
+        else
+            item.connect('activate', () => this._guard(onClick)());
         item.setSensitive(sensitive);
         this._add(item);
         return wrapItem(item);
     }
 
     /**
+     * A switch. Like radio groups, it's a setting: flipping it leaves the
+     * menu open.
+     *
      * @param {string} label
      * @param {boolean} value
      * @param {Function} onChange - (state)
@@ -230,6 +242,7 @@ export class MenuBuilder {
     addToggle(label, value, onChange) {
         const item = new PopupMenu.PopupSwitchMenuItem(label, !!value);
         item.connect('toggled', (_i, state) => this._guard(onChange)(state));
+        stayOpen(item, () => item.toggle());
         this._add(item);
         return {
             ...wrapItem(item),
@@ -238,6 +251,8 @@ export class MenuBuilder {
     }
 
     /**
+     * Choices, one of them dotted. Picking one leaves the menu open.
+     *
      * @param {{value: *, label: string}[]} options
      * @param {*} activeValue
      * @param {Function} onChange - (value)
@@ -245,7 +260,9 @@ export class MenuBuilder {
      */
     addRadioGroup(options, activeValue, onChange) {
         const items = [];
+        let current;
         const sync = active => {
+            current = active;
             for (const {item, value} of items) {
                 item.setOrnament(value === active
                     ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
@@ -253,7 +270,9 @@ export class MenuBuilder {
         };
         for (const {value, label, sensitive = true} of options ?? []) {
             const item = new PopupMenu.PopupMenuItem(label);
-            item.connect('activate', () => {
+            stayOpen(item, () => {
+                if (value === current)
+                    return;
                 sync(value);
                 this._guard(onChange)(value);
             });
@@ -332,6 +351,13 @@ export class MenuBuilder {
         this._menu.removeAll();
         this._footer = null;
     }
+}
+
+// Activating the item (click, Enter, Space) runs its action without the
+// 'activate' signal, through which PopupMenuBase closes the whole menu
+// (itemActivated()): settings change in place.
+function stayOpen(item, action) {
+    item.activate = () => action();
 }
 
 function wrapItem(item) {

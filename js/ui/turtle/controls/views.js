@@ -644,6 +644,67 @@ class ControlPopupMenu extends PopupMenu.PopupMenu {
     }
 }
 
+// An extension's custom indicator (createIndicatorActor()) with the shadow
+// the bar gives its labels and icons (its text-shadow: on the clear bar),
+// made from what the indicator draws, as St does for text and icons
+// (StShadowHelper). St's own shadows inside it are turned off
+// (_turtle-controls.scss), so nothing gets two.
+//
+// Made again at each paint: an StShadowHelper alone is only made again when
+// the size changes, and the drawing changes in place (a meter filling up).
+// It's a small offscreen render and blur, only when the bar repaints there.
+//
+// A horizontal box, like the button's own: the indicator is laid out as if
+// it were in it (y_align FILL takes the bar's height).
+const IndicatorShadow = GObject.registerClass(
+class IndicatorShadow extends St.BoxLayout {
+    constructor(child) {
+        super({
+            style_class: 'turtle-control-custom-indicator',
+            y_align: Clutter.ActorAlign.FILL,
+        });
+        this.child = child;
+        this.add_child(child);
+        this._shadow = null;
+    }
+
+    vfunc_style_changed() {
+        super.vfunc_style_changed();
+        this._shadow = this.get_theme_node().get_text_shadow();
+        this.queue_redraw();
+    }
+
+    _shadowSource() {
+        const {child} = this;
+        if (!this._shadow || !child?.visible || !child.has_allocation())
+            return null;
+        const box = child.get_allocation_box();
+        return box.get_width() >= 1 && box.get_height() >= 1 ? box : null;
+    }
+
+    vfunc_get_paint_volume(volume) {
+        if (!super.vfunc_get_paint_volume(volume))
+            return false;
+        const box = this._shadowSource();
+        if (box) {
+            const shadowBox = new Clutter.ActorBox();
+            this._shadow.get_box(box, shadowBox);
+            volume.union_box(shadowBox);
+        }
+        return true;
+    }
+
+    vfunc_paint_node(node, paintContext) {
+        const box = this._shadowSource();
+        if (box) {
+            const helper = St.ShadowHelper.new(this._shadow);
+            helper.update(this.child, paintContext);
+            helper.paint(node, box, this.get_paint_opacity());
+        }
+        super.vfunc_paint_node(node, paintContext);
+    }
+});
+
 export const ControlButton = GObject.registerClass(
 class ControlButton extends PanelMenu.Button {
     constructor(control, controls) {
@@ -657,7 +718,7 @@ class ControlButton extends PanelMenu.Button {
 
         this._custom = control.createIndicatorActor({surface: 'panel'});
         if (this._custom) {
-            this._icon = this._custom;
+            this._icon = new IndicatorShadow(this._custom);
         } else {
             this._icon = new St.Icon({style_class: 'system-status-icon'});
             bindIcon(control, this._icon);
@@ -748,9 +809,9 @@ class StatusIcon extends SystemIndicator {
         this.control = control;
         const custom = control.createIndicatorActor({surface: 'status-cluster'});
         if (custom) {
-            this._indicator = custom;
-            this.add_child(custom);
-            custom.connect('notify::visible', () => this._syncIndicatorsVisible());
+            this._indicator = new IndicatorShadow(custom);
+            this.add_child(this._indicator);
+            this._indicator.connect('notify::visible', () => this._syncIndicatorsVisible());
         } else {
             this._indicator = this._addIndicator();
             bindIcon(control, this._indicator);

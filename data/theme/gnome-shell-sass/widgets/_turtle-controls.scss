@@ -176,3 +176,12 @@
 // Turtle Extensions: MenuBuilder rows.
 .turtle-extension-menu-subtitle { color: transparentize($fg_color, 0.45); }
 .turtle-extension-menu-widget { padding-top: $base_padding * 0.5; padding-bottom: $base_padding * 0.5; }
+
+// An extension's custom indicator gets the bar's shadow from what it draws
+// (views.js IndicatorShadow): St's own shadows inside it would double it
+// (the second selector outranks the clear bar's StIcon shadow).
+.turtle-control-custom-indicator StWidget,
+#panel.turtle-clear .panel-button .turtle-control-custom-indicator StWidget {
+  text-shadow: none;
+  icon-shadow: none;
+}
