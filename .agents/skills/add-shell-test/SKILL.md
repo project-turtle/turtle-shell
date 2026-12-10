@@ -6,50 +6,47 @@ description: |
 
 # Add a shell test
 
-Follow this checklist whenever adding a new test under `tests/shell/`.
-
 ## 1. Write the test (`tests/shell/<name>.js`)
 
-- Avoid the headless test traps listed in [mutter-and-shell-pitfalls](../turtle-engineering/guides/code/mutter-and-shell-pitfalls.md#headless-test--build-traps):
-  - Call `Scripting.disableHelperAutoExit()` at startup if the test can run >25 s.
-  - Park the virtual pointer away from `(0, 0)` immediately (prevents accidental hot-corner overview).
-  - Set `new Gio.Settings({schema_id: 'org.gnome.mutter'}).set_boolean('edge-tiling', true)` if testing drag-to-top maximize or tiling.
-  - Retain any `MetaTest.TestMonitor.new(global.context, 1280, 720, 60.0)` on `globalThis` so GC doesn't unplug it.
-  - Check real rendered state (`actor.visible`, geometry, screenshots to `$TURTLE_SCREENSHOT_DIR`), not only `metaWindow.is_hidden()`.
-  - Keep screenshots named sequentially (`<prefix>-01-step.png`) and always close spawned GTK4 child processes in `finally`.
-- For quick prototyping or one-off reproductions, prefer `./turtle vm probe <scenario> --eval ...` (reuses `turtle-tools/vm/scenarios/lib/harness.js`) before promoting to a permanent test.
+Use the helpers in `tests/shell/turtleHelpers.js`, and avoid the headless traps in [mutter-and-shell-pitfalls](../turtle-engineering/guides/code/mutter-and-shell-pitfalls.md#headless-test--build-traps):
+- `Scripting.disableHelperAutoExit()` at startup if the test can run over 25 s.
+- Move the virtual pointer away from `(0, 0)` first (hot corner).
+- Set `org.gnome.mutter edge-tiling` to `true` if you test drag-to-top maximize or tiling.
+- Keep any `MetaTest.TestMonitor` on `globalThis` so GC doesn't unplug it.
+- Check what is drawn (`actor.visible`, geometry, screenshots to `$TURTLE_SCREENSHOT_DIR`), not only `metaWindow.is_hidden()`.
+- Name screenshots in order (`<prefix>-01-step.png`), and close spawned GTK4 processes in `finally`.
+- Something that only moves on the next frame (pointer-following actors, `BEFORE_REDRAW` laters) needs a frame's wait before you compare.
 
-## 2. Register in BOTH places
+For a quick experiment, use `./turtle vm probe <scenario> --eval ...` first ([scenarios](../turtle-engineering/guides/testing/scenarios.md)).
 
-1. **`tests/meson.build`**: add `{ 'name': '<name>', 'env': {...} }` to `shell_tests`.
-2. **`turtle-tools/tests.list`**: add one line so **both** `./turtle vm` and `turtle-tools/laptop/turtlectl` run it with the exact right mode, timeout, fatal-warnings flag, env vars, and tier (`core`, `settled`, or `upstream`):
+## 2. Register it in both places
+
+1. `tests/meson.build`: add `{ 'name': '<name>', 'env': {...} }` to `shell_tests`.
+2. `turtle-tools/tests.list`: one line with mode, fatal-warnings, timeout, env and tier (`core`, `settled`, `upstream`, or `broken`). Both `./turtle vm` and the laptop's `turtlectl` read it.
    ```text
    myFeature | all | user | 1 | 150 | - | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 | core
    ```
-   (Do **not** edit `turtle-tools/laptop/turtlectl` — it reads `turtle-tools/tests.list` automatically.)
 
-## 3. Run and visually inspect
+## 3. Run it and look
 
 ```sh
 ./turtle vm test <name> --bg striped
 ```
 
-Open the pulled screenshots in `_work/shots/<run>-<name>/` with `read_file` to verify geometry, clipping, contrast, and z-order.
+Open the screenshot files the run lists and check geometry, clipping, contrast and z-order.
 
-## 4. Verify the negative case (without the stale-build trap)
-
-Confirm your test actually catches the bug when the fix is absent:
+## 4. Prove it catches the bug
 
 ```sh
-./turtle vm negative-test <name> --revert HEAD~1
+./turtle vm negative-test <name> --revert HEAD~1     # or --patch <file>
 ```
 
-(Never `sed` inside `~/gnome-shell` on a VM — `negative-test` uses an isolated scratch copy and touches files so ninja always rebuilds.)
+The log must show your test's own check failing, not a startup crash.
 
-## 5. Run regression suite
+## 5. Run the suite
 
 ```sh
 ./turtle vm suite
 ```
 
-If your feature changes real-session behavior (dock, panel, workspaces, Spotlight, folders), also add a check to `tests/shell/turtleSession.js`.
+If the feature changes real-session behavior (dock, panel, workspaces, Spotlight, folders), add a check to `tests/shell/turtleSession.js` too.

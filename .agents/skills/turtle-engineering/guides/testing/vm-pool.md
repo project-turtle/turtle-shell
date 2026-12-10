@@ -1,101 +1,72 @@
-# VM pool, queue locks, and snapshots
+# VMs, locks and snapshots
 
-All builds, headless shell tests, and real-app session tests run inside throwaway Fedora 45 KVM VMs managed by `./turtle vm`.
+Builds and tests run in throwaway Fedora KVM VMs (`vm1..vmN`, in the main checkout's `_work/vms/`), copied from one base image. First-time setup: [docs/turtle/vm-setup.md](../../../../../docs/turtle/vm-setup.md).
 
-## Pool & taking turns (configurable VMs + 1 laptop)
-
-Configured in `.turtle.local.json (defaults in turtle-tools/targets.example.json)` (managed via `./turtle vm scale <N|auto>`):
-- **`vm` pool**: `vm1..vmN` in `_work/vms/` (ports `2222..`, default auto-sized from host CPU/RAM — e.g. 3 VMs × 4 vCPU / 4 GiB on an 8C/16T 62 GiB host)
-- **`laptop`**: `ryly@rylys-laptop`
+## Running tests
 
 ```sh
-./turtle vm scale auto --dry-run                 # preview auto-recommended VM count & sizing
-./turtle vm scale auto                           # configure + CoW-clone optimal pool for this host
-./turtle vm scale 4 --cpus 4 --memory 4G         # explicit count and per-VM resources
+./turtle vm test dock                       # sync this checkout, build, run, pull screenshots
+./turtle vm test turtlePanel --bg striped   # colorful wallpaper (see scenarios)
+./turtle vm test dock spotlight             # several tests on one VM, one build
+./turtle vm session                         # real Nautilus + Text Editor in turtle mode
+./turtle vm suite                           # core tests + turtleSession across all free VMs
+./turtle vm suite --all                     # + settled (dockDrop, dockFolders) and upstream GNOME tests
+./turtle tests                              # list tests and tiers
 ```
 
-Multiple agents share these targets through a fair FIFO queue:
+- The code tested is the checkout you run `./turtle` from (or `--src PATH`). Tests, their mode, env and timeout come from that tree's `turtle-tools/tests.list`.
+- Every run prints its log path and the screenshot file names. Logs: `_work/logs/<run>-<vm>-<test>.log`; screenshots: `_work/shots/<run>-<test>/`. The newest 50 runs are kept.
+- `--clean-build` deletes the VM's build dir first. You shouldn't need it: syncs give changed files a fresh mtime, and a VM that last built another branch or worktree reconfigures meson before building.
+- Never run `meson test` in a VM (it hangs: X11/libpulse deadlock). `./turtle vm test` runs `turtle-tools/vm/vm-run-test.sh` with `--no-x11`.
+- Never start QEMU yourself. `./turtle` starts VMs as detached `systemd-run --user` units, so they survive the end of an agent's turn.
+
+## Locks
+
+Several agents share the VMs and the laptop through a FIFO queue. Every `./turtle vm` and `./turtle laptop` command that uses a machine takes a lock for itself and gives it back when done. Two commands you start at the same time get different VMs.
 
 ```sh
 ./turtle lock status
-./turtle lock acquire vm --wait 300 --note "testing panelLook"     # gets whichever VM frees up first
-./turtle lock acquire vm1 --wait 300 --note "continuing on vm1"    # specific VM
-./turtle lock acquire laptop --wait 300 --note "deploying build"   # physical laptop
-./turtle lock release                                              # releases all your holds
+./turtle lock acquire vm --wait 300 --note "testing panelLook"   # keep one VM across several commands
+./turtle lock release                                           # release everything you hold
 ```
 
-- Identity comes automatically from `$TURTLE_LOCK_OWNER`, else `$T3CODE_THREAD_ID`, else `$CLAUDE_CODE_SESSION_ID`.
-- Holds expire after 20 min (`TURTLE_LOCK_TTL=1200`) unless renewed; re-acquiring or running `./turtle` commands renews your hold.
-- Waiters keep their FIFO place for 90 s (`TURTLE_QUEUE_TTL=90`) after `--wait` exits 1, so you can do other work and re-run `acquire --wait`.
-- `./turtle vm test`, `session`, `suite`, `probe`, `negative-test`, and `./turtle laptop build|test|deploy` **auto-acquire** and **auto-release** when you didn't already hold a lock. Hold a lock explicitly (`./turtle lock acquire vm`) if you want to keep the same VM across several commands.
-- Never `--force` another agent's hold unless the user explicitly tells you to.
+- Identity: `--owner`, else `$TURTLE_LOCK_OWNER`, else the agent session id, else `human-$USER` in a terminal.
+- A hold expires after 20 min without renewal (`TURTLE_LOCK_TTL`). Running commands renew their own holds; an explicit hold is renewed by any command that uses it.
+- After `--wait` times out you keep your place in the queue for 90 s (`TURTLE_QUEUE_TTL`).
+- `vm ssh`, `push`, `pull`, `sync` and `build` refuse a VM someone else holds; `vm down` skips it.
+- Never `--force` another agent's hold unless the user tells you to.
 
-## One-time pool initialization
-
-```sh
-./turtle vm init
-```
-
-This creates a Btrfs CoW reflink `clean` snapshot in `_work/vms/snapshots/clean.qcow2` from `~/vms/turtle/disk.qcow2` (leaving `~/vms/turtle/` untouched) and clones independent writable disks for `vm1` and `vm2` in milliseconds with ~0 extra disk space.
-
-## Running VMs & tests
-
-- **Never launch QEMU directly from an agent shell** — T3 cleans up child process scopes when a turn ends, which SIGTERMs QEMU. `./turtle vm up` always detaches via `systemd-run --user --unit=turtle-vm-<name> --collect -p Type=forking`.
-- **Never run `meson test --suite shell` in the VM.** It hangs at startup even on upstream `minimal` because the meson path runs X11 (libpulse/Xwayland deadlock) and timed-out shells linger. Always use `./turtle vm test` (which uses `turtle-tools/vm/vm-run-test.sh` with `--no-x11`, cleanup, and `GDK_DISABLE=vulkan`).
-
-```sh
-# Single test (syncs with --checksum, builds, runs, pulls screenshots to _work/shots/)
-./turtle vm test monitorLayouts
-./turtle vm test turtlePanel --bg striped
-
-# End-to-end real-app test (Nautilus + Text Editor in turtle mode; required before laptop deploy)
-./turtle vm session
-
-# Core suite (8 core Turtle headless tests + turtleSession) in parallel across all free VMs!
-./turtle vm suite
-
-# Full suite including settled (dockDrop, dockFolders) and 7 upstream GNOME tests
-./turtle vm suite --all
-
-# Capture screenshots for all tests in a suite (by default, suite captures turtleSession only)
-./turtle vm suite --shots
-
-# Worktree support (run from inside a worktree or pass --src); the test's
-# mode/env/timeout come from the --src tree's turtle-tools/tests.list
-./turtle --src /path/to/worktree vm test dockFolders
-```
-
-## Safe negative testing (avoid the stale-build trap!)
-
-Never `sed` a file inside `~/gnome-shell` on a VM to test without your fix — syncing the older host file back won't bump mtime unless `--checksum` overwrites it, and ninja can silently reuse the old JS gresource. Use:
+## Negative tests (prove the test catches the bug)
 
 ```sh
 ./turtle vm negative-test monitorLayouts --revert HEAD~1
-./turtle vm negative-test windowDrop --patch /tmp/disable-fix.diff
+./turtle vm negative-test windowDrop --patch _work/disable-fix.diff
 ```
 
-This copies `~/gnome-shell` into an isolated `~/gnome-shell-neg` inside the VM, applies the patch with `git apply` (the VMs have no `patch`), touches the patched files so ninja always rebuilds, confirms the test FAILS, and deletes `~/gnome-shell-neg` (even on errors).
+It builds your tree, copies it to `~/gnome-shell-neg` in the VM, applies the reverse diff (or your patch), rebuilds and expects the test to FAIL.
 
-- `--revert <ref>` reverts everything between `<ref>` and your working tree (committed and uncommitted tracked changes), except `tests/`, `turtle-tools/`, `.agents/`, `*.md` and `subprojects/`, so the current tests run against the old code. New untracked files are not removed.
-- Reliable for JS, CSS and data. The copied build dir still reaches some C sources through absolute `~/gnome-shell` paths (rewriting them breaks GIR generation), so the tool warns when a patch touches `.c`/`.h` files.
+- `--revert REF` undoes everything between REF and your working tree except `tests/`, `turtle-tools/`, docs and files the VMs don't get (like `turtle-settings/`).
+- Reliable for JS, CSS and data. The copied build still reaches some C sources through absolute `~/gnome-shell` paths, so it warns when a patch touches `.c`/`.h`.
 - Check the log shows your test's own assertion failing, not a startup crash.
+- Never edit files inside a VM's `~/gnome-shell` by hand.
 
-## Snapshots
-
-Because `/home` is Btrfs, snapshots are instant CoW reflinks under `_work/vms/snapshots/`:
+## Files and commands in a VM
 
 ```sh
-./turtle vm snapshot list
-./turtle vm snapshot save pre-mutter-exp --vm vm1
-./turtle vm snapshot restore pre-mutter-exp --vm vm1 --up
-./turtle vm reset vm1 --up      # restore 'clean' snapshot
+./turtle vm ssh -- 'journalctl -b | tail'    # runs in the VM you hold (or vm1)
+./turtle vm push _work/probe.js /tmp/probe.js
+./turtle vm pull /tmp/out.txt _work/out.txt
 ```
 
-Use snapshots before risky experiments (installing packages, trying a custom Mutter build, modifying system schemas inside the VM) or to reset a VM after a bad crash.
+## Pool and snapshots
 
-## Screenshots & logs
+```sh
+./turtle vm status
+./turtle vm scale auto --dry-run            # recommended VM count for this host
+./turtle vm scale 4 --cpus 4 --memory 4G
+./turtle vm snapshot save pre-exp --vm vm1  # before risky experiments (packages, custom mutter…)
+./turtle vm snapshot restore pre-exp --vm vm1 --up
+./turtle vm reset vm1 --up                  # back to the 'clean' snapshot
+```
 
-- Logs go to `_work/logs/<run>-<vm>-<test>.log` (full raw output; console shows filtered errors/checks).
-- Screenshots are pulled automatically into `_work/shots/<run>-<test>/` for single `./turtle vm test`, `./turtle vm probe`, and `turtleSession` (pass `--shots` on `vm suite` to capture screenshots for all tests, or `--no-shots` on `vm test` to skip).
-- Old `_work/logs/` and `_work/shots/` runs beyond the newest 50 are pruned automatically.
-- Pass `--bg striped` whenever testing wallpaper slides, overview shrink transitions, or transparent top bar legibility.
+Snapshots are `cp --reflink` copies under `_work/vms/snapshots/` (instant on Btrfs/XFS, full copies elsewhere).

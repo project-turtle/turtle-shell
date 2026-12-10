@@ -1,7 +1,7 @@
 ---
 name: turtle-engineering
 description: |
-  How to build, test, debug, and deploy turtle-shell safely: real-machine safety rules, VM pool and agent lock queue, CoW snapshots, scenario probes, laptop deployment via turtlectl, fork architecture, and GNOME Shell 51 / Mutter 51 pitfalls. Read FIRST before running VMs, editing shell code, writing tests, or touching the laptop.
+  How to build, test, debug, and deploy turtle-shell safely: real-machine safety rules, worktrees and scope, the VM pool and lock queue, snapshots, scenario probes, deploying to the test device, fork architecture, and GNOME Shell 51 / Mutter 51 pitfalls. Read FIRST before running VMs, editing shell code, writing tests, or touching the test device.
 ---
 
 # Turtle engineering
@@ -13,15 +13,15 @@ Small guides, one topic each. Read the ones matching your task. When you hit a n
 | Guide | Read when |
 |---|---|
 | [safety](guides/workflow/safety.md) | Always, before touching VMs, containers, or the laptop |
-| [process](guides/workflow/process.md) | Starting work, committing, or preparing a user handoff |
+| [process](guides/workflow/process.md) | Starting work (worktrees, scope), choosing which tests to run, committing, handing off |
 
 ## Testing & targets
 
 | Guide | Read when |
 |---|---|
-| [vm-pool](guides/testing/vm-pool.md) | Acquiring a VM, taking turns in the lock queue, using snapshots, running tests or suites |
-| [scenarios](guides/testing/scenarios.md) | Reproducing stacked monitors, HiDPI scaling, overview animations, or real apps |
-| [laptop-device](guides/testing/laptop-device.md) | Syncing, building, testing, deploying, rolling back, or reading logs on `ryly@rylys-laptop` |
+| [vm-pool](guides/testing/vm-pool.md) | Running tests, suites and negative tests; locks; files in a VM; snapshots |
+| [scenarios](guides/testing/scenarios.md) | Quick probes: two monitors (side by side or stacked), overview animation, real apps |
+| [laptop-device](guides/testing/laptop-device.md) | Deploying to the test device, rolling back, reading its logs |
 
 ## Code
 
