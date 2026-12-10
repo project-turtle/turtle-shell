@@ -500,8 +500,13 @@ export const WorkspaceLayout = GObject.registerClass({
             const bottomPoint = new Graphene.Point3D({y: containerBox.y2});
             const transformedBottomPoint =
                 this._container.apply_transform_to_point(bottomPoint);
+            // turtle-shell: on the primary monitor the dock covers the
+            // bottom, so window titles must fit above it.
+            const dockHeight = this._monitorIndex === Main.layoutManager.primaryIndex
+                ? Main.dock?.reservedHeight ?? 0
+                : 0;
             const bottomFreeSpace =
-                (monitor.y + monitor.height) - transformedBottomPoint.y;
+                (monitor.y + monitor.height - dockHeight) - transformedBottomPoint.y;
 
             const [, bottomOverlap] = window.overlapHeights();
 
@@ -705,6 +710,10 @@ export const WorkspaceLayout = GObject.registerClass({
 
             let workspaceBoxX, workspaceBoxY;
             let workspaceBoxWidth, workspaceBoxHeight;
+            // turtle-shell: a minimized window with a dock icon grows out
+            // of it (its icon geometry, fitted to its aspect ratio) rather
+            // than sliding in from the corner.
+            let fromIcon = false;
 
             if (windowInfo.metaWindow.showing_on_its_workspace()) {
                 const {boundingBox} = child;
@@ -713,10 +722,24 @@ export const WorkspaceLayout = GObject.registerClass({
                 workspaceBoxWidth = boundingBox.width * allocationScale;
                 workspaceBoxHeight = boundingBox.height * allocationScale;
             } else {
-                workspaceBoxX = workareaX * allocationScale;
-                workspaceBoxY = workareaY * allocationScale;
-                workspaceBoxWidth = 0;
-                workspaceBoxHeight = 0;
+                const [hasIcon, icon] = windowInfo.metaWindow.get_icon_geometry();
+                fromIcon = hasIcon && width > 0 && height > 0;
+                if (fromIcon) {
+                    const iconWidth = icon.width * allocationScale;
+                    const iconHeight = icon.height * allocationScale;
+                    const fit = Math.min(iconWidth / width, iconHeight / height);
+                    workspaceBoxWidth = width * fit;
+                    workspaceBoxHeight = height * fit;
+                    workspaceBoxX = (icon.x - workareaX) * allocationScale +
+                        (iconWidth - workspaceBoxWidth) / 2;
+                    workspaceBoxY = (icon.y - workareaY) * allocationScale +
+                        (iconHeight - workspaceBoxHeight) / 2;
+                } else {
+                    workspaceBoxX = workareaX * allocationScale;
+                    workspaceBoxY = workareaY * allocationScale;
+                    workspaceBoxWidth = 0;
+                    workspaceBoxHeight = 0;
+                }
             }
 
             // Don't allow the scaled floating size to drop below
@@ -724,7 +747,7 @@ export const WorkspaceLayout = GObject.registerClass({
             // We only want to apply this when the scaled floating size is
             // actually larger than the target layout size, that is while
             // animating between the session and the window picker.
-            if (inSessionTransition) {
+            if (inSessionTransition && !fromIcon) {
                 workspaceBoxWidth = Math.max(workspaceBoxWidth, width);
                 workspaceBoxHeight = Math.max(workspaceBoxHeight, height);
             }

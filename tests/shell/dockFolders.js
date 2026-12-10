@@ -296,9 +296,46 @@ export async function run() {
     const waitClosed = what => waitFor(() => !popup.isOpen && !popupActor.visible,
         `the popup to close (${what})`);
 
+    // The popup grows out of its icon (and later shrinks back into it):
+    // samples its drawn width and how far its center is from the icon's.
+    const sampleGrowth = () => {
+        const samples = [];
+        const [ix, iy] = iconAt(DIR_A);
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+            if (popupActor.visible && popupActor.opacity > 0) {
+                const [x, y] = popupActor.get_transformed_position();
+                const [width, height] = popupActor.get_transformed_size();
+                samples.push({
+                    width,
+                    distance: Math.hypot(x + width / 2 - ix, y + height / 2 - iy),
+                    opacity: popupActor.opacity,
+                });
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+        return () => {
+            GLib.source_remove(id);
+            console.log(`dock folders test: popup (width@distance/opacity): ${samples.map(
+                v => `${Math.round(v.width)}@${Math.round(v.distance)}/${v.opacity}`).join(' ')}`);
+            return samples;
+        };
+    };
+
     // 2. Click: the popup opens above the icon, newest first.
+    const stopOpening = sampleGrowth();
     await openA();
+    const opening = stopOpening();
     let frame = popupWindow.get_frame_rect();
+    const iconSize = dock.dash.iconSize;
+    const openDistance = opening[opening.length - 1]?.distance ?? 0;
+    check(opening.length > 2 && opening[0].width < frame.width / 2 &&
+        opening[0].distance < openDistance / 2 + iconSize / 2,
+    `the popup grows out of its icon (first ${Math.round(opening[0]?.width)} wide, ` +
+        `${Math.round(opening[0]?.distance)}px from it; ${frame.width} wide open)`);
+    check(opening.every((v, i) => i === 0 || v.width >= opening[i - 1].width - 1),
+        'and only grows while opening');
+    check(opening[0].opacity < 200 && opening.some(v => v.opacity > 0 && v.opacity < 255),
+        `it fades in (first opacity ${opening[0]?.opacity})`);
     const dash = dock.dashRect;
     const [ax] = iconAt(DIR_A);
     check(frame.y + frame.height <= dash.y && dash.y - (frame.y + frame.height) <= 12 &&
@@ -328,8 +365,16 @@ export async function run() {
 
     // 4. Escape closes it.
     await openA();
+    const stopClosing = sampleGrowth();
     await input.tap(Clutter.KEY_Escape);
     await waitClosed('Escape');
+    const closing = stopClosing();
+    const lastClosing = closing[closing.length - 1];
+    check(closing.length > 2 && lastClosing.width < frame.width / 2 &&
+        lastClosing.distance < iconSize * 2,
+    `closing, it shrinks back into its icon (last ${Math.round(lastClosing?.width)} wide, ` +
+        `${Math.round(lastClosing?.distance)}px from it)`);
+    check(lastClosing.opacity < 160, `and fades out (last opacity ${lastClosing?.opacity})`);
     check(source.window.has_focus(), 'Escape closes the popup and gives the focus back');
 
     // 5. A click on the icon again closes it (and doesn't reopen it).

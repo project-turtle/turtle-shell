@@ -123,6 +123,7 @@
     <file>ui/turtle/spotlight.js</file>
     <file>ui/turtle/spotlightItems.js</file>
     <file>ui/turtle/panelLook.js</file>
+    <file>ui/turtle/popupGrow.js</file>
     <file>ui/turtle/popupLayer.js</file>
     <file>ui/turtle/settingsPanels.js</file>
     <file>ui/turtle/shakeToLocate.js</file>

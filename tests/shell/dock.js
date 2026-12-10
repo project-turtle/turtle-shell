@@ -396,7 +396,8 @@ export async function run() {
     check(dotOpaque(app), 'the dot is opaque once its window is on screen');
     await screenshot('08-app-here');
 
-    win.minimize();
+    await testMinimizeIntoIcon(win, app);
+    await testOverviewFromIcon(win, app);
     await waitFor(() => dotDimmed(app), 'minimizing to dim the dot');
     check(dotDimmed(app), 'minimizing its only window dims the dot');
     win.unminimize();
@@ -457,6 +458,124 @@ export async function run() {
 // window picker with all its windows in opening order; clicking a window
 // there slides to its workspace; dragging one onto the desktop brings it
 // here.
+// Minimizing the window shrinks it into its app's dock icon (not the
+// monitor's top-left corner); it ends minimized.
+// The overview's preview of a window, or null.
+function overviewPreview(win) {
+    const find = actor => {
+        if (actor.metaWindow === win && actor.constructor.name.includes('WindowPreview'))
+            return actor;
+        for (const child of actor.get_children()) {
+            const found = find(child);
+            if (found)
+                return found;
+        }
+        return null;
+    };
+    return find(Main.layoutManager.overviewGroup);
+}
+
+// Entering the overview, the minimized window grows out of its dock icon
+// into its place; leaving it, it shrinks back into the icon.
+async function testOverviewFromIcon(win, app) {
+    const icon = Main.dock.itemRect(itemFor(app).child._delegate.icon.icon);
+    const iconCenter = [icon.x + icon.width / 2, icon.y + icon.height / 2];
+    const sample = () => {
+        const preview = overviewPreview(win);
+        if (!preview?.mapped)
+            return null;
+        const [x, y] = preview.get_transformed_position();
+        const [width, height] = preview.get_transformed_size();
+        // (Before its first allocation it has no size.)
+        if (!Number.isFinite(width + x + y) || width <= 0)
+            return null;
+        return {
+            width,
+            distance: Math.hypot(x + width / 2 - iconCenter[0], y + height / 2 - iconCenter[1]),
+        };
+    };
+    const describe = samples => samples.map(s =>
+        `${Math.round(s.width)}@${Math.round(s.distance)}`).join(' ');
+
+    const settings = St.Settings.get();
+    settings.slow_down_factor = 4;
+    let stop = startSampling(sample);
+    await showOverview();
+    let samples = stop().filter(Boolean);
+    const end = sample();
+    console.log(`dock test: overview in (width@distance): ${describe(samples)}`);
+    check(end !== null && end.width > icon.width * 2,
+        `in the overview the minimized window has its place (width ${Math.round(end?.width ?? 0)})`);
+    check(samples.length > 2 && samples[0].width <= icon.width + 2 && samples[0].distance < icon.width,
+        `entering the overview it starts at the dock icon (${describe(samples.slice(0, 1))})`);
+    check(samples.every((s, i) => i === 0 || s.distance >= samples[i - 1].distance - 1),
+        'it moves steadily away from the icon');
+
+    stop = startSampling(sample);
+    await hideOverview();
+    samples = stop().filter(Boolean);
+    settings.slow_down_factor = 1;
+    console.log(`dock test: overview out (width@distance): ${describe(samples)}`);
+    const last = samples[samples.length - 1];
+    check(samples.length > 2 && last.width < icon.width * 2 && last.distance < icon.width,
+        `leaving the overview it shrinks back into the dock icon (${describe([last ?? {width: 0, distance: 0}])})`);
+    check(win.minimized, 'the window stays minimized');
+}
+
+async function testMinimizeIntoIcon(win, app) {
+    const actor = win.get_compositor_private();
+    const iconActor = itemFor(app)?.child._delegate.icon.icon;
+    check(iconActor !== null && iconActor !== undefined, 'the app\'s dock icon exists');
+    const icon = Main.dock.itemRect(iconActor);
+    const iconCenter = [icon.x + icon.width / 2, icon.y + icon.height / 2];
+    const startCenter = [actor.x + actor.width / 2, actor.y + actor.height / 2];
+    const distance = ([x, y]) => Math.hypot(x - iconCenter[0], y - iconCenter[1]);
+
+    const stop = startSampling(() => ({
+        scale: actor.scale_x,
+        center: [actor.x + actor.width * actor.scale_x / 2,
+            actor.y + actor.height * actor.scale_y / 2],
+    }));
+    win.minimize();
+    const [ok, geom] = win.get_icon_geometry();
+    check(ok, 'the minimizing window has an icon geometry');
+    check(ok && Math.abs(geom.x - icon.x) <= 1 && Math.abs(geom.y - icon.y) <= 1 &&
+        Math.abs(geom.width - icon.width) <= 1 && Math.abs(geom.height - icon.height) <= 1,
+        `its icon geometry is the dock icon (${geom.x},${geom.y} ${geom.width}x${geom.height} ` +
+        `vs ${Math.round(icon.x)},${Math.round(icon.y)} ${Math.round(icon.width)}x${Math.round(icon.height)})`);
+    // Mutter runs the effect on its next showing pass.
+    await waitFor(() => Main.wm._minimizing.has(actor), 'the minimize animation to start');
+    await waitFor(() => !Main.wm._minimizing.has(actor), 'the minimize animation to end');
+    const samples = stop();
+    const mid = samples.filter(s => s.scale > 0.05 && s.scale < 0.95);
+    console.log(`dock test: minimize (scale@distance): ${mid.map(s =>
+        `${s.scale.toFixed(2)}@${Math.round(distance(s.center))}`).join(' ')}`);
+    check(mid.length > 0, 'the window shrinks part-way while minimizing');
+    check(mid.length > 0 && mid.every(s => distance(s.center) < distance(startCenter)),
+        'mid-animation, the window is closer to the dock icon than where it started');
+    const last = mid[mid.length - 1];
+    check(last && distance(last.center) < distance(startCenter) / 2,
+        `it ends up near the icon (${Math.round(distance(last?.center ?? startCenter))}px ` +
+        `of ${Math.round(distance(startCenter))}px)`);
+    check(win.minimized, 'the window is minimized');
+
+    // A window that fills the screen (as maximized windows do on a single
+    // monitor with the turtle panel) still shrinks into its icon; stock
+    // only fades it.
+    win.unminimize();
+    await waitFor(() => !Main.wm._unminimizing.has(actor) && actor.visible &&
+        actor.scale_x === 1, 'the window to unminimize');
+    win.is_monitor_sized = () => true;
+    let minScale = 1;
+    const scaleId = actor.connect('notify::scale-x',
+        () => (minScale = Math.min(minScale, actor.scale_x)));
+    win.minimize();
+    await waitFor(() => !actor.visible, 'the screen-sized window to minimize');
+    actor.disconnect(scaleId);
+    delete win.is_monitor_sized;
+    check(minScale < 0.5, `a screen-sized window shrinks into the icon too (to ${minScale.toFixed(2)})`);
+}
+
 async function testSeveralWindows(app, first) {
     const dock = Main.dock;
     const vws = Main.virtualWorkspaces;
