@@ -1,0 +1,13 @@
+[Desktop Entry]
+# turtle-shell: opens turtle-ext://install?repo=owner/repo links (the
+# extension site's Install button). turtle-ext open asks the shell to
+# install; the shell asks the user first. turtlectl build copies this into
+# session-data/applications, so only the Turtle session handles the links.
+Type=Application
+Name=Turtle Extensions
+Comment=Install Turtle Extensions from links
+Exec=@session_bin@/turtle-ext open %u
+Icon=application-x-addon
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/turtle-ext;

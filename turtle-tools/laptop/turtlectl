@@ -178,6 +178,13 @@ cmd_build() {
             fi
         fi
 
+        # turtle-ext:// links (Install buttons on the extension site). xdg-open
+        # treats "Turtle:GNOME" as a generic desktop, which needs mimeinfo.cache.
+        mkdir -p "$P/session-data/applications"
+        cp "$P/share/applications/org.gnome.Shell.Turtle.Extensions.desktop" \
+            "$P/session-data/applications/"
+        update-desktop-database -q "$P/session-data/applications"
+
         cp -r "$TOOLS/session/systemd-user" "$P/systemd/user"
         install -D -m 644 "$TOOLS/session/turtle.session" "$P/gnome-session/sessions/turtle.session"
         printf "id=%s\nsource=%s\nmutter=%s\ngnome-shell=%s\n" "$ID" "$SOURCE" \

@@ -118,6 +118,15 @@ install_data('turtle-ext.js',
   install_dir: join_paths(prefix, 'session-bin'),
   install_mode: 'rwxr-xr-x',
 )
+# Its turtle-ext:// link handler (copied into session-data by turtlectl).
+turtle_ext_desktop_conf = configuration_data()
+turtle_ext_desktop_conf.set('session_bin', join_paths(prefix, 'session-bin'))
+configure_file(
+  input: 'org.gnome.Shell.Turtle.Extensions.desktop.in',
+  output: 'org.gnome.Shell.Turtle.Extensions.desktop',
+  configuration: turtle_ext_desktop_conf,
+  install_dir: desktopdir,
+)
 
 data_resources_targets = []
 foreach resource : data_resources
