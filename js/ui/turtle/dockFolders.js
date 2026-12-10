@@ -22,6 +22,8 @@
 //    another window that starts a drag keeps it open, so files can be
 //    dragged into it from Files; after a drop into it, it gets the focus
 //    back, after a drop elsewhere it closes.
+//    It grows out of its icon as it opens and shrinks back into it as it
+//    closes, like macOS stacks.
 //    Without the helper, a click opens the folder in Files instead.
 
 import Clutter from 'gi://Clutter';
@@ -45,7 +47,11 @@ const KEY = 'dock-folders';
 
 const POPUP_GAP = 8; // px between the dash and the popup
 const POPUP_MARGIN = 8; // px from the monitor edges
-const POPUP_ANIMATION_TIME = 150; // ms
+// The popup grows out of its icon and shrinks back into it (like macOS
+// stacks): scaled about the icon's center, from the icon's size.
+const POPUP_OPEN_TIME = 280; // ms
+const POPUP_OPEN_FADE_TIME = 100; // ms
+const POPUP_CLOSE_TIME = 180; // ms
 const POPUP_RESIZE_TIMEOUT = 300; // ms to wait for the popup's new size
 // The border radius of the helper's .turtle-popup-frame (the popup window).
 const POPUP_CORNER_RADIUS = 24; // px
@@ -550,10 +556,14 @@ export class FolderPopup {
         this._ready = false;
         this.openIcon = null;
         this._shown = false;
+        // Set by _place() (see POPUP_OPEN_TIME).
+        this._pivot = new Graphene.Point({x: 0.5, y: 1});
+        this._iconScale = 1;
         this._resizeTimeoutId = 0;
         this._prevFocus = null;
         this._overviewHiddenTag = {};
         this._resizeTag = {};
+        this._growTag = {};
         this._pressWatchId = 0;
         this._dropWaitId = 0;
         this._outsideDrag = false; // a drag from another window, popup open
@@ -669,6 +679,7 @@ export class FolderPopup {
 
         this._window = window;
         this._ready = false;
+        this._inhibited = false;
         window.connectObject(
             'shown', () => {
                 if (this._ready)
@@ -681,7 +692,7 @@ export class FolderPopup {
                 this._ready = true;
                 global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
                     if (this._window === window && !this._shown)
-                        window.inhibit_mapped();
+                        this._setInhibited(true);
                     this._syncHolder();
                     return GLib.SOURCE_REMOVE;
                 });
@@ -878,7 +889,12 @@ export class FolderPopup {
 
         const window = this._window;
         window.move_resize_frame(false, x, y, width, height);
-        this._pivotX = (iconCenter - x) / width;
+        // The icon's center, relative to the popup, and its size there.
+        this._pivot = new Graphene.Point({
+            x: (iconCenter - x) / width,
+            y: (iconRect.y + iconRect.height / 2 - y) / height,
+        });
+        this._iconScale = Math.min(1, iconRect.width / width, iconRect.height / height);
 
         // Show it once the client drew the new size (or soon anyway).
         const matches = () => {
@@ -901,6 +917,18 @@ export class FolderPopup {
             });
     }
 
+    // inhibit_mapped() hides the popup window while closed; the calls
+    // must pair up (a popup reopened while closing was never hidden).
+    _setInhibited(inhibited) {
+        if (!this._window || this._inhibited === inhibited)
+            return;
+        this._inhibited = inhibited;
+        if (inhibited)
+            this._window.inhibit_mapped();
+        else
+            this._window.uninhibit_mapped();
+    }
+
     _stopWaitingForSize() {
         this._window?.disconnectObject(this._resizeTag);
         if (this._resizeTimeoutId) {
@@ -919,20 +947,41 @@ export class FolderPopup {
         const actor = window.get_compositor_private();
         actor.remove_all_transitions();
         actor.set({
-            pivot_point: new Graphene.Point({x: this._pivotX, y: 1}),
+            pivot_point: this._pivot,
             opacity: 0,
-            scale_x: 0.92,
-            scale_y: 0.92,
+            scale_x: this._iconScale,
+            scale_y: this._iconScale,
         });
-        window.uninhibit_mapped();
+        // (Still mapped if it was reopened while closing.)
+        this._setInhibited(false);
         this._syncHolder();
-        actor.ease({
-            opacity: 255,
-            scale_x: 1,
-            scale_y: 1,
-            duration: POPUP_ANIMATION_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
+        // Mutter maps it on its next showing pass, and unmapped actors
+        // don't animate.
+        const grow = () => {
+            actor.ease({
+                scale_x: 1,
+                scale_y: 1,
+                duration: POPUP_OPEN_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+            actor.ease({
+                opacity: 255,
+                duration: POPUP_OPEN_FADE_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        };
+        actor.disconnectObject(this._growTag);
+        if (actor.mapped) {
+            grow();
+        } else {
+            actor.connectObject('notify::mapped', () => {
+                if (!actor.mapped)
+                    return;
+                actor.disconnectObject(this._growTag);
+                if (this._shown)
+                    grow();
+            }, this._growTag);
+        }
 
         const focus = global.display.focus_window;
         this._prevFocus = focus !== window ? focus : null;
@@ -980,11 +1029,13 @@ export class FolderPopup {
         }
 
         const actor = window.get_compositor_private();
+        actor.disconnectObject(this._growTag);
         const hide = () => {
             // Reopened meanwhile.
             if (this._shown)
                 return;
-            window.inhibit_mapped();
+            actor.remove_all_transitions();
+            this._setInhibited(true);
             actor.set({opacity: 255, scale_x: 1, scale_y: 1});
             this._syncHolder();
         };
@@ -993,11 +1044,16 @@ export class FolderPopup {
             hide();
             return;
         }
+        actor.pivot_point = this._pivot;
         actor.ease({
             opacity: 0,
-            scale_x: 0.96,
-            scale_y: 0.96,
-            duration: POPUP_ANIMATION_TIME,
+            duration: POPUP_CLOSE_TIME,
+            mode: Clutter.AnimationMode.EASE_IN_CUBIC,
+        });
+        actor.ease({
+            scale_x: this._iconScale,
+            scale_y: this._iconScale,
+            duration: POPUP_CLOSE_TIME,
             mode: Clutter.AnimationMode.EASE_IN_QUAD,
             onStopped: hide,
         });
