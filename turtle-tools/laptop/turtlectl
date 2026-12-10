@@ -4,7 +4,7 @@
 #
 #   turtlectl image            build the turtle-dev container (pinned to host mutter/gnome-shell)
 #   turtlectl build            compile + stage a build (in the container)            -> prints build id
-#   turtlectl test [names...]  headless shell tests in the container (default: dock + upstream suite)
+#   turtlectl test [names...]  headless shell tests in the container (default: core tests in tests.list)
 #   turtlectl nested           run the latest staged build in a window (--devkit) on this desktop
 #   turtlectl deploy [id]      copy a staged build to /opt/turtle-shell and make it current
 #   turtlectl rollback [id]    point current at an older deployed build (default: the previous one)
@@ -12,6 +12,7 @@
 #   turtlectl prune [keep]     delete deployed builds except current and the newest <keep> (default 5)
 #   turtlectl status           versions, current build, turtle sessions, running containers
 #   turtlectl logs [args]      the turtle user's journal for this boot (extra args go to journalctl)
+#   turtlectl buildlog         the newest build log
 #   turtlectl stop             stop any turtle-dev containers started by turtlectl
 #
 # Everything runs as the invoking (owner) user. Containers see only this repo
@@ -27,10 +28,9 @@ IMAGE=turtle-dev
 CPUS=${TURTLE_CPUS:-8}
 MEMORY=${TURTLE_MEMORY:-8g}
 TESTS_LIST="$ROOT/turtle-tools/tests.list"
-DEFAULT_TESTS="dock spotlight virtualWorkspaces overviewWorkspaces turtlePanel windowDrop monitorLayouts turtleSettings"
 
 manifest_default_tests() {
-    [ -f "$TESTS_LIST" ] || { printf '%s\n' "$DEFAULT_TESTS"; return; }
+    [ -f "$TESTS_LIST" ] || die "missing $TESTS_LIST"
     awk -F'|' '
         /^[[:space:]]*(#|$)/ { next }
         {
@@ -96,7 +96,8 @@ cmd_build() {
     check_image
     id=$(date +%Y%m%d-%H%M%S)
     logf="$WORK/logs/$id-build.log"
-    source_rev="${TURTLE_SOURCE_REV:-$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)+$(git -C "$SRC" diff HEAD 2>/dev/null | sha1sum | cut -c1-8)}"
+    # ./turtle passes branch@commit(+dirty)#tree; the synced copy has no .git.
+    source_rev="${TURTLE_SOURCE_REV:-unknown}"
     log "building $id (log: $logf)"
     pod "$IMAGE" sh -euc '
         WORK=$1 SRC=$2 ID=$3 SOURCE=$4 TOOLS=$5
@@ -324,6 +325,13 @@ cmd_logs() {
     journalctl _UID="$uid" -b --no-pager "$@"
 }
 
+cmd_buildlog() {
+    f=$(ls -1t "$WORK/logs"/*-build.log 2>/dev/null | head -n1)
+    [ -n "$f" ] || die "no build log yet"
+    echo "== $f"
+    cat "$f"
+}
+
 cmd_stop() {
     podman ps -q --filter label=org.turtle-shell.managed=1 | xargs -r podman rm -f
 }
@@ -331,6 +339,6 @@ cmd_stop() {
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 case "$cmd" in
-    image|build|test|nested|deploy|rollback|builds|prune|status|logs|stop) "cmd_$cmd" "$@" ;;
-    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    image|build|test|nested|deploy|rollback|builds|prune|status|logs|buildlog|stop) "cmd_$cmd" "$@" ;;
+    *) sed -n '2,/^set -eu/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

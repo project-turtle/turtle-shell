@@ -1,4 +1,4 @@
-"""Multi-VM pool management, Btrfs/qcow2 snapshots, test runner, scenarios, and probes."""
+"""VM pool, snapshots, and running tests, scenarios and probes in the VMs."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from datetime import datetime
@@ -28,14 +27,14 @@ from .config import (
     local_targets_path,
     lock_dir,
     ok,
-    repo_root,
     source_dir,
     source_fingerprint,
+    state_root,
     step,
     warn,
     work_dir,
 )
-from .locks import LockManager, resolve_owner
+from .locks import Lease, LockManager, require_owner
 
 NOISE_RE = re.compile(r"GDM|VolumeMonitor|dbus\.proxies|TimeLimits|MESA|IBUS-WARNING")
 INTERESTING_RE = re.compile(
@@ -63,8 +62,23 @@ def shots_root() -> Path:
     return p
 
 
-def session_stamp_path() -> Path:
-    return work_dir() / "last-session-pass.json"
+# Scenarios for `./turtle vm probe` (implemented in vm/scenarios/run-scenario.js).
+SCENARIOS = [
+    ("dual-side-by-side", "2 monitors side by side (1280x720 each), 2 GTK windows"),
+    ("overview-transition", "normal window + striped wallpaper, desktop/mid/open overview shots"),
+    ("real-apps", "turtle session mode with pre-launched Nautilus + Text Editor services"),
+]
+
+
+def session_pass_path(tree: str) -> Path:
+    """Where a passing turtleSession run is recorded, one file per code tree.
+
+    Keyed on the code itself (see config.source_fingerprint), so agents on
+    different branches never overwrite each other's record.
+    """
+    d = work_dir() / "session-pass"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{tree}.json"
 
 
 def _vm_cfg(name: str) -> dict:
@@ -129,6 +143,8 @@ def _ssh_base(name: str) -> List[str]:
         "-o", "LogLevel=ERROR",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=5",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=4",
         "-o", "ControlMaster=auto",
         "-o", f"ControlPath={sock}",
         "-o", "ControlPersist=120",
@@ -143,7 +159,7 @@ def _ssh_rsh(name: str) -> str:
     sock = _ssh_control_path(name)
     return (
         f"ssh -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
-        f"-o LogLevel=ERROR -o BatchMode=yes -o ControlMaster=auto "
+        f"-o LogLevel=ERROR -o BatchMode=yes -o ServerAliveInterval=15 -o ControlMaster=auto "
         f"-o ControlPath={shlex.quote(str(sock))} -o ControlPersist=120 "
         f"-p {cfg['port']} -i {shlex.quote(str(_ssh_key()))}"
     )
@@ -230,22 +246,8 @@ def ssh_run(name: str, cmd: str, capture: bool = False, check: bool = True) -> s
     return res
 
 
-def _resolve_owner_or_die(explicit: Optional[str]) -> str:
-    owner = resolve_owner(explicit)
-    if not owner:
-        raise TurtleError("no lock owner: set TURTLE_LOCK_OWNER (or T3CODE_THREAD_ID)", 2)
-    return owner
-
-
-def _pick_or_acquire_vm(
-    locks: LockManager,
-    vm: Optional[str],
-    owner: str,
-    wait_secs: int,
-    note: str,
-) -> str:
-    req = vm if vm else "vm"
-    return locks.acquire(req, owner, wait_secs=wait_secs, note=note, quiet=False)
+def vm_lease(owner: Optional[str]) -> Lease:
+    return Lease(LockManager(), require_owner(owner))
 
 
 def _save_targets(cfg: dict) -> None:
@@ -291,7 +293,7 @@ def detect_host_resources() -> dict:
     except OSError:
         pass
 
-    free_disk_gib = shutil.disk_usage(repo_root()).free / (1024.0 ** 3)
+    free_disk_gib = shutil.disk_usage(state_root()).free / (1024.0 ** 3)
     return {
         "threads": threads,
         "cores": cores,
@@ -392,8 +394,8 @@ def _init_disks(force: bool = False) -> None:
             pid = int(legacy_pid.read_text(encoding="utf-8").strip())
             os.kill(pid, 0)
             raise TurtleError(
-                f"legacy VM in {tpl_dir} is running (pid {pid}); shut it down first "
-                f"({tpl_dir}/ssh.sh sudo poweroff) so clean.qcow2 is consistent"
+                f"the base VM in {tpl_dir} is running (pid {pid}); power it off first "
+                f"so clean.qcow2 is consistent"
             )
         except (ValueError, ProcessLookupError):
             pass
@@ -504,14 +506,23 @@ def cmd_scale(
                 step(f"removing {n} directory ({vdir})")
                 shutil.rmtree(vdir)
 
-    base_port = 2222
+    # Existing VMs keep their port and unit name; new ones continue after them.
+    old_cfg = cfg.get("vms", {})
+    used_ports = {v.get("port") for n, v in old_cfg.items() if n in new_names}
+    next_port = 2222
     new_vms = {}
-    for idx, name in enumerate(new_names):
+    for name in new_names:
+        port = old_cfg.get(name, {}).get("port")
+        if port is None:
+            while next_port in used_ports:
+                next_port += 1
+            port = next_port
+            used_ports.add(port)
         new_vms[name] = {
-            "port": base_port + idx,
+            "port": port,
             "cpus": vcpus,
             "memory": mem_str,
-            "unit": f"turtle-vm-{name}",
+            "unit": old_cfg.get(name, {}).get("unit", f"turtle-vm-{name}"),
         }
 
     cfg["vms"] = new_vms
@@ -579,8 +590,9 @@ def ensure_vm_up(name: str, wait_ssh: int = 90) -> None:
     deadline = time.monotonic() + wait_ssh
     while time.monotonic() < deadline:
         if is_ssh_ready(name):
-            # Mark inside VM so vm-run-test.sh safety check always recognizes it.
-            ssh_run(name, "mkdir -p ~/turtle-tools ~/shots", capture=True, check=False)
+            # vm-run-test.sh refuses to run without this marker (safety belt
+            # against running it on a real machine).
+            ssh_run(name, "mkdir -p ~/turtle-tools && touch ~/.turtle-vm", capture=True, check=False)
             print(f"{ok('ready')} {name}")
             return
         time.sleep(1.5)
@@ -663,10 +675,14 @@ def cmd_snapshot(action: str, snap_name: Optional[str], vm: Optional[str], boot_
         print(f"deleted snapshot '{snap_name}'")
         return
 
-    locks = LockManager()
-    who = _resolve_owner_or_die(owner)
-    target = _pick_or_acquire_vm(locks, vm, who, wait_secs=60, note=f"snapshot {action} {snap_name}")
+    if action not in ("save", "restore"):
+        raise TurtleError(f"unknown snapshot action '{action}' (list, save, restore, delete)", 2)
+    with vm_lease(owner) as lease:
+        target = lease.take(vm or "vm", wait_secs=300, note=f"snapshot {action} {snap_name}")
+        _snapshot_save_restore(action, snap_name, target, boot_after)
 
+
+def _snapshot_save_restore(action: str, snap_name: str, target: str, boot_after: bool) -> None:
     disk = _vm_dir(target) / "disk.qcow2"
     snap_path = snapshots_dir() / f"{snap_name}.qcow2"
 
@@ -692,8 +708,6 @@ def cmd_snapshot(action: str, snap_name: Optional[str], vm: Optional[str], boot_
         print(ok(f"restored '{snap_name}' onto {target}"))
         if boot_after:
             ensure_vm_up(target)
-    else:
-        raise TurtleError(f"unknown snapshot action '{action}' (list, save, restore, delete)", 2)
 
 
 # ---- Sync, Build, Test, Probe ----
@@ -704,12 +718,16 @@ def sync_vm(name: str, src: Path) -> None:
     tpl = _template_cfg()
     dest_host = f"{tpl['user']}@127.0.0.1"
 
-    # Sync repo source using --checksum so restoring an older host file after any in-VM edit
-    # ALWAYS replaces the VM copy and bumps its mtime (prevents ninja stale-build trap!).
-    step(f"syncing {src.name} -> {name}:~/gnome-shell (--checksum)")
+    # --checksum --no-times: copy only files whose content differs, and give
+    # them a fresh mtime in the VM. With the host's mtimes (-a alone), a file
+    # older than the VM's last build (another branch, a reverted edit, a
+    # restored meson.build) looks up to date and ninja silently keeps the
+    # old output: stale JS bundles, schemas, or a build.ninja that still
+    # lists deleted sources.
+    step(f"syncing {src.name} -> {name}:~/gnome-shell")
     res = subprocess.run(
         [
-            "rsync", "-a", "--checksum", "--delete",
+            "rsync", "-a", "--checksum", "--no-times", "--delete",
             "--exclude", "build",
             "--exclude", "_build",
             "--exclude", "_work",
@@ -738,8 +756,8 @@ def sync_vm(name: str, src: Path) -> None:
     if res.returncode != 0:
         raise TurtleError(f"rsync to {name} failed:\n{res.stdout}")
 
-    # Sync canonical VM runner, striped wallpaper asset, and scenarios.
-    vm_tools = repo_root() / "turtle-tools" / "vm"
+    # The test runner, wallpaper and scenarios come from the same tree.
+    vm_tools = src / "turtle-tools" / "vm"
     res2 = subprocess.run(
         [
             "rsync", "-a", "--delete",
@@ -756,6 +774,7 @@ def sync_vm(name: str, src: Path) -> None:
     )
     if res2.returncode != 0:
         raise TurtleError(f"rsync tools to {name} failed:\n{res2.stdout}")
+    ssh_run(name, "touch ~/.turtle-vm", capture=True, check=False)
 
 
 def build_vm(name: str, src: Path, clean: bool = False, do_sync: bool = True) -> None:
@@ -764,14 +783,24 @@ def build_vm(name: str, src: Path, clean: bool = False, do_sync: bool = True) ->
     else:
         ensure_vm_up(name)
 
-    step(f"building gnome-shell on {name}" + (" (clean)" if clean else ""))
-    clean_cmd = "rm -rf ~/gnome-shell/build && " if clean else ""
+    # The VMs are shared, so the last build may be another branch's.
+    # Reconfigure when the tree changes, so meson regenerates everything
+    # that depends on the file lists (schemas, resources, sources).
+    tree_id = f"{src}@{source_fingerprint(src)['branch']}"
+    last = ssh_run(name, "cat ~/.turtle-build-src 2>/dev/null", capture=True, check=False).stdout.strip()
+    reconfigure = not clean and last != tree_id
+    note = " (clean)" if clean else (" (reconfigure: last build was another tree)" if reconfigure and last else "")
+    step(f"building gnome-shell on {name}{note}")
     remote = (
-        f"{clean_cmd}"
-        "cd ~/gnome-shell && "
-        "([ -f build/build.ninja ] || meson setup build -Dtests=true -Dman=false -Dgtk_doc=false -Dextensions_tool=false) && "
+        ("rm -rf ~/gnome-shell/build && " if clean else "")
+        + "cd ~/gnome-shell && "
+        "if [ -f build/build.ninja ]; then "
+        + ("meson setup --reconfigure build >~/meson.log 2>&1 || { tail -20 ~/meson.log; exit 1; }; " if reconfigure else ":; ")
+        + "else meson setup build -Dtests=true -Dman=false -Dgtk_doc=false -Dextensions_tool=false "
+        ">~/meson.log 2>&1 || { tail -20 ~/meson.log; exit 1; }; fi && "
         "(ninja -C build > ~/ninja.log 2>&1 || { echo '=== ninja error ==='; "
-        "grep -B2 -A8 -E 'Error|error:|FAILED:' ~/ninja.log | head -40; exit 1; })"
+        "grep -B2 -A8 -E 'Error|error:|FAILED:' ~/ninja.log | head -40; exit 1; }) && "
+        f"echo {shlex.quote(tree_id)} > ~/.turtle-build-src"
     )
     ssh_run(name, remote, capture=False, check=True)
 
@@ -787,6 +816,26 @@ def _pull_shots(name: str, remote_dir: str, local_dir: Path) -> List[Path]:
         check=False,
     )
     return sorted(local_dir.glob("*.png"))
+
+
+def push_file(name: str, local: Path, remote: str) -> None:
+    tpl = _template_cfg()
+    res = subprocess.run(
+        ["rsync", "-a", "-e", _ssh_rsh(name), str(local), f"{tpl['user']}@127.0.0.1:{remote}"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise TurtleError(f"copy to {name} failed:\n{res.stdout.strip()}")
+
+
+def pull_file(name: str, remote: str, local: Path) -> None:
+    tpl = _template_cfg()
+    res = subprocess.run(
+        ["rsync", "-a", "-e", _ssh_rsh(name), f"{tpl['user']}@127.0.0.1:{remote}", str(local)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    if res.returncode != 0:
+        raise TurtleError(f"copy from {name} failed:\n{res.stdout.strip()}")
 
 
 def _filter_log(raw: str, max_lines: int = 80) -> str:
@@ -938,8 +987,8 @@ def run_one_test(
     return passed, log_path, shots, _filter_log(res.stdout or "")
 
 
-def _write_session_stamp(src: Path, vm_name: str, shots_dir: Path) -> None:
-    fp = source_fingerprint(src)
+def _write_session_stamp(fp: dict, vm_name: str, shots_dir: Path) -> None:
+    """Record a turtleSession pass for the code it ran on (`fp` from before the sync)."""
     stamp = {
         **fp,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -947,7 +996,20 @@ def _write_session_stamp(src: Path, vm_name: str, shots_dir: Path) -> None:
         "vm": vm_name,
         "shots_dir": str(shots_dir),
     }
-    session_stamp_path().write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+    session_pass_path(fp["tree"]).write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+    # Keep the newest 50 records.
+    records = sorted(session_pass_path("x").parent.glob("*.json"), key=lambda q: q.stat().st_mtime)
+    for old in records[:-50]:
+        old.unlink(missing_ok=True)
+
+
+def _prepare(target: str, src: Path, *, do_sync: bool, do_build: bool, clean: bool = False) -> None:
+    if do_build:
+        build_vm(target, src, clean=clean, do_sync=do_sync)
+    elif do_sync:
+        sync_vm(target, src)
+    else:
+        ensure_vm_up(target)
 
 
 def cmd_test(
@@ -964,44 +1026,33 @@ def cmd_test(
     capture_shots: bool = True,
     wait_secs: int,
     owner: Optional[str],
-    keep_lock: bool,
 ) -> None:
-    specs = load_tests(source_dir(src_override))
     src = source_dir(src_override)
-    locks = LockManager()
-    who = _resolve_owner_or_die(owner)
-    already_held = set(locks.held_by(who, "vm"))
-    target = _pick_or_acquire_vm(locks, vm, who, wait_secs=wait_secs, note=f"test {' '.join(test_names)}")
+    specs = load_tests(src)
+    # Resolve every name before taking a VM.
+    resolved: List[Tuple[str, Optional[TestSpec], Optional[Path]]] = []
+    for t in test_names:
+        if t in specs:
+            resolved.append((t, specs[t], None))
+            continue
+        p = Path(t)
+        if p.suffix == ".js" and p.is_file():
+            resolved.append((p.stem, None, p))
+            continue
+        raise TurtleError(f"unknown test '{t}' (not in turtle-tools/tests.list and not an existing .js file)", 2)
 
-    try:
-        if do_build:
-            build_vm(target, src, clean=clean_build, do_sync=do_sync)
-        elif do_sync:
-            sync_vm(target, src)
-        else:
-            ensure_vm_up(target)
+    fp = source_fingerprint(src)
+    with vm_lease(owner) as lease:
+        target = lease.take(vm or "vm", wait_secs=wait_secs, note=f"test {' '.join(test_names)}")
+        _prepare(target, src, do_sync=do_sync, do_build=do_build, clean=clean_build)
 
         rid = datetime.now().strftime("%Y%m%d-%H%M%S")
         failed: List[str] = []
-        for t in test_names:
-            spec = specs.get(t)
+        for t_label, spec, custom in resolved:
             script_override = None
-            if spec is None:
-                # Allow passing a path to a custom .js script directly!
-                p = Path(t)
-                if p.suffix == ".js" and p.is_file():
-                    dest = f"/tmp/turtle-custom-{rid}-{p.name}"
-                    tpl = _template_cfg()
-                    subprocess.run(
-                        ["rsync", "-a", "-e", _ssh_rsh(target), str(p), f"{tpl['user']}@127.0.0.1:{dest}"],
-                        check=True,
-                    )
-                    script_override = dest
-                    t_label = p.stem
-                else:
-                    raise TurtleError(f"unknown test '{t}' (not in turtle-tools/tests.list and not an existing .js file)", 2)
-            else:
-                t_label = spec.name
+            if custom is not None:
+                script_override = f"/tmp/turtle-custom-{rid}-{custom.name}"
+                push_file(target, custom, script_override)
 
             want_shots = capture_shots or (t_label == "turtleSession")
             step(f"running {info(t_label)} on {target} (mode={mode or (spec.mode if spec else 'user')})")
@@ -1021,32 +1072,32 @@ def cmd_test(
             dt = time.monotonic() - t0
             if passed:
                 print(f"{ok('PASS')} {t_label}  {dim(f'({dt:.1f}s, log: {log_path})')}")
-                if t_label == "turtleSession":
-                    _write_session_stamp(src, target, shots_root() / f"{rid}-{t_label}")
+                if t_label == "turtleSession" and do_sync and do_build:
+                    _write_session_stamp(fp, target, shots_root() / f"{rid}-{t_label}")
             else:
                 print(f"{fail('FAIL')} {t_label}  {dim(f'({dt:.1f}s, log: {log_path})')}")
                 failed.append(t_label)
-            if len(test_names) == 1 or not passed:
+            if len(resolved) == 1 or not passed:
                 print(summary)
-            if shots:
-                print(f"  screenshots ({len(shots)}): {shots[0].parent}")
+            _print_shots(shots)
 
+        _prune_work_artifacts()
         if failed:
             raise TurtleError(f"failed tests: {', '.join(failed)}", 1)
-    finally:
-        _prune_work_artifacts()
-        if not keep_lock and target not in already_held:
-            locks.release(target, who)
+
+
+def _print_shots(shots: List[Path]) -> None:
+    """List screenshot files by name: their numbering shifts, so never guess them."""
+    if not shots:
+        return
+    print(f"  screenshots ({len(shots)}): {shots[0].parent}/")
+    for sh in shots:
+        print(f"    {sh.name}")
 
 
 def cmd_suite(
     *,
-    parallel: bool,
-    with_session: bool,
-    include_settled: bool = False,
-    include_upstream: bool = False,
-    with_shots: bool = False,
-    jobs: Optional[int] = None,
+    include_all: bool,
     src_override: Optional[str],
     bg: str,
     do_sync: bool,
@@ -1054,175 +1105,114 @@ def cmd_suite(
     wait_secs: int,
     owner: Optional[str],
 ) -> None:
-    specs = load_tests(source_dir(src_override))
-    allowed_tiers = {"core"}
-    if include_settled:
-        allowed_tiers.add("settled")
-    if include_upstream:
-        allowed_tiers.add("upstream")
+    """Run the suite across every free VM, a few tests at a time per VM."""
+    src = source_dir(src_override)
+    specs = load_tests(src)
+    allowed_tiers = {"core", "settled", "upstream"} if include_all else {"core"}
 
     selected: List[TestSpec] = []
-    skipped_counts: Dict[str, int] = {}
-    for s in specs.values():
-        if s.name == "turtleSession":
-            if with_session:
-                selected.append(s)
+    skipped: Dict[str, List[str]] = {}
+    for spec in specs.values():
+        if spec.name != "turtleSession" and spec.scope != "all":
             continue
-        if s.scope != "all":
-            continue
-        if s.tier in allowed_tiers:
-            selected.append(s)
+        if spec.tier in allowed_tiers:
+            selected.append(spec)
         else:
-            skipped_counts[s.tier] = skipped_counts.get(s.tier, 0) + 1
-
+            skipped.setdefault(spec.tier, []).append(spec.name)
     if not selected:
         raise TurtleError("no tests selected for suite", 2)
 
-    src = source_dir(src_override)
-    locks = LockManager()
-    who = _resolve_owner_or_die(owner)
-    already_held = set(locks.held_by(who, "vm"))
-    acquired: List[str] = []
-
-    try:
-        first = _pick_or_acquire_vm(locks, None, who, wait_secs=wait_secs, note="vm suite")
-        acquired.append(first)
-
-        if parallel:
-            # Opportunistically grab any other free VMs in the pool without blocking.
-            for candidate in locks.vm_names:
-                if candidate in acquired:
-                    continue
-                try:
-                    extra = locks.acquire(candidate, who, wait_secs=0, note=f"vm suite shard {len(acquired) + 1}", quiet=False)
+    fp = source_fingerprint(src)
+    with vm_lease(owner) as lease:
+        acquired = [lease.take("vm", wait_secs=wait_secs, note="vm suite")]
+        # Take any other free VMs too, without waiting for busy ones.
+        for candidate in lease.locks.pools.get("vm", lease.locks.vm_names):
+            if candidate not in acquired:
+                extra = lease.take(candidate, note=f"vm suite shard {len(acquired) + 1}", block=False)
+                if extra:
                     acquired.append(extra)
-                except TurtleError:
-                    pass
 
-        # Determine per-VM concurrency (default: 2 slots per 4-vCPU VM when parallel, 1 when serial).
-        slots_per_vm: Dict[str, int] = {}
-        for v in acquired:
-            if not parallel:
-                slots_per_vm[v] = 1
-            elif jobs is not None:
-                slots_per_vm[v] = max(1, jobs)
-            else:
-                vcpus = int(_vm_cfg(v).get("cpus", 4))
-                slots_per_vm[v] = max(1, min(2, vcpus // 2))
-
+        # Two tests at a time on a 4-vCPU VM.
+        slots_per_vm = {v: max(1, min(2, int(_vm_cfg(v).get("cpus", 4)) // 2)) for v in acquired}
         total_workers = sum(slots_per_vm.values())
         rid = datetime.now().strftime("%Y%m%d-%H%M%S")
-        skip_note = ""
-        if skipped_counts:
-            parts = [f"{n} {t}" for t, n in sorted(skipped_counts.items())]
-            skip_note = f" (skipped {', '.join(parts)}; use --all to include)"
-        step(
-            f"preparing {', '.join(acquired)} for suite "
-            f"({len(selected)} tests, {total_workers} concurrent slots){skip_note}"
-        )
+        skip_parts = []
+        for tier, names in sorted(skipped.items()):
+            if tier == "broken":
+                skip_parts.append(f"known broken: {', '.join(names)}")
+            else:
+                skip_parts.append(f"{len(names)} {tier} (use --all)")
+        skip_note = f" (skipped {'; '.join(skip_parts)})" if skip_parts else ""
+        step(f"preparing {', '.join(acquired)} for suite ({len(selected)} tests, {total_workers} slots){skip_note}")
 
         def _prep(v: str) -> None:
-            if do_build:
-                build_vm(v, src, clean=False, do_sync=do_sync)
-            elif do_sync:
-                sync_vm(v, src)
-            else:
-                ensure_vm_up(v)
+            _prepare(v, src, do_sync=do_sync, do_build=do_build)
             _sweep_vm_tests(v)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(acquired)) as pool:
-            futs = [pool.submit(_prep, v) for v in acquired]
-            for f in futs:
+            for f in [pool.submit(_prep, v) for v in acquired]:
                 f.result()
 
-        # Dynamic work queue sorted heaviest-first (turtleSession starts immediately at t=0).
-        ordered = sorted(
-            selected,
-            key=lambda s: (-_TEST_WEIGHTS.get(s.name, 30), -s.timeout, s.name),
-        )
+        # Heaviest first, so turtleSession starts at once.
         work_q: "queue.Queue[TestSpec]" = queue.Queue()
-        for spec in ordered:
+        for spec in sorted(selected, key=lambda x: (-_TEST_WEIGHTS.get(x.name, 30), -x.timeout, x.name)):
             work_q.put(spec)
 
         vm_sems = {v: threading.Semaphore(slots_per_vm[v]) for v in acquired}
         vm_excl = {v: threading.Lock() for v in acquired}
         print_lock = threading.Lock()
         failed: List[str] = []
-        failed_lock = threading.Lock()
 
         def _worker(v: str) -> None:
-            sem = vm_sems[v]
-            excl = vm_excl[v]
-            cap = slots_per_vm[v]
+            sem, excl, cap = vm_sems[v], vm_excl[v], slots_per_vm[v]
             while True:
-                # Acquire a VM slot BEFORE popping from the shared queue so a worker
-                # waiting on an exclusive test (turtleSession) never hoards a test
-                # that another free VM could run immediately.
+                # Take a slot BEFORE popping, so a worker waiting for an
+                # exclusive test never hoards one another VM could run now.
                 sem.acquire()
                 try:
                     spec = work_q.get_nowait()
                 except queue.Empty:
                     sem.release()
                     return
-
-                is_exclusive = (spec.env.get("REAL_APPS") == "1" or spec.name == "turtleSession")
-                permits = cap if is_exclusive else 1
-                if is_exclusive and cap > 1:
+                # Real-app tests get the whole VM.
+                exclusive = spec.env.get("REAL_APPS") == "1" or spec.name == "turtleSession"
+                permits = cap if exclusive else 1
+                if exclusive and cap > 1:
                     sem.release()
                     with excl:
                         for _ in range(cap):
                             sem.acquire()
-
                 try:
-                    want_shots = with_shots or (spec.name == "turtleSession")
                     t_item = time.monotonic()
                     passed, log_path, shots, summary = run_one_test(
-                        v,
-                        spec.name,
-                        spec=spec,
-                        bg=bg,
-                        run_id=rid,
-                        capture_shots=want_shots,
+                        v, spec.name, spec=spec, bg=bg, run_id=rid,
+                        capture_shots=(spec.name == "turtleSession"),
                     )
                     dt = time.monotonic() - t_item
-                    tag = ok("PASS") if passed else fail("FAIL")
                     with print_lock:
+                        tag = ok("PASS") if passed else fail("FAIL")
                         print(f"{tag} {spec.name:<24} [{v}] {dt:4.1f}s  {dim(str(log_path))}", flush=True)
-                        if shots and spec.name == "turtleSession":
-                            print(f"  screenshots ({len(shots)}): {shots[0].parent}", flush=True)
+                        _print_shots(shots)
                         if not passed:
                             print(summary, flush=True)
-                    if passed:
-                        if spec.name == "turtleSession":
-                            _write_session_stamp(src, v, shots_root() / f"{rid}-turtleSession")
-                    else:
-                        with failed_lock:
                             failed.append(spec.name)
+                    if passed and spec.name == "turtleSession" and do_sync and do_build:
+                        _write_session_stamp(fp, v, shots_root() / f"{rid}-turtleSession")
                 finally:
                     for _ in range(permits):
                         sem.release()
-                    work_q.task_done()
 
         t0 = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(max_workers=total_workers) as pool:
-            futs = [
-                pool.submit(_worker, v)
-                for v in acquired
-                for _ in range(slots_per_vm[v])
-            ]
-            for f in futs:
+            for f in [pool.submit(_worker, v) for v in acquired for _ in range(slots_per_vm[v])]:
                 f.result()
 
+        _prune_work_artifacts()
         elapsed = int(time.monotonic() - t0)
         total = len(selected)
         if failed:
             raise TurtleError(f"suite failed ({len(failed)}/{total} failed in {elapsed}s): {', '.join(failed)}", 1)
         print(ok(f"ALL {total}/{total} PASSED") + f" in {elapsed}s across {', '.join(acquired)} ({total_workers} slots)")
-    finally:
-        _prune_work_artifacts()
-        for v in acquired:
-            if v not in already_held:
-                locks.release(v, who)
 
 
 def cmd_probe(
@@ -1238,67 +1228,56 @@ def cmd_probe(
     wait_secs: int,
     owner: Optional[str],
 ) -> None:
+    names = [n for n, _ in SCENARIOS]
+    if scenario not in names:
+        raise TurtleError(f"unknown scenario '{scenario}' (valid: {', '.join(names)})", 2)
+    if eval_arg and eval_arg.endswith(".js") and not Path(eval_arg).is_file():
+        raise TurtleError(f"--eval file not found: {eval_arg}", 2)
     src = source_dir(src_override)
-    locks = LockManager()
-    who = _resolve_owner_or_die(owner)
-    already_held = set(locks.held_by(who, "vm"))
-    target = _pick_or_acquire_vm(locks, vm, who, wait_secs=wait_secs, note=f"probe {scenario}")
+    with vm_lease(owner) as lease:
+        target = lease.take(vm or "vm", wait_secs=wait_secs, note=f"probe {scenario}")
+        _prepare(target, src, do_sync=do_sync, do_build=do_build)
+        _run_probe(target, scenario, eval_arg=eval_arg, mode=mode, bg=bg)
 
-    try:
-        if do_build:
-            build_vm(target, src, clean=False, do_sync=do_sync)
-        elif do_sync:
-            sync_vm(target, src)
+
+def _run_probe(target: str, scenario: str, *, eval_arg: Optional[str], mode: str, bg: str) -> None:
+    rid = datetime.now().strftime("%Y%m%d-%H%M%S")
+    env: Dict[str, str] = {
+        "TURTLE_SCENARIO": scenario,
+        "TURTLE_PANEL": "1",
+        "TURTLE_PER_MONITOR_WORKSPACES": "1",
+        "TURTLE_SPOTLIGHT": "1",
+    }
+    if scenario == "real-apps":
+        env["REAL_APPS"] = "1"
+    if eval_arg:
+        p = Path(eval_arg)
+        if p.is_file():
+            dest = f"/tmp/turtle-probe-eval-{rid}.js"
+            push_file(target, p, dest)
+            env["TURTLE_EVAL_FILE"] = dest
         else:
-            ensure_vm_up(target)
+            env["TURTLE_EVAL_CODE"] = eval_arg
 
-        rid = datetime.now().strftime("%Y%m%d-%H%M%S")
-        env: Dict[str, str] = {
-            "TURTLE_SCENARIO": scenario,
-            "TURTLE_PANEL": "1",
-            "TURTLE_PER_MONITOR_WORKSPACES": "1",
-            "TURTLE_SPOTLIGHT": "1",
-        }
-        if scenario == "real-apps":
-            env["REAL_APPS"] = "1"
-        if eval_arg:
-            p = Path(eval_arg)
-            if p.is_file():
-                dest = f"/tmp/turtle-probe-eval-{rid}.js"
-                tpl = _template_cfg()
-                subprocess.run(
-                    ["rsync", "-a", "-e", _ssh_rsh(target), str(p), f"{tpl['user']}@127.0.0.1:{dest}"],
-                    check=True,
-                )
-                env["TURTLE_EVAL_FILE"] = dest
-            else:
-                env["TURTLE_EVAL_CODE"] = eval_arg
-
-        fatal = scenario != "real-apps"
-        step(f"probing scenario {info(scenario)} on {target} (mode={mode}, bg={bg})")
-        passed, log_path, shots, summary = run_one_test(
-            target,
-            f"probe-{scenario}",
-            script_override="$HOME/turtle-tools/scenarios/run-scenario.js",
-            mode_override=mode,
-            fatal_override=fatal,
-            bg=bg,
-            extra_env=env,
-            run_id=rid,
-        )
-        tag = ok("PASS") if passed else fail("FAIL")
-        print(f"{tag} probe:{scenario}  {dim(f'(log: {log_path})')}")
-        print(summary)
-        if shots:
-            print(f"  screenshots ({len(shots)}): {shots[0].parent}")
-            for s in shots:
-                print(f"    {s}")
-        if not passed:
-            raise TurtleError(f"probe '{scenario}' failed", 1)
-    finally:
-        _prune_work_artifacts()
-        if target not in already_held:
-            locks.release(target, who)
+    fatal = scenario != "real-apps"
+    step(f"probing scenario {info(scenario)} on {target} (mode={mode}, bg={bg})")
+    passed, log_path, shots, summary = run_one_test(
+        target,
+        f"probe-{scenario}",
+        script_override="$HOME/turtle-tools/scenarios/run-scenario.js",
+        mode_override=mode,
+        fatal_override=fatal,
+        bg=bg,
+        extra_env=env,
+        run_id=rid,
+    )
+    tag = ok("PASS") if passed else fail("FAIL")
+    print(f"{tag} probe:{scenario}  {dim(f'(log: {log_path})')}")
+    print(summary)
+    _print_shots(shots)
+    _prune_work_artifacts()
+    if not passed:
+        raise TurtleError(f"probe '{scenario}' failed", 1)
 
 
 def cmd_negative_test(
@@ -1315,92 +1294,95 @@ def cmd_negative_test(
 
     Never touches ~/gnome-shell so the rsync/ninja mtime stale-build trap cannot happen.
     """
-    specs = load_tests(source_dir(src_override))
+    src = source_dir(src_override)
+    specs = load_tests(src)
     if test_name not in specs:
         raise TurtleError(f"unknown test '{test_name}'", 2)
     spec = specs[test_name]
     if not revert_ref and not patch_file:
         raise TurtleError("specify --revert <git-ref> (e.g. HEAD~1) or --patch <file.diff>", 2)
+    if patch_file and not Path(patch_file).is_file():
+        raise TurtleError(f"patch file not found: {patch_file}", 2)
 
-    src = source_dir(src_override)
-    locks = LockManager()
-    who = _resolve_owner_or_die(owner)
-    already_held = set(locks.held_by(who, "vm"))
-    target = _pick_or_acquire_vm(locks, vm, who, wait_secs=wait_secs, note=f"negative-test {test_name}")
+    with vm_lease(owner) as lease:
+        target = lease.take(vm or "vm", wait_secs=wait_secs, note=f"negative-test {test_name}")
+        try:
+            _negative_test(target, src, spec, revert_ref=revert_ref, patch_file=patch_file)
+        finally:
+            ssh_run(target, "rm -rf ~/gnome-shell-neg /tmp/neg.patch", capture=True, check=False)
 
-    try:
-        sync_vm(target, src)
-        step(f"preparing isolated ~/gnome-shell-neg on {target}")
-        tpl = _template_cfg()
-        ssh_run(
-            target,
-            "rm -rf ~/gnome-shell-neg && cp -a --reflink=auto ~/gnome-shell ~/gnome-shell-neg",
-            capture=True,
-        )
-        if patch_file:
-            p = Path(patch_file)
-            if not p.is_file():
-                raise TurtleError(f"patch file not found: {p}", 2)
-            patch_bytes = p.read_bytes()
-            apply_flags = ""
-        else:
-            # `git diff <ref>` is ref -> working tree (committed and
-            # uncommitted tracked changes); applying it in reverse takes the
-            # synced tree back to the ref (only what sync_vm copies).
-            diff = subprocess.run(
-                ["git", "-C", str(src), "diff", "--binary", revert_ref, "--", ".",
-                 # tests stay as they are now; tooling and docs aren't synced
-                 ":(exclude)tests/", ":(exclude)turtle-tools/", ":(exclude).agents/",
-                 ":(exclude)*.md", ":(exclude)subprojects/"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
-            if diff.returncode != 0:
-                raise TurtleError(f"git diff {revert_ref} failed: {diff.stderr.decode().strip()}", 2)
-            patch_bytes = diff.stdout
-            apply_flags = "-R "
-        if not patch_bytes.strip():
-            raise TurtleError("nothing to revert: the patch/diff is empty (outside tests/)", 2)
-        # The copied build dir reaches some C sources/headers through absolute
-        # ~/gnome-shell paths (and rewriting them breaks GIR generation), so
-        # only JS/CSS/data changes are reliably reverted.
-        if re.search(rb"^diff --git a/\S+\.(c|h) ", patch_bytes, re.M):
-            print(warn("negative-test: the patch touches C sources; the scratch build may still "
-                       "compile parts of them from ~/gnome-shell (JS/CSS/data are reliable)"))
-        tmp_patch = work_dir() / "neg.patch"
-        tmp_patch.write_bytes(patch_bytes)
-        subprocess.run(
-            ["rsync", "-a", "-e", _ssh_rsh(target), str(tmp_patch), f"{tpl['user']}@127.0.0.1:/tmp/neg.patch"],
-            check=True,
-        )
-        # The VMs have no `patch`; `git apply` works outside a repository too.
-        # Then touch exactly the patched files so ninja always rebuilds them
-        # (and the JS gresource).
-        res = ssh_run(
-            target,
-            f"cd ~/gnome-shell-neg && git apply {apply_flags}--verbose /tmp/neg.patch && "
-            f"git apply {apply_flags}--numstat /tmp/neg.patch | cut -f3- | "
-            "while IFS= read -r f; do if [ -e \"$f\" ]; then touch \"$f\"; fi; done && "
-            "ninja -C build >/dev/null",
-            capture=True,
+
+def _negative_test(
+    target: str, src: Path, spec: TestSpec, *, revert_ref: Optional[str], patch_file: Optional[str]
+) -> None:
+    test_name = spec.name
+    # The scratch copy reuses ~/gnome-shell/build, so build this tree first.
+    build_vm(target, src)
+    step(f"preparing isolated ~/gnome-shell-neg on {target}")
+    ssh_run(
+        target,
+        "rm -rf ~/gnome-shell-neg && cp -a --reflink=auto ~/gnome-shell ~/gnome-shell-neg",
+        capture=True,
+    )
+    if patch_file:
+        patch_bytes = Path(patch_file).read_bytes()
+        apply_flags = ""
+    else:
+        # `git diff <ref>` is ref -> working tree (committed and
+        # uncommitted tracked changes); applying it in reverse takes the
+        # synced tree back to the ref (only what sync_vm copies).
+        diff = subprocess.run(
+            ["git", "-C", str(src), "diff", "--binary", revert_ref, "--", ".",
+             # tests stay as they are now; the rest isn't synced to the VM
+             ":(exclude)tests/", ":(exclude)turtle-tools/", ":(exclude).agents/",
+             ":(exclude)*.md", ":(exclude)subprojects/", ":(exclude)turtle-settings/",
+             ":(exclude)docs/", ":(exclude)man/", ":(exclude).gitlab*", ":(exclude).claude/"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             check=False,
         )
-        if res.returncode != 0:
-            raise TurtleError(f"could not apply the negative patch or rebuild:\n{(res.stdout or '')[-3000:]}", 1)
-        step(f"running {info(test_name)} against unfixed scratch build (expecting FAIL)")
-        passed, log_path, _, summary = run_one_test(
-            target,
-            test_name,
-            spec=spec,
-            src_subdir="gnome-shell-neg",
-        )
-        if passed:
-            print(summary)
-            raise TurtleError(f"negative-test UNEXPECTEDLY PASSED ({test_name} did not catch the missing fix!)", 1)
-        print(ok(f"CONFIRMED FAIL without fix") + f" ({test_name}, log: {log_path})")
-        print(summary)
+        if diff.returncode != 0:
+            raise TurtleError(f"git diff {revert_ref} failed: {diff.stderr.decode().strip()}", 2)
+        patch_bytes = diff.stdout
+        apply_flags = "-R "
+    if not patch_bytes.strip():
+        raise TurtleError("nothing to revert: the patch/diff is empty (outside tests/)", 2)
+    # The copied build dir reaches some C sources/headers through absolute
+    # ~/gnome-shell paths (and rewriting them breaks GIR generation), so
+    # only JS/CSS/data changes are reliably reverted.
+    if re.search(rb"^diff --git a/\S+\.(c|h) ", patch_bytes, re.M):
+        print(warn("negative-test: the patch touches C sources; the scratch build may still "
+                   "compile parts of them from ~/gnome-shell (JS/CSS/data are reliable)"))
+    tmp_patch = work_dir() / f"neg-{os.getpid()}.patch"
+    tmp_patch.write_bytes(patch_bytes)
+    try:
+        push_file(target, tmp_patch, "/tmp/neg.patch")
     finally:
-        ssh_run(target, "rm -rf ~/gnome-shell-neg /tmp/neg.patch", capture=True, check=False)
-        if target not in already_held:
-            locks.release(target, who)
+        tmp_patch.unlink(missing_ok=True)
+    # The VMs have no `patch`; `git apply` works outside a repository too.
+    # Then touch exactly the patched files so ninja always rebuilds them
+    # (and the JS gresource).
+    res = ssh_run(
+        target,
+        f"cd ~/gnome-shell-neg && git apply {apply_flags}--verbose /tmp/neg.patch && "
+        f"git apply {apply_flags}--numstat /tmp/neg.patch | cut -f3- | "
+        "while IFS= read -r f; do if [ -e \"$f\" ]; then touch \"$f\"; fi; done && "
+        "{ ninja -C build >/tmp/neg-ninja.log 2>&1 || { echo '=== ninja error ==='; "
+        "grep -B2 -A8 -E 'Error|error:|FAILED:' /tmp/neg-ninja.log | head -40; exit 1; }; }",
+        capture=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise TurtleError(f"could not apply the negative patch or rebuild:\n{(res.stdout or '')[-3000:]}", 1)
+    step(f"running {info(test_name)} against unfixed scratch build (expecting FAIL)")
+    passed, log_path, _, summary = run_one_test(
+        target,
+        test_name,
+        spec=spec,
+        src_subdir="gnome-shell-neg",
+    )
+    if passed:
+        print(summary)
+        raise TurtleError(f"negative-test UNEXPECTEDLY PASSED ({test_name} did not catch the missing fix!)", 1)
+    print(ok("CONFIRMED FAIL without fix") + f" ({test_name}, log: {log_path})")
+    print(summary)

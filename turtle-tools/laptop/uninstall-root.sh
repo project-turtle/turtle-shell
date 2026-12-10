@@ -1,8 +1,8 @@
 #!/bin/sh
 # Removes everything setup-root.sh created. Run as root:
-#   sudo tools/laptop/uninstall-root.sh
-# (~/turtle-shell and the turtle-dev podman image belong to the owner user;
-#  remove those with: rm -rf ~/turtle-shell; podman rmi turtle-dev)
+#   sudo turtle-tools/laptop/uninstall-root.sh
+# (the synced repo copy and the turtle-dev podman image belong to the owner user;
+#  remove those with: rm -rf ~/turtle-shell (or your remote_dir); podman rmi turtle-dev)
 set -u
 [ "$(id -u)" = 0 ] || { echo "must run as root" >&2; exit 1; }
 

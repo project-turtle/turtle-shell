@@ -1,14 +1,13 @@
 // Configurable starting-condition scenario runner for turtle-shell VMs.
 // Invoked via: ./turtle vm probe <scenario> [--eval <js>] [--bg striped]
 //
-// Supported scenarios (TURTLE_SCENARIO):
+// Scenarios (TURTLE_SCENARIO; keep in sync with SCENARIOS in turtle_cli/vms.py):
 //   dual-side-by-side       2 monitors side-by-side, 2 GTK windows
-//   stacked-primary-bottom  2 monitors stacked vertically (secondary above primary)
-//   stacked-primary-top     2 monitors stacked vertically (primary above secondary)
-//   scaled-2x               200% HiDPI scaling on primary monitor
-//   overview-transition     maximized + normal window, opens overview & captures shots
-//   fullscreen-dual         fullscreen window on primary, normal window on secondary
+//   overview-transition     normal window, opens the overview & captures shots
 //   real-apps               turtle mode with pre-launched Nautilus + Text Editor
+//
+// Other starting points go in --eval, e.g. stacked monitors:
+//   ./turtle vm probe dual-side-by-side --eval 'await H.applyLayout("stacked-primary-top"); await H.screenshot("stacked")'
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -33,12 +32,12 @@ export async function run() {
         await H.init({
             disableAutoExit: true,
             edgeTiling: true,
-            twoMonitors: scenario !== 'scaled-2x',
+            twoMonitors: true,
             park: true,
         });
 
         // Ensure 2 virtual monitors when needed via Scripting helper if only 1 exists.
-        if (scenario !== 'scaled-2x' && Main.layoutManager.monitors.length < 2) {
+        if (Main.layoutManager.monitors.length < 2) {
             // Note: headless shell starts with 1 monitor unless a second is added by the driver;
             // log monitor count clearly so caller knows.
             console.log(`scenario: started with ${Main.layoutManager.monitors.length} monitor(s)`);
@@ -56,32 +55,6 @@ export async function run() {
             await H.screenshot('ready');
             break;
         }
-        case 'stacked-primary-bottom': {
-            await H.applyLayout('stacked-primary-bottom');
-            const a = await H.spawnGtkWindow('BottomApp', {appId: 'org.turtle.ScenarioBottom'});
-            spawned.push(a);
-            a.window.move_to_monitor(Main.layoutManager.primaryIndex);
-            await H.settle(300);
-            await H.screenshot('ready');
-            break;
-        }
-        case 'stacked-primary-top': {
-            await H.applyLayout('stacked-primary-top');
-            const a = await H.spawnGtkWindow('TopApp', {appId: 'org.turtle.ScenarioTop'});
-            spawned.push(a);
-            a.window.move_to_monitor(Main.layoutManager.primaryIndex);
-            await H.settle(300);
-            await H.screenshot('ready');
-            break;
-        }
-        case 'scaled-2x': {
-            await H.applyLayout('scaled-2x');
-            const a = await H.spawnGtkWindow('HiDPIApp', {appId: 'org.turtle.ScenarioHiDPI'});
-            spawned.push(a);
-            await H.settle(300);
-            await H.screenshot('ready');
-            break;
-        }
         case 'overview-transition': {
             const a = await H.spawnGtkWindow('OverviewApp', {appId: 'org.turtle.ScenarioOverview'});
             spawned.push(a);
@@ -94,19 +67,6 @@ export async function run() {
             await H.screenshot('overview-open');
             Main.overview.hide();
             await H.settle(400);
-            break;
-        }
-        case 'fullscreen-dual': {
-            await H.applyLayout('side-by-side');
-            const a = await H.spawnGtkWindow('FullscreenApp', {appId: 'org.turtle.ScenarioFS'});
-            const b = await H.spawnGtkWindow('SideApp', {appId: 'org.turtle.ScenarioSide'});
-            spawned.push(a, b);
-            a.window.move_to_monitor(Main.layoutManager.primaryIndex);
-            a.window.make_fullscreen();
-            if (Main.layoutManager.monitors.length >= 2)
-                b.window.move_to_monitor(1 - Main.layoutManager.primaryIndex);
-            await H.settle(400);
-            await H.screenshot('fullscreen');
             break;
         }
         case 'real-apps': {
