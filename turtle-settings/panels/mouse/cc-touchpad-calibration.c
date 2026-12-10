@@ -1,8 +1,8 @@
 /*
  * turtle-settings: touchpad scroll and gesture speed calibration.
  *
- * The user swipes two fingers from the top edge of the touchpad to the
- * bottom edge a few times. Every Wayland client gets two-finger scroll
+ * The user swipes two fingers from the bottom edge of the touchpad to the
+ * top edge a few times. Every Wayland client gets two-finger scroll
  * deltas straight from libinput (Mutter passes wl_pointer.axis values
  * through, GTK reports them as GDK_SCROLL_UNIT_SURFACE), already multiplied
  * by the current scroll-speed. Dividing that factor out gives the height of
@@ -53,7 +53,7 @@
 #define MIN_SWIPE_UNITS 100.0
 /* Swipes shorter than this fraction of the longest one stopped early. */
 #define MIN_SWIPE_FRACTION 0.7
-/* More sideways than this (|dx| / |dy|) isn't a top-to-bottom swipe. */
+/* More sideways than this (|dx| / |dy|) isn't an edge-to-edge swipe. */
 #define MAX_SIDEWAYS_RATIO 0.5
 
 struct _CcTouchpadCalibration {
@@ -261,12 +261,12 @@ on_scroll_end (GtkEventControllerScroll *controller, CcTouchpadCalibration *self
     units = fabs (self->swipe_dy) / self->swipe_factor;
 
     if (units < MIN_SWIPE_UNITS) {
-        update_ui (self, _("That swipe was too short. Start at the very top edge and go to the very bottom."));
+        update_ui (self, _("That swipe was too short. Start at the very bottom edge and go all the way to the top."));
         return;
     }
 
     if (fabs (self->swipe_dx) > MAX_SIDEWAYS_RATIO * fabs (self->swipe_dy)) {
-        update_ui (self, _("Swipe straight down, from the top edge to the bottom edge."));
+        update_ui (self, _("Swipe straight up, from the bottom edge to the top edge."));
         return;
     }
 

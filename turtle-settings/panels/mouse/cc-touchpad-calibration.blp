@@ -4,7 +4,7 @@ using Adw 1;
 template $CcTouchpadCalibration: Adw.Dialog {
   title: _("Calibrate Touchpad");
   content-width: 460;
-  content-height: 480;
+  content-height: 600;
   unmap => $on_unmap_cb(template);
 
   child: Adw.ToolbarView {
@@ -18,8 +18,8 @@ template $CcTouchpadCalibration: Adw.Dialog {
         "compact",
       ]
 
-      title: _("Swipe Down With Two Fingers");
-      description: _("Put two fingers at the top edge of the touchpad, slide them all the way to the bottom edge, then lift them. Keep the pointer over this window.");
+      title: _("Swipe Up With Two Fingers");
+      description: _("Put two fingers at the bottom edge of the touchpad, slide them all the way to the top edge, then lift them. Keep the pointer over this window.");
 
       child: Box {
         orientation: vertical;
