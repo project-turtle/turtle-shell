@@ -393,8 +393,8 @@ create_row (CcTurtleExtensionsPage *self, GVariant *ext)
         source_label = _("Linked folder");
     else if (github)
         source_label = "GitHub";
-    else if (g_strcmp0 (source, "zip") == 0)
-        source_label = _("ZIP file");
+    else if (g_strcmp0 (source, "file") == 0)
+        source_label = _("Extension file");
     else
         source_label = _("Installed by hand");
 
@@ -516,7 +516,7 @@ placeholder_row (void)
 
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("No Extensions"));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
-                                 _("Install one with the + button, from a folder, a ZIP file or a GitHub repository"));
+                                 _("Install one with the + button, from a folder, a .turtle-ext file or a GitHub repository"));
     gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), FALSE);
     return row;
 }
@@ -709,7 +709,7 @@ install_folder_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
 }
 
 static void
-on_zip_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
+on_file_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
 {
     CcTurtleExtensionsPage *self = user_data;
     g_autoptr(GError) error = NULL;
@@ -724,24 +724,24 @@ on_zip_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
         toast (self, _("Choose a local file"));
         return;
     }
-    call (self, "InstallZip", g_variant_new ("(ss)", path, ""), LONG_TIMEOUT_MS,
+    call (self, "InstallFile", g_variant_new ("(ss)", path, ""), LONG_TIMEOUT_MS,
           _("Couldn’t install the extension"), _("Installed"));
 }
 
 static void
-install_zip_cb (GtkWidget *widget, const char *action_name, GVariant *parameter)
+install_file_cb (GtkWidget *widget, const char *action_name, GVariant *parameter)
 {
     CcTurtleExtensionsPage *self = CC_TURTLE_EXTENSIONS_PAGE (widget);
     g_autoptr(GtkFileDialog) dialog = gtk_file_dialog_new ();
     g_autoptr(GtkFileFilter) filter = gtk_file_filter_new ();
 
-    gtk_file_filter_set_name (filter, _("ZIP Archives"));
-    gtk_file_filter_add_pattern (filter, "*.zip");
-    gtk_file_filter_add_mime_type (filter, "application/zip");
+    /* A .turtle-ext file is a renamed ZIP. */
+    gtk_file_filter_set_name (filter, _("Turtle Extensions"));
+    gtk_file_filter_add_suffix (filter, "turtle-ext");
     gtk_file_dialog_set_default_filter (dialog, filter);
-    gtk_file_dialog_set_title (dialog, _("Choose an Extension ZIP File"));
+    gtk_file_dialog_set_title (dialog, _("Choose a Turtle Extension"));
     gtk_file_dialog_set_accept_label (dialog, _("_Install"));
-    gtk_file_dialog_open (dialog, toplevel (self), self->cancellable, on_zip_chosen, self);
+    gtk_file_dialog_open (dialog, toplevel (self), self->cancellable, on_file_chosen, self);
 }
 
 static void
@@ -779,7 +779,7 @@ install_github_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
     GtkWidget *list, *repo_row, *sha_row;
 
     dialog = adw_alert_dialog_new (_("Install from GitHub"),
-                                   _("Follow a repository’s latest release with owner/repo, or pin one release with owner/repo@tag. The release needs a .zip asset."));
+                                   _("Follow a repository’s latest release with owner/repo, or pin one release with owner/repo@tag. The release needs a .turtle-ext asset."));
     list = gtk_list_box_new ();
     gtk_list_box_set_selection_mode (GTK_LIST_BOX (list), GTK_SELECTION_NONE);
     gtk_widget_add_css_class (list, "boxed-list");
@@ -789,7 +789,7 @@ install_github_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
     gtk_list_box_append (GTK_LIST_BOX (list), repo_row);
 
     sha_row = adw_entry_row_new ();
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sha_row), _("SHA-256 of the ZIP (Optional)"));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sha_row), _("SHA-256 of the .turtle-ext (Optional)"));
     gtk_list_box_append (GTK_LIST_BOX (list), sha_row);
 
     adw_alert_dialog_set_extra_child (ADW_ALERT_DIALOG (dialog), list);
@@ -860,7 +860,7 @@ cc_turtle_extensions_page_class_init (CcTurtleExtensionsPageClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_check_clicked);
 
     gtk_widget_class_install_action (widget_class, "extensions.install-folder", NULL, install_folder_cb);
-    gtk_widget_class_install_action (widget_class, "extensions.install-zip", NULL, install_zip_cb);
+    gtk_widget_class_install_action (widget_class, "extensions.install-file", NULL, install_file_cb);
     gtk_widget_class_install_action (widget_class, "extensions.install-github", NULL, install_github_cb);
 }
 
