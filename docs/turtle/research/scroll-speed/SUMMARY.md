@@ -58,6 +58,7 @@ Ship a **libinput symbol interposer in `libshell-51.so`** that scales `libinput_
 - The shell itself is the consumer (workspace switching, overview, Spotlight swipes) through `js/ui/swipeTracker.js`, which uses **unaccelerated** deltas (`swipeTracker.js:142`), so Pointer Speed has no effect. It treats a fixed 300 (vertical) / 400 (horizontal) touchpad units as one full page (`swipeTracker.js:13-14,183`), whatever the size of the touchpad.
 - Fix: plain Turtle JS. Scale the touchpad delta in `TouchpadSwipeGesture` by a new Turtle setting (e.g. `touchpad-gesture-speed`). Live, no hack, roughly half a day.
 - Calibration: the same full-pad swipe measurement tells us the touchpad's size in those units, so one calibration can set both values: scroll so a full swipe ≈ one page, gestures so a full swipe ≈ one workspace/view. Each value keeps its own slider for fine-tuning.
+  - Changed 2026-12-09 after trying it on the laptop: gestures calibrate so a swipe across **half** the pad ≈ one workspace/view (gesture = 600 / units instead of 300 / units, ≈ 0.8× on a ~70 mm pad). A full-pad swipe per workspace made gestures much slower than stock.
 
 ## Next steps
 1. Prototype the hook in `src/` + startup self-check; verify binding in a VM with an evemu touchpad recording.
