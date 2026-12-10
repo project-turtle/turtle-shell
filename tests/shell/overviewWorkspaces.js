@@ -280,6 +280,32 @@ async function testOneState() {
     await settle();
 }
 
+// Hovering a window in the overview shows its title below it; the dock
+// never covers it: the layout leaves room for it above the dock.
+async function testTitleAboveDock() {
+    const a = find('A');
+    a.maximize();
+    await settle();
+    await showOverview();
+    const preview = viewOf(0)._workspaces[vws.getActive(0)]._windows
+        .find(p => p.metaWindow === a);
+    check(!!preview, 'A has a preview in the overview');
+    preview.showOverlay(false);
+    const title = preview._title;
+    await waitFor(() => title.has_allocation(), 'the title to be laid out');
+    const [, titleY] = title.get_transformed_position();
+    const [, titleHeight] = title.get_transformed_size();
+    const [, dockTop] = Main.dock.get_transformed_position();
+    await screenshot('title-above-dock');
+    check(title.visible && titleY + titleHeight <= dockTop,
+        `the hovered window's title is above the dock (title bottom ${
+            Math.round(titleY + titleHeight)}, dock top ${Math.round(dockTop)})`);
+    preview.hideOverlay(false);
+    await hideOverview();
+    a.unmaximize();
+    await settle();
+}
+
 async function testStrips() {
     const [A, B, C] = ['A', 'B', 'C'].map(find);
     await showOverview();
@@ -662,6 +688,7 @@ export async function run() {
         vws.getWorkspaceOf(find('C')) === 0 && find('C').get_monitor() === 1, 'windows placed');
 
     await testOneState();
+    await testTitleAboveDock();
     await testStrips();
     await testClick();
     await testSwipe();

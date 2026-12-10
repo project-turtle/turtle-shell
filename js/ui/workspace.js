@@ -500,8 +500,13 @@ export const WorkspaceLayout = GObject.registerClass({
             const bottomPoint = new Graphene.Point3D({y: containerBox.y2});
             const transformedBottomPoint =
                 this._container.apply_transform_to_point(bottomPoint);
+            // turtle-shell: on the primary monitor the dock covers the
+            // bottom, so window titles must fit above it.
+            const dockHeight = this._monitorIndex === Main.layoutManager.primaryIndex
+                ? Main.dock?.reservedHeight ?? 0
+                : 0;
             const bottomFreeSpace =
-                (monitor.y + monitor.height) - transformedBottomPoint.y;
+                (monitor.y + monitor.height - dockHeight) - transformedBottomPoint.y;
 
             const [, bottomOverlap] = window.overlapHeights();
 
