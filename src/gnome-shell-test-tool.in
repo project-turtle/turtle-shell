@@ -51,6 +51,8 @@ def start_shell(xdg_home, wrap=None, perf_output=None):
     env['XDG_CACHE_HOME'] = f'{xdg_home}/cache'
     env['XDG_CONFIG_HOME'] = f'{xdg_home}/config'
     env['XDG_DATA_HOME'] = f'{xdg_home}/data'
+    # turtle-shell: Turtle Extensions' crash guard lives in the state dir
+    env['XDG_STATE_HOME'] = f'{xdg_home}/state'
 
     if perf_output is not None:
         env['SHELL_PERF_OUTPUT'] = perf_output

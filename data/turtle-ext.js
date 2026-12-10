@@ -1,0 +1,269 @@
+#!/usr/bin/env -S gjs -m
+// turtle-shell: turtle-ext: manage Turtle Extensions from a terminal.
+//
+// Talks to the running Turtle Shell (org.gnome.Shell,
+// /org/gnome/Shell/Turtle/Extensions). Installed to
+// $PREFIX/session-bin/turtle-ext (on the turtle session's PATH).
+
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import System from 'system';
+
+const BUS_NAME = 'org.gnome.Shell';
+const PATH = '/org/gnome/Shell/Turtle/Extensions';
+const IFACE = 'org.gnome.Shell.Turtle.Extensions';
+const SHORT_TIMEOUT = 30 * 1000;
+// Installs wait for the user to answer the shell's dialog.
+const LONG_TIMEOUT = 10 * 60 * 1000;
+
+const USAGE = `Usage: turtle-ext <command> [arguments]
+
+Commands:
+  list [--json]                 installed extensions and their state
+  info <id>                     details of one extension
+  link <folder>                 load an extension from a folder you're developing
+  reload <id>                   load it again (a linked folder: from a new copy)
+  watch <id>                    reload a linked extension when its files change
+  unwatch <id> | stop <id>      stop watching
+  install <file.turtle-ext>     install from a .turtle-ext file (a renamed ZIP)
+  install github:owner/repo[@tag] [--sha256 <hex>]
+                                install from GitHub releases (@tag pins it)
+  check-updates                 look for new releases now
+  update [id]                   install new releases (all, or one)
+  enable <id> | disable <id>    turn an extension on or off
+  uninstall <id>                remove it (a linked folder is only unlinked)
+  logs <id> [--follow]          its log
+  settings                      open Turtle Settings → Extensions
+`;
+
+function fail(message, code = 1) {
+    printerr(`turtle-ext: ${message}`);
+    System.exit(code);
+}
+
+function call(method, args = null, signature = null, timeout = SHORT_TIMEOUT) {
+    try {
+        const reply = Gio.DBus.session.call_sync(BUS_NAME, PATH, IFACE, method,
+            args ? new GLib.Variant(signature, args) : null, null,
+            Gio.DBusCallFlags.NO_AUTO_START, timeout, null);
+        return reply ? reply.deepUnpack() : [];
+    } catch (e) {
+        if (e.matches?.(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN))
+            fail('Turtle Shell isn\'t running');
+        if (e.matches?.(Gio.DBusError, Gio.DBusError.UNKNOWN_METHOD) ||
+            e.matches?.(Gio.DBusError, Gio.DBusError.UNKNOWN_OBJECT) ||
+            e.matches?.(Gio.DBusError, Gio.DBusError.UNKNOWN_INTERFACE))
+            fail('this shell has no Turtle Extensions (is it a Turtle session?)');
+        Gio.DBusError.strip_remote_error(e);
+        fail(e.message);
+    }
+    return null;
+}
+
+// a{sv} → plain object
+function plain(dict) {
+    const result = {};
+    for (const [k, v] of Object.entries(dict))
+        result[k] = v instanceof GLib.Variant ? v.recursiveUnpack() : v;
+    return result;
+}
+
+function need(arg, what = 'an extension id') {
+    if (!arg)
+        fail(`missing ${what}\n\n${USAGE}`, 2);
+    return arg;
+}
+
+function absolute(path) {
+    return Gio.File.new_for_commandline_arg(path).get_path();
+}
+
+function pad(s, n) {
+    s = String(s);
+    return s.length >= n ? `${s} ` : s + ' '.repeat(n - s.length);
+}
+
+function describe(e) {
+    const source = {
+        local: `folder ${e.path}${e.autoReload ? ' (auto reload)' : ''}`,
+        file: 'extension file',
+        github: `github.com/${e.repo} ${e.tag}${e.pinned ? ' (pinned)' : ''}`,
+        manual: 'copied by hand',
+    }[e.sourceType] ?? e.sourceType;
+    return source;
+}
+
+function list(json) {
+    const [items] = call('ListExtensions');
+    const exts = items.map(plain);
+    if (json) {
+        print(JSON.stringify(exts, null, 2));
+        return;
+    }
+    if (exts.length === 0) {
+        print('No Turtle Extensions installed. Try: turtle-ext link <folder>');
+        return;
+    }
+    for (const e of exts) {
+        const update = e.updateAvailable ? `  [update: ${e.updateAvailable}]` : '';
+        print(`${pad(e.id, 32)}${pad(e.version, 10)}${pad(e.state, 13)}${describe(e)}${update}`);
+        if (e.error)
+            print(`    error: ${e.error}`);
+    }
+}
+
+function info(id) {
+    const [dict] = call('GetExtension', [id], '(s)');
+    const e = plain(dict);
+    for (const key of ['id', 'name', 'version', 'state', 'description', 'author', 'homepage']) {
+        if (e[key])
+            print(`${pad(`${key}:`, 16)}${e[key]}`);
+    }
+    print(`${pad('source:', 16)}${describe(e)}`);
+    if (e.sha256)
+        print(`${pad('sha256:', 16)}${e.sha256}`);
+    print(`${pad('updates:', 16)}${e.sourceType !== 'github' ? 'n/a' : e.disableUpdates || e.pinned ? 'off' : 'on'}`);
+    if (e.controls?.length)
+        print(`${pad('controls:', 16)}${e.controls.join(', ')}`);
+    if (e.loadedFrom)
+        print(`${pad('loaded from:', 16)}${e.loadedFrom}`);
+    if (e.error)
+        print(`${pad('error:', 16)}${e.error}`);
+    if (e.lastError)
+        print(`${pad('last error:', 16)}${e.lastError}`);
+}
+
+function install(target, sha256) {
+    const file = Gio.File.new_for_commandline_arg(target);
+    const isFile = !target.startsWith('github:') &&
+        (target.endsWith('.turtle-ext') || file.query_exists(null));
+    let id;
+    if (isFile) {
+        print('Confirm the installation in Turtle Shell…');
+        [id] = call('InstallFile', [file.get_path(), sha256 ?? ''], '(ss)', LONG_TIMEOUT);
+    } else {
+        print('Downloading; confirm the installation in Turtle Shell…');
+        [id] = call('InstallGitHub', [target, sha256 ?? ''], '(ss)', LONG_TIMEOUT);
+    }
+    print(`Installed ${id}`);
+}
+
+function printLogs(id) {
+    const [lines] = call('GetLogs', [id], '(s)');
+    return lines;
+}
+
+function logs(id, follow) {
+    let shown = printLogs(id);
+    shown.forEach(l => print(l));
+    if (!follow)
+        return;
+    const loop = new GLib.MainLoop(null, false);
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+        const lines = printLogs(id);
+        // The ring buffer drops old lines: print what's after the last one
+        // we know.
+        const last = shown.at(-1);
+        const from = last ? lines.lastIndexOf(last) + 1 : 0;
+        lines.slice(from).forEach(l => print(l));
+        shown = lines;
+        return GLib.SOURCE_CONTINUE;
+    });
+    loop.run();
+}
+
+function main(argv) {
+    const args = [...argv];
+    const take = flag => {
+        const i = args.indexOf(flag);
+        if (i < 0)
+            return null;
+        const value = args[i + 1];
+        args.splice(i, 2);
+        return value ?? fail(`${flag} needs a value`, 2);
+    };
+    const has = flag => {
+        const i = args.indexOf(flag);
+        if (i >= 0)
+            args.splice(i, 1);
+        return i >= 0;
+    };
+    const command = args.shift();
+    switch (command) {
+    case 'list':
+        list(has('--json'));
+        break;
+    case 'info':
+        info(need(args[0]));
+        break;
+    case 'link': {
+        const [id] = call('Link', [absolute(need(args[0], 'a folder'))], '(s)', LONG_TIMEOUT);
+        print(`Linked ${id}`);
+        break;
+    }
+    case 'reload':
+        call('Reload', [need(args[0])], '(s)', LONG_TIMEOUT);
+        print(`Reloaded ${args[0]}`);
+        break;
+    case 'watch':
+        call('SetAutoReload', [need(args[0]), true], '(sb)');
+        print(`Watching ${args[0]}: it reloads when its files change`);
+        break;
+    case 'unwatch':
+    case 'stop':
+        call('SetAutoReload', [need(args[0]), false], '(sb)');
+        print(`Stopped watching ${args[0]}`);
+        break;
+    case 'install': {
+        const sha256 = take('--sha256');
+        install(need(args[0], 'a .turtle-ext file or github:owner/repo'), sha256);
+        break;
+    }
+    case 'check-updates': {
+        const [updates] = call('CheckUpdates', null, null, LONG_TIMEOUT);
+        if (updates.length === 0)
+            print('Everything is up to date');
+        for (const u of updates.map(plain))
+            print(`${pad(u.id, 32)}${u.current} → ${u.latest}`);
+        break;
+    }
+    case 'update': {
+        const [updated] = call('Update', [args[0] ?? ''], '(s)', LONG_TIMEOUT);
+        print(updated.length ? `Updated ${updated.join(', ')}` : 'Nothing to update');
+        break;
+    }
+    case 'enable':
+        call('Enable', [need(args[0])], '(s)', LONG_TIMEOUT);
+        print(`Enabled ${args[0]}`);
+        break;
+    case 'disable':
+        call('Disable', [need(args[0])], '(s)');
+        print(`Disabled ${args[0]}`);
+        break;
+    case 'uninstall':
+        call('Uninstall', [need(args[0])], '(s)');
+        print(`Uninstalled ${args[0]}`);
+        break;
+    case 'logs': {
+        const follow = has('--follow') || has('-f');
+        logs(need(args[0]), follow);
+        break;
+    }
+    case 'settings':
+        call('OpenSettings');
+        break;
+    case 'help':
+    case '--help':
+    case '-h':
+        print(USAGE);
+        break;
+    case undefined:
+        printerr(USAGE);
+        System.exit(2);
+        break;
+    default:
+        fail(`unknown command ${command}\n\n${USAGE}`, 2);
+    }
+}
+
+main(ARGV);

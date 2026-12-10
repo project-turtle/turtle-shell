@@ -73,6 +73,13 @@ RUN_TMP=$(mktemp -d /tmp/turtle-run-XXXXXX)
 mkdir -m 700 "$RUN_TMP/runtime"
 export XDG_RUNTIME_DIR="$RUN_TMP/runtime"
 export TURTLE_RUN_ID="run-$$-$(date +%s%N)"
+# Per-run user data, config and state (Turtle Extensions, clipboard history,
+# test .desktop files…), so tests never touch the VM user's real ones nor
+# see each other's leftovers.
+mkdir -p "$RUN_TMP/xdg/data" "$RUN_TMP/xdg/config" "$RUN_TMP/xdg/state"
+export XDG_DATA_HOME="$RUN_TMP/xdg/data"
+export XDG_CONFIG_HOME="$RUN_TMP/xdg/config"
+export XDG_STATE_HOME="$RUN_TMP/xdg/state"
 CHILD_PGID=""
 
 cleanup_run() {

@@ -221,6 +221,11 @@ cmd_test() {
                 TURTLE_SCREENSHOT_DIR=$SHOTS GDK_DISABLE=vulkan \
                 MESA_SHADER_CACHE_DISABLE=1 G_DEBUG=fatal-warnings \
                 G_MESSAGES_DEBUG="GNOME Shell"
+            # Per-test user data/config/state (Turtle Extensions write there).
+            XDGT=$(mktemp -d /tmp/turtle-xdg-XXXXXX)
+            mkdir -p "$XDGT/data" "$XDGT/config" "$XDGT/state"
+            export XDG_DATA_HOME=$XDGT/data XDG_CONFIG_HOME=$XDGT/config \
+                XDG_STATE_HOME=$XDGT/state
             for kv in $EXTRA_ENV; do export "$kv"; done
             "$B/tests/gnome-shell-dbus-runner.py" "$B/src/gnome-shell-test-tool" \
                 --headless --wrap "$WRAP" $OPT "$SRC/tests/shell/$T.js"

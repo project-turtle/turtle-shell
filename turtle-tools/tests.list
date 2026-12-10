@@ -24,6 +24,7 @@ monitorLayouts        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURT
 turtleSettings        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1   | core
 appIndicators         | all | user   | 1 | 120 | -         | TURTLE_APP_INDICATORS=1 TURTLE_PANEL=1                              | core
 turtleControls        | all | user   | 1 | 180 | -         | TURTLE_CONTROLS=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_FAKE_TOUCHPAD=1 | core
+turtleExtensions      | all | user   | 1 | 300 | -         | TURTLE_CONTROLS=1 TURTLE_PANEL=1                                    | core
 turtleBlur            | all | user   | 1 | 150 | -         | TURTLE_BLUR=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1 | core
 turtlePopupLayer      | all | user   | 1 | 120 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 | core
 turtleTint            | all | user   | 1 | 150 | -         | TURTLE_BLUR=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1 | core
@@ -43,4 +44,4 @@ headlessStart         | all | user   | 1 | 90  | --hotplug | -                  
 # End-to-end real-app session test (Nautilus + Text Editor in turtle mode).
 # fatal=0 because Nautilus inherits G_DEBUG=fatal-warnings and aborts on missing Tracker miner;
 # the runner checks the shell log for CRITICAL / JS ERROR / recursion instead.
-turtleSession         | vm  | turtle | 0 | 200 | -         | REAL_APPS=1                                                         | core
+turtleSession         | vm  | turtle | 0 | 240 | -         | REAL_APPS=1                                                         | core

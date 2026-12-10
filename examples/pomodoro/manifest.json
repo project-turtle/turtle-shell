@@ -1,0 +1,11 @@
+{
+  "id": "com.example.pomodoro",
+  "name": "Pomodoro Timer",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Focus timer in the top bar and quick settings.",
+  "author": "Turtle Shell",
+  "license": "GPL-2.0-or-later",
+  "entry": "extension.js",
+  "icon": "icons/pomodoro-symbolic.svg"
+}

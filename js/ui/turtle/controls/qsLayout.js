@@ -37,7 +37,9 @@ import {
     GhostTile,
     StatusIcon,
     createLargeTile,
-    prepareMenu
+    createSliderTile,
+    prepareMenu,
+    releaseMenuParts
 } from './views.js';
 
 export const N_COLUMNS = 4;
@@ -158,6 +160,12 @@ export class QsLayout {
             this._menu.addItem(tile, SPANS[View.LARGE]);
             this._reparent(tile, this._stash);
         }
+        // Turtle's own slider controls: a 4×1 row like the stock sliders.
+        if (control.hasSlider && !control.sliderTile && !control.stockTile) {
+            const tile = createSliderTile(control, this._controls);
+            this._ownTiles.add(tile);
+            this._stash.add_child(tile);
+        }
         if (control.hasStatusIcon && !control.statusIndicator &&
             !this._statusIcons.has(control.id)) {
             const icon = new StatusIcon(control);
@@ -175,11 +183,38 @@ export class QsLayout {
             this);
     }
 
-    /** @param {TurtleControl} control */
+    /**
+     * A control was unregistered (an extension reloaded or went away): its
+     * views and its menu go. Runs after the top bar dropped its button, so
+     * the menu box is back in the menu.
+     *
+     * @param {TurtleControl} control
+     */
     controlRemoved(control) {
         control.disconnectObject(this);
+        this._anchors.delete(control.id);
         this._statusIcons.get(control.id)?.destroy();
         this._statusIcons.delete(control.id);
+
+        const menu = control.qsMenu;
+        const ownTile = this._ownTiles.has(control.largeTile);
+        if (menu && ownTile) {
+            if (menu.isOpen)
+                menu.close({animate: false});
+            // Quick settings took it for its open submenu (dimmed).
+            if (this._menu._activeMenu === menu) {
+                this._menu._activeMenu = null;
+                if (this._menu.isOpen)
+                    this._menu._setDimmed(false);
+                else
+                    this._menu._dimEffect.enabled = false;
+            }
+            // Back on the tile that made it before the views it may follow
+            // (a 1×1 tile, the slider row) go.
+            menu.setSourceActor(control.largeTile);
+        }
+        releaseMenuParts(control);
+
         for (const tiles of [this._compactTiles, this._ghosts]) {
             for (const [key, tile] of tiles) {
                 if (tile.control === control) {
@@ -187,6 +222,27 @@ export class QsLayout {
                     tiles.delete(key);
                 }
             }
+        }
+
+        const slider = control.sliderTile;
+        if (slider && this._ownTiles.has(slider)) {
+            this._ownTiles.delete(slider);
+            slider.destroy();
+            control._sliderTile = null;
+        }
+        const tile = control.largeTile;
+        if (tile && ownTile) {
+            this._ownTiles.delete(tile);
+            // The menu isn't the tile's child (it's in the grid's menu
+            // layer): it goes first, then the tile.
+            if (menu) {
+                control._menuOwner?._menuManager?.removeMenu(menu);
+                menu.destroy();
+            }
+            tile.destroy();
+            control._largeTile = null;
+            control._qsMenu = null;
+            control._menuOwner = null;
         }
     }
 

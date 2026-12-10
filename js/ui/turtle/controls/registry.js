@@ -159,15 +159,35 @@ export class ControlRegistry extends Signals.EventEmitter {
         this._save(kind);
     }
 
+    /**
+     * Forgets a control for good (its extension was uninstalled): takes it
+     * out of every zone and drops its display preferences. Disabling or
+     * reloading an extension keeps both, so it comes back where it was.
+     *
+     * @param {string} id
+     */
+    forget(id) {
+        for (const z of PANEL_ZONES)
+            this._panel[z] = this._panel[z].filter(i => i !== id);
+        for (const z of QS_ZONES)
+            this._qs[z] = this._qs[z].filter(i => i !== id);
+        const prefs = {...this._prefs};
+        delete prefs[id];
+        this._prefs = prefs;
+        this._save('all');
+    }
+
     _save(kind) {
         this._loading = true;
         try {
-            if (kind === 'panel') {
+            if (kind === 'panel' || kind === 'all')
                 this._settings.set_string('panel-layout', JSON.stringify(this._panel));
-            } else {
+            if (kind === 'qs' || kind === 'all') {
                 for (const zone of QS_ZONES)
                     this._settings.set_strv(QS_KEYS[zone], this._qs[zone]);
             }
+            if (kind === 'all')
+                this._settings.set_string('control-prefs', JSON.stringify(this._prefs));
         } finally {
             this._loading = false;
         }

@@ -278,6 +278,17 @@ class Palette extends St.BoxLayout {
             visible: false,
         });
         this.add_child(this._empty);
+
+        this.extensionsButton = new St.Button({
+            style_class: 'button flat turtle-controls-palette-extensions',
+            label: _('Manage Extensions…'),
+            can_focus: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this.extensionsButton.connect('clicked', () => editor.manageExtensions());
+        this.add_child(this.extensionsButton);
+
         this.doneButton = done;
         this.resetButton = reset;
         this._entries = [];
@@ -386,6 +397,24 @@ export class Editor {
 
     get dragging() {
         return this._drag !== null;
+    }
+
+    /**
+     * A control was unregistered: a drag of it ends (the palette follows
+     * the registry's 'changed').
+     *
+     * @param {TurtleControl} control
+     */
+    controlRemoved(control) {
+        if (this._drag?.id === control.id)
+            this._drag.cancel();
+    }
+
+    // Manage Extensions…: Settings opens once Edit Mode (and its grab) is
+    // gone, or it would open under it.
+    manageExtensions() {
+        this.exit();
+        this._controls.extensions?.openSettings();
     }
 
     /** Quick settings exist: route its presses too. */
@@ -715,6 +744,7 @@ export class Editor {
 
         this._showDim(qs.menu.actor);
         this._palette.clearSearch();
+        this._palette.extensionsButton.visible = !!this._controls.extensions;
         this._syncPalette();
         this._palette.show();
         Main.uiGroup.set_child_above_sibling(this._palette, null);

@@ -78,7 +78,7 @@ Three views (modes) sharing one search box (2026-12-08):
 
 ## Controls: top bar & quick settings (approved 2026-12-08, phase 1)
 
-Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffeine…); installable plugins that add Controls are **Turtle Extensions** (on-disk loading is phase 2). A Control is a model; Turtle Shell draws it wherever it's placed, so the same Control can be in the top bar and quick settings at once, or nowhere (e.g. Wi-Fi on an Ethernet-only PC).
+Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffeine…); installable plugins that add Controls are **Turtle Extensions** (see below). A Control is a model; Turtle Shell draws it wherever it's placed, so the same Control can be in the top bar and quick settings at once, or nowhere (e.g. Wi-Fi on an Ethernet-only PC).
 
 - **Default look:** identical to stock quick settings (now a 4-column grid: stock pills are 2×1, sliders and the top row span the row) and the turtle top bar (clock left, workspace indicator centered, system menu right).
 - **Quick settings styles** (right-click → Style): **Large** (2×1 pill), **Small** (1×1 icon tile, never widens the menu, name as tooltip), **Slider** (4×1). The **top row** (battery, screenshot, settings, lock, power off) holds compact buttons and accepts other controls. Layout is an ordered list per zone, so tiles that come and go (Wired, Microphone) reflow; a 2×1 after a 1×1 in the last column starts a new row (no back-filling).
@@ -93,6 +93,17 @@ Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffein
 - **Caffeine** (built in): keeps the computer awake (no suspend, no blanking); click toggles with the default duration (right-click → Default Duration), the menu offers Until Turned Off / 5 / 15 / 30 min / 1 / 2 h; shows the time left ("24m"); always off after a restart.
 - **Touchpad** (built in, only with a touchpad): one click lets the touchpad work while typing (for games); the menu also has Disable While Typing. It never turns the touchpad off (no soft lock); one turned off in Settings shows as Off.
 
+## Turtle Extensions (phase 2, plan finalized 2026-12-09)
+
+Plugins that add Controls (not GNOME Shell extensions, which stay off in the turtle session).
+- **Sources:** a local folder linked in place for development (hot reload from copies; right-click its control → **Reload Extension**; Auto Reload is in Settings → Extensions and `turtle-ext watch`), a `.turtle-ext` file (a renamed ZIP), or GitHub Releases (the release's `*.turtle-ext` asset; `owner/repo` follows the latest release, `owner/repo@tag` pins it, optional SHA-256). Pins live in Turtle's `extensions.json`, never in the manifest.
+- **Installing asks first:** a shell dialog (name, version, author, source, "only install extensions you trust") for every link/install request from Settings or `turtle-ext`.
+- **First time:** each new control is placed once in quick settings (or the top bar if it can't go there) with a notification ("Added Pomodoro to Quick Settings", Edit Layout…). Disabling or reloading keeps placements; uninstalling forgets them.
+- **Updates:** every 24 h, on by default (global switch); per-extension Disable Updates (on for pinned installs); updates hot-load; the previous version is kept until the next good start and comes back after a crash.
+- **Crash guard:** the extension being enabled at a crash is turned off; two unexplained startup crashes → Extensions Safe Mode (notification + Settings banner).
+- **Extension controls are hidden on the lock screen.**
+- **Management:** Turtle Settings → Extensions (subpage of the Turtle panel; Edit Mode palette → Manage Extensions… ends Edit Mode first) and the `turtle-ext` command.
+
 ## Pointer: shake to enlarge (added 2026-12-09 at the user's request, like macOS)
 
 - Shaking the mouse/touchpad pointer quickly back and forth (horizontally or diagonally; vertical shakes don't count) makes it big for a moment: a crisp vector arrow (black with a white outline and a soft shadow, drawn in code) replaces the cursor, its tip on the hotspot so clicks land where they would. It grows smoothly with how vigorously and how long the pointer is shaken (up to 5× the cursor size), then shrinks back with an ease and the real cursor returns, ~0.5 s after the shake stops. With animations off it jumps to a fixed 3.5× and back.
@@ -103,5 +114,5 @@ Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffein
 
 ## Deferred (not built yet — do not sneak in unasked)
 
-- Turtle Extensions loaded from disk (phase 2), and the controls they enable (Vitals, Bluetooth Battery Meter, GSConnect).
+- Ports of the controls extensions would enable (Vitals, Bluetooth Battery Meter, GSConnect); `turtle-ext://` install links.
 - Moving the clock, workspace indicator or system menu; × remove badges in Edit Mode.

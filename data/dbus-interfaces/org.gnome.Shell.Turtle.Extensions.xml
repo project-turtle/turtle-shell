@@ -1,0 +1,82 @@
+<!DOCTYPE node PUBLIC
+'-//freedesktop//DTD D-BUS Object Introspection 1.0//EN'
+'http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd'>
+<!--
+  turtle-shell: Turtle Extensions (js/ui/turtle/extensions/), at
+  /org/gnome/Shell/Turtle/Extensions on org.gnome.Shell. Used by Turtle
+  Settings → Extensions and the turtle-ext command.
+
+  Extension dictionaries (a{sv}): id, name, version, description, author,
+  homepage, state (enabled, disabled, error, incompatible, loading), error,
+  lastError, enabled (b), sourceType (local, zip, github, manual), path,
+  repo, tag, pinned (b), sha256, disableUpdates (b), autoReload (b),
+  updateAvailable (a tag, or ""), controls (as), loadedFrom.
+
+  Installing (Link, InstallFile, InstallGitHub) asks the user in a shell
+  dialog first. Long calls (installs, updates, reloads) answer when done:
+  call them with a long timeout.
+-->
+<node>
+  <interface name="org.gnome.Shell.Turtle.Extensions">
+    <method name="ListExtensions">
+      <arg type="aa{sv}" direction="out" name="extensions"/>
+    </method>
+    <method name="GetExtension">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="a{sv}" direction="out" name="extension"/>
+    </method>
+    <method name="Enable">
+      <arg type="s" direction="in" name="id"/>
+    </method>
+    <method name="Disable">
+      <arg type="s" direction="in" name="id"/>
+    </method>
+    <method name="Reload">
+      <arg type="s" direction="in" name="id"/>
+    </method>
+    <method name="SetAutoReload">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="b" direction="in" name="enabled"/>
+    </method>
+    <method name="SetDisableUpdates">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="b" direction="in" name="disabled"/>
+    </method>
+    <method name="Link">
+      <arg type="s" direction="in" name="path"/>
+      <arg type="s" direction="out" name="id"/>
+    </method>
+    <!-- path: a .turtle-ext file (a renamed ZIP) -->
+    <method name="InstallFile">
+      <arg type="s" direction="in" name="path"/>
+      <arg type="s" direction="in" name="sha256"/>
+      <arg type="s" direction="out" name="id"/>
+    </method>
+    <method name="InstallGitHub">
+      <arg type="s" direction="in" name="spec"/>
+      <arg type="s" direction="in" name="sha256"/>
+      <arg type="s" direction="out" name="id"/>
+    </method>
+    <method name="Uninstall">
+      <arg type="s" direction="in" name="id"/>
+    </method>
+    <method name="CheckUpdates">
+      <arg type="aa{sv}" direction="out" name="updates"/>
+    </method>
+    <method name="Update">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="as" direction="out" name="updated"/>
+    </method>
+    <method name="GetLogs">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="as" direction="out" name="lines"/>
+    </method>
+    <method name="OpenSettings"/>
+    <property name="SafeMode" type="b" access="read"/>
+    <property name="ApiVersion" type="u" access="read"/>
+    <!-- An extension changed ("" when the list did). -->
+    <signal name="ExtensionChanged">
+      <arg type="s" name="id"/>
+    </signal>
+  </interface>
+</node>
