@@ -1173,7 +1173,14 @@ export class WindowManager {
         const {reducedMotion} = St.Settings.get();
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
 
-        if (actor.meta_window.is_monitor_sized() || !useMotion) {
+        // turtle-shell: a window with a dock icon (icon geometry) shrinks
+        // into it even when it fills the monitor (maximized windows do here,
+        // panelLook.js); only fullscreen ones just fade.
+        const [success, geom] = actor.meta_window.get_icon_geometry();
+        const fadeOnly = success
+            ? actor.meta_window.is_fullscreen()
+            : actor.meta_window.is_monitor_sized();
+        if (fadeOnly || !useMotion) {
             actor.ease({
                 opacity: 0,
                 duration: MINIMIZE_WINDOW_ANIMATION_TIME,
@@ -1182,7 +1189,6 @@ export class WindowManager {
             });
         } else {
             let xDest, yDest, xScale, yScale;
-            const [success, geom] = actor.meta_window.get_icon_geometry();
             if (success) {
                 xDest = geom.x;
                 yDest = geom.y;
@@ -1242,7 +1248,12 @@ export class WindowManager {
         const {reducedMotion} = St.Settings.get();
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
 
-        if (actor.meta_window.is_monitor_sized() || !useMotion) {
+        // turtle-shell: grows out of its dock icon (see _minimizeWindow()).
+        const [success, geom] = actor.meta_window.get_icon_geometry();
+        const fadeOnly = success
+            ? actor.meta_window.is_fullscreen()
+            : actor.meta_window.is_monitor_sized();
+        if (fadeOnly || !useMotion) {
             actor.opacity = 0;
             actor.set_scale(1.0, 1.0);
             actor.ease({
@@ -1252,7 +1263,6 @@ export class WindowManager {
                 onStopped: () => this._unminimizeWindowDone(shellwm, actor),
             });
         } else {
-            const [success, geom] = actor.meta_window.get_icon_geometry();
             if (success) {
                 actor.set_position(geom.x, geom.y);
                 actor.set_scale(

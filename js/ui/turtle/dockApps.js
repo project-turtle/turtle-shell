@@ -10,6 +10,10 @@
 //    a window on another workspace slides its monitor there,
 //    virtualWorkspaces.js). Clicking the focused app again, when it has
 //    more than one window, opens the window picker.
+//  - Minimizing a window shrinks it into its app's icon (where the icon
+//    rests, even while the dock is slid away), and unminimizing grows it
+//    back out (windowManager.js, via the window's icon geometry). Windows
+//    without an icon here keep the stock animation.
 //  - Window picker: a popup above the icon with a live preview and the
 //    title of each of the app's windows, on every monitor and workspace,
 //    in the order they were opened (never by recent use or by where they
@@ -449,6 +453,30 @@ export class DockApps {
             return vws.isWindowShown(window) ? 1 : 0;
         return SwitchProgress.blend(monitor,
             ws => SwitchProgress.isWindowOn(window, monitor, ws) ? 1 : 0);
+    }
+
+    // Points the window's (un)minimize animation at its app's icon (see
+    // the top). Called as it (un)minimizes, before mutter runs the effect.
+    updateIconGeometry(window) {
+        const app = this._tracker.get_window_app(window);
+        const target = app && this.dock.dash.visible &&
+            this.dock.getAppItems().find(t => t.app === app);
+        if (!target) {
+            window.set_icon_geometry(null);
+            return;
+        }
+        // The icon image, without the item's padding.
+        const {x, y, width, height} = this.dock.itemRect(target.icon.icon?.icon ?? target.item);
+        if (width <= 0 || height <= 0) {
+            window.set_icon_geometry(null);
+            return;
+        }
+        window.set_icon_geometry(new Mtk.Rectangle({
+            x: Math.round(x),
+            y: Math.round(y),
+            width: Math.round(width),
+            height: Math.round(height),
+        }));
     }
 
     // Restyles an icon after the stock running style (see the top).

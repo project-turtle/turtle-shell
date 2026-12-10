@@ -26,6 +26,7 @@
 //    window (up to 4), dimmed for windows not on screen (on other
 //    workspaces of their monitors, or minimized); the focused app is
 //    tinted, and clicking it again opens its window picker (dockApps.js).
+//    Windows minimize into their app's icon and unminimize out of it.
 //  - Icons grow in and shrink out as apps are pinned, open or close, and the
 //    dock's width follows (Dash animates outside the overview here). The
 //    icons there at startup don't animate.
@@ -411,7 +412,11 @@ class Dock extends St.Bin {
             'size-changed', queue,
             'shown', queueAll,
             'workspace-changed', queueAll,
-            'notify::minimized', queueAll,
+            'notify::minimized', () => {
+                // Before mutter's (un)minimize effect: into the icon.
+                this.apps?.updateIconGeometry(window);
+                queueAll();
+            },
             'notify::skip-taskbar', queueAll,
             'unmanaged', () => {
                 window.disconnectObject(this);

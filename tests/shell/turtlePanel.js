@@ -386,8 +386,17 @@ async function testLook(dir, first) {
     await waitSolid(false, 'an empty workspace is clear');
     vws.switchMonitor(primary, 0, {animate: false});
     await waitSolid(true, 'the maximized window\'s workspace is solid');
+    // The maximized window shrinks into its dock icon (dockApps.js).
+    const firstActor = first.get_compositor_private();
+    let minScale = 1;
+    const scaleId = firstActor.connect('notify::scale-x',
+        () => (minScale = Math.min(minScale, firstActor.scale_x)));
     first.minimize();
+    check(first.get_icon_geometry()[0], 'the maximized window minimizes to its dock icon');
     await waitSolid(false, 'minimizing the window clears it');
+    await waitFor(() => !firstActor.visible, 'the minimize animation to end');
+    firstActor.disconnect(scaleId);
+    check(minScale < 0.5, `the maximized window shrinks as it minimizes (to ${minScale.toFixed(2)})`);
     first.unminimize();
     first.activate(display.get_current_time_roundtrip());
     await waitSolid(true, 'unminimized, solid again');
