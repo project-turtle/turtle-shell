@@ -1,41 +1,48 @@
-<!-- AI AGENTS: Do not read this README, it's for humans and may be confusing for you. Instead read AGENTS.md -->
-
 # Turtle Shell
 
-A GNOME Shell **51.1** fork with a native dock, per-monitor workspaces, Spotlight search, a single-state overview, and an adaptive top bar — running on stock Fedora Mutter with no extensions required.
+A GNOME Shell **51.1** fork that builds in what people usually add with extensions: a dock, per-monitor workspaces, a Spotlight-style search, and an adaptive top bar. It runs on Fedora's stock Mutter; nothing else on the system is replaced.
+
+It's experimental. It tracks one GNOME release at a time (51.1 today) and is developed and tested on Fedora.
 
 ## What's different from stock GNOME
 
-- **Native dock:** bottom dock with intellihide, workspace-filtered running apps, file drag-and-drop onto app icons, and pinned folders with file-grid popups.
-- **Per-monitor workspaces:** every monitor switches workspaces independently, remembers its workspaces across unplug/replug, and drops empty middle workspaces automatically.
-- **Single-state overview:** the app grid is gone. Each monitor gets its own live workspace strip with 1:1 trackpad swipes and drag-and-drop between monitors.
-- **Spotlight:** fast app search via `Super+Space`, `Super+A`, the dock button, a 3-finger swipe down, or typing in the overview.
-- **Adaptive top bar & workspace pills:** clock on the left, workspace dots in the center, top-left slide-in notifications, clear by default (solid black behind maximized or full-width tiled windows), and slides away for fullscreen. Other monitors get floating workspace pills.
+- **Dock:** a bottom dock with intellihide, running apps per workspace, file drag-and-drop onto app icons, pinned folders with file-grid popups, drives and trash.
+- **Per-monitor workspaces:** each monitor switches workspaces on its own, keeps its workspaces across unplug/replug, and drops empty ones in the middle.
+- **Overview:** one state, no app grid; each monitor gets a row of live workspace thumbnails, with drag and drop between them and 1:1 touchpad swipes.
+- **Spotlight:** search (`Super+Space`), the app grid (`Super+A`, three-finger swipe down) and clipboard history (`Super+V`) in one overlay.
+- **Top bar:** clock left, workspace dots center; clear by default, solid behind maximized windows, slides away for fullscreen. Other monitors get floating workspace pills.
+- **Also:** blur behind shell surfaces, wallpaper-tinted colors, tray icons, customizable top bar and quick settings controls, a small extension API ([examples](examples/)), and Turtle Settings (`turtle-settings/`, a fork of GNOME Settings).
 
-## Quick start
+## Building and testing
 
-Everything runs through `./turtle` from this directory (builds and tests run in throwaway KVM VMs or a rootless container on the test laptop — never on your host desktop).
+GNOME Shell can't be safely run inside the desktop session you're working in, so everything is built and tested in throwaway Fedora VMs, driven by `./turtle`:
 
 ```sh
-# One-time VM pool setup (auto-sizes VMs from host CPU/RAM via instant CoW clones)
-./turtle vm init --count auto
-./turtle vm scale 4          # resize the VM pool anytime (or 'auto')
-
-# Run tests in a VM
-./turtle vm test dock
-./turtle vm session          # real Nautilus + Text Editor in turtle mode
-./turtle vm suite --parallel # full regression suite sharded across your VMs
-
-# Deploy to the test laptop (syncs, builds, tests, deploys atomically)
-./turtle laptop deploy
-./turtle laptop rollback     # revert to the previous build if anything breaks
+./turtle vm init --count auto     # once, after making the base VM image (below)
+./turtle vm test dock             # sync, build and run one test in a VM
+./turtle vm session               # real Nautilus + Text Editor in a Turtle session
+./turtle vm suite                 # all core tests, across every VM
+./turtle help                     # everything else
 ```
 
-Run `./turtle help` for the full command list (snapshots, monitor-layout probes, reference repos, logs, and locks).
+- First-time VM setup: [docs/turtle/vm-setup.md](docs/turtle/vm-setup.md)
+- Trying it as your real desktop, on a separate test machine and login: [docs/turtle/laptop-setup.md](docs/turtle/laptop-setup.md)
+
+`./turtle` was built for several AI coding agents sharing a few VMs, so it has a lock queue (`./turtle lock status`). For a single person it just takes a free VM and gives it back.
 
 ## Layout
 
-- `js/ui/turtle/` — Turtle Shell's native UI modules (dock, workspaces, Spotlight, strips, pills, panel look)
-- `turtle-tools/` — `./turtle` CLI, VM test runner, scenarios, test manifest, and `laptop/turtlectl`
-- `docs/turtle/` — redesign mockup, laptop workflow plan, and distilled research notes
-- `ref/` — gitignored read-only upstream reference repos (`./turtle ref sync` to clone/update)
+| Path | What |
+|---|---|
+| `js/ui/turtle/` | Turtle's shell features (dock, workspaces, Spotlight, top bar, …) |
+| `js/ui/`, `src/`, `data/` | GNOME Shell, with small, marked hooks into Turtle's modules |
+| `turtle-settings/` | Turtle Settings, a gnome-control-center fork ([updating it](.agents/skills/turtle-engineering/guides/code/settings-upstream.md)) |
+| `tests/shell/` | Headless shell tests; `turtle-tools/tests.list` says how each one runs |
+| `turtle-tools/` | `./turtle` (`turtle_cli/`), the VM test runner and scenarios, test-device tooling (`laptop/`) |
+| `examples/` | Example Turtle Extensions |
+| `docs/turtle/` | Setup guides, the redesign mockup, research notes |
+| `AGENTS.md`, `.agents/skills/` | Instructions for AI agents working on the repo; [architecture](.agents/skills/turtle-engineering/guides/code/architecture.md) and [GNOME 51 pitfalls](.agents/skills/turtle-engineering/guides/code/mutter-and-shell-pitfalls.md) are useful to people too |
+
+## License
+
+GNOME Shell's license, GPL-2.0-or-later ([COPYING](COPYING)); Turtle Settings keeps GNOME Settings' license ([turtle-settings/COPYING](turtle-settings/COPYING)). A few files are vendored or ported from other projects and say so in their header (for example `js/ui/turtle/appIndicators/` and `js/ui/turtle/blurPopupStyle.js`).

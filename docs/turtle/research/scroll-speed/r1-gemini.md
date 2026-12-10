@@ -100,7 +100,7 @@ Environment inspected: `mutter-51.1-1.fc45.x86_64`, `libinput-1.32.0-1.fc45.x86_
 
 ## 3. Standalone Symbol Interposition Experiments
 
-All test artifacts were built and executed under `/home/ryly/Code/turtle-shell/_work/scroll-speed-gemini/` without touching host GNOME Shell or Mutter.
+All test artifacts were built and executed under `_work/scroll-speed-gemini/` (in the repo) without touching host GNOME Shell or Mutter.
 
 ### Experiment A: Real `/usr/lib64/libinput.so.10` Binding Test
 Built `libcaller_real.so` (`-linput -Wl,-z,now -Wl,-z,nodelete`, importing `libinput_event_pointer_get_scroll_value@LIBINPUT_1.19`), `libhook_unver.so` (unversioned definition, linked against `libcaller_real.so` and `libc` so it has `.gnu.version` + `.gnu.version_r` and no `VERDEF`, mirroring `libshell-51.so`), `libhook_ver.so` (with `--version-script` exporting `@@LIBINPUT_1.19`), and PIE binaries `app_unver` / `app_ver` linking the hook before `libcaller_real.so`.

@@ -2,26 +2,39 @@
 
 ## Before you start
 
-- Read [redesign-spec](../../../turtle-design/guides/redesign-spec.md) if your task touches UI, panel, workspaces, overview, dock, Spotlight, or gestures — don't re-ask settled decisions.
-- Check `git status` before editing and before committing. Other agents may be working in the same tree or a worktree. Never revert edits you didn't make.
-- If working on a complex or risky architectural tradeoff, consider the multi-agent [research-debate](../../../research-debate/SKILL.md) workflow first.
+- Read [redesign-spec](../../../turtle-design/guides/redesign-spec.md) if your task touches UI, panel, workspaces, overview, dock, Spotlight or gestures. Don't re-ask settled decisions.
+- **Work in your own worktree on your own branch**, never in the main checkout. Several agents often run at once; edits in a shared checkout end up in each other's tests, commits and laptop builds. `./turtle` works from any worktree (the VM pool lives in the main checkout's `_work/`).
+- Run `git status` before editing and before committing. Never revert, stash, or commit changes you didn't make.
 
-## Implementation discipline
+## Scope
 
-- **Keep the upstream diff tiny.** Put new features in dedicated modules under `js/ui/turtle/` and wire minimal hooks into upstream files. Every GNOME release (6-month cadence) requires rebasing.
-- **Fix the cause, not the symptom.** Read `ref/mutter/` and `js/ui/turtle/` to understand why Mutter or GNOME Shell behaves a certain way before adding timers or workarounds.
-- **Check both `tests/meson.build` and `turtle-tools/tests.list`** whenever you add a shell test. Both `./turtle vm` and `turtle-tools/laptop/turtlectl` read `turtle-tools/tests.list` as the single source of truth.
-- **Verify negative cases safely.** Never `sed` inside a VM's `~/gnome-shell` in place (that triggers the rsync/ninja mtime stale-build trap). Use `./turtle vm negative-test <test> --revert HEAD~1` (or `--patch`).
+- Do what was asked. Before anything bigger than the request (a refactor, a repo or history change, a new dependency, a new tool), describe it and wait for a yes.
+- Never rewrite history, force-push, move or rename repos/remotes, change submodules, or delete branches unless the user asks for that specifically.
+- Commit on your branch when a milestone works, so `HEAD~1` is a clean rollback and negative-test baseline. Push and open a PR when the user asks. Never commit to `main` directly.
+- Never add yourself as a co-author on commits.
 
-## Commits & branches
+## Implementation
 
-- This repository root is the git repo (branch `main`, remote `upstream` → GNOME Shell `51.1`).
-- Never add yourself as a co-author on git commits.
-- Commit working milestones before starting a new phase so `HEAD~1` is always a clean rollback and negative-test baseline.
+- **Keep the upstream diff small** (see [architecture](../code/architecture.md)).
+- **Fix the cause, not the symptom.** Read `ref/mutter/` and the module's header comment to understand why something happens before adding timers or workarounds.
+- New `js/ui/turtle/*.js` files go in `js/js-resources.gresource.xml`.
+- New tests go in both `tests/meson.build` and `turtle-tools/tests.list` (recipe: [add-shell-test](../../../add-shell-test/SKILL.md)).
 
-## Testing & reporting
+## Testing
 
-- **Be exact about what was tested.** Compiled != tested; headless unit test != real-app session test; VM != real hardware (touchpad gestures, monitor hotplug, HiDPI scaling, real GPU).
-- **Inspect screenshots visually.** Do not rely solely on `metaWindow.is_hidden()` — bugs like stuck Mutter workspace switches or overlapping wallpapers only show up in rendered frames or `actor.visible`.
-- **Report exact build IDs.** `./turtle laptop deploy` prints the live `current:` line read back from the laptop — always report that exact ID so the user knows which build is active.
-- **Give a short hardware test checklist** after deploying to the laptop, listing only what the VM could not verify (real touchpad feel, physical monitor hotplug, HiDPI scaling, etc.), and remind the user to log out of Turtle and back in.
+Pick the smallest run that answers your question:
+
+| You changed | Run |
+|---|---|
+| One feature | `./turtle vm test <its test>` (add `--bg striped` for anything visual) |
+| A fix for a bug | also `./turtle vm negative-test <test> --revert HEAD~1` to prove the test catches it |
+| Something real apps touch (dock launches, DnD, activation, Spotlight) | `./turtle vm session` |
+| Shared code (workspaces, panel, layout), or before a PR or deploy | `./turtle vm suite` (`--all` for DnD/folder popups or an upstream rebase) |
+
+- **Be exact about what was tested.** Compiled ≠ tested; headless test ≠ real-app session; VM ≠ real hardware (touchpad feel, monitor hotplug, HiDPI, real GPU).
+- **Look at the screenshots** (the run lists their file names). `metaWindow.is_hidden()` alone misses stuck workspace switches and drawing bugs.
+- **A failing test is a real failure** until you show otherwise. Known-broken tests are marked `broken` in `tests.list` and skipped by the suite; don't wave other failures away as flaky. If one really is flaky, say which check, how often, and tell the user.
+
+## Handing off
+
+- After a laptop deploy, report the exact `current:` build ID `./turtle laptop deploy` printed and its branch, list only what the VM couldn't verify (touchpad feel, hotplug, HiDPI…), and remind the user to log out of Turtle and back in.

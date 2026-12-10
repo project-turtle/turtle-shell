@@ -20,8 +20,9 @@
 # Usage: vm-run-test.sh <script.js> [extra args...]
 set -uo pipefail
 
-# Refuse to run if not inside a turtle VM (safety belt).
-if [ "$(id -un)" != "dev" ] && [ ! -f /etc/turtle-vm-marker ] && [ "${TURTLE_VM_FORCE:-0}" != "1" ]; then
+# Refuse to run outside a throwaway VM (safety belt). ./turtle creates
+# ~/.turtle-vm in the VMs it manages.
+if [ ! -f "$HOME/.turtle-vm" ] && [ "${TURTLE_VM_FORCE:-0}" != "1" ]; then
     echo "vm-run-test.sh: refusing to run outside a throwaway turtle VM (user=$(id -un))" >&2
     exit 2
 fi

@@ -228,6 +228,9 @@ export async function run() {
         const arrow = shaker.arrowActor;
         check(arrow.visible, 'the arrow shows');
         check(Main.uiGroup.get_last_child() === arrow, 'the arrow is above all shell chrome');
+        // The arrow moves to the pointer once per frame, so right after a
+        // fast stroke it is a frame behind; compare after the next frame.
+        await Scripting.sleep(50);
         const [ax, ay] = arrow.get_transformed_position();
         const [px, py] = global.get_pointer();
         check(px > ax && py > ay && px - ax < 20 && py - ay < 20,

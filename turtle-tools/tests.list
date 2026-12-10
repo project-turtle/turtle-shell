@@ -9,9 +9,10 @@
 #   vm   - runs in VM only (e.g. needs real desktop apps + D-Bus services)
 #
 # tier:
-#   core     - active Turtle feature tests + turtleSession (default in ./turtle vm suite)
-#   settled  - settled heavy Turtle subsystems (included with --settled or --all)
-#   upstream - stock GNOME Shell regression tests (included with --upstream or --all)
+#   core     - Turtle feature tests + turtleSession (./turtle vm suite)
+#   settled  - slow tests of settled subsystems (./turtle vm suite --all)
+#   upstream - stock GNOME Shell tests (./turtle vm suite --all)
+#   broken   - known broken: never in a suite; say why in a comment and fix it soon
 #
 # Core Turtle feature tests
 dock                  | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core

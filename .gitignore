@@ -18,6 +18,7 @@ __pycache__
 _work/
 ref/
 .turtle.local.json
+AGENTS.local.md
 .claude/worktrees/
 build/
 _build/

@@ -24,7 +24,7 @@
     "vm": ["vm1", "vm2"]
   },
   "laptop": {
-    "host": "ryly@rylys-laptop",
+    "host": "",
     "remote_dir": "turtle-shell"
   }
 }

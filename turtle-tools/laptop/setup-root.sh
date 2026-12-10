@@ -1,6 +1,6 @@
 #!/bin/sh
 # turtle-shell one-time system setup. Run as root:
-#   sudo tools/laptop/setup-root.sh <owner-user> [turtle-password-file]
+#   sudo turtle-tools/laptop/setup-root.sh <owner-user> [turtle-password-file]
 #
 # Creates ONLY (and uninstall-root.sh removes exactly these):
 #   - user "turtle" (non-admin test account, home /home/turtle)

@@ -1,14 +1,17 @@
-"""Fair FIFO queue and resource-pool lock manager for VMs and the test laptop.
+"""Fair FIFO queue and lock manager for the VMs and the test laptop.
 
-Inspired by retroid-deck's DeviceLock, extended to support pools (e.g. `vm` -> vm1, vm2)
-alongside individual targets (`vm1`, `vm2`, `laptop`).
+Targets are single machines (`vm1`, `laptop`) or a pool (`vm` = any free VM).
 
 Identity order:
   1. --owner flag
   2. $TURTLE_LOCK_OWNER
-  3. $T3CODE_THREAD_ID
-  4. $CLAUDE_CODE_SESSION_ID
-  5. Interactive terminal fallback ("human-<user>") when stdin is a TTY.
+  3. an agent session id ($T3CODE_THREAD_ID, $CLAUDE_CODE_SESSION_ID)
+  4. "human-<user>" when run from a terminal.
+
+A command that has to take a lock itself (see `Lease`) holds it as
+`<owner>~<pid>`, so two commands started at once by the same owner get
+different VMs instead of sharing one. Such a hold still counts as the
+owner's own (`is_mine`).
 
 State directory (default $XDG_RUNTIME_DIR/turtle-shell-locks-<uid>):
   mutex.lock          flock-protected critical section
@@ -22,13 +25,14 @@ import fcntl
 import os
 import re
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional
 
-from .config import TurtleError, dim, fail, load_targets, lock_dir, ok, warn
+from .config import TurtleError, dim, load_targets, lock_dir, ok, warn
 
 DEFAULT_HOLD_TTL = int(os.environ.get("TURTLE_LOCK_TTL", "1200"))   # 20 min
 DEFAULT_QUEUE_TTL = int(os.environ.get("TURTLE_QUEUE_TTL", "90"))   # 90 sec
@@ -73,6 +77,32 @@ def resolve_owner(explicit: Optional[str] = None, allow_tty_fallback: bool = Tru
     if allow_tty_fallback and sys.stdin.isatty():
         return sanitize_owner(f"human-{os.environ.get('USER', 'user')}")
     return None
+
+
+def is_mine(holder: str, owner: str) -> bool:
+    """True for the owner's own holds, including per-command `<owner>~<pid>` ones."""
+    return holder == owner or holder.startswith(owner + "~")
+
+
+def require_owner(explicit: Optional[str] = None) -> str:
+    owner = resolve_owner(explicit)
+    if not owner:
+        raise TurtleError("no lock owner: set TURTLE_LOCK_OWNER or pass --owner NAME", 2)
+    return owner
+
+
+def _command_alive(holder: str) -> bool:
+    """False when `holder` is a per-command `<owner>~<pid>` hold whose process is gone."""
+    _, sep, pid_s = holder.rpartition("~")
+    if not sep or not pid_s.isdigit():
+        return True
+    try:
+        os.kill(int(pid_s), 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
 
 
 def _now() -> int:
@@ -155,6 +185,10 @@ class LockManager:
                 f"turtle-lock: {target} hold by {h.owner} expired "
                 f"(last renewed {_ago(h.renewed)} ago)\n"
             )
+            p.unlink(missing_ok=True)
+            return None
+        if not _command_alive(h.owner):
+            # A per-command hold whose ./turtle process was killed.
             p.unlink(missing_ok=True)
             return None
         return h
@@ -289,19 +323,29 @@ class LockManager:
                 announced_wait = True
             time.sleep(3.0)
 
-    def held_by(self, owner: str, request: Optional[str] = None) -> List[str]:
+    def held_by(self, owner: str, request: Optional[str] = None, exact: bool = True) -> List[str]:
+        """Targets `owner` holds; with exact=False also its per-command holds."""
         cand = self.candidates(request) if request else list(self.targets)
         with self._mutex():
             out = []
             for t in cand:
                 h = self._read_holder(t)
-                if h and h.owner == owner:
+                if h and (h.owner == owner if exact else is_mine(h.owner, owner)):
                     out.append(t)
             return out
 
-    def renew_or_acquire(self, request: str, owner: str, wait_secs: int = 300, note: str = "") -> str:
-        """Used automatically by ./turtle vm ... and ./turtle laptop ... commands."""
-        return self.acquire(request, owner, wait_secs=wait_secs, note=note, quiet=True if False else False)
+    def holder(self, target: str) -> Optional[Holder]:
+        with self._mutex():
+            return self._read_holder(target)
+
+    def renew(self, target: str, owner: str) -> bool:
+        """Push back the expiry of `owner`'s hold on `target`. False if it is gone."""
+        with self._mutex():
+            h = self._read_holder(target)
+            if h is None or h.owner != owner:
+                return False
+            self._write_holder(target, owner, h.since, h.note, h.pool)
+            return True
 
     def release(self, request: Optional[str], owner: Optional[str], force: bool = False) -> None:
         with self._mutex():
@@ -325,7 +369,8 @@ class LockManager:
                 h = self._read_holder(t)
                 if h is None:
                     continue
-                if h.owner == owner or force:
+                # `lock release` also drops the owner's per-command holds.
+                if (owner and (h.owner == owner or (request in (None, "all") and is_mine(h.owner, owner)))) or force:
                     (self.holders_dir / t).unlink(missing_ok=True)
                     released.append(t)
                 elif request not in (None, "all") and len(targets_to_check) == 1:
@@ -361,3 +406,74 @@ class LockManager:
                         continue
                     lines.append(f"  {idx}. {tk.owner} waiting for {tk.request}")
             return "\n".join(lines) + "\n"
+
+
+class Lease:
+    """Locks taken for the length of one command.
+
+    `take()` reuses a hold the owner already has (from `./turtle lock acquire`)
+    and otherwise acquires one as `<owner>~<pid>`. While the command runs, a
+    background thread renews every hold it uses, so long suites never expire
+    halfway. `close()` releases only what this lease acquired.
+
+        with Lease(locks, owner) as lease:
+            vm = lease.take("vm", wait_secs=300, note="test dock")
+    """
+
+    def __init__(self, locks: LockManager, owner: str):
+        self.locks = locks
+        self.owner = owner
+        self.run_owner = f"{owner}~{os.getpid()}"
+        self.used: Dict[str, str] = {}      # target -> holder name to renew
+        self.acquired: List[str] = []       # targets to release on close
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def take(self, request: str, wait_secs: int = 300, note: str = "", block: bool = True) -> str:
+        """Return a target for `request` (pool or machine), held for this command."""
+        for t in self.locks.held_by(self.owner, request):
+            if t not in self.used:
+                self.used[t] = self.owner
+                self._start()
+                return t
+        if not block and request in self.locks.targets and self.locks.holder(request) is not None:
+            return ""
+        try:
+            t = self.locks.acquire(request, self.run_owner, wait_secs=wait_secs if block else 0, note=note)
+        except TurtleError:
+            if block:
+                raise
+            return ""
+        self.used[t] = self.run_owner
+        self.acquired.append(t)
+        self._start()
+        return t
+
+    def _start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._renew_loop, daemon=True)
+            self._thread.start()
+
+    def _renew_loop(self) -> None:
+        interval = max(10, self.locks.ttl // 4)
+        while not self._stop.wait(interval):
+            for target, holder in list(self.used.items()):
+                try:
+                    self.locks.renew(target, holder)
+                except TurtleError:
+                    pass
+
+    def close(self) -> None:
+        self._stop.set()
+        for t in self.acquired:
+            try:
+                self.locks.release(t, self.run_owner)
+            except TurtleError as exc:
+                sys.stderr.write(f"turtle-lock: {exc}\n")
+        self.acquired.clear()
+
+    def __enter__(self) -> "Lease":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()

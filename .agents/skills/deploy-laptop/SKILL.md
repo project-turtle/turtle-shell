@@ -1,53 +1,28 @@
 ---
 name: deploy-laptop
 description: |
-  Safe end-to-end checklist for deploying turtle-shell changes to the user's real test laptop (ryly@rylys-laptop). Read before running any laptop build, test, or deploy.
+  Checklist for deploying turtle-shell changes to the test device (the laptop in .turtle.local.json) so the user can try them in a real Turtle session. Read before any laptop build, test, or deploy.
 ---
 
-# Deploy to the laptop
+# Deploy to the test device
 
 Read [safety](../turtle-engineering/guides/workflow/safety.md) and [laptop-device](../turtle-engineering/guides/testing/laptop-device.md) first.
 
-## Checklist
+1. **From your worktree, check what you're deploying.** `git status`: only your own changes, ideally committed on your branch. Never deploy the main checkout while other agents may be editing it.
 
-1. **Check git status & commit a clean checkpoint** (at the repo root):
+2. **Pass the VM tests for this exact code:**
    ```sh
-   git status
+   ./turtle vm suite        # core tests + turtleSession (real Nautilus and Text Editor)
    ```
-   Never revert edits you didn't make; never add yourself as a co-author.
+   (`./turtle vm session` alone is enough after a re-run of a small fix.) Open the `turtleSession` screenshots it lists. The pass is recorded for these exact files; editing anything but docs means running it again.
 
-2. **Run the VM regression suite + realistic session test:**
-   ```sh
-   ./turtle vm suite
-   ```
-   - Runs the `core` Turtle feature tests + `turtleSession` (real Nautilus and GNOME Text Editor in `turtle` mode) in parallel across all free VMs with multi-slot concurrency. Pass `--all` when changing DnD/folder popups or rebasing upstream GNOME Shell.
-   - Visually inspect the pulled screenshots in `_work/shots/<run>-turtleSession/` with `read_file`.
-   - Passing `turtleSession` writes `_work/last-session-pass.json` for this exact git HEAD + diff.
+3. **Check the device (read-only):** `./turtle laptop status`. If its `host` mutter/gnome-shell versions differ from `image`, run `./turtle laptop image` first.
 
-3. **Check laptop versions (read-only):**
-   ```sh
-   ./turtle laptop status
-   ```
-   - If host `mutter`/`gnome-shell` versions differ from `image`, rebuild the container first: `./turtle laptop image`.
-   - Note if a `turtle` session is currently logged in (deploying will not interrupt it; the new build takes effect at the next Turtle login).
+4. **Deploy:** `./turtle laptop deploy`. It checks the VM pass, waits for the laptop lock, syncs, builds in the container, smoke-tests the build against the device's libmutter, makes it live only if that passes, and prints the live `current:` line.
 
-4. **Deploy via `./turtle laptop deploy`:**
-   ```sh
-   ./turtle laptop deploy
-   ```
-   This automatically:
-   - verifies the `turtleSession` pre-deploy gate matches the current tree,
-   - acquires the `laptop` lock (waiting in queue if another agent is using it),
-   - syncs with the safe `rsync` filters (protecting `gnome-shell/subprojects/`),
-   - builds inside `turtle-dev` (stamping the real git commit rev into `BUILD-INFO`),
-   - runs a fast `minimal` headless smoke test inside the container to verify host `libmutter` ABI compatibility (pass `--full-test` for the full container suite or `--no-test` to skip),
-   - deploys atomically to `/opt/turtle-shell/current` **only if the smoke test passes**,
-   - prints the live `current:` build ID and releases the lock.
+5. **Tell the user:**
+   - the build ID from the `current:` line and its branch@commit,
+   - to log out of Turtle and back in,
+   - a short list of what only real hardware can check (touchpad feel, HiDPI, hotplug…).
 
-5. **Report clearly to the user:**
-   - Exact deployed build ID (copied directly from the `current:` output).
-   - Commit SHA on `main`.
-   - Remind them to log out of Turtle and back in for the new build to take effect.
-   - Short real-hardware checklist (only what VMs can't verify: real touchpad feel, HiDPI scaling, physical monitor hotplug, etc.).
-
-6. **If the user reports breakage:** immediately run `./turtle laptop rollback` and pull `./turtle laptop logs` before investigating.
+6. **If they report breakage:** `./turtle laptop rollback` first, then `./turtle laptop logs` (`--raw -b -1` after a freeze or reboot).

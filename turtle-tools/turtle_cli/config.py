@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -19,10 +21,35 @@ class TurtleError(Exception):
 
 
 def repo_root() -> Path:
+    """The checkout this ./turtle script lives in (may be a worktree)."""
     env = os.environ.get("TURTLE_ROOT")
     if env:
         return Path(env).resolve()
     return Path(__file__).resolve().parents[2]
+
+
+_STATE_ROOT: Optional[Path] = None
+
+
+def state_root() -> Path:
+    """The main checkout, which owns the shared _work/, ref/ and .turtle.local.json.
+
+    Every worktree shares one VM pool, so ./turtle run from a worktree uses
+    the main checkout's state instead of an empty one of its own.
+    """
+    global _STATE_ROOT
+    if _STATE_ROOT is None:
+        root = repo_root()
+        res = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+        )
+        common = Path(res.stdout.strip()) if res.returncode == 0 and res.stdout.strip() else None
+        _STATE_ROOT = common.parent if common and common.name == ".git" else root
+    return _STATE_ROOT
 
 
 def source_dir(override: Optional[str] = None) -> Path:
@@ -43,7 +70,7 @@ def source_dir(override: Optional[str] = None) -> Path:
 
 
 def work_dir() -> Path:
-    p = repo_root() / "_work"
+    p = state_root() / "_work"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -60,7 +87,7 @@ def lock_dir() -> Path:
 
 
 def local_targets_path() -> Path:
-    return repo_root() / ".turtle.local.json"
+    return state_root() / ".turtle.local.json"
 
 
 def load_targets() -> dict:
@@ -119,25 +146,59 @@ def load_tests(src: Optional[Path] = None) -> Dict[str, TestSpec]:
     return specs
 
 
-def source_fingerprint(src: Path) -> dict:
-    """Compute git HEAD + working-tree diff hash for staleness/session verification."""
-    def _git(*args: str) -> bytes:
-        res = subprocess.run(
-            ["git", "-C", str(src), *args],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        return res.stdout
+# Paths that never change the built shell; editing them must not invalidate a
+# passing turtleSession run.
+_NON_BUILD_PATHS = (":(exclude)*.md", ":(exclude).agents", ":(exclude).claude",
+                    ":(exclude)docs")
 
-    head = _git("rev-parse", "--short", "HEAD").decode("utf-8", "replace").strip() or "unknown"
-    diff = _git("diff", "HEAD")
-    untracked = _git("ls-files", "--others", "--exclude-standard")
-    h = hashlib.sha1()
-    h.update(diff)
-    h.update(b"\0")
-    h.update(untracked)
-    return {"head": head, "diff_sha1": h.hexdigest()[:12], "src": str(src)}
+
+def _git_out(src: Path, *args: str, env: Optional[dict] = None) -> str:
+    res = subprocess.run(
+        ["git", "-C", str(src), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=env,
+        check=False,
+    )
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def source_fingerprint(src: Path) -> dict:
+    """Identify the code in `src` (committed or not) for the deploy gate.
+
+    `tree` hashes the content of every tracked and untracked (not ignored)
+    file, using a scratch index so the real one is untouched. It depends only
+    on the files, not on commits: committing tested code keeps the same
+    tree, and so does switching to another branch with identical code.
+    """
+    head = _git_out(src, "rev-parse", "--short", "HEAD") or "unknown"
+    branch = _git_out(src, "branch", "--show-current") or "detached"
+    dirty = bool(_git_out(src, "status", "--porcelain", "--untracked-files=normal"))
+    tree = "unknown"
+    index = _git_out(src, "rev-parse", "--path-format=absolute", "--git-path", "index")
+    if index:
+        fd, tmp_index = tempfile.mkstemp(prefix="turtle-index-")
+        os.close(fd)
+        try:
+            if Path(index).is_file():
+                shutil.copyfile(index, tmp_index)
+            else:
+                os.unlink(tmp_index)
+            env = {**os.environ, "GIT_INDEX_FILE": tmp_index}
+            subprocess.run(["git", "-C", str(src), "add", "-A", "--", "."],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, check=False)
+            listing = _git_out(src, "ls-files", "-s", "--", ".", *_NON_BUILD_PATHS, env=env)
+            if listing:
+                tree = hashlib.sha1(listing.encode()).hexdigest()[:12]
+        finally:
+            Path(tmp_index).unlink(missing_ok=True)
+    return {"tree": tree, "head": head, "branch": branch, "dirty": dirty, "src": str(src)}
+
+
+def source_label(fp: dict) -> str:
+    """Short human label for a fingerprint, e.g. 'main@1a2b3c4+dirty'."""
+    return f"{fp['branch']}@{fp['head']}" + ("+dirty" if fp["dirty"] else "")
 
 
 # Terminal styling (honors NO_COLOR / FORCE_COLOR like ./deck).
