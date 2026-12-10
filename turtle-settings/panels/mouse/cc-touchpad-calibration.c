@@ -14,9 +14,10 @@
  *  - scroll-speed: one full-pad swipe scrolls about one page
  *    (PAGE_SURFACE_PX logical pixels; deliberately not the monitor height,
  *    so the result doesn't depend on where Settings is);
- *  - touchpad-gesture-speed: one full-pad swipe moves about one workspace
- *    or view (the shell's SwipeTracker counts TOUCHPAD_BASE_HEIGHT units as
- *    one page).
+ *  - touchpad-gesture-speed: a swipe across half the pad moves about one
+ *    workspace or view (the shell's SwipeTracker counts
+ *    TOUCHPAD_BASE_HEIGHT units as one page). Half, not the whole pad, so
+ *    gestures stay close to stock GNOME instead of becoming much slower.
  *
  * See docs/turtle/research/scroll-speed/SUMMARY.md in the shell repo.
  *
@@ -46,6 +47,8 @@
 #define PAGE_SURFACE_PX 800.0
 /* js/ui/swipeTracker.js TOUCHPAD_BASE_HEIGHT: touchpad units per page. */
 #define GESTURE_PAGE_UNITS 300.0
+/* Fraction of the touchpad's height that swipes one workspace or view. */
+#define GESTURE_PAD_FRACTION 0.5
 
 #define SWIPES_NEEDED 3
 #define MAX_SWIPES 8
@@ -97,7 +100,8 @@ clamp_speed (double speed)
  * cc_touchpad_calibration_speeds_for_swipe:
  * @swipe_units: a full-pad swipe in touchpad scroll units (at scroll-speed 1)
  * @scroll_speed: (out): scroll-speed for one page per swipe
- * @gesture_speed: (out): touchpad-gesture-speed for one workspace per swipe
+ * @gesture_speed: (out): touchpad-gesture-speed for one workspace per
+ *   half-pad swipe
  */
 void
 cc_touchpad_calibration_speeds_for_swipe (double  swipe_units,
@@ -105,7 +109,7 @@ cc_touchpad_calibration_speeds_for_swipe (double  swipe_units,
                                           double *gesture_speed)
 {
     *scroll_speed = clamp_speed (PAGE_SURFACE_PX / swipe_units);
-    *gesture_speed = clamp_speed (GESTURE_PAGE_UNITS / swipe_units);
+    *gesture_speed = clamp_speed (GESTURE_PAGE_UNITS / (GESTURE_PAD_FRACTION * swipe_units));
 }
 
 static void
