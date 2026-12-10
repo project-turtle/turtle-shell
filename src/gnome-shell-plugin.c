@@ -45,6 +45,7 @@
 
 #include "shell-global-private.h"
 #include "shell-perf-log.h"
+#include "shell-scroll-hook-private.h"
 #include "shell-wm-private.h"
 
 #define GNOME_TYPE_SHELL_PLUGIN (gnome_shell_plugin_get_type ())
@@ -68,6 +69,9 @@ gnome_shell_plugin_start (MetaPlugin *plugin)
 
   shell_plugin->global = shell_global_get ();
   _shell_global_set_plugin (shell_plugin->global, META_PLUGIN (shell_plugin));
+
+  /* turtle-shell: touchpad scroll speed */
+  _shell_scroll_hook_init ();
 }
 
 static ShellWM *

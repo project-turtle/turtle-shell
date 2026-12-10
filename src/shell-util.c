@@ -17,6 +17,7 @@
 #include <cogl/cogl.h>
 
 #include "shell-app-cache-private.h"
+#include "shell-scroll-hook-private.h"
 #include "shell-global.h"
 #include "shell-util.h"
 #include <glib/gi18n-lib.h>
@@ -497,6 +498,51 @@ gint
 shell_util_get_uid (void)
 {
   return getuid ();
+}
+
+/**
+ * shell_util_get_touchpad_scroll_hook_state:
+ *
+ * turtle-shell: whether the touchpad scroll speed hook is working (see
+ * shell-scroll-hook.c), for tests and diagnostics.
+ *
+ * Returns: one of "uninitialized", "active", "disabled-env",
+ *   "disabled-native", "disabled-no-key" or "not-interposed"
+ */
+const char *
+shell_util_get_touchpad_scroll_hook_state (void)
+{
+  switch (_shell_scroll_hook_get_state ())
+    {
+    case SHELL_SCROLL_HOOK_ACTIVE:
+      return "active";
+    case SHELL_SCROLL_HOOK_DISABLED_ENV:
+      return "disabled-env";
+    case SHELL_SCROLL_HOOK_DISABLED_NATIVE:
+      return "disabled-native";
+    case SHELL_SCROLL_HOOK_DISABLED_NO_KEY:
+      return "disabled-no-key";
+    case SHELL_SCROLL_HOOK_NOT_INTERPOSED:
+      return "not-interposed";
+    case SHELL_SCROLL_HOOK_UNINITIALIZED:
+    default:
+      return "uninitialized";
+    }
+}
+
+/**
+ * shell_util_get_touchpad_scroll_factor:
+ *
+ * turtle-shell: the factor touchpad finger scrolling is scaled by
+ * (org.gnome.desktop.peripherals.touchpad scroll-speed, clamped), or 1.0
+ * while the hook is off.
+ *
+ * Returns: the factor
+ */
+double
+shell_util_get_touchpad_scroll_factor (void)
+{
+  return _shell_scroll_hook_get_factor ();
 }
 
 typedef enum {

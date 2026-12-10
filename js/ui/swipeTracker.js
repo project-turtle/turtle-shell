@@ -5,6 +5,7 @@ import Mtk from 'gi://Mtk';
 
 import * as Main from './main.js';
 import * as Params from '../misc/params.js';
+import * as TouchpadSpeed from './turtle/touchpadSpeed.js';
 
 // FIXME: ideally these values matches physical touchpad size. We can get the
 // correct values for gnome-shell specifically, since mutter uses libinput
@@ -187,6 +188,9 @@ const TouchpadSwipeGesture = GObject.registerClass({
         case Clutter.TouchpadGesturePhase.UPDATE:
             if (this._touchpadSettings.get_boolean('natural-scroll'))
                 delta = -delta;
+
+            // turtle-shell: touchpad gesture speed
+            delta *= TouchpadSpeed.gestureSpeed();
 
             this.emit('update', time, delta, distance);
             break;

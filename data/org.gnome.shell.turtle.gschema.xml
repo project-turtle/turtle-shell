@@ -102,6 +102,17 @@
         shake), 'medium' (default), or 'high' (a short, gentle shake).
       </description>
     </key>
+    <key name="touchpad-gesture-speed" type="d">
+      <range min="0.05" max="10"/>
+      <default>1.0</default>
+      <summary>Touchpad gesture speed</summary>
+      <description>
+        How far three- and four-finger touchpad swipes (switching workspaces,
+        opening the overview or Spotlight) move per finger distance. 1.0 is
+        GNOME's default; lower is slower. Two-finger scrolling uses
+        org.gnome.desktop.peripherals.touchpad scroll-speed instead.
+      </description>
+    </key>
     <key name="spotlight-swipe-enabled" type="b">
       <default>true</default>
       <summary>Open Spotlight with three-finger swipe down</summary>

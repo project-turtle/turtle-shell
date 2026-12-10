@@ -112,6 +112,11 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 - **Settings** (`org.gnome.shell.turtle` `shake-to-enlarge`, on by default, and `shake-to-enlarge-sensitivity` low / medium / high, medium by default; Turtle Settings → Pointer: a switch and a 3-notch slider Low / Medium / High, insensitive while off). Changes apply live.
 - **Open (not confirmed by the user):** the generic arrow is shown whatever the current cursor shape is (I-beam, hand…), since the shell isn't told the shape and themed cursors stop at ~96 px. `ArrowActor` in `shakeToLocate.js` is the one place to change it.
 
+## Touchpad speed (added 2026-12-09 at the user's request)
+
+- Touchpad only. Turtle Settings → Mouse & Touchpad → Touchpad → Speed: **Scroll Speed** (upstream `org.gnome.desktop.peripherals.touchpad` `scroll-speed`) and **Gesture Speed** (`org.gnome.shell.turtle` `touchpad-gesture-speed`) sliders, log scale ~0.1×–4×, applied live, and **Calibrate…**.
+- Calibrate: swipe two fingers **up**, from the bottom edge to the top edge, 3 times. One measurement sets both: scroll so a full-pad swipe ≈ one page (800 logical px); gestures so a **half**-pad swipe ≈ one workspace/view (a full-pad target was tried and felt much slower than stock). Then Test Settings opens.
+
 ## Deferred (not built yet — do not sneak in unasked)
 
 - Ports of the controls extensions would enable (Vitals, Bluetooth Battery Meter, GSConnect); `turtle-ext://` install links.
