@@ -76,10 +76,16 @@ export function addKineticScrolling(scrollView) {
     // Runs before St's class handler (scroll-event is RUN_LAST); we never
     // stop the event, so St still scrolls by the delta.
     scrollView.connect('scroll-event', (_actor, event) => {
+        // Mutter follows every DISCRETE_SCROLL_STEP of a finger scroll with
+        // an emulated wheel click (meta-seat-impl.c,
+        // check_notify_discrete_scroll()), so a real flick sends one after
+        // nearly every delta. St ignores them; so must we, or they wipe the
+        // samples and a lift never glides.
+        if (event.get_flags() & Clutter.EventFlags.FLAG_POINTER_EMULATED)
+            return Clutter.EVENT_PROPAGATE;
         stop();
         if (event.get_scroll_direction() !== Clutter.ScrollDirection.SMOOTH ||
-            event.get_scroll_source() !== Clutter.ScrollSource.FINGER ||
-            (event.get_flags() & Clutter.EventFlags.POINTER_EMULATED)) {
+            event.get_scroll_source() !== Clutter.ScrollSource.FINGER) {
             samples = [];
             return Clutter.EVENT_PROPAGATE;
         }
