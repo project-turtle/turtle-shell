@@ -320,13 +320,15 @@ async function testViews(spotlight, input) {
         // Touchpad scrolling is kinetic: a flick keeps gliding after the
         // fingers lift; a slow lift (a pause, then lift) doesn't. (Mutter
         // gives continuous scrolls a tenth of the delta, as for libinput.)
+        // Steps of 10 (a slow real swipe; flicks send more) make Mutter
+        // follow each one with an emulated wheel click, as on hardware.
         input.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
             ...center(spotlight._gridScroll));
         await Scripting.sleep(60);
         const swipe = async (steps, pause) => {
             for (let i = 0; i < steps; i++) {
                 input.pointer.notify_scroll_continuous(GLib.get_monotonic_time(),
-                    0, 1, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
+                    0, 10, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
                 await Scripting.sleep(16);
             }
             await Scripting.sleep(pause);
@@ -335,10 +337,11 @@ async function testViews(spotlight, input) {
                 Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
         };
         const max = adjustment.upper - adjustment.page_size;
-        await swipe(5, 0);
+        await swipe(3, 0);
         await Scripting.sleep(30);
         const lifted = adjustment.value;
-        check(lifted > 0, `the fingers scroll the grid (${lifted.toFixed(1)})`);
+        check(lifted > 0 && lifted < max - 20,
+            `the fingers scroll the grid, with room left to glide (${lifted.toFixed(1)} of ${max.toFixed(1)})`);
         await waitFor(() => adjustment.value > lifted + 20 || adjustment.value >= max - 0.5,
             'the grid to keep gliding after a flick');
         await Scripting.sleep(1200);
@@ -348,7 +351,7 @@ async function testViews(spotlight, input) {
             `then it slows to a stop (${lifted.toFixed(1)} → ${rest.toFixed(1)} of ${max.toFixed(1)})`);
 
         adjustment.value = 0;
-        await swipe(3, 200);
+        await swipe(2, 200);
         await Scripting.sleep(30);
         const slow = adjustment.value;
         await Scripting.sleep(300);
