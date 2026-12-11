@@ -481,7 +481,7 @@
       </description>
     </key>
     <key name="qs-grid" type="as">
-      <default>['gnome.volume-output', 'gnome.volume-input', 'gnome.brightness', 'gnome.wired', 'gnome.wifi', 'gnome.modem', 'gnome.nm-bluetooth', 'gnome.vpn', 'gnome.bluetooth', 'gnome.power-mode', 'gnome.night-light', 'gnome.dark-mode', 'gnome.dnd', 'gnome.keyboard-backlight', 'gnome.airplane', 'gnome.auto-rotate', 'turtle.caffeine', 'turtle.touchpad']</default>
+      <default>['gnome.volume-output', 'gnome.volume-input', 'gnome.brightness', 'gnome.wired', 'gnome.wifi', 'gnome.modem', 'gnome.nm-bluetooth', 'gnome.vpn', 'gnome.bluetooth', 'gnome.power-mode', 'gnome.night-light', 'gnome.dnd', 'gnome.keyboard-backlight', 'gnome.auto-rotate', 'turtle.caffeine']</default>
       <summary>Controls in the quick settings grid</summary>
       <description>Control ids of the quick settings grid, in order.</description>
     </key>

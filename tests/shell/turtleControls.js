@@ -133,6 +133,13 @@ async function testRegistry() {
         check(ids.includes(id), `${id} is registered`);
     check(qs().menu._grid.layout_manager.n_columns === 4, 'the grid has 4 columns');
 
+    // The default grid leaves out Dark Style, Airplane Mode and Touchpad
+    // (still in the palette); the rest of this test places two of them.
+    const defaults = registry.zoneIds('qs-grid');
+    for (const id of ['gnome.dark-mode', 'gnome.airplane', 'turtle.touchpad'])
+        check(!defaults.includes(id), `${id} isn't in quick settings by default`);
+    registry.place('turtle.touchpad', 'qs-grid');
+
     // An unknown id in a saved list is kept when placing others.
     const grid = registry.zoneIds('qs-grid');
     registry.settings.set_strv('qs-grid', [...grid, 'phase2.unknown']);
@@ -646,6 +653,25 @@ async function testEditMode() {
         const ghost = controls.qsLayout.viewFor(hidden.id);
         check(ghost?.constructor.name.includes('GhostTile') && ghost.mapped && ghost.opacity < 255,
             `hidden ${hidden.id} shows greyed out in quick settings (${ghost?.constructor.name})`);
+    }
+    // A hidden slider (Microphone with nothing recording) still looks like
+    // a slider row.
+    const hiddenSlider = registry.controls.find(c => !c.visible && c.sliderTile &&
+        controls.qsLayout.viewFor(c.id)?.shape === 'slider');
+    if (hiddenSlider) {
+        const ghost = controls.qsLayout.viewFor(hiddenSlider.id);
+        const parts = ghost.get_child()?.get_children() ?? [];
+        check(ghost.has_style_class_name('quick-slider') &&
+            parts.some(p => p.child?.constructor.name === 'Slider'),
+        `hidden ${hiddenSlider.id} shows as a slider, not a button`);
+        const rowHeight = registry.get('gnome.volume-output').sliderTile.height;
+        check(Math.abs(ghost.height - rowHeight) <= 1,
+            `it's as tall as a slider row (${ghost.height} vs ${rowHeight})`);
+        check(spanOf(ghost) === 4, 'and spans the whole row');
+    } else {
+        console.log('controls test: no hidden slider here, skipping the ghost slider check');
+    }
+    if (hidden) {
         // And in the top bar.
         registry.place(hidden.id, 'right');
         await settle(300);
