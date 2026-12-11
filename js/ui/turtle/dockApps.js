@@ -29,10 +29,11 @@
 //    workspaces in order, and in a workspace the windows in the order they
 //    were opened (never by recent use). A thin line parts the groups.
 //    Titles of windows on their monitor's current workspace are bold, and
-//    of windows not on screen dimmed. The previews shrink to fit the
-//    monitor, down to a minimum; past it the list scrolls sideways (the
-//    wheel too), and opens scrolled to the windows of the current
-//    workspace. Click a preview to
+//    of windows not on screen dimmed. The previews keep their size; past
+//    the monitor's width the list scrolls sideways (the wheel too, and a
+//    touchpad flick glides on, kineticScroll.js), with an overlay
+//    scrollbar that shows only while it scrolls, and opens scrolled to the
+//    windows of the current workspace. Click a preview to
 //    focus its window (sliding to its workspace), or its close button to
 //    close it. Drag a preview onto the desktop to bring the window to that
 //    monitor's current workspace, or onto the top bar's workspace
@@ -44,7 +45,8 @@
 //    itself under the pointer (the real one hides meanwhile), and dropped
 //    there the window is placed where it shows (maximized and fullscreen
 //    windows stay so, on that monitor); back over the dock, the bar or the
-//    strip it shrinks again. Grown, the top bar stops it, as it stops a
+//    strip it shrinks again. Dropped while shrunken anywhere but on a
+//    target (the strip), the drag is cancelled: the window stays put. Grown, the top bar stops it, as it stops a
 //    window moved by its titlebar.
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
@@ -68,6 +70,7 @@ import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as PopupGrow from './popupGrow.js';
 import * as SwitchProgress from './switchProgress.js';
+import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import {topLimit} from './windowDrop.js';
 
 const MAX_DOTS = 4;
@@ -79,13 +82,8 @@ const PREVIEW_WIDTH = 176;
 const PREVIEW_HEIGHT = 110;
 // The picker stays this much narrower than its monitor.
 const PICKER_MARGIN = 48;
-// The smallest previews, before the list scrolls instead (of 1).
-const MIN_PREVIEW_SCALE = 0.35;
-// An item's padding and the list's spacing, which don't shrink with the
-// previews, and the line between two workspaces' windows with the extra
-// spacing it brings (stylesheet px; see the stylesheet).
-const ITEM_EXTRA_WIDTH = 24;
-const GROUP_SEPARATOR_WIDTH = 7;
+// A wheel click glides the list this long.
+const WHEEL_SCROLL_TIME = 200; // ms
 // The title of a window that isn't on screen.
 const ELSEWHERE_TITLE_OPACITY = 120;
 const CLOSE_FADE_TIME = 100;
@@ -133,9 +131,17 @@ class DesktopDropTarget extends St.Widget {
         Main.layoutManager.uiGroup.insert_child_above(this, global.window_group);
     }
 
+    // A window's copy still shrunken (over the dock, or where the picker
+    // was) isn't a drop here: let go there, the drag is cancelled.
+    _takes(source) {
+        return !(source instanceof PickerItem) || source.grown;
+    }
+
     handleDragOver(source) {
-        if (source.metaWindow)
-            return DND.DragMotionResult.MOVE_DROP;
+        if (source.metaWindow) {
+            return this._takes(source)
+                ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.CONTINUE;
+        }
         if (source.isTurtleAppSource)
             return DND.DragMotionResult.COPY_DROP;
         return DND.DragMotionResult.CONTINUE;
@@ -159,8 +165,11 @@ class DesktopDropTarget extends St.Widget {
         }
         const window = source.metaWindow;
         const actor = window?.get_compositor_private();
-        if (!actor)
+        if (!actor || !this._takes(source)) {
+            if (actor)
+                console.log(`turtle-dock: ${window.get_title()} let go shrunken: the drag is cancelled`);
             return false;
+        }
         // Where the drag's copy shows it, if it grew into the window.
         const frame = source.grownFrame?.() ?? null;
         if (vws)
@@ -416,6 +425,12 @@ class PickerItem extends St.Button {
         }
     }
 
+    // Whether the copy is the window itself (over the desktop), not
+    // shrunken.
+    get grown() {
+        return !!this._drag?.grown;
+    }
+
     // Where the copy shows the window's frame, if it grew into it.
     grownFrame() {
         const drag = this._drag;
@@ -538,8 +553,22 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             else
                 this._list.remove_style_class_name('turtle-scrolling');
         });
-        // A wheel scrolls the list sideways.
+        // A wheel scrolls the list sideways; a touchpad flick glides on
+        // (connected first: _onScroll() stops the event).
+        this._kinetic = addKineticScrolling(this._scrollView, {horizontal: true});
+        this._wheel = null; // {to, time}: a wheel click's glide
         this._scrollView.connect('scroll-event', (_actor, event) => this._onScroll(event));
+        // (a press on the scrollbar ends the opening's aim, see
+        // _scrollToCurrent())
+        this._scrollView.connect('captured-event', (_actor, event) => {
+            const type = event.type();
+            if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN)
+                this._stopScrollToCurrent();
+            return Clutter.EVENT_PROPAGATE;
+        });
+        // (not for the jump to the current workspace on opening)
+        this._jumping = false;
+        autoHideScrollbar(this._scrollView, {horizontal: true, skip: () => this._jumping});
         this.box.add_child(this._scrollView);
         Main.uiGroup.add_child(this.actor);
         this.actor.hide();
@@ -678,37 +707,58 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         });
     }
 
-    // A vertical wheel scrolls sideways (St scrolls the other way).
+    // A vertical wheel or swipe scrolls sideways (St scrolls the other
+    // way). A wheel click glides there, a touchpad follows the fingers
+    // (and glides on, see the constructor).
     _onScroll(event) {
+        // (mutter follows a touchpad's deltas with emulated wheel clicks,
+        // see kineticScroll.js)
+        if (event.get_flags() & Clutter.EventFlags.FLAG_POINTER_EMULATED)
+            return Clutter.EVENT_STOP;
+        this._stopScrollToCurrent();
         const adjustment = this._scrollView.hadjustment;
+        const rtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
         const direction = event.get_scroll_direction();
-        let delta;
+        // (any glide was stopped by kineticScroll.js, which started a new
+        // one if the fingers just lifted)
         if (direction === Clutter.ScrollDirection.SMOOTH) {
+            this._wheel = null;
             const [dx, dy] = event.get_scroll_delta();
-            delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-        } else if (direction === Clutter.ScrollDirection.UP ||
-                   direction === Clutter.ScrollDirection.LEFT) {
-            delta = -1;
-        } else {
-            delta = 1;
+            const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+            if (delta !== 0)
+                adjustment.adjust_for_scroll_event(rtl ? -delta : delta);
+            return Clutter.EVENT_STOP;
         }
-        if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL)
+        let delta = direction === Clutter.ScrollDirection.UP ||
+            direction === Clutter.ScrollDirection.LEFT ? -1 : 1;
+        if (rtl)
             delta = -delta;
-        adjustment.remove_transition('value');
-        adjustment.adjust_for_scroll_event(delta);
+        // Clicks in a row add up (st_adjustment_adjust_for_scroll_event()'s
+        // step).
+        const now = GLib.get_monotonic_time() / 1000;
+        const from = this._wheel && now - this._wheel.time < WHEEL_SCROLL_TIME
+            ? this._wheel.to : adjustment.value;
+        const {lower, upper, page_size: page} = adjustment;
+        const to = Math.clamp(from + delta * Math.pow(page, 2 / 3),
+            lower, Math.max(lower, upper - page));
+        this._wheel = {to, time: now};
+        adjustment.ease(to, {
+            duration: WHEEL_SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        });
         return Clutter.EVENT_STOP;
     }
 
-    // Once the list is laid out, scrolls it to the windows on the current
+    // As the list is laid out, scrolls it to the windows on the current
     // workspace of the icon's monitor (else of any monitor): centered if
-    // they fit, else from the first one.
+    // they fit, else from the first one. (Layout takes a few passes; it
+    // aims again after each, until something else scrolls it.)
     _scrollToCurrent() {
         const adjustment = this._scrollView.hadjustment;
-        adjustment.disconnectObject(this._scrollTag ??= {});
+        this._stopScrollToCurrent();
         adjustment.connectObject('changed', () => {
             if (adjustment.page_size <= 0)
                 return;
-            adjustment.disconnectObject(this._scrollTag);
             const items = this.items;
             const monitor = this._monitorIndex();
             const first = items.find(i => i.current && i.metaWindow.get_monitor() === monitor) ??
@@ -720,12 +770,20 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             const x2 = group.at(-1).get_allocation_box().x2;
             const {lower, upper, page_size: page} = adjustment;
             const value = x2 - x1 <= page ? (x1 + x2 - page) / 2 : x1;
+            this._kinetic.stop();
+            this._jumping = true;
             adjustment.value = Math.clamp(value, lower, Math.max(lower, upper - page));
-        }, this._scrollTag);
+            this._jumping = false;
+        }, this._scrollTag ??= {});
+    }
+
+    _stopScrollToCurrent() {
+        this._scrollView.hadjustment.disconnectObject(this._scrollTag ??= {});
     }
 
     // Scrolls the item into view (keyboard focus).
     scrollToItem(item) {
+        this._stopScrollToCurrent();
         const adjustment = this._scrollView.hadjustment;
         const {x1, x2} = item.get_allocation_box();
         const {value, upper, page_size: page} = adjustment;
@@ -779,8 +837,8 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         return ws === undefined || ws === vws.getActive(window.get_monitor());
     }
 
-    // One item per window, grouped by workspace, sized to fit the monitor
-    // (scrolling past the smallest size).
+    // One item per window, grouped by workspace, at most as wide as the
+    // monitor (scrolling past it).
     _sync() {
         if (this._destroyed || this._dragging)
             return;
@@ -790,16 +848,12 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             return;
         }
         const ordered = this._ordered(windows);
-        const groups = new Set(ordered.map(([, key]) => key)).size;
         const monitor = Main.layoutManager.findMonitorForActor(this._icon) ??
             Main.layoutManager.primaryMonitor;
         const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        // (in the stylesheet's px) The previews' scale that fits them all.
+        // (in the stylesheet's px)
         const room = (monitor?.width ?? 1920) / themeScale - 2 * PICKER_MARGIN;
-        const n = windows.length;
-        const fit = (room - (groups - 1) * GROUP_SEPARATOR_WIDTH - n * ITEM_EXTRA_WIDTH) /
-            (n * PREVIEW_WIDTH);
-        const scale = themeScale * Math.min(1, Math.max(MIN_PREVIEW_SCALE, fit));
+        const scale = themeScale;
         this._scrollView.style = `max-width: ${Math.floor(room)}px;`;
         const layout = ordered.map(([w, key]) => `${w.get_stable_sequence()}@${key}`).join();
         if (layout !== this._layout || this._scale !== scale) {
@@ -841,7 +895,7 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         if (this._syncId)
             GLib.source_remove(this._syncId);
         this._syncId = 0;
-        this._scrollView.hadjustment.disconnectObject(this._scrollTag ?? {});
+        this._stopScrollToCurrent();
         this.app.disconnectObject(this);
         this._manager.removeMenu(this);
         this._dockApps.pickerDestroyed(this);

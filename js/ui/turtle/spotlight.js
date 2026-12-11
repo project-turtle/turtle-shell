@@ -71,7 +71,7 @@ import {ensureActorVisibleInScrollView} from '../../misc/animationUtils.js';
 import * as Blur from './blur.js';
 import * as ClipboardHistory from './clipboardHistory.js';
 import * as DockApps from './dockApps.js';
-import {addKineticScrolling} from './kineticScroll.js';
+import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import * as Items from './spotlightItems.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
@@ -132,7 +132,6 @@ const CLIPBOARD_HEIGHT_RATIO = 0.6; // the clipboard list's, of the monitor
 const GRID_ROWS = 7.5; // the grid's max height, in rows
 const GRID_ROWS_WANTED = 5.5; // rows that the box moves up to fit
 const TOOLTIP_TIME = 500;
-const SCROLLBAR_HIDE_TIME = 800;
 
 // Whether this session uses Spotlight (decided once, at startup).
 export function isEnabled() {
@@ -484,8 +483,9 @@ export const Spotlight = GObject.registerClass({
             child: this._list,
         });
         this._box.add_child(this._scroll);
-        this._autoHideScrollbar(this._scroll);
-        this._autoHideScrollbar(this._gridScroll);
+        // (not for the jump back to the top on a new search)
+        for (const view of [this._scroll, this._gridScroll])
+            autoHideScrollbar(view, {skip: () => this._resettingScroll});
         this._kinetic = [
             addKineticScrolling(this._scroll),
             addKineticScrolling(this._gridScroll),
@@ -802,41 +802,6 @@ export const Spotlight = GObject.registerClass({
         this._tooltipTarget = null;
         this._tooltip.remove_all_transitions();
         this._tooltip.hide();
-    }
-
-    // An overlay scrollbar that shows only while its view scrolls, or while
-    // the pointer is on it, fading out after SCROLLBAR_HIDE_TIME.
-    _autoHideScrollbar(scrollView) {
-        const bar = scrollView.get_children().find(child =>
-            child instanceof St.ScrollBar && child.orientation === Clutter.Orientation.VERTICAL);
-        if (!bar)
-            return;
-        bar.opacity = 0;
-        bar.track_hover = true;
-        let hideId = 0;
-        const show = () => {
-            if (hideId)
-                GLib.source_remove(hideId);
-            hideId = 0;
-            bar.ease({opacity: 255, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-            if (bar.hover)
-                return;
-            hideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SCROLLBAR_HIDE_TIME, () => {
-                hideId = 0;
-                bar.ease({opacity: 0, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-                return GLib.SOURCE_REMOVE;
-            });
-        };
-        // (not for the jump back to the top on a new search)
-        scrollView.vadjustment.connect('notify::value', () => {
-            if (!this._resettingScroll)
-                show();
-        });
-        bar.connect('notify::hover', () => show());
-        bar.connect('destroy', () => {
-            if (hideId)
-                GLib.source_remove(hideId);
-        });
     }
 
     // St entries don't blink their caret; this one blinks as GTK's do

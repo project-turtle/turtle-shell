@@ -563,8 +563,9 @@ function sampleActor(getActor, [px, py], label) {
 }
 
 // The window picker grows out of its icon and shrinks back into it; a
-// window dragged out of it onto the desktop grows into the window, shrinks
-// again back over the dock, and is placed where it was dropped.
+// window dragged out of it and let go still shrunken stays put; dragged
+// onto the desktop it grows into the window, shrinks again back over the
+// dock, and is placed where it was dropped.
 async function testPickerDesktopDrop(window) {
     const primary = Main.layoutManager.primaryIndex;
     const m0 = Main.layoutManager.primaryMonitor;
@@ -609,21 +610,43 @@ async function testPickerDesktopDrop(window) {
     settings.slow_down_factor = 1;
     await settle(300);
 
+    // Its window dragged a little way out of the picker.
+    const dragOut = async () => {
+        dock.revealForDrag();
+        await waitFor(() => dock.isShown, 'the dock to show');
+        picker = dock.apps.openPicker(icon);
+        await waitFor(() => picker.actor.visible && picker.actor.opacity === 255, 'the picker');
+        await settle(300);
+        const dragged = picker.items.find(i => i.metaWindow === window);
+        const [x, y] = center(dragged._clone);
+        await moveTo(x, y, 6);
+        await Scripting.sleep(150);
+        button(Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(100);
+        await moveTo(x + 10, y - 20, 6);
+        await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
+        await settle(300);
+        return dragged;
+    };
+
+    // Let go while still shrunken, where the picker was: the drag is
+    // cancelled, the window stays in its place on its workspace.
+    const placeBefore = window.get_frame_rect();
+    const wsBefore = vws.getWorkspaceOf(window);
+    let item = await dragOut();
+    check(!item.grown, 'where the picker was, the copy is shrunken');
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => !drop.dragging && !dock.apps._picker, 'the let-go drag to end', 3000);
+    await settle(500);
+    const placeAfter = window.get_frame_rect();
+    check(vws.getWorkspaceOf(window) === wsBefore && !vws.isWindowShown(window) &&
+        vws.getActive(primary) === active && placeAfter.equal(placeBefore) && !window.minimized,
+    `let go shrunken, the drag is cancelled: the window stays on ws ${wsBefore} ` +
+        `(on ${vws.getWorkspaceOf(window)}, shown ${vws.isWindowShown(window)}), in its place ` +
+        `(${placeAfter.x},${placeAfter.y} vs ${placeBefore.x},${placeBefore.y})`);
+
     // Dragged out onto the desktop: the copy grows into the window.
-    dock.revealForDrag();
-    await waitFor(() => dock.isShown, 'the dock to show');
-    picker = dock.apps.openPicker(icon);
-    await waitFor(() => picker.actor.visible && picker.actor.opacity === 255, 'the picker');
-    await settle(300);
-    const item = picker.items.find(i => i.metaWindow === window);
-    const [x, y] = center(item._clone);
-    await moveTo(x, y, 6);
-    await Scripting.sleep(150);
-    button(Clutter.ButtonState.PRESSED);
-    await Scripting.sleep(100);
-    await moveTo(x + 10, y - 20, 6);
-    await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
-    await settle(300);
+    item = await dragOut();
     const copy = () => item._drag?.clone;
     const copySize = () => copy()?.get_transformed_size() ?? [0, 0];
     check(item._drag && !item._drag.grown && Math.max(...copySize()) <= 260,

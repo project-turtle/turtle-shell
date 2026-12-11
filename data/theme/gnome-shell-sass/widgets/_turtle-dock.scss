@@ -89,8 +89,11 @@
 }
 
 // The window picker: a popup above the icon with the app's windows.
+// Its sides' padding is the first and last items' margins, so a
+// scrolling list fades out right at the popup's edges. (Not the list's
+// padding: St's scroll range leaves that out, cutting off the end.)
 .turtle-window-picker .popup-menu-content {
-  padding: $base_padding;
+  padding: $base_padding 0;
 }
 
 .turtle-window-picker-list {
@@ -103,6 +106,9 @@
   padding: $base_padding * 1.5;
 
   &:focus { @include button(hover, $c:$menuitem_bg_color, $style: flat); }
+
+  &:first-child:ltr, &:last-child:rtl { margin-left: $base_padding; }
+  &:last-child:ltr, &:first-child:rtl { margin-right: $base_padding; }
 }
 
 .turtle-window-picker-item-box {
@@ -118,8 +124,7 @@
   font-weight: bold;
 }
 
-// Between two workspaces' windows (GROUP_SEPARATOR_WIDTH in dockApps.js:
-// its width and one more of the list's spacing).
+// Between two workspaces' windows.
 .turtle-window-picker-separator {
   width: 1px;
   margin: $base_padding * 2 0;
@@ -130,7 +135,8 @@
   -st-hfade-offset: $base_padding * 4;
 }
 
-// Room for the (overlay) scrollbar under the titles while it shows.
+// Room under the titles for the overlay scrollbar (which shows only while
+// the list scrolls).
 .turtle-window-picker-list.turtle-scrolling {
   padding-bottom: $base_padding * 2;
 }
