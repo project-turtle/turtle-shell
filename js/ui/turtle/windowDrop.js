@@ -145,13 +145,18 @@ export function topLimit(rect) {
 // The stage's before-update runs after mutter's move (in its laters; see
 // BarPass), so the window never shows above it. mutter places the window
 // from the pointer each motion, so moving down it follows the pointer again
-// once the pointer is back where it held the window.
+// once the pointer is back where it held the window. Released, mutter moves
+// it to the pointer once more, right before grab-op-end.
 class TopStop {
     constructor() {
         this._window = null;
         global.display.connectObject(
             'grab-op-begin', (_display, window, op) => this._begin(window, op),
-            'grab-op-end', () => this._end(),
+            'grab-op-end', () => {
+                if (this._window)
+                    this._update();
+                this._end();
+            },
             this);
     }
 
@@ -176,7 +181,8 @@ class TopStop {
             this._end();
             return;
         }
-        if (window.is_fullscreen() || window.maximized_vertically)
+        if (window.is_fullscreen() || window.maximized_vertically ||
+            window.maximized_horizontally)
             return;
         const frame = window.get_frame_rect();
         const limit = topLimit(frame);
