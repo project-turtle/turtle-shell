@@ -68,6 +68,15 @@
         monitor's workspace, like scrolling over the workspace indicator.
       </description>
     </key>
+    <key name="dock-drop-minimize" type="b">
+      <default>true</default>
+      <summary>Drop a window on the dock to minimize it</summary>
+      <description>
+        Moving a window onto the dock (or the bottom edge of the screen)
+        shrinks it to a copy at the pointer; releasing it there minimizes it
+        into its app's icon.
+      </description>
+    </key>
     <key name="quick-workspace-scroll" type="b">
       <default>false</default>
       <summary>Switch workspaces as fast as the wheel scrolls</summary>

@@ -24,10 +24,12 @@
 //    pointer motion was, so a quick release on the strip can maximize it:
 //    the drop undoes that.
 //  - Resting on the dock (or the primary monitor's bottom edge, unless a
-//    monitor is below it) turns the window translucent, brings up the dock
-//    and highlights its app's icon. Released there, the window shrinks
-//    into the icon, minimized, and goes back where it was before the drag,
-//    so it unminimizes there.
+//    monitor is below it) shrinks the window to the translucent copy at the
+//    pointer (as over the strip), brings up the dock and highlights its
+//    app's icon; leaving, it grows back. Released there, the copy shrinks
+//    into the icon, the window minimized, and the window goes back where it
+//    was before the drag, so it unminimizes there. Off with
+//    dock-drop-minimize.
 //  - With a monitor above the top bar's monitor, a moved window passes
 //    behind the bar without stopping there (BarPass). Released with its top
 //    behind the bar, it moves down below the bar.
@@ -47,6 +49,7 @@
 // start with "turtle-window-drop:".
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
@@ -75,12 +78,9 @@ const GHOST_OPACITY = 100;
 const GHOST_SCALE_TIME = 200; // ms
 const GHOST_DROP_TIME = 200; // ms
 
-// Dropping on the dock: around the dock, at the screen's bottom edge, and
-// how translucent the window turns there.
+// Dropping on the dock: around the dock, and at the screen's bottom edge.
 const DOCK_MARGIN = 8; // px
 const BOTTOM_EDGE = 2; // px
-const DOCK_DROP_OPACITY = 140;
-const DOCK_DROP_FADE_TIME = 150; // ms
 
 // How far past an edge mutter holds a moved window (edge-resistance.c).
 const EDGE_RESISTANCE = 32; // px
@@ -290,6 +290,12 @@ export class WindowDrop extends Signals.EventEmitter {
         this._dockDrop = null; // see _setDockDrop()
         this._barPass = new BarPass();
         this._topStop = new TopStop();
+        this._settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+        const syncDockMinimize = () => {
+            this._dockMinimize = this._settings.get_boolean('dock-drop-minimize');
+        };
+        this._settings.connect('changed::dock-drop-minimize', syncDockMinimize);
+        syncDockMinimize();
 
         global.display.connectObject(
             'grab-op-begin', (_display, window, op) => this._onGrabBegin(window, op),
@@ -649,8 +655,8 @@ export class WindowDrop extends Signals.EventEmitter {
     // be dropped there.
     _updateDockDrop(x, y, now) {
         const drag = this._drag;
-        const on = !drag.shell && !this._shown && drag.window.can_minimize() &&
-            this._onDock(x, y);
+        const on = this._dockMinimize && !drag.shell && !this._shown &&
+            drag.window.can_minimize() && this._onDock(x, y);
         if (!on) {
             this._dockDwell = 0;
             this._setDockDrop(false);
@@ -661,96 +667,86 @@ export class WindowDrop extends Signals.EventEmitter {
         }
     }
 
-    // The window over the dock: translucent, the dock up and its app's
-    // icon highlighted.
+    // The window over the dock: shrunk to its copy at the pointer, the dock
+    // up and its app's icon highlighted. Leaving, the copy grows back.
     _setDockDrop(active) {
         if (!!this._dockDrop === active)
             return;
         const dock = Main.dock;
         if (!active) {
-            const {actor, opacity, icon} = this._dockDrop;
+            const {icon} = this._dockDrop;
             this._dockDrop = null;
-            if (actor.get_stage()) {
-                actor.remove_transition('opacity');
-                actor.ease({
-                    opacity,
-                    duration: DOCK_DROP_FADE_TIME,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
-            }
+            if (this._ghost && !this._shown)
+                this._ghost.direction = -1;
             if (icon)
                 icon.checked = false;
             dock.hold('window-drop', false);
             return;
         }
         const {window} = this._drag;
-        const actor = window.get_compositor_private();
-        if (!actor)
+        if (!window.get_compositor_private())
             return;
         dock.apps.updateIconGeometry(window);
         const icon = dock.apps.itemFor(window)?.icon ?? null;
         if (icon)
             icon.checked = true;
         dock.hold('window-drop', true);
-        this._dockDrop = {actor, opacity: actor.opacity, icon};
-        actor.ease({
-            opacity: DOCK_DROP_OPACITY,
-            duration: DOCK_DROP_FADE_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
+        this._dockDrop = {icon};
+        this._shrinkWindow();
         console.log(`turtle-window-drop: ${window.get_title()} over the dock`);
     }
 
-    // Released on the dock: a copy of the window shrinks into its app's
+    // Released on the dock: the copy at the pointer shrinks into its app's
     // icon (like a minimize) while the window minimizes without its own
     // animation and goes back where it was.
     _minimizeIntoDock(drag) {
         const {window} = drag;
-        const {actor, opacity, icon} = this._dockDrop;
+        const {icon} = this._dockDrop;
         this._dockDrop = null;
+        // The copy is the drop's now (_stop() would show the window again).
+        const ghost = this._ghost;
+        this._ghost = null;
         this._stop();
-        actor.remove_transition('opacity');
+        const actor = window.get_compositor_private();
         const dock = Main.dock;
         dock.apps.updateIconGeometry(window);
         const [hasIcon, geom] = window.get_icon_geometry();
-        const [x, y] = actor.get_transformed_position();
-        const copy = new Clutter.Clone({
-            source: actor,
-            reactive: false,
-            x,
-            y,
-            width: actor.width,
-            height: actor.height,
-            opacity: actor.opacity,
-        });
-        Main.layoutManager.uiGroup.add_child(copy);
-        actor.opacity = 0;
         dock.hold('window-drop', true);
         const done = () => {
-            copy.destroy();
+            ghost?.clone.destroy();
             if (icon)
                 icon.checked = false;
             dock.hold('window-drop', false);
         };
-        if (hasIcon) {
-            copy.ease({
-                opacity: 0,
-                x: geom.x,
-                y: geom.y,
-                scale_x: geom.width / Math.max(actor.width, 1),
-                scale_y: geom.height / Math.max(actor.height, 1),
-                duration: MINIMIZE_WINDOW_ANIMATION_TIME,
-                mode: MINIMIZE_WINDOW_ANIMATION_MODE,
-                onStopped: done,
-            });
+        if (!ghost) {
+            done();
         } else {
-            copy.ease({
+            const {clone, width, height, pivotX, pivotY} = ghost;
+            clone.remove_all_transitions();
+            // Scaled about its pivot (see _shrinkWindow()): placed so it
+            // ends centered on the icon.
+            let target = {};
+            if (hasIcon) {
+                const scale = Math.min(geom.width / width, geom.height / height);
+                const cx = geom.x + geom.width / 2;
+                const cy = geom.y + geom.height / 2;
+                target = {
+                    x: Math.round(cx - scale * width / 2 - pivotX * width * (1 - scale)),
+                    y: Math.round(cy - scale * height / 2 - pivotY * height * (1 - scale)),
+                    scale_x: scale,
+                    scale_y: scale,
+                };
+            }
+            clone.ease({
+                ...target,
                 opacity: 0,
                 duration: MINIMIZE_WINDOW_ANIMATION_TIME,
                 mode: MINIMIZE_WINDOW_ANIMATION_MODE,
                 onStopped: done,
             });
         }
+        if (!actor)
+            return;
 
         // After mutter is done with the move; the window shows again once
         // it's hidden (see _onGrabEnd()).
@@ -763,8 +759,7 @@ export class WindowDrop extends Signals.EventEmitter {
             window.minimize();
             console.log(`turtle-window-drop: ${window.get_title()} dropped on the dock, minimized`);
             laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
-                if (actor.get_stage())
-                    actor.opacity = opacity;
+                ghost?.restore();
                 return false;
             });
             return false;
