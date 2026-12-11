@@ -206,7 +206,7 @@ template $CcMousePanel: $CcPanel {
 
             /* turtle-settings: speed & calibration right at the top. */
             Adw.PreferencesGroup touchpad_speed_group {
-              title: _("Speed & Calibration");
+              title: _("Speed &amp; Calibration");
               visible: bind touchpad_toggle_row.active;
 
               Adw.ActionRow {
@@ -297,7 +297,7 @@ template $CcMousePanel: $CcPanel {
 
             Adw.PreferencesGroup {
               visible: bind touchpad_toggle_row.active;
-              title: _("Gestures & Behavior");
+              title: _("Gestures &amp; Behavior");
 
               Adw.ComboRow touchpad_swipe_down_row {
                 visible: false;

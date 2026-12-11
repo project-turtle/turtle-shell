@@ -549,7 +549,6 @@ on_dev_tuning_activated (CcTurtleAppearance *self)
     if (self->panel == NULL)
         return;
 
-    nav_page = adw_navigation_page_new (NULL, _("Developer Tuning"));
     toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
     adw_toolbar_view_add_top_bar (toolbar, adw_header_bar_new ());
 
@@ -557,7 +556,8 @@ on_dev_tuning_activated (CcTurtleAppearance *self)
     adw_preferences_page_set_description (pref_page,
         _("Temporary tuning options for shell blur, borders, shadows, and surface tones."));
     adw_toolbar_view_set_content (toolbar, GTK_WIDGET (pref_page));
-    adw_navigation_page_set_child (nav_page, GTK_WIDGET (toolbar));
+
+    nav_page = adw_navigation_page_new (GTK_WIDGET (toolbar), _("Developer Tuning"));
 
     w = g_new0 (DevTuningWidgets, 1);
     w->owner = self;
@@ -567,7 +567,7 @@ on_dev_tuning_activated (CcTurtleAppearance *self)
         AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
         GtkWidget *reset = gtk_button_new_with_mnemonic (_("_Restore Defaults"));
 
-        adw_preferences_group_set_title (group, _("Surfaces & Blur"));
+        adw_preferences_group_set_title (group, _("Surfaces &amp; Blur"));
         gtk_widget_add_css_class (reset, "flat");
         g_signal_connect_object (reset, "clicked", G_CALLBACK (on_blur_reset_clicked),
                                  self, G_CONNECT_SWAPPED);

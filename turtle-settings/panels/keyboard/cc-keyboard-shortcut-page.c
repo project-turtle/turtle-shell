@@ -314,7 +314,7 @@ shortcut_page_row_new (gpointer item, gpointer user_data)
 
     group = g_object_get_data (item, "search-group");
     title = g_object_get_data (item, "title");
-    row = g_object_new (CC_TYPE_LIST_ROW, "title", _(title), "show-arrow", TRUE, NULL);
+    row = g_object_new (CC_TYPE_LIST_ROW, "title", _(title), "use-markup", FALSE, "show-arrow", TRUE, NULL);
 
     g_object_set_data (G_OBJECT (row), "section", item);
 

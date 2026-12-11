@@ -244,7 +244,7 @@ shortcut_group_set_list_model (CcKeyboardShortcutGroup *self, GListModel *shortc
 static void
 shortcut_group_update_title (CcKeyboardShortcutGroup *self)
 {
-    const char *title = NULL;
+    g_autofree char *escaped_title = NULL;
     guint n_items;
     gboolean show_title = TRUE;
 
@@ -257,9 +257,9 @@ shortcut_group_update_title (CcKeyboardShortcutGroup *self)
         show_title = FALSE;
 
     if (show_title)
-        title = _(self->section_title);
+        escaped_title = g_markup_escape_text (_(self->section_title), -1);
 
-    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (self), title);
+    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (self), escaped_title);
 }
 
 static void

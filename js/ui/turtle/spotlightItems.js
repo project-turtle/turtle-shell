@@ -195,7 +195,11 @@ export class Items {
         this._spotlight = spotlight;
         this._appSystem = Shell.AppSystem.get_default();
         this._panels = null;
-        this._appSystem.connect('installed-changed', () => (this._panels = null));
+        this._turtleKeywords = null;
+        this._appSystem.connect('installed-changed', () => {
+            this._panels = null;
+            this._turtleKeywords = null;
+        });
         this._fixed = [
             ...this._modes(),
             ...this._systemActions(),
@@ -254,6 +258,7 @@ export class Items {
     }
 
     _turtleCommands() {
+        const items = this;
         const spotlight = this._spotlight;
         const clipboard = () => spotlight.clipboard;
         return [{
@@ -304,11 +309,29 @@ export class Items {
             name: 'Desktop & Dock',
             description: 'Settings',
             iconName: 'preferences-system-symbolic',
-            keywords: tokenize('turtle shell settings preferences desktop dock top bar multitasking clipboard'),
+            get keywords() {
+                return items._turtleSettingsKeywords();
+            },
             shortcut: () => null,
             available: () => true,
             activate: () => openTurtleSettings(),
         }];
+    }
+
+    _turtleSettingsKeywords() {
+        if (this._turtleKeywords)
+            return this._turtleKeywords;
+        const base = tokenize(
+            'turtle shell settings preferences desktop dock top bar panel ' +
+            'transparent autohide intellihide edge reveal icon size fullscreen ' +
+            'maximized tiled tiling hot corner app switcher alt tab windows ' +
+            'workspaces multitasking swipe gesture clipboard history');
+        const desktop = this._appSystem.lookup_app(TURTLE_PANEL)?.app_info;
+        const fromDesktop = (desktop?.get_keywords() ?? [])
+            .flatMap(k => tokenize(k))
+            .filter(k => k !== 'spotlight');
+        this._turtleKeywords = [...new Set([...base, ...fromDesktop])];
+        return this._turtleKeywords;
     }
 
     _settingsPanels() {

@@ -9,4 +9,4 @@ NoDisplay=true
 StartupNotify=true
 Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
 OnlyShowIn=Turtle;GNOME;
-Keywords=Extensions;Controls;Plugins;Top Bar;Quick Settings;Addons;Turtle;
+Keywords=Extensions;Extension;Controls;Plugins;Plugin;Addons;Addon;Top;Bar;Panel;Quick;Settings;Menu;Tray;Indicators;AppIndicator;Applets;Shell;Turtle;

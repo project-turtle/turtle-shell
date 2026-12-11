@@ -283,12 +283,44 @@ row_data_new (CcPanelCategory category, const gchar *id, const gchar *name, cons
  * GtkListBox functions
  */
 static gboolean
+is_search_glue_word (const gchar *word)
+{
+    static const gchar *const glue[] = {
+        "&", "and", "to", "of", "in", "on", "the",
+        "for", "from", "with", "by", "or", "at", "as", "a",
+    };
+
+    for (gsize i = 0; i < G_N_ELEMENTS (glue); i++) {
+        if (g_str_equal (word, glue[i]))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean
+keyword_matches_word (const gchar *keyword, const gchar *word)
+{
+    const gchar *p = keyword;
+
+    while (p != NULL && *p != '\0') {
+        if (g_str_has_prefix (p, word))
+            return TRUE;
+        while (*p != '\0' && *p != ' ' && *p != '-' && *p != '_' && *p != '/' && *p != '+')
+            p++;
+        while (*p == ' ' || *p == '-' || *p == '_' || *p == '/' || *p == '+')
+            p++;
+    }
+    return FALSE;
+}
+
+static gboolean
 filter_func (GtkListBoxRow *row, gpointer user_data)
 {
     CcPanelList *self;
     RowData *data;
     g_autofree gchar *panel_text = NULL;
     g_autofree gchar *panel_description = NULL;
+    gboolean has_content_word = FALSE;
     gboolean retval = TRUE;
     gint i, j;
 
@@ -310,16 +342,25 @@ filter_func (GtkListBoxRow *row, gpointer user_data)
      */
     gtk_widget_set_visible (data->description_label, self->view == CC_PANEL_LIST_SEARCH);
 
+    for (j = 0; self->search_words[j] != NULL; j++) {
+        if (self->search_words[j][0] != '\0' && !is_search_glue_word (self->search_words[j])) {
+            has_content_word = TRUE;
+            break;
+        }
+    }
+
     for (j = 0; retval && self->search_words[j] != NULL; j++) {
         const gchar *search_word = self->search_words[j];
         gboolean match = FALSE;
 
         if (search_word[0] == '\0')
             continue;
+        if (has_content_word && is_search_glue_word (search_word))
+            continue;
 
-        // Compare keywords
+        // Compare keywords (prefix of any word in a keyword)
         for (i = 0; !match && data->keywords[i] != NULL; i++)
-            match = (strstr (data->keywords[i], search_word) == data->keywords[i]);
+            match = keyword_matches_word (data->keywords[i], search_word);
 
         // Compare panel title and description
         match = match
@@ -742,9 +783,9 @@ cc_panel_list_set_search_query (CcPanelList *self, const gchar *search)
 
         self->search_query = g_strdup (search);
 
-        /* Split on spaces */
+        /* Split on spaces and hyphens so queries like "auto-hide" or "three-finger" match */
         search_query_normalized = cc_util_normalize_casefold_and_unaccent (search);
-        self->search_words = g_strsplit (g_strstrip (search_query_normalized), " ", 0);
+        self->search_words = g_strsplit_set (g_strstrip (search_query_normalized), " \t-", 0);
 
         update_search (self);
 
