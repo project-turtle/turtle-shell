@@ -16,6 +16,7 @@
 #define OBJECT_PATH "/org/gnome/Shell/Turtle/Extensions"
 #define INTERFACE "org.gnome.Shell.Turtle.Extensions"
 #define EXTENSIONS_SCHEMA "org.gnome.shell.turtle.extensions"
+#define EXTENSIONS_SITE_URI "https://extensions.turtleos.org"
 
 #define SHORT_TIMEOUT_MS (30 * 1000)
 /* Installs wait for the user to answer Turtle Shell's dialog. */
@@ -517,7 +518,7 @@ placeholder_row (void)
 
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("No Extensions"));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
-                                 _("Install one with the + button, from a folder, a .turtle-ext file or a GitHub repository"));
+                                 _("Browse extensions.turtleos.org or install from a file, folder, or GitHub"));
     gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), FALSE);
     return row;
 }
@@ -810,6 +811,15 @@ install_github_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
     adw_dialog_present (dialog, GTK_WIDGET (self));
 }
 
+static void
+on_browse_activated (CcTurtleExtensionsPanel *self)
+{
+    g_autoptr(GtkUriLauncher) launcher = gtk_uri_launcher_new (EXTENSIONS_SITE_URI);
+
+    gtk_uri_launcher_launch (launcher, GTK_WINDOW (gtk_widget_get_native (GTK_WIDGET (self))),
+                             NULL, NULL, NULL);
+}
+
 /* ---- Object ------------------------------------------------------------- */
 
 static void
@@ -858,6 +868,7 @@ cc_turtle_extensions_panel_class_init (CcTurtleExtensionsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, list_box);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, install_button);
 
+    gtk_widget_class_bind_template_callback (widget_class, on_browse_activated);
     gtk_widget_class_bind_template_callback (widget_class, on_check_clicked);
 
     gtk_widget_class_install_action (widget_class, "extensions.install-folder", NULL, install_folder_cb);

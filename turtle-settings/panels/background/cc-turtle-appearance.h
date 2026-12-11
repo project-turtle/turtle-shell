@@ -15,7 +15,8 @@ G_BEGIN_DECLS
 #define CC_TYPE_TURTLE_APPEARANCE (cc_turtle_appearance_get_type ())
 G_DECLARE_FINAL_TYPE (CcTurtleAppearance, cc_turtle_appearance, CC, TURTLE_APPEARANCE, GObject)
 
-CcTurtleAppearance *cc_turtle_appearance_attach (CcPanel            *panel,
-                                                 AdwPreferencesPage *page);
+CcTurtleAppearance *cc_turtle_appearance_attach (CcPanel             *panel,
+                                                 AdwPreferencesPage  *page,
+                                                 AdwPreferencesGroup *appearance_group);
 
 G_END_DECLS

@@ -667,7 +667,8 @@ cc_turtle_appearance_init (CcTurtleAppearance *self)
 }
 
 CcTurtleAppearance *
-cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page)
+cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
+                             AdwPreferencesGroup *appearance_group)
 {
     CcTurtleAppearance *self;
     GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
@@ -698,11 +699,17 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page)
     if (tint_schema != NULL)
         self->tint_settings = g_settings_new (TURTLE_TINT_SCHEMA);
 
-    /* Shell Appearance group (Transparent UI + Tinting). */
+    /* Shell Appearance group (Transparent UI + Tinting), positioned between
+     * Accent Color and Background in cc-background-panel.blp. */
     if (self->turtle_settings != NULL || self->tint_settings != NULL) {
-        group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-        adw_preferences_group_set_title (group, _("Shell Appearance"));
-        adw_preferences_page_add (page, group);
+        if (appearance_group != NULL) {
+            group = appearance_group;
+            gtk_widget_set_visible (GTK_WIDGET (group), TRUE);
+        } else {
+            group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+            adw_preferences_group_set_title (group, _("Shell Appearance"));
+            adw_preferences_page_add (page, group);
+        }
 
         if (self->turtle_settings != NULL) {
             add_settings_switch (self->turtle_settings, group, "transparent-ui",

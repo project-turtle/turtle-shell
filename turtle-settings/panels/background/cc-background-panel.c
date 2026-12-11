@@ -63,6 +63,7 @@ struct _CcBackgroundPanel {
 
     GtkWidget *accent_box;
     AdwPreferencesPage *page;
+    AdwPreferencesGroup *shell_appearance_group;
     CcTurtleAppearance *turtle_appearance;
     CcBackgroundChooser *background_chooser;
     CcBackgroundPreview *default_preview;
@@ -464,6 +465,7 @@ cc_background_panel_class_init (CcBackgroundPanelClass *klass)
 
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, accent_box);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, page);
+    gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, shell_appearance_group);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, background_chooser);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, default_preview);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, dark_preview);
@@ -519,5 +521,6 @@ cc_background_panel_init (CcBackgroundPanel *self)
     g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_NONE, NULL, "org.gnome.Shell", "/org/gnome/Shell",
                               "org.gnome.Shell", NULL, got_transition_proxy_cb, self);
 
-    self->turtle_appearance = cc_turtle_appearance_attach (CC_PANEL (self), self->page);
+    self->turtle_appearance = cc_turtle_appearance_attach (CC_PANEL (self), self->page,
+                                                           self->shell_appearance_group);
 }
