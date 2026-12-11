@@ -129,3 +129,8 @@
 .turtle-window-picker-scroll {
   -st-hfade-offset: $base_padding * 4;
 }
+
+// Room for the (overlay) scrollbar under the titles while it shows.
+.turtle-window-picker-list.turtle-scrolling {
+  padding-bottom: $base_padding * 2;
+}

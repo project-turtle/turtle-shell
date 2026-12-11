@@ -727,7 +727,7 @@ async function testSeveralWindows(app, first) {
     const current = items.map(item => item.has_style_class_name('turtle-current'));
     check(current.join() === 'true,true,true,true,false',
         `the titles of this workspace's windows are bold (${current})`);
-    check(picker.scrollView.hscrollbar_policy === St.PolicyType.NEVER,
+    check(!picker.scrollView.hscrollbar_visible,
         'five windows fit: no scrollbar');
     check(dock.isShown, 'the dock stays shown under the picker');
     const [, iconY] = icon().get_transformed_position();
@@ -907,9 +907,32 @@ async function testPickerScroll(app, windows, icon) {
     const primary = Main.layoutManager.primaryIndex;
     const m = Main.layoutManager.primaryMonitor;
     const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+    const room = m.width / themeScale - 96;
+    const pickerOnMonitor = async n => {
+        for (let i = appWindows(app).length; i < n; i++)
+            await Scripting.createTestWindow({width: 320, height: 200});
+        await Scripting.waitTestWindows();
+        await Scripting.sleep(800);
+        dock.revealForDrag();
+        await waitFor(() => isShown(), 'the dock to show');
+        const picker = dock.apps.openPicker(icon());
+        await waitFor(() => dock.apps.picker?.actor.visible, `the picker of ${n} to open`);
+        await Scripting.sleep(500);
+        const [x] = picker.actor.get_transformed_position();
+        const [width] = picker.actor.get_transformed_size();
+        check(x >= m.x && x + width <= m.x + m.width,
+            `${n} windows: the picker stays on the monitor (${Math.round(x)}..${Math.round(x + width)})`);
+        picker.close();
+        await waitFor(() => !dock.apps.picker, 'the picker to close');
+        await Scripting.sleep(300);
+    };
+    // Around where the previews reach their smallest (the items' padding
+    // doesn't shrink with them; a picker of 15 at 1280 px went off screen).
+    for (const n of [Math.floor(room / 86), Math.floor(room / 70) - 1])
+        await pickerOnMonitor(n);
     // (more than fit at the smallest previews, see dockApps.js)
-    const count = Math.ceil((m.width - 96 * themeScale) / (200 * 0.35 * themeScale)) + 3;
-    for (let i = windows.length; i < count; i++)
+    const count = Math.ceil(room / (176 * 0.35 + 24)) + 3;
+    for (let i = appWindows(app).length; i < count; i++)
         await Scripting.createTestWindow({width: 320, height: 200});
     await Scripting.waitTestWindows();
     await Scripting.sleep(800);
@@ -938,8 +961,10 @@ async function testPickerScroll(app, windows, icon) {
     const [pw] = picker.actor.get_transformed_size();
     check(px >= m.x && px + pw <= m.x + m.width,
         `the picker stays on the monitor (${Math.round(px)}..${Math.round(px + pw)} of ${m.width})`);
-    check(adjustment.upper > adjustment.page_size + 1 &&
-        picker.scrollView.hscrollbar_policy !== St.PolicyType.NEVER,
+    const vbar = picker.scrollView.get_children().find(c => c instanceof St.ScrollBar &&
+        c.orientation === Clutter.Orientation.VERTICAL);
+    check(vbar && !vbar.visible, 'no vertical scrollbar');
+    check(adjustment.upper > adjustment.page_size + 1 && picker.scrollView.hscrollbar_visible,
     `the list scrolls (${Math.round(adjustment.page_size)} of ${Math.round(adjustment.upper)})`);
     check(items.length === count && items.at(-2).metaWindow === mine[0] && items.at(-1).metaWindow === mine[1],
         'this workspace\'s windows come last here (the other workspace comes first)');
@@ -965,6 +990,18 @@ async function testPickerScroll(app, windows, icon) {
     await Scripting.sleep(200);
     check(adjustment.value < before,
         `the wheel scrolls the list sideways (${Math.round(before)} -> ${Math.round(adjustment.value)})`);
+    // A two-finger touchpad scroll, up or down, too.
+    const wheeled = adjustment.value;
+    for (let i = 0; i < 5; i++) {
+        pointer.notify_scroll_continuous(now(), 0, 10, Clutter.ScrollSource.FINGER,
+            Clutter.ScrollFinishFlags.NONE);
+        await Scripting.sleep(20);
+    }
+    pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+        Clutter.ScrollFinishFlags.VERTICAL);
+    await Scripting.sleep(200);
+    check(adjustment.value > wheeled,
+        `a touchpad scroll scrolls the list sideways (${Math.round(wheeled)} -> ${Math.round(adjustment.value)})`);
     picker.close();
     await waitFor(() => !dock.apps.picker, 'the picker to close');
     await Scripting.sleep(300);

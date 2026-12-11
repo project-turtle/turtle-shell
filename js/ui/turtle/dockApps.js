@@ -81,8 +81,10 @@ const PREVIEW_HEIGHT = 110;
 const PICKER_MARGIN = 48;
 // The smallest previews, before the list scrolls instead (of 1).
 const MIN_PREVIEW_SCALE = 0.35;
-// The line between two workspaces' windows and the extra spacing it
-// brings (at scale 1; see the stylesheet).
+// An item's padding and the list's spacing, which don't shrink with the
+// previews, and the line between two workspaces' windows with the extra
+// spacing it brings (stylesheet px; see the stylesheet).
+const ITEM_EXTRA_WIDTH = 24;
 const GROUP_SEPARATOR_WIDTH = 7;
 // The title of a window that isn't on screen.
 const ELSEWHERE_TITLE_OPACITY = 120;
@@ -514,11 +516,27 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
 
         this.actor.add_style_class_name('turtle-window-picker');
         this._list = new St.BoxLayout({style_class: 'turtle-window-picker-list'});
+        // (Never St.PolicyType.NEVER: sideways, the view would ask for the
+        // list's whole width, going off screen; vertically, St would show
+        // the sideways scrollbar by comparing the list's width with the
+        // view's height. The list never needs a vertical one, but St
+        // counts the sideways one's height against it, so it stays
+        // hidden. Overlay scrollbars, so St keeps no room for one; the list
+        // makes room once it scrolls.)
         this._scrollView = new St.ScrollView({
             style_class: 'turtle-window-picker-scroll',
             hscrollbar_policy: St.PolicyType.AUTOMATIC,
-            vscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
             child: this._list,
+        });
+        this._scrollView.get_children().find(c => c instanceof St.ScrollBar &&
+            c.orientation === Clutter.Orientation.VERTICAL)?.hide();
+        this._scrollView.connect('notify::hscrollbar-visible', () => {
+            if (this._scrollView.hscrollbar_visible)
+                this._list.add_style_class_name('turtle-scrolling');
+            else
+                this._list.remove_style_class_name('turtle-scrolling');
         });
         // A wheel scrolls the list sideways.
         this._scrollView.connect('scroll-event', (_actor, event) => this._onScroll(event));
@@ -776,17 +794,13 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         const monitor = Main.layoutManager.findMonitorForActor(this._icon) ??
             Main.layoutManager.primaryMonitor;
         const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        // Item padding and spacing, roughly (see the stylesheet).
-        const itemWidth = (PREVIEW_WIDTH + 24) * themeScale;
-        const room = (monitor?.width ?? 1920) - 2 * PICKER_MARGIN * themeScale;
-        const fit = (room - (groups - 1) * GROUP_SEPARATOR_WIDTH * themeScale) /
-            (windows.length * itemWidth);
+        // (in the stylesheet's px) The previews' scale that fits them all.
+        const room = (monitor?.width ?? 1920) / themeScale - 2 * PICKER_MARGIN;
+        const n = windows.length;
+        const fit = (room - (groups - 1) * GROUP_SEPARATOR_WIDTH - n * ITEM_EXTRA_WIDTH) /
+            (n * PREVIEW_WIDTH);
         const scale = themeScale * Math.min(1, Math.max(MIN_PREVIEW_SCALE, fit));
-        // (in the stylesheet's px) A scrollbar only if they don't fit: St
-        // keeps room for one otherwise.
-        this._scrollView.style = `max-width: ${Math.floor(room / themeScale)}px;`;
-        this._scrollView.hscrollbar_policy = fit < MIN_PREVIEW_SCALE
-            ? St.PolicyType.AUTOMATIC : St.PolicyType.NEVER;
+        this._scrollView.style = `max-width: ${Math.floor(room)}px;`;
         const layout = ordered.map(([w, key]) => `${w.get_stable_sequence()}@${key}`).join();
         if (layout !== this._layout || this._scale !== scale) {
             this._list.destroy_all_children();
