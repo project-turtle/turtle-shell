@@ -25,11 +25,14 @@
 //  - It lists every running app, wherever its windows are, with a dot per
 //    window (up to 4), dimmed for windows not on screen (on other
 //    workspaces of their monitors, or minimized); the focused app is
-//    tinted, and clicking it again opens its window picker (dockApps.js).
+//    tinted, and clicking an app with several windows opens its window
+//    picker (dockApps.js; dock-click-action picks when).
 //    Windows minimize into their app's icon and unminimize out of it.
 //  - Icons grow in and shrink out as apps are pinned, open or close, and the
 //    dock's width follows (Dash animates outside the overview here). The
 //    icons there at startup don't animate.
+//  - Scrolling over it switches the primary monitor's workspace, like
+//    scrolling over the workspace indicator (dock-scroll-workspaces).
 //  - Pinned folders (dockFolders.js) sit in a section after Show Apps,
 //    followed by mounted drives and the trash (dockPlaces.js).
 
@@ -123,8 +126,15 @@ class Dock extends St.Bin {
         this._sensitivity = 'standard';
         this._pressureThreshold = PRESSURE_THRESHOLDS.standard;
         this._iconSize = DEFAULT_ICON_SIZE;
+        this._clickAction = 'show-previews';
+        this._scrollWorkspaces = true;
         this._settings = null;
         this._setupSettings();
+        // Scrolling over it switches workspaces, as over the workspace
+        // indicator (dock-scroll-workspaces).
+        this.dash.connect('scroll-event', (_actor, event) => this._scrollWorkspaces
+            ? Main.wm.handleWorkspaceScroll(event)
+            : Clutter.EVENT_PROPAGATE);
 
         this._pressureBarrier = null;
         this._barriers = [];
@@ -168,6 +178,11 @@ class Dock extends St.Bin {
         return this._pressureThreshold;
     }
 
+    // What clicking a running app does (dock-click-action, see dockApps.js).
+    get clickAction() {
+        return this._clickAction;
+    }
+
     _setupSettings() {
         const schema = Gio.SettingsSchemaSource.get_default()?.lookup(TURTLE_SCHEMA, true);
         if (!schema)
@@ -200,6 +215,20 @@ class Dock extends St.Bin {
                 this._pressureThreshold = PRESSURE_THRESHOLDS[this._sensitivity];
                 this._rebuildPressureBarrier();
             }, this);
+        }
+        if (schema.has_key('dock-click-action')) {
+            const read = () => {
+                this._clickAction = this._settings.get_string('dock-click-action');
+            };
+            read();
+            this._settings.connectObject('changed::dock-click-action', read, this);
+        }
+        if (schema.has_key('dock-scroll-workspaces')) {
+            const read = () => {
+                this._scrollWorkspaces = this._settings.get_boolean('dock-scroll-workspaces');
+            };
+            read();
+            this._settings.connectObject('changed::dock-scroll-workspaces', read, this);
         }
         if (schema.has_key('dock-icon-size')) {
             this._iconSize = this._settings.get_int('dock-icon-size');

@@ -6,10 +6,14 @@
 //    minimized) are opaque and come first; the others are translucent. A
 //    workspace switch fades them 1:1 (switchProgress.js).
 //  - The focused app's icon gets a slight background tint (turtle-focused).
-//  - Clicking an app focuses its most recent window (stock app.activate();
-//    a window on another workspace slides its monitor there,
-//    virtualWorkspaces.js). Clicking the focused app again, when it has
-//    more than one window, opens the window picker.
+//  - Clicking an app depends on dock-click-action. 'show-previews'
+//    (default): an app with more than one window opens the window picker;
+//    otherwise its window is focused. 'focus-first': clicking focuses its
+//    most recent window, and clicking the focused app again, when it has
+//    more than one window, opens the picker. 'focus-only': no picker (the
+//    stock right-click menu still lists the windows). Focusing is stock
+//    app.activate(); a window on another workspace slides its monitor
+//    there (virtualWorkspaces.js).
 //  - Minimizing a window shrinks it into its app's icon (where the icon
 //    rests, even while the dock is slid away), and unminimizing grows it
 //    back out (windowManager.js, via the window's icon geometry). In the
@@ -802,10 +806,11 @@ export class DockApps {
         });
     }
 
-    // Plain clicks on the focused app with more than one window open the
-    // picker; everything else is stock (see the top).
+    // Plain clicks on an app with more than one window open the picker
+    // (in 'focus-first', only when the app is focused already); everything
+    // else is stock (see the top).
     _onActivate(icon, button) {
-        if (Main.overview.visible)
+        if (Main.overview.visible || this.dock.clickAction === 'focus-only')
             return false;
         const event = Clutter.get_current_event();
         const modifiers = event ? event.get_state() : 0;
@@ -813,8 +818,9 @@ export class DockApps {
             (modifiers & Clutter.ModifierType.CONTROL_MASK) !== 0)
             return false;
         const app = icon.app;
-        if (app.state !== Shell.AppState.RUNNING || this._tracker.focus_app !== app ||
-            appWindows(app).length < 2)
+        if (app.state !== Shell.AppState.RUNNING || appWindows(app).length < 2)
+            return false;
+        if (this.dock.clickAction === 'focus-first' && this._tracker.focus_app !== app)
             return false;
         this.openPicker(icon);
         return true;

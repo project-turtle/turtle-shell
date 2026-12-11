@@ -43,6 +43,31 @@
         'extra' (firm push).
       </description>
     </key>
+    <key name="dock-click-action" type="s">
+      <choices>
+        <choice value="show-previews"/>
+        <choice value="focus-first"/>
+        <choice value="focus-only"/>
+      </choices>
+      <default>'show-previews'</default>
+      <summary>What clicking a running app in the dock does</summary>
+      <description>
+        'show-previews' opens the window picker (a preview of each window)
+        when the app has more than one window, and focuses the only one
+        otherwise (default). 'focus-first' focuses the most recent window and
+        opens the window picker when the focused app is clicked again.
+        'focus-only' always focuses the most recent window; the right-click
+        menu still lists the app's windows.
+      </description>
+    </key>
+    <key name="dock-scroll-workspaces" type="b">
+      <default>true</default>
+      <summary>Scroll over the dock to switch workspaces</summary>
+      <description>
+        Scrolling the mouse wheel over the dock switches the primary
+        monitor's workspace, like scrolling over the workspace indicator.
+      </description>
+    </key>
     <key name="dock-icon-size" type="i">
       <range min="24" max="64"/>
       <default>48</default>

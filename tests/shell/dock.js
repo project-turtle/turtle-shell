@@ -4,6 +4,7 @@
 // shell and saves screenshots to $TURTLE_SCREENSHOT_DIR (if set).
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -20,6 +21,7 @@ const {check, waitFor, screenshot} = createTestHelpers('dock test', {waitLeisure
 
 let pointer = null;
 let pointerAt = [0, 0];
+let turtleSettings = null;
 
 async function moveTo(x, y, steps = 10) {
     const [fx, fy] = pointerAt;
@@ -202,6 +204,11 @@ export async function run() {
 
     const {dock} = Main;
     const monitor = Main.layoutManager.primaryMonitor;
+    turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    check(turtleSettings.get_string('dock-click-action') === 'show-previews',
+        'dock-click-action defaults to show-previews');
+    check(turtleSettings.get_boolean('dock-scroll-workspaces'),
+        'dock-scroll-workspaces defaults to on');
     check(dock !== null, 'Main.dock exists');
     check(dock.visible && dock.dash.visible, 'dock is visible on the desktop');
 
@@ -436,6 +443,7 @@ export async function run() {
         'clicking the dimmed app shows its window');
     check(dotOpaque(app), 'and its dot is opaque');
 
+    await testSingleWindowClick(app, win);
     await testSeveralWindows(app, win);
 
     // Closing it shrinks the icon out.
@@ -576,6 +584,65 @@ async function testMinimizeIntoIcon(win, app) {
     check(minScale < 0.5, `a screen-sized window shrinks into the icon too (to ${minScale.toFixed(2)})`);
 }
 
+// Show Previews (the default): clicking an app with only one window just
+// focuses it, no picker.
+async function testSingleWindowClick(app, win) {
+    const dock = Main.dock;
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const m = Main.layoutManager.primaryMonitor;
+    pointerAt = [m.x + m.width / 2, m.y + m.height / 3];
+    await moveTo(...pointerAt, 1);
+    check(appWindows(app).length === 1, 'the app has one window');
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await clickAt(actorCenter(itemFor(app).child._delegate));
+    await waitFor(() => global.display.focus_window === win,
+        'clicking an app with one window to focus it');
+    await Scripting.sleep(300);
+    check(!dock.apps.picker && global.display.focus_window === win,
+        'Show Previews: an app with one window is focused, no picker');
+    await moveTo(m.x + m.width / 2, m.y + m.height / 3, 4);
+}
+
+// Scrolling the wheel over the dock switches the primary monitor's
+// workspace (dock-scroll-workspaces), and does nothing while it is off.
+async function testScrollWorkspaces(icon) {
+    const dock = Main.dock;
+    const vws = Main.virtualWorkspaces;
+    const primary = Main.layoutManager.primaryIndex;
+    const scroll = direction => pointer.notify_discrete_scroll(now(), direction,
+        Clutter.ScrollSource.WHEEL);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await moveTo(...actorCenter(icon()), 8);
+    await Scripting.sleep(200);
+    const before = vws.getActive(primary);
+    const back = before > 0;
+    const target = before + (back ? -1 : 1);
+    check(target < vws.getCount(primary), `a workspace to scroll to (${before} -> ${target})`);
+    scroll(back ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN);
+    await waitFor(() => vws.getActive(primary) === target, 'scrolling over the dock to switch workspaces');
+    check(vws.getActive(primary) === target,
+        `scrolling over the dock switches the workspace (${before} -> ${vws.getActive(primary)})`);
+    await waitFor(() => !vws.isSwitching(primary), 'the switch to end', 5000);
+    await Scripting.sleep(300);
+
+    turtleSettings.set_boolean('dock-scroll-workspaces', false);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await moveTo(...actorCenter(icon()), 4);
+    await Scripting.sleep(200);
+    scroll(back ? Clutter.ScrollDirection.DOWN : Clutter.ScrollDirection.UP);
+    await Scripting.sleep(600);
+    check(vws.getActive(primary) === target && !vws.isSwitching(primary),
+        'with dock-scroll-workspaces off, scrolling over the dock does nothing');
+    turtleSettings.reset('dock-scroll-workspaces');
+    await Scripting.sleep(200);
+}
+
 async function testSeveralWindows(app, first) {
     const dock = Main.dock;
     const vws = Main.virtualWorkspaces;
@@ -589,6 +656,9 @@ async function testSeveralWindows(app, first) {
     pointerAt = [m.x + m.width / 2, m.y + m.height / 3];
     await moveTo(...pointerAt, 1);
 
+    // The picker checks below are for Focus First (focus, then the picker);
+    // the other click actions are checked at the end.
+    turtleSettings.set_string('dock-click-action', 'focus-first');
     first.activate(global.display.get_current_time_roundtrip());
     await Scripting.sleep(300);
     check(tracker.focus_app === app && icon().has_style_class_name('turtle-focused'),
@@ -685,6 +755,37 @@ async function testSeveralWindows(app, first) {
     check(global.display.focus_window === target, 'and is focused');
     check(!dock.apps._picker, 'the picker is gone after the drag');
     await screenshot('11-dropped-on-desktop');
+
+    // Show Previews: the first click on an unfocused app opens the picker.
+    turtleSettings.set_string('dock-click-action', 'show-previews');
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await clickAt(actorCenter(icon()));
+    await waitFor(() => dock.apps.picker?.actor.visible,
+        'Show Previews: clicking an unfocused app with several windows to open the picker');
+    check(dock.apps.picker?.items.length === 5 && tracker.focus_app !== app,
+        'Show Previews: the picker opens on the first click, nothing focused');
+    await screenshot('12-show-previews');
+    dock.apps.picker.close();
+    await waitFor(() => !dock.apps.picker, 'the picker to close');
+    await Scripting.sleep(300);
+
+    // Focus Only: never a picker, even on the focused app.
+    turtleSettings.set_string('dock-click-action', 'focus-only');
+    target.activate(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    for (let i = 0; i < 2; i++)
+        await clickAt(actorCenter(icon()));
+    await Scripting.sleep(400);
+    check(!dock.apps._picker && tracker.focus_app === app,
+        'Focus Only: clicking the focused app keeps it focused, no picker');
+    turtleSettings.reset('dock-click-action');
+
+    await testScrollWorkspaces(icon);
 
     windows[2].unminimize();
     await Scripting.waitLeisure();

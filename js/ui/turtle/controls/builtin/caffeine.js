@@ -15,8 +15,8 @@ import * as PopupMenu from '../../../popupMenu.js';
 
 import {ClickAction, LockPolicy, TurtleControl, View, toGicon} from '../control.js';
 
-const ICON_ON = 'turtle-caffeine-on-symbolic';
-const ICON_OFF = 'turtle-caffeine-off-symbolic';
+// The same icon on and off; the toggle's highlight shows the state.
+const ICON = 'coffee-mug-symbolic';
 const DURATION_KEY = 'caffeine-default-duration';
 const TICK_SECONDS = 15;
 
@@ -74,7 +74,7 @@ export class CaffeineControl extends TurtleControl {
         this._endTime = 0;
         this._tickId = 0;
         this._durationItems = new Map();
-        this.menuIcon = toGicon(ICON_ON);
+        this.menuIcon = toGicon(ICON);
         this._settings.connectObject(`changed::${DURATION_KEY}`,
             () => this.emit('context-settings-changed'), this);
         this._sync();
@@ -186,7 +186,7 @@ export class CaffeineControl extends TurtleControl {
     }
 
     _sync() {
-        this.icon = toGicon(this.active ? ICON_ON : ICON_OFF);
+        this.icon = toGicon(ICON);
         const left = this.timeLeft;
         if (!this.active) {
             this.subtitle = null;

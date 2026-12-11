@@ -52,6 +52,26 @@ template $CcTurtlePanel: $CcPanel {
           }
         }
 
+        Adw.ComboRow dock_click_action_row {
+          title: _("_Click Action");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Show Previews"),
+              _("Focus First"),
+              _("Focus Only"),
+            ]
+          };
+
+          notify::selected => $on_dock_click_action_changed(template);
+        }
+
+        Adw.SwitchRow dock_scroll_workspaces_row {
+          title: _("_Scroll to Switch Workspaces");
+          use-underline: true;
+        }
+
         Adw.ActionRow dock_icon_size_row {
           title: _("_Icon Size");
           use-underline: true;

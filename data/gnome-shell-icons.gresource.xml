@@ -71,8 +71,6 @@
     <file preprocess="xml-stripblanks">scalable/status/screen-privacy-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/switch-off-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/switch-on-symbolic.svg</file>
-    <file preprocess="xml-stripblanks">scalable/status/turtle-caffeine-off-symbolic.svg</file>
-    <file preprocess="xml-stripblanks">scalable/status/turtle-caffeine-on-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/turtle-control-center-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/vcard-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/wellbeing-symbolic.svg</file>
