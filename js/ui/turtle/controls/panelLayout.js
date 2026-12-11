@@ -16,6 +16,10 @@
 // on every session mode change (e.g. unlocking), so the layout is applied
 // again after it (our 'updated' handler runs after the panel's). On the lock
 // screen the control buttons and the tray are hidden.
+//
+// In Edit Mode a button taken out of the top bar waits in the stash until
+// Edit Mode ends: a drag shows its drop as it goes, so the button it drags
+// (and draws) can leave the bar and come back.
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -178,7 +182,8 @@ export class PanelLayout {
         this._buttons = new Map(); // id → ControlButton
         this._center = new CenterGroup();
         this._tray = new Tray();
-        // Where the tray waits while it's in no zone (hidden, on the stage).
+        // Where the tray (and in Edit Mode, buttons) wait while they're in
+        // no zone (hidden, on the stage).
         this._stash = new St.Widget({name: 'turtlePanelStash', visible: false});
         Main.uiGroup.add_child(this._stash);
         this._panel.turtleTray = this._tray;
@@ -195,7 +200,7 @@ export class PanelLayout {
     setEditing(editing) {
         this._editing = editing;
         this._tray.setEditing(editing);
-        this._syncHighlights();
+        this.apply();
     }
 
     _syncHighlights() {
@@ -277,7 +282,12 @@ export class PanelLayout {
             zones[zone] = this._zone(zone, shown);
 
         for (const [id, button] of this._buttons) {
-            if (!shown.has(id)) {
+            if (shown.has(id))
+                continue;
+            if (this._editing) {
+                button.menu.close({animate: false});
+                this._toStash(button.container);
+            } else {
                 this._buttons.delete(id);
                 button.destroy();
             }
@@ -310,11 +320,8 @@ export class PanelLayout {
             a !== statusArea.workspaceIndicator?.container &&
             a !== statusArea.quickSettings?.container);
 
-        // The tray waits in the stash while it's in no zone.
-        if (!PANEL_ZONES.some(z => zones[z].includes(this._tray.container))) {
-            this._tray.container.get_parent()?.remove_child(this._tray.container);
-            this._stash.add_child(this._tray.container);
-        }
+        if (!PANEL_ZONES.some(z => zones[z].includes(this._tray.container)))
+            this._toStash(this._tray.container);
 
         const clock = statusArea.dateMenu?.container;
         this._order(leftBox, [clock, ...zones.left, ...others(leftBox)]);
@@ -326,6 +333,13 @@ export class PanelLayout {
 
         const system = statusArea.quickSettings?.container;
         this._order(rightBox, [...zones.right, ...others(rightBox), system]);
+    }
+
+    _toStash(actor) {
+        if (actor.get_parent() === this._stash)
+            return;
+        actor.get_parent()?.remove_child(actor);
+        this._stash.add_child(actor);
     }
 
     _order(box, actors) {
@@ -353,6 +367,16 @@ export class PanelLayout {
                 result.push({id, actor});
         }
         return result;
+    }
+
+    /**
+     * @param {string} id - a control id or TRAY_ID
+     * @returns {Clutter.Actor|null} its item in the top bar (or the stash)
+     */
+    viewFor(id) {
+        if (id === TRAY_ID)
+            return this._tray.container;
+        return this._buttons.get(id)?.container ?? null;
     }
 
     // The box a zone's items go in.
