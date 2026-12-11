@@ -18,6 +18,17 @@ import Shell from 'gi://Shell';
 
 const SETTINGS_ID = 'org.gnome.Settings.desktop';
 
+/**
+ * Executable for the session's Settings app (Turtle Settings in a Turtle
+ * session, falling back to 'gnome-control-center' when not installed).
+ *
+ * @returns {string}
+ */
+export function settingsExecutable() {
+    const app = Shell.AppSystem.get_default().lookup_app(SETTINGS_ID);
+    return app?.app_info?.get_executable() || 'gnome-control-center';
+}
+
 // The event's timestamp, or (outside an event) the last user time, which
 // mutter accepts and which doesn't make other launches look stale.
 function eventTime(timestamp) {

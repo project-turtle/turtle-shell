@@ -38,7 +38,7 @@ import St from 'gi://St';
 
 import * as Main from '../../main.js';
 import * as PopupMenu from '../../popupMenu.js';
-import {showRunningSettingsPage} from '../settingsPanels.js';
+import {settingsExecutable, showRunningSettingsPage} from '../settingsPanels.js';
 
 import {
     ClickAction,
@@ -875,9 +875,10 @@ export class ExtensionContext {
      * @param {string[]} [args]
      */
     openSettings(panel, args = []) {
-        if (showRunningSettingsPage(panel, args))
+        const exe = settingsExecutable();
+        if (showRunningSettingsPage(panel, args, {exe}))
             return;
-        GLib.spawn_async(null, ['gnome-control-center', panel, ...args], null,
+        GLib.spawn_async(null, [exe, panel, ...args], null,
             GLib.SpawnFlags.SEARCH_PATH, null);
     }
 

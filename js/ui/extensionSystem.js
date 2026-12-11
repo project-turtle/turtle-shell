@@ -52,6 +52,14 @@ export class ExtensionManager extends Signals.EventEmitter {
     }
 
     init() {
+        // turtle-shell: when user extensions are disabled by the session mode,
+        // avoid creating the crash-disable sentinel or checking/installing
+        // stock GNOME extension updates (protects same-account stock GNOME).
+        if (!Main.sessionMode.allowUserExtensions) {
+            this._sessionUpdated().catch(logError);
+            return;
+        }
+
         // The following file should exist for a period of time when extensions
         // are enabled after start. If it exists, then the systemd unit will
         // disable extensions should gnome-shell crash.
@@ -86,6 +94,8 @@ export class ExtensionManager extends Signals.EventEmitter {
     }
 
     get updatesSupported() {
+        if (!Main.sessionMode.allowUserExtensions)
+            return false;
         const appSys = Shell.AppSystem.get_default();
         const hasUpdatesApp =
             appSys.lookup_app('org.gnome.Extensions.desktop') !== null ||
@@ -637,6 +647,8 @@ export class ExtensionManager extends Signals.EventEmitter {
     }
 
     async _handleMajorUpdate() {
+        if (!Main.sessionMode.allowUserExtensions)
+            return;
         const [majorVersion] = Config.PACKAGE_VERSION.split('.');
         const path = `${global.userdatadir}/update-check-${majorVersion}`;
         const file = Gio.File.new_for_path(path);

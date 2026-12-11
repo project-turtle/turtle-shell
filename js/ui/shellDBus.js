@@ -467,18 +467,33 @@ class GnomeShellExtensions {
     }
 
     InstallRemoteExtensionAsync([uuid], invocation) {
+        // turtle-shell: do not mutate stock GNOME extensions in modes where
+        // user extensions are disabled (protects same-account stock GNOME).
+        if (!Main.sessionMode.allowUserExtensions) {
+            invocation.return_error_literal(
+                Gio.DBusError,
+                Gio.DBusError.NOT_SUPPORTED,
+                'User extensions are disabled in this session mode');
+            return;
+        }
         return ExtensionDownloader.installExtension(uuid, invocation);
     }
 
     UninstallExtension(uuid) {
+        if (!Main.sessionMode.allowUserExtensions)
+            return false;
         return ExtensionDownloader.uninstallExtension(uuid);
     }
 
     EnableExtension(uuid) {
+        if (!Main.sessionMode.allowUserExtensions)
+            return false;
         return Main.extensionManager.enableExtension(uuid);
     }
 
     DisableExtension(uuid) {
+        if (!Main.sessionMode.allowUserExtensions)
+            return false;
         return Main.extensionManager.disableExtension(uuid);
     }
 
@@ -487,6 +502,8 @@ class GnomeShellExtensions {
     }
 
     OpenExtensionPrefs(uuid, parentWindow, options) {
+        if (!Main.sessionMode.allowUserExtensions)
+            return;
         Main.extensionManager.openExtensionPrefs(uuid, parentWindow, options);
     }
 
@@ -498,6 +515,8 @@ class GnomeShellExtensions {
     }
 
     CheckForUpdates() {
+        if (!Main.sessionMode.allowUserExtensions)
+            return;
         ExtensionDownloader.checkForUpdates();
     }
 
@@ -506,10 +525,14 @@ class GnomeShellExtensions {
     }
 
     get UserExtensionsEnabled() {
+        if (!Main.sessionMode.allowUserExtensions)
+            return false;
         return !global.settings.get_boolean('disable-user-extensions');
     }
 
     set UserExtensionsEnabled(enable) {
+        if (!Main.sessionMode.allowUserExtensions)
+            return;
         global.settings.set_boolean('disable-user-extensions', !enable);
     }
 

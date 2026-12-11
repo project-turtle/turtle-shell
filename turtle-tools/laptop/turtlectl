@@ -112,9 +112,6 @@ cmd_build() {
         STAGE=$WORK/stage/$ID
         DESTDIR=$STAGE meson install -C "$B" --no-rebuild --quiet
         P=$STAGE/opt/turtle-shell/current
-        glib-compile-schemas "$P/share/glib-2.0/schemas"
-        install -m 755 "$TOOLS/session/turtle-shell-launch" "$P/bin/turtle-shell-launch"
-        install -m 755 "$TOOLS/session/turtle-session-cleanup" "$P/bin/turtle-session-cleanup"
 
         # Build the thin gnome-control-center fork (turtle-settings/) into the
         # same /opt/turtle-shell/current prefix. An empty folder (a branch
@@ -133,67 +130,14 @@ cmd_build() {
             DESTDIR=$STAGE meson install -C "$BS" --no-rebuild --quiet
         fi
 
-        mkdir -p "$P/session-data/gnome-shell" "$P/systemd"
-        ln -sfn ../../share/gnome-shell/modes "$P/session-data/gnome-shell/modes"
+        sh "$SRC/packaging/assemble-session-data.sh" \
+            --prefix /opt/turtle-shell/current \
+            --destdir "$STAGE"
 
-        # Session-data schemas: org.gnome.shell.turtle plus relocated copies of
-        # GNOME/Mutter/gsd keybinding schemas so Turtle shortcuts are completely
-        # separate from stock GNOME.
-        mkdir -p "$P/session-data/glib-2.0/schemas"
-        cp "$P/share/glib-2.0/schemas/org.gnome.shell.turtle.gschema.xml" "$P/session-data/glib-2.0/schemas/"
-        python3 "$SRC/turtle-tools/build-turtle-keybinding-schemas.py" \
-            --system-schemas /usr/share/glib-2.0/schemas \
-            --shell-schema "$P/share/glib-2.0/schemas/org.gnome.shell.gschema.xml" \
-            --out-dir "$P/session-data/glib-2.0/schemas"
-        glib-compile-schemas --strict "$P/session-data/glib-2.0/schemas"
-
-        # Session-scoped dconf lock DB for Mutter workspace keys (never mutates user dconf).
-        mkdir -p "$P/session-data/dconf"
-        dconf compile "$P/session-data/dconf/turtle.db" "$TOOLS/session/dconf-locks"
-        printf "user-db:user\nfile-db:/opt/turtle-shell/current/session-data/dconf/turtle.db\n" \
-            > "$P/session-data/dconf/profile"
-
-        # Keybinding definitions for Turtle Settings Keyboard Shortcuts dialog.
-        # Shadows system XML filenames with reorganized Turtle sections.
-        mkdir -p "$P/session-data/gnome-control-center/keybindings"
-        if [ -d "$P/share/gnome-shell/turtle-keybindings" ]; then
-            cp "$P/share/gnome-shell/turtle-keybindings"/*.xml \
-                "$P/session-data/gnome-control-center/keybindings/"
-        else
-            cp "$P/share/gnome-control-center/keybindings/50-turtle-shell.xml" \
-                "$P/session-data/gnome-control-center/keybindings/"
-        fi
-
-        # Shadow Settings and panel .desktop files in session-data so Turtle
-        # sees strictly one unified Settings app (stock GNOME never sees session-data).
-        if [ -x "$P/bin/gnome-control-center" ]; then
-            mkdir -p "$P/session-data/applications" "$P/session-data/icons/hicolor/scalable/apps"
-            for df in "$P/share/applications/org.gnome.Settings.desktop" \
-                      "$P/share/applications"/gnome-*-panel.desktop; do
-                [ -f "$df" ] || continue
-                out="$P/session-data/applications/$(basename "$df")"
-                sed \
-                    -e "s|^Exec=gnome-control-center|Exec=/opt/turtle-shell/current/bin/gnome-control-center|" \
-                    -e "s|^DBusActivatable=true|DBusActivatable=false|" \
-                    -e "s|^OnlyShowIn=GNOME;|OnlyShowIn=Turtle;|" \
-                    "$df" > "$out"
-            done
-            if [ -f "$P/share/icons/hicolor/scalable/apps/org.gnome.Settings-turtle-symbolic.svg" ]; then
-                cp "$P/share/icons/hicolor/scalable/apps/org.gnome.Settings-turtle-symbolic.svg" \
-                    "$P/session-data/icons/hicolor/scalable/apps/"
-            fi
-        fi
-
-        # turtle-ext:// links (Install buttons on the extension site). xdg-open
-        # treats "Turtle:GNOME" as a generic desktop, which needs mimeinfo.cache.
-        mkdir -p "$P/session-data/applications"
-        cp "$P/share/applications/org.gnome.Shell.Turtle.Extensions.desktop" \
-            "$P/session-data/applications/"
-        update-desktop-database -q "$P/session-data/applications"
-
-        cp -r "$TOOLS/session/systemd-user" "$P/systemd/user"
-        install -D -m 644 "$TOOLS/session/turtle.session" "$P/gnome-session/sessions/turtle.session"
-        printf "id=%s\nsource=%s\nmutter=%s\ngnome-shell=%s\n" "$ID" "$SOURCE" \
+        mkdir -p "$P/systemd" "$P/gnome-session/sessions"
+        cp -r "$P/share/turtle-session/systemd-user" "$P/systemd/user"
+        install -m 644 "$P/share/turtle-session/turtle.session" "$P/gnome-session/sessions/turtle.session"
+        printf "id=%s\nsource=%s\nmutter=%s\ngnome-shell=%s\nstrict_evr=1\n" "$ID" "$SOURCE" \
             "$(rpm -q --qf "%{VERSION}-%{RELEASE}" mutter)" \
             "$(rpm -q --qf "%{VERSION}-%{RELEASE}" gnome-shell)" > "$P/BUILD-INFO"
     ' sh "$WORK" "$SRC" "$id" "$source_rev" "$ROOT/turtle-tools/laptop" >"$logf" 2>&1 ||

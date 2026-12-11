@@ -1,0 +1,4 @@
+# Lock Mutter workspace keys for the Turtle session only (never mutates user dconf).
+/org/gnome/mutter/workspaces-only-on-primary
+/org/gnome/mutter/dynamic-workspaces
+/org/gnome/desktop/wm/preferences/num-workspaces

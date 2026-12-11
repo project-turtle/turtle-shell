@@ -1,0 +1,125 @@
+#!/bin/sh
+# turtle-shell: launches Turtle Shell for the "turtle" login session.
+# Installed as @bindir@/turtle-shell-launch.
+PREFIX="@prefix@"
+LIBEXECDIR="@libexecdir@"
+DATADIR="@datadir@"
+SESSION_DATA="$PREFIX/session-data"
+
+# Laptop dev builds write BUILD-INFO with strict_evr=1 so a dnf upgrade
+# doesn't run a local /opt build against a mismatched libmutter. Packaged
+# RPM builds rely on RPM SONAME dependencies and skip the exact-EVR block.
+if [ -f "$PREFIX/BUILD-INFO" ] && grep -qx 'strict_evr=1' "$PREFIX/BUILD-INFO"; then
+    expected_mutter=$(sed -n 's/^mutter=//p' "$PREFIX/BUILD-INFO")
+    expected_shell=$(sed -n 's/^gnome-shell=//p' "$PREFIX/BUILD-INFO")
+    host_mutter=$(rpm -q --qf '%{VERSION}-%{RELEASE}' mutter 2>/dev/null || true)
+    host_shell=$(rpm -q --qf '%{VERSION}-%{RELEASE}' gnome-shell 2>/dev/null || true)
+
+    if [ -n "$expected_mutter" ] && [ -n "$expected_shell" ] &&
+       { [ "$expected_mutter" != "$host_mutter" ] || [ "$expected_shell" != "$host_shell" ]; }; then
+        echo "turtle-shell: build $(sed -n 's/^id=//p' "$PREFIX/BUILD-INFO") expects" \
+             "mutter $expected_mutter / gnome-shell $expected_shell, host has" \
+             "mutter $host_mutter / gnome-shell $host_shell. Rebuild with 'turtlectl image && turtlectl build && turtlectl deploy'." >&2
+        exit 1
+    fi
+fi
+
+# Generate relocated keybinding schemas into a per-user runtime cache keyed on
+# the host's installed /usr/share/glib-2.0/schemas XMLs. That way Fedora updates
+# that add new Mutter/gsd keys never leave a stale schema copy ahead of /usr/share,
+# and no RPM scriptlets or writes to /var are needed (Silverblue-safe).
+RT_BASE="${XDG_RUNTIME_DIR:-/tmp/turtle-shell-$(id -u)}/turtle-shell"
+RT_DATA="$RT_BASE/keybinding-data"
+RT_SCHEMAS="$RT_DATA/glib-2.0/schemas"
+RT_STAMP="$RT_BASE/schemas.stamp"
+SCHEMA_GEN="$LIBEXECDIR/turtle-build-keybinding-schemas"
+SHELL_SCHEMA="$DATADIR/glib-2.0/schemas/org.gnome.shell.gschema.xml"
+SYS_SCHEMAS="/usr/share/glib-2.0/schemas"
+
+if [ -x "$SCHEMA_GEN" ] && [ -d "$SYS_SCHEMAS" ] && command -v glib-compile-schemas >/dev/null 2>&1; then
+    stamp=$(stat -c '%n:%Y:%s' \
+        "$SCHEMA_GEN" \
+        "$SHELL_SCHEMA" \
+        "$SYS_SCHEMAS/org.gnome.desktop.wm.keybindings.gschema.xml" \
+        "$SYS_SCHEMAS/org.gnome.mutter.gschema.xml" \
+        "$SYS_SCHEMAS/org.gnome.mutter.wayland.gschema.xml" \
+        "$SYS_SCHEMAS/org.gnome.settings-daemon.plugins.media-keys.gschema.xml" \
+        2>/dev/null || true)
+    prev=""
+    [ -f "$RT_STAMP" ] && prev=$(cat "$RT_STAMP" 2>/dev/null || true)
+
+    if [ ! -f "$RT_SCHEMAS/gschemas.compiled" ] || [ "$stamp" != "$prev" ]; then
+        tmp="$RT_BASE/schemas.tmp.$$"
+        mkdir -p "$tmp"
+        if "$SCHEMA_GEN" \
+                --system-schemas "$SYS_SCHEMAS" \
+                --shell-schema "$SHELL_SCHEMA" \
+                --out-dir "$tmp" &&
+           glib-compile-schemas "$tmp"; then
+            mkdir -p "$RT_DATA/glib-2.0"
+            rm -rf "$RT_SCHEMAS"
+            mv "$tmp" "$RT_SCHEMAS"
+            printf '%s\n' "$stamp" > "$RT_STAMP"
+        else
+            echo "turtle-shell: warning: failed to generate runtime keybinding schemas; continuing without them" >&2
+            rm -rf "$tmp"
+        fi
+    fi
+fi
+
+# Only expose runtime keybinding schemas + session-data/ (modes, Turtle schema,
+# shadowed Settings .desktop files), not the full prefix share/.
+base_xdg="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+case ":$base_xdg:" in
+    *":$SESSION_DATA:"*) new_xdg="$base_xdg" ;;
+    *) new_xdg="$SESSION_DATA:$base_xdg" ;;
+esac
+if [ -f "$RT_SCHEMAS/gschemas.compiled" ]; then
+    case ":$new_xdg:" in
+        *":$RT_DATA:"*) ;;
+        *) new_xdg="$RT_DATA:$new_xdg" ;;
+    esac
+fi
+export XDG_DATA_DIRS="$new_xdg"
+
+# turtle-ext (Turtle Extensions command) on PATH: its own session-bin/
+# folder, so nothing in the prefix shadows gnome-shell or
+# gnome-control-center.
+SESSION_BIN="$PREFIX/session-bin"
+if [ -d "$SESSION_BIN" ]; then
+    case ":${PATH:-}:" in
+        *":$SESSION_BIN:"*) ;;
+        *) export PATH="$SESSION_BIN${PATH:+:$PATH}" ;;
+    esac
+fi
+
+# Session-scoped dconf profile locking Mutter's 3 workspace keys without
+# mutating the user's ~/.config/dconf/user (skipped under memory/keyfile
+# test backends).
+if [ -z "${DCONF_PROFILE:-}" ] &&
+   [ "${GSETTINGS_BACKEND:-}" != "memory" ] &&
+   [ "${GSETTINGS_BACKEND:-}" != "keyfile" ] &&
+   [ -f "$SESSION_DATA/dconf/profile" ]; then
+    export DCONF_PROFILE="$SESSION_DATA/dconf/profile"
+fi
+
+# Propagate session-data and DCONF_PROFILE into the real systemd user session
+# before gnome-session-initialized.target starts gsd-media-keys and apps.
+# Cleaned back out by ExecStopPost (turtle-session-cleanup) on logout.
+if [ -n "${NOTIFY_SOCKET:-}" ] && command -v systemctl >/dev/null 2>&1; then
+    if [ -n "${DCONF_PROFILE:-}" ]; then
+        systemctl --user set-environment \
+            "XDG_DATA_DIRS=$XDG_DATA_DIRS" \
+            "PATH=$PATH" \
+            "DCONF_PROFILE=$DCONF_PROFILE" 2>/dev/null || true
+    else
+        systemctl --user set-environment \
+            "XDG_DATA_DIRS=$XDG_DATA_DIRS" \
+            "PATH=$PATH" 2>/dev/null || true
+    fi
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment XDG_DATA_DIRS PATH 2>/dev/null || true
+    fi
+fi
+
+exec "@bindir@/gnome-shell" "$@"
