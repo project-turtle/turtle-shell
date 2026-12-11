@@ -121,6 +121,15 @@ async function closeQs() {
     await settle(200);
 }
 
+// The width of a widget's contents (inside its padding and border).
+function contentWidth(widget) {
+    const box = widget.get_theme_node().get_content_box(widget.get_allocation_box());
+    return box.get_width();
+}
+
+// How wide a control menu's contents are in quick settings (testQuickSettings).
+let qsMenuWidth = 0;
+
 function spanOf(actor) {
     const grid = qs().menu._grid;
     return grid.layout_manager.get_child_meta(grid, actor).column_span;
@@ -224,6 +233,8 @@ async function testQuickSettings() {
     await settle(400);
     check(volume.qsMenu.sourceActor === volumeTile, 'the menu opens below the 1×1 tile');
     check(volume._inlineSlider?.get_parent() === volume.qsMenu.box, 'the menu has the slider');
+    qsMenuWidth = contentWidth(volume.qsMenu.box);
+    check(qsMenuWidth > 0, `the menu has a width in quick settings (${qsMenuWidth})`);
     await screenshot('qs-small-slider-menu');
     volume.qsMenu.close({animate: false});
     await settle(300);
@@ -310,6 +321,11 @@ async function testPanel() {
     check(caffeine._headerSwitch?.mapped, 'the header has the toggle switch');
     check(menu.box.get_theme_node().get_background_color().alpha === 0,
         'the dropdown shows the menu without its quick settings card');
+    // Every dropdown gets the width a menu has in quick settings, whatever
+    // it shows.
+    check(Math.abs(contentWidth(menu.box) - qsMenuWidth) <= 1,
+        `the dropdown is as wide as the menu in quick settings (${contentWidth(menu.box)} vs ${qsMenuWidth})`);
+    const dropdownWidth = caffeineButton.menu._boxPointer.width;
     await screenshot('panel-dropdown');
     await input.click(center(caffeine._headerSwitch));
     await waitFor(() => !caffeine.active, 'the header switch to turn Caffeine off');
@@ -338,6 +354,10 @@ async function testPanel() {
     check(volume._inlineSlider?.get_parent() === volume.qsMenu.box &&
         volume.qsMenu.box.get_child_at_index(1) === volume._inlineSlider,
     'the slider comes right after the header');
+    check(Math.abs(contentWidth(volume.qsMenu.box) - qsMenuWidth) <= 1,
+        `the volume dropdown is as wide too (${contentWidth(volume.qsMenu.box)} vs ${qsMenuWidth})`);
+    check(Math.abs(volumeButton.menu._boxPointer.width - dropdownWidth) <= 1,
+        `dropdowns are all the same width (${volumeButton.menu._boxPointer.width} vs ${dropdownWidth})`);
     await screenshot('panel-volume');
     volumeButton.menu.close({animate: false});
     await settle(300);
