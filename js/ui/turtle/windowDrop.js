@@ -31,6 +31,8 @@
 //  - With a monitor above the top bar's monitor, a moved window passes
 //    behind the bar without stopping there (BarPass). Released with its top
 //    behind the bar, it moves down below the bar.
+//  - The top bar (or the screen's top edge) stops a window moved with
+//    Super+drag, as it stops one moved by its titlebar (TopStop).
 //
 // mutter holds an input grab during the move, so nothing in the shell sees
 // the pointer: it is polled while a move runs. The pills stay shown for the
@@ -112,6 +114,77 @@ function union(a, b) {
     };
 }
 
+function monitorAbove(monitor) {
+    return Main.layoutManager.monitors.some(m => m.y + m.height === monitor.y &&
+        m.x < monitor.x + monitor.width && m.x + m.width > monitor.x);
+}
+
+// The highest a moved window's frame (rect, in stage coordinates) may go:
+// mutter keeps the top of a window moved by its titlebar inside the work
+// area (constrain_titlebar_visible() in constraints.c), so below the top
+// bar, or below the screen's top edge where there is no bar. That is the
+// lowest work area top of the monitors the window spans horizontally. A
+// monitor with another one above it doesn't stop the window (it moves on
+// onto that one, BarPass). -Infinity: no limit.
+export function topLimit(rect) {
+    let limit = -Infinity;
+    for (const monitor of Main.layoutManager.monitors) {
+        if (rect.x >= monitor.x + monitor.width || rect.x + rect.width <= monitor.x ||
+            monitorAbove(monitor))
+            continue;
+        limit = Math.max(limit, Main.layoutManager.getWorkAreaForMonitor(monitor.index).y);
+    }
+    return limit;
+}
+
+// mutter lets a window moved with Super+drag (MOVING_UNCONSTRAINED) go up
+// past the top of the work area: constrain_titlebar_visible() skips
+// unconstrained moves. It ends up behind the top bar or off the screen,
+// where its titlebar can't be reached. Each frame, a window mutter moved
+// above topLimit() moves back down to it, as a titlebar drag stops there.
+// The stage's before-update runs after mutter's move (in its laters; see
+// BarPass), so the window never shows above it. mutter places the window
+// from the pointer each motion, so moving down it follows the pointer again
+// once the pointer is back where it held the window.
+class TopStop {
+    constructor() {
+        this._window = null;
+        global.display.connectObject(
+            'grab-op-begin', (_display, window, op) => this._begin(window, op),
+            'grab-op-end', () => this._end(),
+            this);
+    }
+
+    _begin(window, op) {
+        this._end();
+        if (op !== Meta.GrabOp.MOVING_UNCONSTRAINED || !window ||
+            !Main.sessionMode.usesTurtlePanel ||
+            !DROP_TYPES.includes(window.get_window_type()))
+            return;
+        this._window = window;
+        global.stage.connectObject('before-update', () => this._update(), this);
+    }
+
+    _end() {
+        global.stage.disconnectObject(this);
+        this._window = null;
+    }
+
+    _update() {
+        const window = this._window;
+        if (window.get_compositor_private() === null) {
+            this._end();
+            return;
+        }
+        if (window.is_fullscreen() || window.maximized_vertically)
+            return;
+        const frame = window.get_frame_rect();
+        const limit = topLimit(frame);
+        if (frame.y < limit)
+            window.move_frame(true, frame.x, limit);
+    }
+}
+
 // With a monitor above the top bar's monitor, a window can be moved between
 // the two, passing behind the bar. mutter's edge resistance holds a moved
 // window for 32 px of pointer motion at each edge it reaches, and each
@@ -144,10 +217,7 @@ class BarPass {
     // the bar keeps windows out of its space: panelLook.js).
     _bar() {
         const monitor = Main.layoutManager.primaryMonitor;
-        if (!monitor || Main.layoutManager.panelStrutDropped ||
-            !Main.layoutManager.monitors.some(m =>
-            m.y + m.height === monitor.y &&
-            m.x < monitor.x + monitor.width && m.x + m.width > monitor.x))
+        if (!monitor || Main.layoutManager.panelStrutDropped || !monitorAbove(monitor))
             return null;
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
         return area.y > monitor.y ? {monitor, area} : null;
@@ -213,6 +283,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this._dockDwell = 0; // when the pointer reached the dock
         this._dockDrop = null; // see _setDockDrop()
         this._barPass = new BarPass();
+        this._topStop = new TopStop();
 
         global.display.connectObject(
             'grab-op-begin', (_display, window, op) => this._onGrabBegin(window, op),
