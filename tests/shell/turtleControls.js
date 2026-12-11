@@ -128,7 +128,7 @@ function spanOf(actor) {
 
 async function testRegistry() {
     const ids = registry.controls.map(c => c.id);
-    for (const id of ['turtle.caffeine', 'turtle.touchpad', 'gnome.volume-output',
+    for (const id of ['turtle.caffeine', 'turtle.touchpad', 'turtle.version', 'gnome.volume-output',
         'gnome.dark-mode', 'gnome.night-light', 'gnome.screenshot', 'gnome.power'])
         check(ids.includes(id), `${id} is registered`);
     check(qs().menu._grid.layout_manager.n_columns === 4, 'the grid has 4 columns');
@@ -225,6 +225,34 @@ async function testQuickSettings() {
     check(controls.qsLayout.viewFor('gnome.volume-output') === volume.sliderTile,
         'Slider brings the slider row back');
     await closeQs();
+}
+
+async function testVersion() {
+    const version = registry.get('turtle.version');
+    check(version, 'Version control is registered');
+    check(registry.placement('turtle.version').panel === 'left',
+        'Version control is placed in the left top bar zone by default');
+    const btn = button('turtle.version');
+    check(btn && btn.visible && btn.mapped, 'Version control button is visible in the top bar');
+    const clock = Main.panel.statusArea.dateMenu.container;
+    check(Main.panel._leftBox.get_child_at_index(0) === clock, 'clock stays first');
+    check(rect(btn).x >= rect(clock).x + rect(clock).width - 1,
+        'Version control sits to the right of the clock');
+    const prefs = registry.prefs(version);
+    check(prefs.showIcon && prefs.showText, 'Version control shows both icon and text by default');
+    check(btn._icon.visible && btn._label.visible, 'both icon and label actors are visible');
+    check(btn._label.text === version.shortText && btn._label.text.length > 0,
+        `Version control label shows version text (${btn._label.text})`);
+    const iconNames = version.icon?.get_names?.() ?? [];
+    const expectedIcon = version.buildInfo.channel === 'nightly' ? 'moon-symbolic' : 'cat-symbolic';
+    check(iconNames.includes(expectedIcon),
+        `Version control icon is ${expectedIcon} (got ${iconNames})`);
+    await input.click(center(btn));
+    await waitFor(() => btn.menu.isOpen, 'clicking Version control to open its menu');
+    await settle(250);
+    await screenshot('version-menu');
+    btn.menu.close({animate: false});
+    await settle(200);
 }
 
 async function testPanel() {
@@ -870,6 +898,7 @@ export async function run() {
 
     await testNetworkPrimary();
     await testRegistry();
+    await testVersion();
     await testQuickSettings();
     await testPanel();
     await testTray();
@@ -883,7 +912,9 @@ export async function run() {
 
     registry.reset();
     await settle(300);
-    check(!button('turtle.caffeine') && !button('turtle.touchpad'), 'Reset empties the top bar');
+    check(!button('turtle.caffeine') && !button('turtle.touchpad'), 'Reset removes added controls from the top bar');
+    check(!!button('turtle.version') && registry.placement('turtle.version').panel === 'left',
+        'Reset restores Version control in the left zone');
     await screenshot('reset');
     console.log('controls test: all checks passed');
 }

@@ -217,7 +217,7 @@ export class ControlRegistry extends Signals.EventEmitter {
         const prefs = {
             qsView: control.supportedViews[0] ?? View.SMALL,
             showIcon: true,
-            showText: false,
+            showText: control.hasShortText && !!control.defaultShowText,
             statusIconMode: control.statusIconModes.includes(StatusIconMode.ACTIVE)
                 ? StatusIconMode.ACTIVE : StatusIconMode.OFF,
             compactClick: control.defaultCompactClick ?? ClickAction.MENU,

@@ -45,3 +45,15 @@ option('systemd',
   value: true,
   description: 'Enable systemd integration'
 )
+
+option('turtle_channel',
+  type: 'string',
+  value: 'manual',
+  description: 'Turtle Shell build channel (manual, nightly, release)'
+)
+
+option('turtle_git_sha',
+  type: 'string',
+  value: '',
+  description: 'Turtle Shell git commit SHA (auto-detected if empty)'
+)

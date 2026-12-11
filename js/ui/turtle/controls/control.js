@@ -73,6 +73,7 @@ const DESCRIPTOR_DEFAULTS = {
     supportedZones: [Zone.PANEL, Zone.QS_GRID, Zone.QS_TOP_ROW],
     supportedViews: [View.LARGE, View.SMALL],
     hasShortText: false,
+    defaultShowText: false,
     hasStatusIcon: false,
     defaultCompactClick: ClickAction.MENU,
     lockPolicy: LockPolicy.HIDDEN,

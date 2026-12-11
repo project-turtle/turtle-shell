@@ -26,5 +26,11 @@
   "laptop": {
     "host": "",
     "remote_dir": "turtle-shell"
+  },
+  "copr": {
+    "owner": "rylydou",
+    "project": "turtle-shell-nightly",
+    "package": "turtle-shell",
+    "webhook_url": ""
   }
 }

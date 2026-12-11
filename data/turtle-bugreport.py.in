@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Collect Turtle Shell version, system details, settings, and recent logs."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PREFIX = Path("@prefix@")
+SKIP_SCHEMAS = {"org.gnome.shell.turtle.clipboard"}
+
+
+def _run(cmd: list[str], timeout: int = 10) -> str:
+    try:
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return (res.stdout or "").strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"(unavailable: {exc})"
+
+
+def _read_build_info() -> dict[str, str]:
+    path = Path(os.environ.get("TURTLE_BUILD_INFO") or (PREFIX / "BUILD-INFO"))
+    info: dict[str, str] = {}
+    if not path.is_file():
+        return info
+    try:
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            info[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return info
+
+
+def _read_os_pretty_name() -> str:
+    os_release = Path("/etc/os-release")
+    if not os_release.is_file():
+        return platform.platform()
+    try:
+        for line in os_release.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("PRETTY_NAME="):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return platform.platform()
+
+
+def _collect_packages() -> str:
+    if not shutil.which("rpm"):
+        return "(rpm not available)"
+    pkgs = ["turtle-shell", "mutter", "gnome-shell", "gnome-control-center", "gjs"]
+    lines = []
+    for pkg in pkgs:
+        out = _run(["rpm", "-q", pkg])
+        lines.append(f"- {pkg}: {out}")
+    return "\n".join(lines)
+
+
+def _collect_turtle_gsettings() -> str:
+    if not shutil.which("gsettings"):
+        return "(gsettings not available)"
+    schemas = [
+        s.strip()
+        for s in _run(["gsettings", "list-schemas"]).splitlines()
+        if s.strip().startswith("org.gnome.shell.turtle")
+        and s.strip() not in SKIP_SCHEMAS
+    ]
+    if not schemas:
+        return "(no org.gnome.shell.turtle schemas found)"
+    lines = []
+    for schema in sorted(schemas):
+        out = _run(["gsettings", "list-recursively", schema])
+        if out:
+            lines.append(out)
+    return "\n".join(lines)
+
+
+def _collect_journal(boot: str, max_lines: int) -> str:
+    if not shutil.which("journalctl"):
+        return "(journalctl not available)"
+    out = _run(
+        [
+            "journalctl",
+            "--user",
+            "-b",
+            str(boot),
+            "-u",
+            "turtle-shell@*",
+            "-u",
+            "gnome-session@turtle*",
+            "--no-pager",
+            "-n",
+            str(max_lines),
+        ],
+        timeout=15,
+    )
+    if out and "-- No entries --" not in out:
+        return out
+    return _run(
+        [
+            "journalctl",
+            "--user",
+            "-b",
+            str(boot),
+            "-g",
+            "turtle|gnome-shell|JS ERROR",
+            "--no-pager",
+            "-n",
+            str(max_lines),
+        ],
+        timeout=15,
+    )
+
+
+def build_report(boot: str, max_lines: int) -> str:
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S %Z").strip()
+    info = _read_build_info()
+    version = info.get("version") or "unknown"
+    git_sha = info.get("git_sha") or "unknown"
+    channel = info.get("channel") or "manual"
+
+    parts = [
+        "# Turtle Shell Bug Report",
+        "",
+        f"- **Generated:** {now}",
+        f"- **Turtle Shell:** {version} ({git_sha}, {channel})",
+        f"- **Install Prefix:** {PREFIX}",
+    ]
+    if info.get("id"):
+        parts.append(f"- **Build ID:** {info['id']}")
+    if info.get("source"):
+        parts.append(f"- **Source:** {info['source']}")
+    if info.get("mutter_built"):
+        parts.append(f"- **Built against Mutter:** {info['mutter_built']}")
+
+    parts.extend([
+        "",
+        "## System & Session",
+        f"- **OS:** {_read_os_pretty_name()}",
+        f"- **Kernel:** {platform.release()} ({platform.machine()})",
+        f"- **Desktop:** {os.environ.get('XDG_CURRENT_DESKTOP', '(unset)')}",
+        f"- **Session Type:** {os.environ.get('XDG_SESSION_TYPE', '(unset)')}",
+        f"- **Wayland Display:** {os.environ.get('WAYLAND_DISPLAY', '(unset)')}",
+        f"- **DCONF_PROFILE:** {os.environ.get('DCONF_PROFILE', '(unset)')}",
+        "",
+        "## Packages",
+        _collect_packages(),
+        "",
+        "## Turtle GSettings",
+        "```",
+        _collect_turtle_gsettings(),
+        "```",
+        "",
+        f"## Recent Session Logs (boot={boot}, last {max_lines} lines)",
+        "```",
+        _collect_journal(boot, max_lines),
+        "```",
+        "",
+    ])
+    return "\n".join(parts)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="turtle-bugreport",
+        description="Collect Turtle Shell build info, settings, and recent journal logs.",
+    )
+    parser.add_argument("--out", type=Path, help="Write report to this file path")
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="Save report to ~/turtle-bugreport-<timestamp>.md and print its path",
+    )
+    parser.add_argument(
+        "--copy",
+        action="store_true",
+        help="Copy report to clipboard via wl-copy (if installed)",
+    )
+    parser.add_argument(
+        "-b",
+        "--boot",
+        default="0",
+        help="Journal boot offset (default: 0; use -1 for previous boot after a crash)",
+    )
+    parser.add_argument(
+        "-n",
+        "--lines",
+        type=int,
+        default=150,
+        help="Maximum journal lines to include (default: 150)",
+    )
+    args = parser.parse_args(argv)
+
+    report = build_report(boot=args.boot, max_lines=args.lines)
+
+    out_path = args.out
+    if args.save and out_path is None:
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        out_path = Path.home() / f"turtle-bugreport-{stamp}.md"
+
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(report, encoding="utf-8")
+        print(str(out_path))
+    elif not args.copy:
+        sys.stdout.write(report)
+
+    if args.copy:
+        if not shutil.which("wl-copy"):
+            sys.stderr.write("turtle-bugreport: wl-copy not found; install wl-clipboard or use --save\n")
+            return 1
+        res = subprocess.run(["wl-copy"], input=report, text=True, check=False)
+        if res.returncode != 0:
+            sys.stderr.write("turtle-bugreport: wl-copy failed\n")
+            return res.returncode
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

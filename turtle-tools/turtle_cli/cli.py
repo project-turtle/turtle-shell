@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import laptop, settings, vms
+from . import copr, laptop, settings, vms
 from .config import TurtleError, dim, fail, info, load_tests, ok, repo_root, source_dir, state_root, step
 from .locks import Lease, LockManager, is_mine, require_owner, resolve_owner
 
@@ -68,6 +68,10 @@ Test device (laptop.host in .turtle.local.json; runs turtle-tools/laptop/turtlec
   ./turtle laptop prune [KEEP] | image | stop
 
 Other:
+  ./turtle copr status [--project OWNER/PROJECT] [--limit N]
+                                           latest COPR builds vs origin/main
+  ./turtle copr build [--force] [--watch] [--via auto|webhook|cli|gh]
+                                           manually trigger a COPR nightly rebuild
   ./turtle ref status | sync [names...]    read-only reference clones in ref/ (turtle-tools/refs.json)
   ./turtle settings vendor <tag> [--branch NAME]
                                            add a gnome-control-center snapshot to vendor/gnome-control-center
@@ -405,6 +409,29 @@ def _run_laptop(args: List[str], src: Optional[str], owner: Optional[str]) -> No
     raise TurtleError(f"unknown laptop command '{sub}' (run './turtle help')", 2)
 
 
+def _run_copr(args: List[str], src: Optional[str]) -> None:
+    sub, rest = (args[0], args[1:]) if args else ("status", [])
+    if sub == "status":
+        p = argparse.ArgumentParser(prog="./turtle copr status")
+        p.add_argument("--project", default=None, help="OWNER/PROJECT (default from .turtle.local.json or rylydou/turtle-shell-nightly)")
+        p.add_argument("--limit", type=int, default=5, help="number of recent builds to show")
+        ns = p.parse_args(rest)
+        copr.cmd_status(src_override=src, project_override=ns.project, limit=ns.limit)
+        return
+    if sub == "build":
+        p = argparse.ArgumentParser(prog="./turtle copr build")
+        p.add_argument("--project", default=None, help="OWNER/PROJECT")
+        p.add_argument("--force", action="store_true", help="rebuild even if origin/main was already built")
+        p.add_argument("--watch", action="store_true", help="wait and stream build state until completion")
+        p.add_argument("--via", choices=("auto", "webhook", "cli", "gh"), default="auto",
+                       help="how to trigger COPR (default: auto)")
+        ns = p.parse_args(rest)
+        copr.cmd_build(src_override=src, project_override=ns.project,
+                       force=ns.force, watch=ns.watch, via=ns.via)
+        return
+    raise TurtleError(f"unknown copr command '{sub}' (status, build)", 2)
+
+
 def _run_ref(args: List[str]) -> None:
     with (repo_root() / "turtle-tools" / "refs.json").open("r", encoding="utf-8") as fh:
         refs = json.load(fh)
@@ -469,6 +496,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             _run_vm(rest, g["src"], g["owner"])
         elif cmd == "laptop":
             _run_laptop(rest, g["src"], g["owner"])
+        elif cmd == "copr":
+            _run_copr(rest, g["src"])
         elif cmd == "ref":
             _run_ref(rest)
         elif cmd == "settings":

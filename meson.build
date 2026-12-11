@@ -330,6 +330,20 @@ endif
 
 po_dir = join_paths(meson.current_source_dir(), 'po')
 
+# turtle-shell: build channel & commit metadata (fallback when BUILD-INFO is absent)
+turtle_channel = get_option('turtle_channel')
+turtle_git_sha = get_option('turtle_git_sha')
+if turtle_git_sha == ''
+  git_prog = find_program('git', required: false)
+  if git_prog.found()
+    git_res = run_command(git_prog, '-C', meson.project_source_root(),
+      'rev-parse', '--short=8', 'HEAD', check: false)
+    if git_res.returncode() == 0
+      turtle_git_sha = git_res.stdout().strip()
+    endif
+  endif
+endif
+
 subdir('data')
 subdir('js')
 subdir('src')

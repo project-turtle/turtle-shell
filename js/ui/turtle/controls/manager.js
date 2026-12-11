@@ -15,6 +15,7 @@ import * as Signals from '../../../misc/signals.js';
 
 import {CaffeineControl} from './builtin/caffeine.js';
 import {TouchpadControl} from './builtin/touchpad.js';
+import {VersionControl} from './builtin/version.js';
 import {ClickAction, LockPolicy} from './control.js';
 import {ContextMenus} from './contextMenu.js';
 import {Editor} from './editMode.js';
@@ -61,6 +62,7 @@ export class TurtleControls extends Signals.EventEmitter {
 
         this.registry.register(new CaffeineControl(this.registry.settings));
         this.registry.register(new TouchpadControl());
+        this.registry.register(new VersionControl());
 
         this._waitForQuickSettings();
         this.apply();

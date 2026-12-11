@@ -68,11 +68,13 @@ struct _CcAboutPage {
     AdwActionRow *os_name_row;
     AdwActionRow *os_build_row;
     AdwActionRow *os_type_row;
+    AdwActionRow *turtle_version_row;
     AdwActionRow *gnome_version_row;
     AdwActionRow *virtualization_row;
     AdwActionRow *kernel_row;
 
     /* Cached version string */
+    char *turtle_version_str;
     char *gnome_version_str;
 };
 
@@ -685,6 +687,82 @@ get_gnome_shell_version_cb (GObject *source, GAsyncResult *res, gpointer user_da
     gtk_widget_set_visible (GTK_WIDGET (self->gnome_version_row), TRUE);
 }
 
+static char *
+get_turtle_version_string (void)
+{
+    const char *env_path = g_getenv ("TURTLE_BUILD_INFO");
+    const char *path = (env_path && *env_path) ? env_path : TURTLE_PREFIX "/BUILD-INFO";
+    g_autofree char *contents = NULL;
+    g_auto(GStrv) lines = NULL;
+    g_autofree char *version = NULL;
+    g_autofree char *git_sha = NULL;
+    g_autofree char *channel = NULL;
+    g_autofree char *id = NULL;
+    g_autofree char *source = NULL;
+    guint i;
+
+    if (!g_file_get_contents (path, &contents, NULL, NULL))
+        return NULL;
+
+    lines = g_strsplit (contents, "\n", -1);
+    for (i = 0; lines && lines[i] != NULL; i++) {
+        char *eq;
+        g_autofree char *key = NULL;
+        g_autofree char *val = NULL;
+
+        g_strstrip (lines[i]);
+        if (lines[i][0] == '\0' || lines[i][0] == '#')
+            continue;
+        eq = strchr (lines[i], '=');
+        if (!eq)
+            continue;
+        key = g_strstrip (g_strndup (lines[i], eq - lines[i]));
+        val = g_strstrip (g_strdup (eq + 1));
+        if (*val == '\0' || g_str_equal (val, "unknown"))
+            continue;
+
+        if (g_str_equal (key, "version")) {
+            g_free (version);
+            version = g_steal_pointer (&val);
+        } else if (g_str_equal (key, "git_sha")) {
+            g_free (git_sha);
+            git_sha = g_strndup (val, 8);
+        } else if (g_str_equal (key, "channel")) {
+            g_free (channel);
+            channel = g_steal_pointer (&val);
+        } else if (g_str_equal (key, "id")) {
+            g_free (id);
+            id = g_steal_pointer (&val);
+        } else if (g_str_equal (key, "source")) {
+            g_free (source);
+            source = g_steal_pointer (&val);
+        }
+    }
+
+    if (git_sha == NULL && source != NULL) {
+        const char *at = strchr (source, '@');
+        if (at != NULL) {
+            const char *p = at + 1;
+            gsize len = 0;
+            while (g_ascii_isxdigit (p[len]) && len < 8)
+                len++;
+            if (len >= 7)
+                git_sha = g_strndup (p, len);
+        }
+    }
+
+    if (channel == NULL)
+        channel = g_strdup ("manual");
+
+    if (version != NULL && git_sha != NULL)
+        return g_strdup_printf ("%s · %s (%s)", version, git_sha, channel);
+    if (version != NULL)
+        return g_strdup_printf ("%s (%s)", version, channel);
+    if (id != NULL)
+        return g_strdup_printf ("%s (%s)", id, channel);
+    return NULL;
+}
+
 static void
 get_gnome_version_string (CcAboutPage *self)
 {
@@ -849,6 +927,12 @@ on_copy_row_activated_cb (GtkWidget *widget, CcAboutPage *self)
     os_type_text = get_os_type ();
     g_string_append_printf (result_str, "%s\n", os_type_text);
 
+    if (self->turtle_version_str) {
+        g_string_append (result_str, "- ");
+        system_details_window_title_print_padding ("**Turtle Shell Version:**", result_str, 0);
+        g_string_append_printf (result_str, "%s\n", self->turtle_version_str);
+    }
+
     if (self->gnome_version_str) {
         g_string_append (result_str, "- ");
         system_details_window_title_print_padding ("**GNOME Shell Version:**", result_str, 0);
@@ -921,6 +1005,12 @@ cc_about_page_setup_overview (CcAboutPage *self)
     os_type_text = get_os_type ();
     adw_action_row_set_subtitle (self->os_type_row, os_type_text);
 
+    self->turtle_version_str = get_turtle_version_string ();
+    if (self->turtle_version_str != NULL) {
+        adw_action_row_set_subtitle (self->turtle_version_row, self->turtle_version_str);
+        gtk_widget_set_visible (GTK_WIDGET (self->turtle_version_row), TRUE);
+    }
+
     get_gnome_version_string (self);
 
     kernel_version_text = get_kernel_version_string ();
@@ -933,6 +1023,7 @@ cc_about_page_finalize (GObject *object)
 {
     CcAboutPage *self = CC_ABOUT_PAGE (object);
 
+    g_clear_pointer (&self->turtle_version_str, g_free);
     g_clear_pointer (&self->gnome_version_str, g_free);
 
     G_OBJECT_CLASS (cc_about_page_parent_class)->finalize (object);
@@ -953,6 +1044,7 @@ cc_about_page_class_init (CcAboutPageClass *klass)
 
     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, toast_overlay);
     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, disk_row);
+    gtk_widget_class_bind_template_child (widget_class, CcAboutPage, turtle_version_row);
     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, gnome_version_row);
     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, hardware_group);
     gtk_widget_class_bind_template_child (widget_class, CcAboutPage, hardware_model_row);

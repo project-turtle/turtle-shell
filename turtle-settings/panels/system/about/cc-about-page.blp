@@ -54,6 +54,16 @@ template $CcAboutPage: Adw.NavigationPage {
         Adw.PreferencesGroup {
           title: _("Software Information");
 
+          Adw.ActionRow turtle_version_row {
+            title: _("Turtle Shell Version");
+            subtitle-selectable: true;
+            visible: false;
+
+            styles [
+              "property",
+            ]
+          }
+
           Adw.ActionRow gnome_version_row {
             title: _("GNOME Shell Version");
             subtitle-selectable: true;

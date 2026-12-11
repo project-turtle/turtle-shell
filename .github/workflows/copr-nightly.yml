@@ -1,0 +1,139 @@
+name: COPR Nightly Build
+
+on:
+  schedule:
+    # Once a day at 06:00 UTC (skips if main has no new commits since last build).
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Trigger a COPR rebuild even if this commit was already built'
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: copr-nightly
+  cancel-in-progress: false
+
+env:
+  COPR_OWNER: ${{ vars.COPR_OWNER || 'rylydou' }}
+  COPR_PROJECT: ${{ vars.COPR_PROJECT || 'turtle-shell-nightly' }}
+  COPR_PACKAGE: ${{ vars.COPR_PACKAGE || 'turtle-shell' }}
+
+jobs:
+  trigger-copr:
+    name: Trigger Fedora COPR nightly build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check latest COPR build against HEAD
+        id: check
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.parse
+          import urllib.request
+
+          head_sha = subprocess.check_output(
+              ["git", "rev-parse", "--short=8", "HEAD"], text=True
+          ).strip()
+          owner = os.environ["COPR_OWNER"]
+          project = os.environ["COPR_PROJECT"]
+          package = os.environ["COPR_PACKAGE"]
+          force = (
+              os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+              and os.environ.get("INPUT_FORCE", "true").lower() == "true"
+          )
+
+          qs = urllib.parse.urlencode({
+              "ownername": owner,
+              "projectname": project,
+              "packagename": package,
+              "limit": 10,
+              "order": "id",
+              "order_type": "DESC",
+          })
+          url = f"https://copr.fedorainfracloud.org/api_3/build/list?{qs}"
+          req = urllib.request.Request(url, headers={"User-Agent": "turtle-shell-ci"})
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          active_states = {"succeeded", "running", "pending", "importing", "starting", "waiting"}
+          latest_sha = ""
+          latest_id = ""
+          latest_state = ""
+          for item in data.get("items", []):
+              state = item.get("state", "")
+              if state not in active_states:
+                  continue
+              ver = (item.get("source_package") or {}).get("version") or ""
+              m = re.search(r"git([0-9a-fA-F]{7,12})", ver)
+              if m:
+                  latest_sha = m.group(1)[:8].lower()
+                  latest_id = str(item.get("id", ""))
+                  latest_state = state
+                  break
+
+          should_build = force or (latest_sha != head_sha.lower())
+          print(f"HEAD={head_sha} latest_copr_sha={latest_sha or 'none'} "
+                f"(build={latest_id or 'none'} state={latest_state or 'none'}) "
+                f"force={force} -> should_build={should_build}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"head_sha={head_sha}\n")
+              out.write(f"latest_sha={latest_sha}\n")
+              out.write(f"latest_id={latest_id}\n")
+              out.write(f"should_build={'true' if should_build else 'false'}\n")
+          PY
+        env:
+          INPUT_FORCE: ${{ inputs.force }}
+
+      - name: Trigger COPR rebuild
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          COPR_WEBHOOK_URL: ${{ secrets.COPR_WEBHOOK_URL }}
+          COPR_LOGIN: ${{ secrets.COPR_LOGIN }}
+          COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$COPR_WEBHOOK_URL" ]; then
+            echo "Triggering COPR custom webhook for ${COPR_OWNER}/${COPR_PROJECT} (${COPR_PACKAGE})..."
+            curl -fsS -X POST "$COPR_WEBHOOK_URL"
+            echo ""
+          elif [ -n "$COPR_LOGIN" ] && [ -n "$COPR_TOKEN" ]; then
+            echo "Triggering COPR API v3 package build for ${COPR_OWNER}/${COPR_PROJECT} (${COPR_PACKAGE})..."
+            curl -fsS -u "${COPR_LOGIN}:${COPR_TOKEN}" \
+              -H 'Content-Type: application/json' \
+              -X POST \
+              -d "{\"ownername\":\"${COPR_OWNER}\",\"projectname\":\"${COPR_PROJECT}\",\"package_name\":\"${COPR_PACKAGE}\"}" \
+              "https://copr.fedorainfracloud.org/api_3/package/build"
+            echo ""
+          else
+            echo "::error::Neither COPR_WEBHOOK_URL nor COPR_LOGIN/COPR_TOKEN secrets are configured."
+            echo "In COPR (${COPR_OWNER}/${COPR_PROJECT} -> Settings -> Integrations -> Custom webhook),"
+            echo "copy the webhook URL for '${COPR_PACKAGE}' and add it as GitHub repository secret COPR_WEBHOOK_URL."
+            exit 1
+          fi
+
+      - name: Write summary
+        run: |
+          {
+            echo "### COPR Nightly (${COPR_OWNER}/${COPR_PROJECT})"
+            echo "- **HEAD commit:** \`${{ steps.check.outputs.head_sha }}\`"
+            echo "- **Previous COPR commit:** \`${{ steps.check.outputs.latest_sha || 'none' }}\`"
+            if [ "${{ steps.check.outputs.should_build }}" = "true" ]; then
+              echo "- **Result:** Triggered rebuild ([builds](https://copr.fedorainfracloud.org/coprs/${COPR_OWNER}/${COPR_PROJECT}/builds/))"
+            else
+              echo "- **Result:** Skipped (already built in [#${{ steps.check.outputs.latest_id }}](https://copr.fedorainfracloud.org/coprs/${COPR_OWNER}/${COPR_PROJECT}/build/${{ steps.check.outputs.latest_id }}/))"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
