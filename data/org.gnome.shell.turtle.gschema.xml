@@ -463,7 +463,7 @@
        that aren't there (yet, or on this machine) are kept in place. -->
   <schema id="org.gnome.shell.turtle.controls" path="/org/gnome/shell/turtle/controls/">
     <key name="panel-layout" type="s">
-      <default>'{"left":[],"centerBefore":[],"centerAfter":[],"right":["turtle-tray"]}'</default>
+      <default>'{"left":["turtle.version"],"centerBefore":[],"centerAfter":[],"right":["turtle-tray"]}'</default>
       <summary>Controls in the top bar</summary>
       <description>
         JSON object with the Control ids of each top bar zone, in order:

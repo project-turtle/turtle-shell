@@ -13,8 +13,11 @@ jsconf.set('SYSTEM_FOLDER_APPS', run_command(
   generate_app_list, '../../data/default-apps/system-folder.txt',
   check: true,
 ).stdout())
+jsconf.set('prefix', prefix)
 jsconf.set('datadir', datadir)
 jsconf.set('libexecdir', libexecdir)
+jsconf.set('TURTLE_CHANNEL', turtle_channel)
+jsconf.set('TURTLE_GIT_SHA', turtle_git_sha)
 
 config_js = configure_file(
   input: 'config.js.in',

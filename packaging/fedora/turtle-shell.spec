@@ -8,6 +8,8 @@
 %global turtle_prefix %{_libdir}/turtle-shell
 %global mutter_api_version 51
 %global mutter_built_ver %(v=$(rpm -q --qf '%%{VERSION}' mutter-devel 2>/dev/null) && echo "$v" || echo 51.0)
+%global turtle_channel nightly
+%global turtle_git_sha unknown
 
 # Keep private shared libraries out of global RPM Provides/Requires so they
 # never shadow or conflict with stock Fedora gnome-shell.
@@ -120,7 +122,7 @@ Requires:       gnome-shell(api) = %{mutter_api_version}
 Requires:       gnome-shell-common
 Requires:       gnome-control-center
 Requires:       gnome-session
-Requires:       mutter%{?_isa} >= %{mutter_built_ver}
+Requires:       mutter%{?_isa} >= 51.0
 Requires:       gjs%{?_isa} >= 1.87.1
 Requires:       dconf
 Requires:       glib2
@@ -168,7 +170,9 @@ meson setup _build-shell . \
     -Dcamera_monitor=true \
     -Dnetworkmanager=true \
     -Dportal_helper=true \
-    -Dsystemd=true
+    -Dsystemd=true \
+    -Dturtle_channel=%{turtle_channel} \
+    -Dturtle_git_sha=%{turtle_git_sha}
 
 meson compile -C _build-shell %{?_smp_mflags}
 
@@ -211,6 +215,10 @@ sh packaging/assemble-session-data.sh \
 # Record package build info (without strict_evr=1; RPM SONAMEs guard ABI).
 cat > %{buildroot}%{turtle_prefix}/BUILD-INFO <<EOF
 id=%{version}-%{release}
+version=%{version}
+release=%{release}
+git_sha=%{turtle_git_sha}
+channel=%{turtle_channel}
 mutter_api=%{mutter_api_version}
 mutter_built=%{mutter_built_ver}
 EOF
@@ -242,6 +250,7 @@ nm -D --defined-only "$LIBSHELL" | grep -q ' libinput_event_pointer_get_scroll_v
 sh -n %{buildroot}%{turtle_prefix}/bin/turtle-shell-launch
 sh -n %{buildroot}%{turtle_prefix}/bin/turtle-session-cleanup
 python3 -B -c "import ast; ast.parse(open('%{buildroot}%{turtle_prefix}/libexec/turtle-build-keybinding-schemas').read())"
+python3 -B -c "import ast; ast.parse(open('%{buildroot}%{turtle_prefix}/session-bin/turtle-bugreport').read())"
 
 # 3. Verify assembled session-data and zero stray /opt/turtle-shell references.
 test -f %{buildroot}%{turtle_prefix}/session-data/glib-2.0/schemas/gschemas.compiled

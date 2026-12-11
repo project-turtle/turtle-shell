@@ -45,6 +45,7 @@ set_defines = [
   ['PACKAGE_VERSION', meson.project_version()],
   ['VERSION', meson.project_version()],
   ['MAJOR_VERSION', version_split[0]],
+  ['TURTLE_PREFIX', control_center_prefix],
   # i18n
   ['GETTEXT_PACKAGE', control_center_gettext]
 ]

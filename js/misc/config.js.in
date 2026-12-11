@@ -13,8 +13,12 @@ export const GETTEXT_PACKAGE = '@GETTEXT_PACKAGE@';
 /* locale dir */
 export const LOCALEDIR = '@datadir@/locale';
 /* other standard directories */
+export const PREFIX = '@prefix@';
 export const LIBEXECDIR = '@libexecdir@';
 export const PKGDATADIR = '@datadir@/@PACKAGE_NAME@';
+/* turtle-shell build metadata */
+export const TURTLE_CHANNEL = '@TURTLE_CHANNEL@';
+export const TURTLE_GIT_SHA = '@TURTLE_GIT_SHA@';
 /* g-i package versions */
 export const LIBMUTTER_API_VERSION = '@LIBMUTTER_API_VERSION@';
 

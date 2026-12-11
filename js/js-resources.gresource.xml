@@ -94,9 +94,11 @@
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierWatcher.xml</file>
     <file>ui/turtle/blur.js</file>
     <file>ui/turtle/blurPopupStyle.js</file>
+    <file>ui/turtle/buildInfo.js</file>
     <file>ui/turtle/clipboardHistory.js</file>
     <file>ui/turtle/controls/builtin/caffeine.js</file>
     <file>ui/turtle/controls/builtin/touchpad.js</file>
+    <file>ui/turtle/controls/builtin/version.js</file>
     <file>ui/turtle/controls/contextMenu.js</file>
     <file>ui/turtle/controls/control.js</file>
     <file>ui/turtle/controls/editMode.js</file>

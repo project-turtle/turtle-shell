@@ -137,7 +137,10 @@ cmd_build() {
         mkdir -p "$P/systemd" "$P/gnome-session/sessions"
         cp -r "$P/share/turtle-session/systemd-user" "$P/systemd/user"
         install -m 644 "$P/share/turtle-session/turtle.session" "$P/gnome-session/sessions/turtle.session"
-        printf "id=%s\nsource=%s\nmutter=%s\ngnome-shell=%s\nstrict_evr=1\n" "$ID" "$SOURCE" \
+        VERSION=$(sed -n "s/^[[:space:]]*version:[[:space:]]*'\([^']*\)'.*/\1/p" "$SRC/meson.build" | head -n1)
+        GIT_SHA=$(printf "%s" "$SOURCE" | sed -n 's/.*@\([0-9a-fA-F]\{7,12\}\).*/\1/p' | cut -c1-8)
+        printf "id=%s\nversion=%s\ngit_sha=%s\nchannel=manual\nsource=%s\nmutter=%s\ngnome-shell=%s\nstrict_evr=1\n" \
+            "$ID" "${VERSION:-51.1}" "${GIT_SHA:-unknown}" "$SOURCE" \
             "$(rpm -q --qf "%{VERSION}-%{RELEASE}" mutter)" \
             "$(rpm -q --qf "%{VERSION}-%{RELEASE}" gnome-shell)" > "$P/BUILD-INFO"
     ' sh "$WORK" "$SRC" "$id" "$source_rev" "$ROOT/turtle-tools/laptop" >"$logf" 2>&1 ||

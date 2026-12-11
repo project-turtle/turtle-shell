@@ -118,6 +118,17 @@ install_data('turtle-ext.js',
   install_dir: join_paths(prefix, 'session-bin'),
   install_mode: 'rwxr-xr-x',
 )
+# turtle-shell: turtle-bugreport, collects version, settings, and journal logs.
+turtle_bugreport_conf = configuration_data()
+turtle_bugreport_conf.set('prefix', prefix)
+configure_file(
+  input: 'turtle-bugreport.py.in',
+  output: 'turtle-bugreport',
+  configuration: turtle_bugreport_conf,
+  install: true,
+  install_dir: join_paths(prefix, 'session-bin'),
+  install_mode: 'rwxr-xr-x',
+)
 # Its turtle-ext:// link handler (copied into session-data by assemble-session-data.sh).
 turtle_ext_desktop_conf = configuration_data()
 turtle_ext_desktop_conf.set('session_bin', join_paths(prefix, 'session-bin'))
