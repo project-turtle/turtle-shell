@@ -7,7 +7,7 @@
 
 %global turtle_prefix %{_libdir}/turtle-shell
 %global mutter_api_version 51
-%global mutter_built_ver %(rpm -q --qf '%%{VERSION}' mutter-devel 2>/dev/null || echo 51.0)
+%global mutter_built_ver %(v=$(rpm -q --qf '%%{VERSION}' mutter-devel 2>/dev/null) && echo "$v" || echo 51.0)
 
 # Keep private shared libraries out of global RPM Provides/Requires so they
 # never shadow or conflict with stock Fedora gnome-shell.
