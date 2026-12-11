@@ -555,6 +555,33 @@ function emitOpenState(menu, open) {
     }
 }
 
+// A widget's left and right padding and border.
+function horizontalChrome(widget) {
+    const node = widget.get_theme_node();
+    return node.get_horizontal_padding() +
+        node.get_border_width(St.Side.LEFT) + node.get_border_width(St.Side.RIGHT);
+}
+
+// How wide a control menu's contents are in quick settings: the grid's
+// width (QuickSettingsLayout gives an open menu all of it, whatever its
+// contents), less the menu card's padding and border. -1 without quick
+// settings.
+function qsMenuContentWidth() {
+    const grid = Main.panel.statusArea.quickSettings?.menu._grid;
+    if (!grid?.get_stage())
+        return -1;
+    // .quick-toggle-menu is styled the same wherever it is.
+    const probe = new St.Widget({style_class: 'quick-toggle-menu', visible: false});
+    Main.uiGroup.add_child(probe);
+    const chrome = horizontalChrome(probe);
+    probe.destroy();
+    const [, gridWidth] = grid.get_preferred_width(-1);
+    return Math.max(0, gridWidth - chrome);
+}
+
+// The top bar dropdown of a control. Its contents get the width they have
+// in quick settings, so every dropdown is the same width, and one doesn't
+// change width with what it shows (Bluetooth's "Turn on Bluetooth…" line).
 class ControlPopupMenu extends PopupMenu.PopupMenu {
     constructor(button, control, controls) {
         super(button, 0.5, St.Side.TOP);
@@ -634,6 +661,11 @@ class ControlPopupMenu extends PopupMenu.PopupMenu {
             else
                 this.box.add_child(slider);
         }
+        // The menu, or a lone slider, gets that width.
+        const width = qsMenuContentWidth();
+        const top = menu?.box ?? control._inlineSlider;
+        if (top && width >= 0)
+            top.width = width + horizontalChrome(top);
         this._hosted = hosted;
     }
 
@@ -644,9 +676,12 @@ class ControlPopupMenu extends PopupMenu.PopupMenu {
         this._hosted = null;
         const slider = this._control._inlineSlider;
         slider?.get_parent()?.remove_child(slider);
+        if (slider)
+            slider.width = -1;
         const {menu} = hosted;
         if (!menu)
             return;
+        menu.box.width = -1;
         delete menu._getTopMenu;
         delete menu.close;
         delete menu.open;
