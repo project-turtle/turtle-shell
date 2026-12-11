@@ -9,6 +9,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -649,18 +650,32 @@ async function testPickerDesktopDrop(window) {
     check(Math.max(cw, ch) <= 260 && copy().opacity < 255,
         `back over the dock it shrinks (${Math.round(cw)}x${Math.round(ch)}, opacity ${copy()?.opacity})`);
 
-    // Dropped on the desktop: placed where the copy shows it.
-    await moveTo(...target, 20);
+    // Held high, with the window's top above the bar, the bar stops the
+    // copy as it stops a window moved by its titlebar.
+    const area = Main.layoutManager.getWorkAreaForMonitor(primary);
+    const high = [target[0], area.y + 60];
+    await moveTo(...high, 20);
     await waitFor(() => item._drag?.grown, 'the copy to grow again', 2000);
     await settle(400);
+    const copyTop = () => {
+        const w = window.get_frame_rect(), b = window.get_buffer_rect();
+        return copy().get_transformed_position()[1] + w.y - b.y;
+    };
+    check(item._drag.grabbed.y > 60 + 20 && near(copyTop(), area.y, 2),
+        `held high, the copy stops at the bar (its top at ${Math.round(copyTop())}, ` +
+        `the bar's bottom ${area.y}; held ${Math.round(item._drag.grabbed.y)}px down)`);
+    await screenshot('picker-drag-high');
+
+    // Dropped there: placed where the copy shows it, below the bar.
     const expected = item.grownFrame();
     button(Clutter.ButtonState.RELEASED);
     await waitFor(() => vws.isWindowShown(window), 'the dropped window to show', 3000);
     await settle(500);
     const frame = window.get_frame_rect();
-    check(expected && near(frame.x, expected.x, 2) && near(frame.y, expected.y, 2),
-        `dropped on the desktop, the window is placed where its copy was ` +
-        `(${frame.x},${frame.y} vs ${expected?.x},${expected?.y})`);
+    check(expected && near(frame.x, expected.x, 2) && near(frame.y, expected.y, 2) &&
+        frame.y >= area.y,
+    `dropped on the desktop, the window is placed where its copy was, below the bar ` +
+        `(${frame.x},${frame.y} vs ${expected?.x},${expected?.y}; bar bottom ${area.y})`);
     check(vws.getWorkspaceOf(window) === active && vws.getActive(primary) === active &&
         display.focus_window === window,
     'on the current workspace (no switch), focused');
@@ -745,6 +760,78 @@ async function testDockDrop(window) {
     }
 }
 
+// A window moved with Super+drag stops at the top bar, as one moved by its
+// titlebar does (mutter doesn't keep it there: windowDrop.js TopStop).
+async function testSuperDrag(window) {
+    const m0 = Main.layoutManager.primaryMonitor;
+    const area = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+    check(area.y > m0.y, `the top bar keeps windows below it (work area from ${area.y})`);
+    window.move_frame(true, m0.x + 300, m0.y + 250);
+    await settle(300);
+    const start = window.get_frame_rect();
+    // Held by its middle, well below its top.
+    const [x, y] = [start.x + start.width / 2, start.y + start.height / 2];
+    const held = y - start.y;
+    let highest = Infinity;
+    const paintId = global.stage.connect('after-paint', () => {
+        if (display.is_grabbed())
+            highest = Math.min(highest, window.get_frame_rect().y);
+    });
+    let op = null;
+    const grabId = display.connect('grab-op-begin', (_d, _w, o) => (op = o));
+
+    await moveTo(x, y, 1);
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+    await Scripting.sleep(60);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(60);
+    await moveTo(x, y - 40, 5);
+    check(display.is_grabbed() && op === Meta.GrabOp.MOVING_UNCONSTRAINED,
+        `Super+drag moves the window (unconstrained, op ${op})`);
+
+    // Up until its top would be far above the bar: it stops there.
+    await moveTo(x, area.y + 40, 20);
+    await settle(200);
+    let frame = window.get_frame_rect();
+    check(near(frame.y, area.y, 1) && highest >= area.y,
+        `moved up past the bar, it stops at the bar (top at ${frame.y}, the highest ` +
+        `shown ${highest}, the bar's bottom ${area.y}; held ${held}px down)`);
+    await screenshot('super-drag-stopped');
+
+    // Sideways it still follows the pointer, held there.
+    await moveTo(x - 100, area.y + 40, 10);
+    await settle(200);
+    frame = window.get_frame_rect();
+    check(near(frame.x, start.x - 100, 2) && near(frame.y, area.y, 1),
+        `sideways it follows, still at the bar (${frame.x},${frame.y})`);
+
+    // Down again it follows the pointer from where it was held.
+    await moveTo(x - 100, area.y + held + 120, 15);
+    await settle(200);
+    frame = window.get_frame_rect();
+    check(near(frame.y, area.y + 120, 2), `down again it follows the pointer (top at ${frame.y})`);
+
+    // Back up and released: it stays below the bar.
+    await moveTo(x - 100, area.y + 20, 15);
+    button(Clutter.ButtonState.RELEASED);
+    await Scripting.sleep(30);
+    keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+    await settle(400);
+    global.stage.disconnect(paintId);
+    display.disconnect(grabId);
+    frame = window.get_frame_rect();
+    check(!display.is_grabbed() && near(frame.y, area.y, 1) && highest >= area.y,
+        `released, it stays at the bar (top at ${frame.y}, the highest shown ${highest})`);
+    if (Main.overview.visible) {
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'the overview to close');
+    }
+    if (window.maximized_horizontally || window.maximized_vertically)
+        window.unmaximize();
+    window.move_frame(true, start.x, start.y);
+    await settle(300);
+}
+
 export async function run() {
     if (!Main.layoutManager._startingUp) {
         await Scripting.sleep(0);
@@ -797,6 +884,7 @@ export async function run() {
     await waitFor(() => vws.getCount(Main.layoutManager.primaryIndex) === 2, 'two workspaces');
     await screenshot('desktop');
 
+    await testSuperDrag(window);
     await testIndicatorDrop(window);
     await testPill(window);
     await testGapDrop(window);

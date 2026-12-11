@@ -31,7 +31,8 @@
 //    itself under the pointer (the real one hides meanwhile), and dropped
 //    there the window is placed where it shows (maximized and fullscreen
 //    windows stay so, on that monitor); back over the dock, the bar or the
-//    strip it shrinks again.
+//    strip it shrinks again. Grown, the top bar stops it, as it stops a
+//    window moved by its titlebar.
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
 //
@@ -41,6 +42,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
 import Pango from 'gi://Pango';
@@ -53,6 +55,7 @@ import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as PopupGrow from './popupGrow.js';
 import * as SwitchProgress from './switchProgress.js';
+import {topLimit} from './windowDrop.js';
 
 const MAX_DOTS = 4;
 // The dot of a window that isn't on screen.
@@ -301,6 +304,9 @@ class PickerItem extends St.Button {
         });
         this.dragActor = new Clutter.Actor({width, height});
         this.dragActor.add_child(clone);
+        this.dragActor.connect('notify::x', () => this._keepBelowTop());
+        this.dragActor.connect('notify::y', () => this._keepBelowTop());
+        clone.connect('notify::scale-y', () => this._keepBelowTop());
         this._drag = {
             actor,
             clone,
@@ -336,9 +342,34 @@ class PickerItem extends St.Button {
             scale_x: grown ? 1 : drag.small,
             scale_y: grown ? 1 : drag.small,
             opacity: grown ? 255 : DRAG_OPACITY,
+            // (growing, _keepBelowTop() moves it)
+            ...grown ? {} : {translation_y: 0},
             duration: DRAG_GROW_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
+    }
+
+    // The top bar (or the screen's top edge) stops the grown copy, as it
+    // stops a window moved by its titlebar (topLimit(), windowDrop.js): the
+    // copy moves down from where the pointer holds it. Runs as the drag
+    // moves and as the copy grows.
+    _keepBelowTop() {
+        const drag = this._drag;
+        if (!drag?.grown || !this.dragActor)
+            return;
+        const {clone} = drag;
+        const frame = this.metaWindow.get_frame_rect();
+        const buffer = this.metaWindow.get_buffer_rect();
+        const corner = (x, y) => clone.apply_relative_transform_to_point(null,
+            new Graphene.Point3D({x, y, z: 0}));
+        const left = corner(frame.x - buffer.x, frame.y - buffer.y);
+        const right = corner(frame.x - buffer.x + frame.width, frame.y - buffer.y);
+        // (where it would be at the pointer)
+        const top = left.y - clone.translation_y;
+        const limit = topLimit({x: left.x, y: top, width: right.x - left.x, height: 1});
+        const shift = Math.max(0, Math.ceil(limit - top));
+        if (shift !== clone.translation_y)
+            clone.translation_y = shift;
     }
 
     // The real window hides while the copy is it.
@@ -364,10 +395,11 @@ class PickerItem extends St.Button {
         // (the copy's place at full size)
         const frame = this.metaWindow.get_frame_rect();
         const buffer = this.metaWindow.get_buffer_rect();
-        return {
-            x: Math.round(this.dragActor.x + drag.clone.x + frame.x - buffer.x),
-            y: Math.round(this.dragActor.y + drag.clone.y + frame.y - buffer.y),
-        };
+        const x = Math.round(this.dragActor.x + drag.clone.x + frame.x - buffer.x);
+        const y = Math.round(this.dragActor.y + drag.clone.y + drag.clone.translation_y +
+            frame.y - buffer.y);
+        // (mutter doesn't keep it below the bar: dropped mid-grow)
+        return {x, y: Math.max(y, topLimit({x, y, width: frame.width, height: frame.height}))};
     }
 
     // Dropped on the desktop: the copy settles into the window where it
@@ -421,6 +453,7 @@ class PickerItem extends St.Button {
         drag.clone.ease({
             scale_x: drag.scale,
             scale_y: drag.scale,
+            translation_y: 0,
             opacity: 255,
             duration: DRAG_GROW_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
