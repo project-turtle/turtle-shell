@@ -11,40 +11,51 @@ template $CcTurtlePanel: $CcPanel {
         title: _("Dock");
 
         Adw.ComboRow dock_hide_mode_row {
-          title: _("Dock _Hiding");
-          subtitle: _("Choose when the bottom dock slides out of view");
+          title: _("_Visibility");
           use-underline: true;
 
           model: StringList {
             strings [
               _("Dodge Windows"),
               _("Always Hide"),
+              _("Overview Only"),
             ]
           };
 
           notify::selected => $on_dock_hide_mode_changed(template);
         }
 
-        Adw.ComboRow dock_sensitivity_row {
-          title: _("Reveal _Sensitivity");
-          subtitle: _("Edge pressure required at the bottom of the screen to show the dock");
+        Adw.ActionRow dock_reveal_row {
+          title: _("_Edge Reveal");
           use-underline: true;
+          activatable-widget: dock_reveal_scale;
 
-          model: StringList {
-            strings [
-              _("Sensitive"),
-              _("Standard"),
-              _("Extra"),
+          [suffix]
+          Scale dock_reveal_scale {
+            orientation: horizontal;
+            valign: center;
+            width-request: 240;
+            draw-value: false;
+            has-origin: false;
+            digits: 0;
+            round-digits: 0;
+            adjustment: dock_reveal_adjustment;
+
+            marks [
+              mark (0, bottom, _("Firm")),
+              mark (1, bottom, _("Normal")),
+              mark (2, bottom, _("Light")),
+              mark (3, bottom, _("Touch")),
             ]
-          };
 
-          notify::selected => $on_dock_sensitivity_changed(template);
+            value-changed => $on_dock_reveal_changed(template);
+          }
         }
 
         Adw.ActionRow dock_icon_size_row {
           title: _("_Icon Size");
-          subtitle: _("Maximum size of icons on the dock");
           use-underline: true;
+          activatable-widget: dock_icon_size_scale;
 
           [suffix]
           Box {
@@ -73,67 +84,110 @@ template $CcTurtlePanel: $CcPanel {
         title: _("Top Bar");
 
         Adw.ComboRow panel_hide_mode_row {
-          title: _("Top Bar _Hiding");
-          subtitle: _("Choose which window states hide the top bar");
+          title: _("_Auto-Hide");
           use-underline: true;
 
           model: StringList {
             strings [
-              _("Fullscreen Only"),
-              _("Fullscreen and Maximized"),
-              _("Fullscreen, Maximized, and Tiled"),
+              _("Fullscreen"),
+              _("Maximized"),
+              _("Maximized & Tiled"),
             ]
           };
 
           notify::selected => $on_panel_hide_mode_changed(template);
         }
 
-        Adw.SwitchRow panel_edge_reveal_row {
-          title: _("Reveal on Top _Edge");
-          subtitle: _("Push the top edge of the screen to show the hidden top bar");
+        Adw.SwitchRow panel_fullscreen_reveal_row {
+          title: _("_Reveal in Fullscreen");
+          subtitle: _("Push the top edge to show over fullscreen windows");
           use-underline: true;
+          notify::active => $on_panel_fullscreen_reveal_changed(template);
+        }
+
+        Adw.ComboRow panel_edge_reveal_row {
+          title: _("_Edge Reveal");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Never"),
+              _("Except Fullscreen"),
+              _("Always"),
+            ]
+          };
+
+          notify::selected => $on_panel_edge_reveal_changed(template);
         }
 
         Adw.SwitchRow panel_transparent_row {
           title: _("_Transparent");
-          subtitle: _("Clear on the desktop, solid black behind maximized or tiled windows");
+          subtitle: _("Clear on the desktop, black behind full-height windows");
           use-underline: true;
         }
       }
 
       Adw.PreferencesGroup {
-        title: _("Extensions");
+        title: _("Windows");
 
-        Adw.ActionRow extensions_row {
-          title: _("_Extensions");
-          subtitle: _("Add controls to the top bar and quick settings");
+        Adw.SwitchRow hot_corner_row {
+          title: _("_Hot Corner");
+          subtitle: _("Open the Overview from the top-left corner");
           use-underline: true;
-          activatable: true;
-          activated => $on_extensions_row_activated(template);
+        }
 
-          [suffix]
-          Image {
-            icon-name: "go-next-symbolic";
-            styles ["dim-label"]
-          }
+        Adw.SwitchRow edge_tiling_row {
+          title: _("Edge _Tiling");
+          subtitle: _("Drag windows to screen edges to tile or maximize");
+          use-underline: true;
+        }
+
+        Adw.ComboRow app_switcher_row {
+          title: _("App _Switcher");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("All Workspaces"),
+              _("Current Workspace"),
+            ]
+          };
+
+          notify::selected => $on_app_switcher_changed(template);
+        }
+
+        Adw.SwitchRow save_restore_row {
+          visible: false;
+          title: _("Reopen _Windows");
+          subtitle: _("Restore open windows after logging in");
+          use-underline: true;
         }
       }
 
       Adw.PreferencesGroup {
         title: _("Spotlight");
 
-        Adw.SwitchRow spotlight_swipe_row {
+        Adw.ComboRow spotlight_swipe_row {
           title: _("_Three-Finger Swipe Down");
-          subtitle: _("Swipe down with three fingers on the desktop to open Spotlight");
+          subtitle: _("Action when swiping down on the touchpad");
           use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Off"),
+              _("Apps"),
+              _("Search"),
+            ]
+          };
+
+          notify::selected => $on_spotlight_swipe_changed(template);
         }
 
         Adw.ActionRow spotlight_shortcut_row {
           title: _("_Keyboard Shortcut");
-          subtitle: _("Customize Spotlight and other Turtle Shell shortcuts");
           use-underline: true;
           activatable: true;
-          activated => $on_spotlight_shortcut_activated(template);
+          activated => $on_shortcut_row_activated(template);
 
           [suffix]
           Box {
@@ -152,78 +206,38 @@ template $CcTurtlePanel: $CcPanel {
         }
       }
 
-      Adw.PreferencesGroup shake_group {
-        title: _("Pointer");
-
-        Adw.SwitchRow shake_enabled_row {
-          title: _("_Shake to Enlarge");
-          subtitle: _("Shake the pointer quickly back and forth to make it big for a moment, so it is easy to find");
-          use-underline: true;
-        }
-
-        Adw.ActionRow shake_sensitivity_row {
-          title: _("Shake Se_nsitivity");
-          subtitle: _("Low needs a longer, faster shake; High a short, gentle one");
-          use-underline: true;
-          activatable-widget: shake_sensitivity_scale;
-
-          [suffix]
-          Scale shake_sensitivity_scale {
-            orientation: horizontal;
-            valign: center;
-            width-request: 220;
-            draw-value: false;
-            has-origin: false;
-            digits: 0;
-            round-digits: 0;
-            adjustment: shake_sensitivity_adjustment;
-
-            marks [
-              mark (0, bottom, _("Low")),
-              mark (1, bottom, _("Medium")),
-              mark (2, bottom, _("High")),
-            ]
-
-            value-changed => $on_shake_sensitivity_changed(template);
-          }
-        }
-      }
-
       Adw.PreferencesGroup clipboard_group {
         title: _("Clipboard History");
-        description: _("Copied items, shown in Spotlight. Choosing one copies it again, ready to paste");
 
         Adw.SwitchRow clipboard_enabled_row {
           title: _("_Clipboard History");
-          subtitle: _("Keep a history of copied items. Turning it off clears the history; pinned items stay");
+          subtitle: _("Save copied items to browse in Spotlight");
           use-underline: true;
         }
 
         Adw.SwitchRow clipboard_images_row {
           title: _("Save _Images");
-          subtitle: _("Also keep copied images");
           use-underline: true;
         }
 
         Adw.SpinRow clipboard_max_items_row {
-          title: _("_Maximum Items");
-          subtitle: _("The oldest items go first. Pinned items don't count");
+          title: _("_History Limit");
+          subtitle: _("Unpinned items kept before older ones drop off");
           use-underline: true;
           adjustment: clipboard_max_items_adjustment;
         }
 
         Adw.SwitchRow clipboard_persist_row {
           title: _("Keep After _Logout");
-          subtitle: _("Save the history so it is still there after logging out or restarting. Pinned items are always kept");
+          subtitle: _("Remember unpinned items across restarts");
           use-underline: true;
         }
 
         Adw.ActionRow clipboard_shortcut_row {
           title: _("_Keyboard Shortcut");
-          subtitle: _("Customize the clipboard history shortcut");
           use-underline: true;
           activatable: true;
-          activated => $on_spotlight_shortcut_activated(template);
+          activated => $on_shortcut_row_activated(template);
 
           [suffix]
           Box {
@@ -245,17 +259,9 @@ template $CcTurtlePanel: $CcPanel {
   };
 }
 
-Adjustment clipboard_max_items_adjustment {
-  lower: 1.0;
-  upper: 100.0;
-  step-increment: 1.0;
-  page-increment: 10.0;
-  value: 20.0;
-}
-
-Adjustment shake_sensitivity_adjustment {
+Adjustment dock_reveal_adjustment {
   lower: 0.0;
-  upper: 2.0;
+  upper: 3.0;
   step-increment: 1.0;
   page-increment: 1.0;
   value: 1.0;
@@ -267,4 +273,12 @@ Adjustment dock_icon_size_adjustment {
   step-increment: 2.0;
   page-increment: 8.0;
   value: 48.0;
+}
+
+Adjustment clipboard_max_items_adjustment {
+  lower: 1.0;
+  upper: 100.0;
+  step-increment: 1.0;
+  page-increment: 10.0;
+  value: 20.0;
 }

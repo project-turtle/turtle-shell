@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<KeyListEntries group="system"
+                name="Accessibility"
+                schema="org.gnome.settings-daemon.plugins.media-keys">
+
+	<KeyListEntry name="magnifier" description="Toggle zoom"/>
+
+	<KeyListEntry name="magnifier-zoom-in" description="Zoom in"/>
+
+	<KeyListEntry name="magnifier-zoom-out" description="Zoom out"/>
+
+	<KeyListEntry name="screenreader" description="Toggle screen reader"/>
+
+	<KeyListEntry name="on-screen-keyboard" description="Toggle on-screen keyboard"/>
+
+	<KeyListEntry name="increase-text-size" description="Increase text size"/>
+
+	<KeyListEntry name="decrease-text-size" description="Decrease text size"/>
+
+	<KeyListEntry name="toggle-contrast" description="Toggle high contrast"/>
+
+</KeyListEntries>

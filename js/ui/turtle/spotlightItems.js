@@ -136,14 +136,15 @@ const SYSTEM_SHORTCUTS = {
 };
 
 // Settings pages (gnome-<id>-panel.desktop), shown when installed. Turtle
-// Shell's own page is the "Turtle Settings" command.
+// Shell's Desktop & Dock page is the "Desktop & Dock" command / panel.
 const SETTINGS_PANELS = [
     'wifi', 'network', 'bluetooth', 'background', 'notifications',
-    'multitasking', 'applications', 'privacy', 'online-accounts', 'sharing',
+    'applications', 'extensions', 'privacy', 'online-accounts', 'sharing',
     'sound', 'power', 'display', 'mouse', 'keyboard', 'printers',
     'universal-access', 'system', 'color', 'wacom', 'wellbeing',
 ];
 export const TURTLE_PANEL = 'gnome-turtle-panel.desktop';
+export const EXTENSIONS_PANEL = 'gnome-extensions-panel.desktop';
 
 function launchDesktopFile(id) {
     const app = Shell.AppSystem.get_default().lookup_app(id);
@@ -162,9 +163,14 @@ function launchDesktopFile(id) {
     }
 }
 
-// Turtle Shell's Settings page; section: a part of it to show
-// ('clipboard').
+// Turtle Shell's Settings page; section: 'clipboard' (scrolls to clipboard
+// history in Desktop & Dock) or 'extensions' (opens the top-level Extensions
+// panel).
 export function openTurtleSettings(section = null) {
+    if (section === 'extensions') {
+        launchDesktopFile(EXTENSIONS_PANEL);
+        return;
+    }
     if (!section) {
         launchDesktopFile(TURTLE_PANEL);
         return;
@@ -295,10 +301,10 @@ export class Items {
             activate: () => Main.overview.show(),
         }, {
             id: 'turtle:settings',
-            name: 'Turtle Settings',
-            description: 'Turtle Shell',
+            name: 'Desktop & Dock',
+            description: 'Settings',
             iconName: 'preferences-system-symbolic',
-            keywords: tokenize('turtle shell settings preferences dock top bar'),
+            keywords: tokenize('turtle shell settings preferences desktop dock top bar multitasking clipboard'),
             shortcut: () => null,
             available: () => true,
             activate: () => openTurtleSettings(),

@@ -523,12 +523,30 @@ export const Spotlight = GObject.registerClass({
 
         this._settings = new Gio.Settings({schema_id: SCHEMA});
         const schema = this._settings.settings_schema;
-        this._swipeEnabled = schema.has_key('spotlight-swipe-enabled')
-            ? this._settings.get_boolean('spotlight-swipe-enabled')
-            : true;
+        const readSwipeAction = () => {
+            if (schema.has_key('spotlight-swipe-action')) {
+                const action = this._settings.get_string('spotlight-swipe-action');
+                if (action === 'none' || action === 'apps' || action === 'search')
+                    return action;
+            }
+            if (schema.has_key('spotlight-swipe-enabled') &&
+                !this._settings.get_boolean('spotlight-swipe-enabled'))
+                return 'none';
+            return 'apps';
+        };
+        this._swipeAction = readSwipeAction();
+        if (schema.has_key('spotlight-swipe-action')) {
+            this._settings.connectObject('changed::spotlight-swipe-action', () => {
+                this._swipeAction = readSwipeAction();
+            }, this);
+        }
         if (schema.has_key('spotlight-swipe-enabled')) {
             this._settings.connectObject('changed::spotlight-swipe-enabled', () => {
-                this._swipeEnabled = this._settings.get_boolean('spotlight-swipe-enabled');
+                const enabled = this._settings.get_boolean('spotlight-swipe-enabled');
+                if (!enabled)
+                    this._swipeAction = 'none';
+                else if (this._swipeAction === 'none')
+                    this._swipeAction = 'apps';
             }, this);
         }
 
@@ -886,7 +904,11 @@ export const Spotlight = GObject.registerClass({
     }
 
     get swipeEnabled() {
-        return this._swipeEnabled;
+        return this._swipeAction !== 'none';
+    }
+
+    get swipeAction() {
+        return this._swipeAction;
     }
 
     // Shows the view (params.mode, Search by default), or closes Spotlight
@@ -959,10 +981,13 @@ export const Spotlight = GObject.registerClass({
 
     // --- 1:1 swipe (overview.js) -------------------------------------------
 
-    // progress: 0 (closed) .. 1 (open). Opens the Apps view.
+    // progress: 0 (closed) .. 1 (open). Opens the configured swipe view.
     gestureProgress(progress) {
         if (!this._gesture) {
-            if (this.isOpen || progress <= 0 || !this._prepare(true, Mode.APPS, ''))
+            if (this._swipeAction === 'none')
+                return;
+            const mode = this._swipeAction === 'search' ? Mode.SEARCH : Mode.APPS;
+            if (this.isOpen || progress <= 0 || !this._prepare(true, mode, ''))
                 return;
             this._gesture = true;
         }

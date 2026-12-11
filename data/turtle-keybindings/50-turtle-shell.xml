@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.shell.turtle"
+                group="system"
+                name="Desktop &amp; Spotlight"
+                wm_name="GNOME Shell">
+
+	<KeyListEntry name="toggle-spotlight"
+                      description="Spotlight"/>
+
+	<KeyListEntry name="toggle-application-view"
+                      schema="org.gnome.shell.keybindings"
+                      description="Show all apps"/>
+
+	<KeyListEntry name="toggle-clipboard"
+                      description="Clipboard history"/>
+
+	<KeyListEntry name="toggle-overview"
+                      schema="org.gnome.shell.keybindings"
+                      description="Show overview"/>
+
+	<KeyListEntry name="toggle-message-tray"
+                      schema="org.gnome.shell.keybindings"
+                      description="Notification list"/>
+
+	<KeyListEntry name="toggle-quick-settings"
+                      schema="org.gnome.shell.keybindings"
+                      description="Quick settings"/>
+
+	<KeyListEntry name="focus-active-notification"
+                      schema="org.gnome.shell.keybindings"
+                      hidden="true"
+                      description="Focus active notification"/>
+
+</KeyListEntries>

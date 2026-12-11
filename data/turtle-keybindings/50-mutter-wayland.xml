@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.mutter.wayland.keybindings"
+                group="system"
+                name="System &amp; Power"
+                wm_name="Mutter">
+
+	<KeyListEntry name="restore-shortcuts" description="Restore shortcuts"/>
+
+</KeyListEntries>

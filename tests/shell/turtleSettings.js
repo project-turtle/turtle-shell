@@ -12,6 +12,7 @@ import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import * as Blur from 'resource:///org/gnome/shell/ui/turtle/blur.js';
 
 import {createTestHelpers, trackUnredirect} from './turtleHelpers.js';
 
@@ -106,18 +107,36 @@ export async function run() {
     await waitFor(() => !dock.isShown && dock.translation_y === dock.height,
         'dock hides again after leaving overview in always-hide');
 
+    settings.set_string('dock-hide-mode', 'overview-only');
+    await waitFor(() => !dock.isShown && dock.translation_y === dock.height,
+        'dock hides on empty desktop in overview-only');
+    dock._reveal();
+    await settle();
+    check(!dock.isShown, 'overview-only ignores edge reveal on desktop');
+    Main.overview.show();
+    await waitFor(() => Main.overview.visible && dock.isShown && dock.translation_y === 0,
+        'dock still shows in overview in overview-only');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'overview hides');
+    await waitFor(() => !dock.isShown && dock.translation_y === dock.height,
+        'dock hides again after leaving overview in overview-only');
+
     settings.set_string('dock-hide-mode', 'dodge-windows');
     await waitFor(() => dock.isShown && dock.translation_y === 0,
         'dock returns when switching back to dodge-windows');
 
-    // --- 2. Dock reveal pressure sensitivity --------------------------------
+    // --- 2. Dock reveal sensitivity (including instant touch mode) ----------
     check(dock.pressureThreshold === 100, `standard pressure is 100 (got ${dock.pressureThreshold})`);
     settings.set_string('dock-pressure-sensitivity', 'sensitive');
     check(dock.pressureThreshold === 40, `sensitive pressure is 40 (got ${dock.pressureThreshold})`);
     settings.set_string('dock-pressure-sensitivity', 'extra');
     check(dock.pressureThreshold === 180, `extra pressure is 180 (got ${dock.pressureThreshold})`);
+    settings.set_string('dock-pressure-sensitivity', 'instant');
+    check(dock.pressureThreshold === 0, `instant pressure is 0 (got ${dock.pressureThreshold})`);
+    check(dock._edgeTriggers.length > 0, 'instant mode creates bottom-edge trigger actor');
     settings.set_string('dock-pressure-sensitivity', 'standard');
     check(dock.pressureThreshold === 100, `restored pressure is 100 (got ${dock.pressureThreshold})`);
+    check(dock._edgeTriggers.length === 0, 'standard mode removes bottom-edge trigger actor');
 
     // --- 3. Dock icon size --------------------------------------------------
     await waitFor(() => dock.dash.iconSize === 48,
@@ -150,6 +169,27 @@ export async function run() {
     settings.set_boolean('panel-transparent', true);
     await waitFor(() => !look.solid && look.backdropOpacity === 0,
         'panel turns clear again when panel-transparent=true');
+
+    // --- 4b. Transparent UI toggle (independent of top bar) -----------------
+    const blurMgr = Blur.getManager();
+    if (blurMgr) {
+        check(settings.get_boolean('transparent-ui') === true, 'transparent-ui defaults to true');
+        check(blurMgr.style().blur === true && blurMgr.style().opacity < 1,
+            'blur & translucency enabled when transparent-ui=true');
+        settings.set_boolean('transparent-ui', false);
+        await settle();
+        const opaqueStyle = blurMgr.style();
+        check(opaqueStyle.blur === false && opaqueStyle.overviewBlur === false,
+            'transparent-ui=false disables surface and overview blur');
+        check(opaqueStyle.opacity === 1.0 && opaqueStyle.overviewTint.alpha === 255,
+            'transparent-ui=false makes surfaces and overview opaque');
+        check(look.transparent === true && !look.solid,
+            'transparent-ui=false keeps top bar transparency independent');
+        settings.set_boolean('transparent-ui', true);
+        await settle();
+        check(blurMgr.style().blur === true && blurMgr.style().opacity < 1,
+            'transparent-ui=true restores blur and translucency');
+    }
 
     // --- 5. Top bar hiding mode (fullscreen / maximized / tiled) ------------
     const {win, proc} = await openTestWindow();
@@ -388,6 +428,29 @@ export async function run() {
         await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
             'workarea strut active in fullscreen mode');
 
+        // Fullscreen top-edge reveal: allowed in 'always', blocked in 'windowed'/'never'.
+        win.make_fullscreen();
+        await waitFor(() => win.is_fullscreen() && look.slidAway && !Main.layoutManager.panelBox.visible,
+            'fullscreen window hides top bar');
+        settings.set_string('panel-edge-reveal-mode', 'windowed');
+        await settle();
+        look._reveal();
+        await settle();
+        check(look.slidAway && !Main.layoutManager.panelBox.visible,
+            'top bar does not reveal in fullscreen when panel-edge-reveal-mode=windowed');
+        settings.set_string('panel-edge-reveal-mode', 'always');
+        await settle();
+        look._reveal();
+        await waitFor(() => !look.slidAway && Main.layoutManager.panelBox.visible && look.solid,
+            'top bar reveals solid over fullscreen window when panel-edge-reveal-mode=always');
+        look._scheduleHide(0);
+        await waitFor(() => look.slidAway && !Main.layoutManager.panelBox.visible,
+            'top bar hides again over fullscreen window');
+        settings.set_string('panel-edge-reveal-mode', 'never');
+        win.unmake_fullscreen();
+        await waitFor(() => !win.is_fullscreen() && !look.slidAway && Main.layoutManager.panelBox.visible,
+            'unfullscreen restores top bar');
+
         // --- 5b. Launcher shortcut attention promotion ----------------------
         // Move win to ws 1, switch to ws 0 (parked/obscured). A launcher
         // accelerator followed by window-demands-attention should activate &
@@ -431,12 +494,26 @@ export async function run() {
         proc.force_exit();
     }
 
-    // --- 6. Spotlight 3-finger swipe toggle ---------------------------------
-    check(spotlight.swipeEnabled === true, 'spotlight swipe enabled by default');
+    // --- 6. Spotlight 3-finger swipe action ---------------------------------
+    check(spotlight.swipeEnabled === true && spotlight.swipeAction === 'apps',
+        'spotlight swipe defaults to apps');
+    settings.set_string('spotlight-swipe-action', 'none');
+    check(spotlight.swipeEnabled === false, 'spotlight swipe disables via spotlight-swipe-action=none');
+    settings.set_string('spotlight-swipe-action', 'search');
+    check(spotlight.swipeEnabled === true && spotlight.swipeAction === 'search',
+        'spotlight swipe switches to search');
+    spotlight.gestureProgress(0.5);
+    check(spotlight.mode === 'search', `swipe in search mode opens search (got ${spotlight.mode})`);
+    spotlight.close(false);
+    settings.set_string('spotlight-swipe-action', 'apps');
+    spotlight.gestureProgress(0.5);
+    check(spotlight.mode === 'apps', `swipe in apps mode opens apps (got ${spotlight.mode})`);
+    spotlight.close(false);
+    // Legacy boolean key still works for backward compatibility.
     settings.set_boolean('spotlight-swipe-enabled', false);
-    check(spotlight.swipeEnabled === false, 'spotlight swipe disables via GSettings');
+    check(spotlight.swipeEnabled === false, 'spotlight swipe disables via legacy spotlight-swipe-enabled');
     settings.set_boolean('spotlight-swipe-enabled', true);
-    check(spotlight.swipeEnabled === true, 'spotlight swipe re-enables via GSettings');
+    check(spotlight.swipeEnabled === true, 'spotlight swipe re-enables via legacy spotlight-swipe-enabled');
 
     console.log('turtleSettings: ALL CHECKS PASSED');
 }

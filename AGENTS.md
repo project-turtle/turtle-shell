@@ -8,7 +8,7 @@ If the main checkout has an `AGENTS.local.md` (gitignored; from a worktree it is
 
 ## Hard rules
 1. **Never install or run `gnome-shell` or `mutter` on the host.** Build and test only in the throwaway VMs (`./turtle vm ...`) or the test device's container (`./turtle laptop ...`).
-2. **Use `./turtle` for everything** VMs and the test device. No raw `ssh`/`rsync`/`scp`/`qemu`: `./turtle vm ssh|push|pull` and `./turtle laptop ...` wrap them with locks and safety checks.
+2. **Use `./turtle` for VMs and laptop builds/deploys.** No raw `qemu` or raw `ssh`/`rsync`/`scp` to VMs (`./turtle vm ssh|push|pull` wrap them with locks). Direct `ssh` to the test device (e.g. `ryly@rylys-laptop` or `turtle@rylys-laptop`) is allowed for read-only inspection and debugging, while builds/deploys/rollbacks still go through `./turtle laptop ...`.
 3. **Never kill processes by name on a real machine.** No `pkill`, `killall`, or `kill $(pgrep ...)`: the user's own `gnome-shell`, `Xwayland` and `pipewire` share those names.
 4. **Never touch the user's desktop session or settings.** No `gsettings`/`dconf` writes, nothing in `~/.config`, `~/.local` or `~/.cache` outside this repo, no edits to the user's systemd units, and never log out, lock, suspend, or reboot.
 5. **No system changes.** No `dnf`, `rpm -i`, `flatpak install`, or `sudo` on the host or the test device.

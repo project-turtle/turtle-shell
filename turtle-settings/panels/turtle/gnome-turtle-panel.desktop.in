@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Turtle Shell
-Comment=Configure the dock, top bar, and Spotlight
+Name=Desktop & Dock
+Comment=Configure the dock, top bar, windows, Spotlight, and clipboard
 Exec=gnome-control-center turtle
 Icon=org.gnome.Settings-turtle-symbolic
 Terminal=false
@@ -9,4 +9,4 @@ NoDisplay=true
 StartupNotify=true
 Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
 OnlyShowIn=Turtle;GNOME;
-Keywords=Turtle;Dock;Top Bar;Panel;Spotlight;Intellihide;Autohide;Icons;
+Keywords=Desktop;Dock;Top Bar;Panel;Spotlight;Clipboard;Multitasking;Hot Corner;Tiling;App Switcher;Intellihide;Autohide;Icons;Turtle;

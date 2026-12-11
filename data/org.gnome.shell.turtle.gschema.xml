@@ -17,26 +17,30 @@
       <choices>
         <choice value="dodge-windows"/>
         <choice value="always-hide"/>
+        <choice value="overview-only"/>
       </choices>
       <default>'dodge-windows'</default>
-      <summary>Dock hiding behavior</summary>
+      <summary>Dock visibility</summary>
       <description>
         When the bottom dock hides: 'dodge-windows' hides only when covered by
-        a window (default); 'always-hide' hides whenever unused on the desktop.
+        a window (default), 'always-hide' hides on the desktop until revealed,
+        or 'overview-only' shows the dock only in the overview.
       </description>
     </key>
     <key name="dock-pressure-sensitivity" type="s">
       <choices>
+        <choice value="instant"/>
         <choice value="sensitive"/>
         <choice value="standard"/>
         <choice value="extra"/>
       </choices>
       <default>'standard'</default>
-      <summary>Dock reveal edge-push sensitivity</summary>
+      <summary>Dock bottom-edge reveal trigger</summary>
       <description>
-        Downward pointer pressure at the bottom edge required to reveal the
-        hidden dock: 'sensitive' (light push), 'standard' (default), or
-        'extra' (stronger push).
+        How touching or pushing the bottom edge reveals the hidden dock:
+        'instant' (show immediately on touching the edge, no push force),
+        'sensitive' (light push), 'standard' (normal push, default), or
+        'extra' (firm push).
       </description>
     </key>
     <key name="dock-icon-size" type="i">
@@ -64,12 +68,24 @@
     </key>
     <key name="panel-edge-reveal" type="b">
       <default>false</default>
-      <summary>Reveal hidden top bar on top edge push</summary>
+      <summary>Reveal hidden top bar on top edge push (legacy)</summary>
       <description>
-        When enabled, pushing the pointer against the top edge reveals the top
-        bar while it is hidden for maximized or tiled windows. When disabled
-        (default), the hidden top bar stays away until opening the overview or
-        switching to a workspace where it is visible.
+        Legacy boolean superseded by panel-edge-reveal-mode; kept for backward
+        compatibility with existing scripts and tests.
+      </description>
+    </key>
+    <key name="panel-edge-reveal-mode" type="s">
+      <choices>
+        <choice value="never"/>
+        <choice value="windowed"/>
+        <choice value="always"/>
+      </choices>
+      <default>'never'</default>
+      <summary>Reveal hidden top bar at top edge</summary>
+      <description>
+        When pushing the top edge reveals the hidden top bar: 'never' (default;
+        only the overview brings it back), 'windowed' (over maximized and tiled
+        windows, not fullscreen), or 'always' (including fullscreen windows).
       </description>
     </key>
     <key name="panel-transparent" type="b">
@@ -79,6 +95,15 @@
         When enabled (default), the top bar is clear over the desktop and turns
         solid black behind maximized or tiled windows (unless hidden without
         top-edge reveal). When disabled, the top bar is always solid black.
+      </description>
+    </key>
+    <key name="transparent-ui" type="b">
+      <default>true</default>
+      <summary>Transparent shell UI</summary>
+      <description>
+        When enabled (default), the dock, popups, Spotlight, menus, banners,
+        folder popups, and overview use live blur and translucent surfaces.
+        When disabled, those surfaces are opaque (independent of the top bar).
       </description>
     </key>
     <key name="shake-to-enlarge" type="b">
@@ -115,9 +140,23 @@
     </key>
     <key name="spotlight-swipe-enabled" type="b">
       <default>true</default>
-      <summary>Open Spotlight with three-finger swipe down</summary>
+      <summary>Open Spotlight with three-finger swipe down (legacy)</summary>
       <description>
-        Whether swiping down with three fingers on the desktop opens Spotlight.
+        Legacy boolean superseded by spotlight-swipe-action; kept for backward
+        compatibility.
+      </description>
+    </key>
+    <key name="spotlight-swipe-action" type="s">
+      <choices>
+        <choice value="none"/>
+        <choice value="apps"/>
+        <choice value="search"/>
+      </choices>
+      <default>'apps'</default>
+      <summary>Three-finger swipe down action</summary>
+      <description>
+        What a three-finger swipe down on the desktop opens: 'none' (nothing),
+        'apps' (Spotlight Apps grid, default), or 'search' (Spotlight Search).
       </description>
     </key>
     <key name="toggle-spotlight" type="as">

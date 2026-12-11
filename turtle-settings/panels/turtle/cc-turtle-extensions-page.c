@@ -7,6 +7,7 @@
  */
 
 #include "cc-turtle-extensions-page.h"
+#include "cc-turtle-resources.h"
 
 #include <glib/gi18n.h>
 #include <string.h>
@@ -20,8 +21,8 @@
 /* Installs wait for the user to answer Turtle Shell's dialog. */
 #define LONG_TIMEOUT_MS (10 * 60 * 1000)
 
-struct _CcTurtleExtensionsPage {
-    AdwNavigationPage parent_instance;
+struct _CcTurtleExtensionsPanel {
+    CcPanel parent_instance;
 
     AdwToastOverlay *toast_overlay;
     AdwBanner *unavailable_banner;
@@ -41,14 +42,14 @@ struct _CcTurtleExtensionsPage {
     gboolean updating;
 };
 
-G_DEFINE_FINAL_TYPE (CcTurtleExtensionsPage, cc_turtle_extensions_page, ADW_TYPE_NAVIGATION_PAGE)
+CC_PANEL_REGISTER (CcTurtleExtensionsPanel, cc_turtle_extensions_panel)
 
-static void refresh (CcTurtleExtensionsPage *self);
+static void refresh (CcTurtleExtensionsPanel *self);
 
 /* ---- Helpers ------------------------------------------------------------ */
 
 static void
-toast (CcTurtleExtensionsPage *self, const char *text)
+toast (CcTurtleExtensionsPanel *self, const char *text)
 {
     AdwToast *t = adw_toast_new (text);
     adw_toast_set_timeout (t, 5);
@@ -75,7 +76,7 @@ lookup_bool (GVariant *dict, const char *key)
 static gboolean
 refresh_timeout (gpointer data)
 {
-    CcTurtleExtensionsPage *self = data;
+    CcTurtleExtensionsPanel *self = data;
 
     self->refresh_id = 0;
     refresh (self);
@@ -84,7 +85,7 @@ refresh_timeout (gpointer data)
 
 /* Coalesces the shell's change signals. */
 static void
-queue_refresh (CcTurtleExtensionsPage *self)
+queue_refresh (CcTurtleExtensionsPanel *self)
 {
     if (self->refresh_id != 0)
         return;
@@ -92,7 +93,7 @@ queue_refresh (CcTurtleExtensionsPage *self)
 }
 
 typedef struct {
-    CcTurtleExtensionsPage *self; /* not a reference: calls are cancelled in dispose */
+    CcTurtleExtensionsPanel *self; /* not a reference: calls are cancelled in dispose */
     char *what;
     char *success;
 } CallData;
@@ -141,7 +142,7 @@ on_call_done (GObject *source, GAsyncResult *res, gpointer user_data)
 /* Calls a method of the shell; errors (and success, if given) show as
  * toasts, and the list is read again. */
 static void
-call (CcTurtleExtensionsPage *self, const char *method, GVariant *params,
+call (CcTurtleExtensionsPanel *self, const char *method, GVariant *params,
       int timeout_ms, const char *what, const char *success)
 {
     CallData *data;
@@ -176,7 +177,7 @@ set_id (gpointer object, const char *id)
 /* ---- Row actions -------------------------------------------------------- */
 
 static void
-on_enable_toggled (GtkSwitch *sw, GParamSpec *pspec, CcTurtleExtensionsPage *self)
+on_enable_toggled (GtkSwitch *sw, GParamSpec *pspec, CcTurtleExtensionsPanel *self)
 {
     gboolean active = gtk_switch_get_active (sw);
 
@@ -188,7 +189,7 @@ on_enable_toggled (GtkSwitch *sw, GParamSpec *pspec, CcTurtleExtensionsPage *sel
 }
 
 static void
-on_disable_updates_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensionsPage *self)
+on_disable_updates_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensionsPanel *self)
 {
     if (self->updating)
         return;
@@ -198,7 +199,7 @@ on_disable_updates_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtens
 }
 
 static void
-on_auto_reload_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensionsPage *self)
+on_auto_reload_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensionsPanel *self)
 {
     if (self->updating)
         return;
@@ -208,14 +209,14 @@ on_auto_reload_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensions
 }
 
 static void
-on_reload_clicked (GtkButton *button, CcTurtleExtensionsPage *self)
+on_reload_clicked (GtkButton *button, CcTurtleExtensionsPanel *self)
 {
     call (self, "Reload", g_variant_new ("(s)", id_of (GTK_WIDGET (button))),
           LONG_TIMEOUT_MS, _("Couldn’t reload the extension"), _("Reloaded"));
 }
 
 static void
-on_update_clicked (GtkButton *button, CcTurtleExtensionsPage *self)
+on_update_clicked (GtkButton *button, CcTurtleExtensionsPanel *self)
 {
     call (self, "Update", g_variant_new ("(s)", id_of (GTK_WIDGET (button))),
           LONG_TIMEOUT_MS, _("Couldn’t update the extension"), _("Updated"));
@@ -281,7 +282,7 @@ on_logs_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 }
 
 static void
-on_logs_clicked (GtkButton *button, CcTurtleExtensionsPage *self)
+on_logs_clicked (GtkButton *button, CcTurtleExtensionsPanel *self)
 {
     CallData *data;
 
@@ -298,7 +299,7 @@ on_logs_clicked (GtkButton *button, CcTurtleExtensionsPage *self)
 
 /* Uninstall, after asking. */
 static void
-on_uninstall_response (AdwAlertDialog *dialog, const char *response, CcTurtleExtensionsPage *self)
+on_uninstall_response (AdwAlertDialog *dialog, const char *response, CcTurtleExtensionsPanel *self)
 {
     if (g_strcmp0 (response, "uninstall") != 0)
         return;
@@ -307,7 +308,7 @@ on_uninstall_response (AdwAlertDialog *dialog, const char *response, CcTurtleExt
 }
 
 static void
-on_uninstall_clicked (GtkButton *button, CcTurtleExtensionsPage *self)
+on_uninstall_clicked (GtkButton *button, CcTurtleExtensionsPanel *self)
 {
     const char *name = g_object_get_data (G_OBJECT (button), "extension-name");
     gboolean local = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "extension-local"));
@@ -335,7 +336,7 @@ on_uninstall_clicked (GtkButton *button, CcTurtleExtensionsPage *self)
 /* ---- Rows --------------------------------------------------------------- */
 
 static GtkWidget *
-action_button (const char *label, const char *id, GCallback callback, CcTurtleExtensionsPage *self)
+action_button (const char *label, const char *id, GCallback callback, CcTurtleExtensionsPanel *self)
 {
     GtkWidget *button = gtk_button_new_with_mnemonic (label);
 
@@ -358,7 +359,7 @@ info_row (const char *title, const char *subtitle)
 }
 
 static void
-on_expanded_changed (AdwExpanderRow *row, GParamSpec *pspec, CcTurtleExtensionsPage *self)
+on_expanded_changed (AdwExpanderRow *row, GParamSpec *pspec, CcTurtleExtensionsPanel *self)
 {
     const char *id = id_of (GTK_WIDGET (row));
 
@@ -371,7 +372,7 @@ on_expanded_changed (AdwExpanderRow *row, GParamSpec *pspec, CcTurtleExtensionsP
 }
 
 static GtkWidget *
-create_row (CcTurtleExtensionsPage *self, GVariant *ext)
+create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
 {
     const char *id = lookup_string (ext, "id");
     const char *name = lookup_string (ext, "name");
@@ -522,7 +523,7 @@ placeholder_row (void)
 }
 
 static void
-set_available (CcTurtleExtensionsPage *self, gboolean available)
+set_available (CcTurtleExtensionsPanel *self, gboolean available)
 {
     adw_banner_set_revealed (self->unavailable_banner, !available);
     gtk_widget_set_sensitive (GTK_WIDGET (self->installed_group), available);
@@ -535,7 +536,7 @@ set_available (CcTurtleExtensionsPage *self, gboolean available)
 static void
 on_list_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    CcTurtleExtensionsPage *self = user_data;
+    CcTurtleExtensionsPanel *self = user_data;
     g_autoptr(GError) error = NULL;
     g_autoptr(GVariant) ret = NULL;
     g_autoptr(GVariant) list = NULL;
@@ -573,7 +574,7 @@ on_list_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 }
 
 static void
-refresh (CcTurtleExtensionsPage *self)
+refresh (CcTurtleExtensionsPanel *self)
 {
     if (self->proxy == NULL)
         return;
@@ -589,14 +590,14 @@ refresh (CcTurtleExtensionsPage *self)
 
 static void
 on_proxy_signal (GDBusProxy *proxy, const char *sender, const char *signal_name,
-                 GVariant *parameters, CcTurtleExtensionsPage *self)
+                 GVariant *parameters, CcTurtleExtensionsPanel *self)
 {
     if (g_strcmp0 (signal_name, "ExtensionChanged") == 0)
         queue_refresh (self);
 }
 
 static void
-on_name_owner_changed (CcTurtleExtensionsPage *self)
+on_name_owner_changed (CcTurtleExtensionsPanel *self)
 {
     /* The shell restarted (or went away): its properties are stale. */
     queue_refresh (self);
@@ -605,7 +606,7 @@ on_name_owner_changed (CcTurtleExtensionsPage *self)
 static void
 on_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    CcTurtleExtensionsPage *self = user_data;
+    CcTurtleExtensionsPanel *self = user_data;
     g_autoptr(GError) error = NULL;
     GDBusProxy *proxy;
 
@@ -629,7 +630,7 @@ on_proxy_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 static void
 on_check_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    CcTurtleExtensionsPage *self = user_data;
+    CcTurtleExtensionsPanel *self = user_data;
     g_autoptr(GError) error = NULL;
     g_autoptr(GVariant) ret = NULL;
     g_autoptr(GVariant) updates = NULL;
@@ -659,7 +660,7 @@ on_check_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 }
 
 static void
-on_check_clicked (CcTurtleExtensionsPage *self)
+on_check_clicked (CcTurtleExtensionsPanel *self)
 {
     if (self->proxy == NULL)
         return;
@@ -671,7 +672,7 @@ on_check_clicked (CcTurtleExtensionsPage *self)
 /* ---- Installing --------------------------------------------------------- */
 
 static GtkWindow *
-toplevel (CcTurtleExtensionsPage *self)
+toplevel (CcTurtleExtensionsPanel *self)
 {
     GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
     return GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL;
@@ -680,7 +681,7 @@ toplevel (CcTurtleExtensionsPage *self)
 static void
 on_folder_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    CcTurtleExtensionsPage *self = user_data;
+    CcTurtleExtensionsPanel *self = user_data;
     g_autoptr(GError) error = NULL;
     g_autoptr(GFile) folder = NULL;
     g_autofree char *path = NULL;
@@ -700,7 +701,7 @@ on_folder_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
 static void
 install_folder_cb (GtkWidget *widget, const char *action_name, GVariant *parameter)
 {
-    CcTurtleExtensionsPage *self = CC_TURTLE_EXTENSIONS_PAGE (widget);
+    CcTurtleExtensionsPanel *self = CC_TURTLE_EXTENSIONS_PANEL (widget);
     g_autoptr(GtkFileDialog) dialog = gtk_file_dialog_new ();
 
     gtk_file_dialog_set_title (dialog, _("Choose an Extension Folder"));
@@ -711,7 +712,7 @@ install_folder_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
 static void
 on_file_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    CcTurtleExtensionsPage *self = user_data;
+    CcTurtleExtensionsPanel *self = user_data;
     g_autoptr(GError) error = NULL;
     g_autoptr(GFile) file = NULL;
     g_autofree char *path = NULL;
@@ -731,7 +732,7 @@ on_file_chosen (GObject *source, GAsyncResult *res, gpointer user_data)
 static void
 install_file_cb (GtkWidget *widget, const char *action_name, GVariant *parameter)
 {
-    CcTurtleExtensionsPage *self = CC_TURTLE_EXTENSIONS_PAGE (widget);
+    CcTurtleExtensionsPanel *self = CC_TURTLE_EXTENSIONS_PANEL (widget);
     g_autoptr(GtkFileDialog) dialog = gtk_file_dialog_new ();
     g_autoptr(GtkFileFilter) filter = gtk_file_filter_new ();
 
@@ -745,7 +746,7 @@ install_file_cb (GtkWidget *widget, const char *action_name, GVariant *parameter
 }
 
 static void
-on_github_response (AdwAlertDialog *dialog, const char *response, CcTurtleExtensionsPage *self)
+on_github_response (AdwAlertDialog *dialog, const char *response, CcTurtleExtensionsPanel *self)
 {
     AdwEntryRow *repo_row = g_object_get_data (G_OBJECT (dialog), "repo-row");
     AdwEntryRow *sha_row = g_object_get_data (G_OBJECT (dialog), "sha-row");
@@ -774,7 +775,7 @@ on_github_repo_changed (GtkEditable *editable, AdwAlertDialog *dialog)
 static void
 install_github_cb (GtkWidget *widget, const char *action_name, GVariant *parameter)
 {
-    CcTurtleExtensionsPage *self = CC_TURTLE_EXTENSIONS_PAGE (widget);
+    CcTurtleExtensionsPanel *self = CC_TURTLE_EXTENSIONS_PANEL (widget);
     AdwDialog *dialog;
     GtkWidget *list, *repo_row, *sha_row;
 
@@ -812,50 +813,50 @@ install_github_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
 /* ---- Object ------------------------------------------------------------- */
 
 static void
-cc_turtle_extensions_page_dispose (GObject *object)
+cc_turtle_extensions_panel_dispose (GObject *object)
 {
-    CcTurtleExtensionsPage *self = CC_TURTLE_EXTENSIONS_PAGE (object);
+    CcTurtleExtensionsPanel *self = CC_TURTLE_EXTENSIONS_PANEL (object);
 
     g_cancellable_cancel (self->cancellable);
     g_clear_handle_id (&self->refresh_id, g_source_remove);
     g_clear_object (&self->proxy);
     g_clear_object (&self->settings);
 
-    G_OBJECT_CLASS (cc_turtle_extensions_page_parent_class)->dispose (object);
+    G_OBJECT_CLASS (cc_turtle_extensions_panel_parent_class)->dispose (object);
 }
 
 static void
-cc_turtle_extensions_page_finalize (GObject *object)
+cc_turtle_extensions_panel_finalize (GObject *object)
 {
-    CcTurtleExtensionsPage *self = CC_TURTLE_EXTENSIONS_PAGE (object);
+    CcTurtleExtensionsPanel *self = CC_TURTLE_EXTENSIONS_PANEL (object);
 
     g_clear_object (&self->cancellable);
     g_clear_pointer (&self->expanded, g_hash_table_unref);
 
-    G_OBJECT_CLASS (cc_turtle_extensions_page_parent_class)->finalize (object);
+    G_OBJECT_CLASS (cc_turtle_extensions_panel_parent_class)->finalize (object);
 }
 
 static void
-cc_turtle_extensions_page_class_init (CcTurtleExtensionsPageClass *klass)
+cc_turtle_extensions_panel_class_init (CcTurtleExtensionsPanelClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS (klass);
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
 
-    object_class->dispose = cc_turtle_extensions_page_dispose;
-    object_class->finalize = cc_turtle_extensions_page_finalize;
+    object_class->dispose = cc_turtle_extensions_panel_dispose;
+    object_class->finalize = cc_turtle_extensions_panel_finalize;
 
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-extensions-page.ui");
 
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, toast_overlay);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, unavailable_banner);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, safe_mode_banner);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, page);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, auto_update_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, check_button);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, installed_group);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, list_box);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPage, install_button);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, toast_overlay);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, unavailable_banner);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, safe_mode_banner);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, page);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, auto_update_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, check_button);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, installed_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, list_box);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleExtensionsPanel, install_button);
 
     gtk_widget_class_bind_template_callback (widget_class, on_check_clicked);
 
@@ -865,11 +866,12 @@ cc_turtle_extensions_page_class_init (CcTurtleExtensionsPageClass *klass)
 }
 
 static void
-cc_turtle_extensions_page_init (CcTurtleExtensionsPage *self)
+cc_turtle_extensions_panel_init (CcTurtleExtensionsPanel *self)
 {
     GSettingsSchemaSource *source;
     g_autoptr(GSettingsSchema) schema = NULL;
 
+    g_resources_register (cc_turtle_get_resource ());
     gtk_widget_init_template (GTK_WIDGET (self));
 
     self->cancellable = g_cancellable_new ();
@@ -896,8 +898,4 @@ cc_turtle_extensions_page_init (CcTurtleExtensionsPage *self)
                               self->cancellable, on_proxy_ready, self);
 }
 
-CcTurtleExtensionsPage *
-cc_turtle_extensions_page_new (void)
-{
-    return g_object_new (CC_TYPE_TURTLE_EXTENSIONS_PAGE, NULL);
-}
+

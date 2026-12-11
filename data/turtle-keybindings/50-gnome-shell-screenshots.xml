@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.shell.keybindings"
+                group="system"
+                name="Screenshots &amp; Recording"
+                wm_name="GNOME Shell">
+
+	<KeyListEntry name="show-screenshot-ui"
+                      description="Interactive screenshot"/>
+
+	<KeyListEntry name="screenshot"
+                      description="Take screenshot"/>
+
+	<KeyListEntry name="screenshot-window"
+                      description="Screenshot window"/>
+
+	<KeyListEntry name="show-screen-recording-ui"
+                      description="Record screen"/>
+
+</KeyListEntries>

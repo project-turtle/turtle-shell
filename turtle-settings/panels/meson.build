@@ -10,7 +10,6 @@ panels = [
   'color',
   'display',
   'mouse',
-  'multitasking',
   'notifications',
   'online-accounts',
   'power',
