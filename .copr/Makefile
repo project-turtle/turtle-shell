@@ -7,11 +7,9 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 SPEC_IN := $(ROOT)/packaging/fedora/turtle-shell.spec
 VERSION := $(shell sed -n 's/^Version:[[:space:]]*//p' "$(SPEC_IN)" | head -n1)
-GIT_SHA := $(shell git -C "$(ROOT)" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)
-GIT_DATE := $(shell git -C "$(ROOT)" show -s --format=%cd --date=format:%Y%m%d HEAD 2>/dev/null || date +%Y%m%d)
 
 # Override RELEASE=... when building a tagged release (e.g. RELEASE=0.1.alpha1).
-RELEASE ?= 0.1.$(GIT_DATE)git$(GIT_SHA)
+RELEASE ?=
 outdir ?= $(ROOT)/_work/srpm
 SUBPROJECT_CACHE ?=
 
@@ -19,6 +17,15 @@ SUBPROJECT_CACHE ?=
 
 srpm:
 	@set -eu; \
+	if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then \
+	    dnf -y install git-core python3; \
+	fi; \
+	REL="$(RELEASE)"; \
+	if [ -z "$$REL" ]; then \
+	    GIT_SHA=$$(git -C "$(ROOT)" rev-parse --short=8 HEAD 2>/dev/null || echo unknown); \
+	    GIT_DATE=$$(git -C "$(ROOT)" show -s --format=%cd --date=format:%Y%m%d HEAD 2>/dev/null || date +%Y%m%d); \
+	    REL="0.1.$${GIT_DATE}git$${GIT_SHA}"; \
+	fi; \
 	mkdir -p "$(outdir)"; \
 	WORK=$$(mktemp -d); \
 	trap 'rm -rf "$$WORK"' EXIT; \
@@ -37,7 +44,7 @@ srpm:
 	if [ -n "$(SUBPROJECT_CACHE)" ]; then CACHE_ARG="--cache-dir $(SUBPROJECT_CACHE)"; fi; \
 	python3 "$(ROOT)/packaging/vendor-subprojects.py" --root "$$STAGE" $$CACHE_ARG; \
 	tar -C "$$WORK" -czf "$$WORK/rpmbuild/SOURCES/turtle-shell-$(VERSION).tar.gz" "turtle-shell-$(VERSION)"; \
-	sed -e 's|^Release:.*|Release:        $(RELEASE)%{?dist}|' \
+	sed -e "s|^Release:.*|Release:        $$REL%{?dist}|" \
 	    -e 's|^Source0:.*|Source0:        turtle-shell-$(VERSION).tar.gz|' \
 	    "$(SPEC_IN)" > "$$WORK/rpmbuild/SPECS/turtle-shell.spec"; \
 	rpmbuild -bs \
