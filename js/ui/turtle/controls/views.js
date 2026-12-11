@@ -474,7 +474,7 @@ class GhostTile extends St.Button {
         const styles = {
             'small': 'quick-toggle button turtle-quick-toggle-small',
             'large': 'quick-toggle button',
-            'slider': 'quick-toggle button turtle-control-ghost-slider',
+            'slider': 'quick-slider',
             'top-row': 'icon-button turtle-control-top-row',
         };
         super({
@@ -494,6 +494,26 @@ class GhostTile extends St.Button {
         bindIcon(control, icon);
         if (shape === 'small' || shape === 'top-row') {
             this.set_child(icon);
+        } else if (shape === 'slider') {
+            // Looks like the slider row it stands in for (no menu button:
+            // there's nothing to open), but takes no input.
+            const box = new St.BoxLayout({x_expand: true});
+            box.add_child(new St.Bin({
+                style_class: 'icon-button flat',
+                child: icon,
+                y_expand: true,
+            }));
+            const slider = new Slider(0);
+            slider.set({reactive: false, can_focus: false});
+            control.bind_property('slider-max', slider, 'maximum-value', SYNC);
+            control.bind_property('slider-value', slider, 'value', SYNC);
+            box.add_child(new St.Bin({
+                style_class: 'slider-bin',
+                child: slider,
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            this.set_child(box);
         } else {
             const box = new St.BoxLayout({x_expand: true});
             box.add_child(icon);

@@ -20,11 +20,7 @@
 }
 
 // Edit Mode: what stands in for a hidden control (greyed out in code).
-.turtle-control-ghost StBoxLayout { spacing: $base_padding * 1.5; }
-.quick-settings .quick-toggle.turtle-control-ghost-slider {
-  min-width: 0;
-  max-width: 100em;
-}
+.turtle-control-ghost.quick-toggle StBoxLayout { spacing: $base_padding * 1.5; }
 
 // The toggle switch at the end of a control menu's header.
 .turtle-control-header-switch {
