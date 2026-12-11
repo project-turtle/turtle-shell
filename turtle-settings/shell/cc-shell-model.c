@@ -289,6 +289,22 @@ cc_shell_model_has_panel (CcShellModel *model, const char *id)
     return FALSE;
 }
 
+static gboolean
+keyword_matches_term (const char *keyword, const char *term)
+{
+    const char *p = keyword;
+
+    while (p != NULL && *p != '\0') {
+        if (g_str_has_prefix (p, term))
+            return TRUE;
+        while (*p != '\0' && *p != ' ' && *p != '-' && *p != '_' && *p != '/' && *p != '+')
+            p++;
+        while (*p == ' ' || *p == '-' || *p == '_' || *p == '/' || *p == '+')
+            p++;
+    }
+    return FALSE;
+}
+
 gboolean
 cc_shell_model_iter_matches_search (CcShellModel *model, GtkTreeIter *iter, const char *term)
 {
@@ -309,7 +325,7 @@ cc_shell_model_iter_matches_search (CcShellModel *model, GtkTreeIter *iter, cons
         gint i;
 
         for (i = 0; !result && keywords[i]; i++)
-            result = (strstr (keywords[i], term) == keywords[i]);
+            result = keyword_matches_term (keywords[i], term);
     }
 
     return result;

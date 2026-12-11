@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries group="system"
+                schema="org.gnome.settings-daemon.plugins.media-keys"
+                name="Launchers">
+
+	<KeyListEntry name="control-center" description="Settings"/>
+
+	<KeyListEntry name="home" description="Files"/>
+
+	<KeyListEntry name="www" description="Web browser"/>
+
+	<KeyListEntry name="calculator" description="Calculator"/>
+
+	<KeyListEntry name="email" description="Email"/>
+
+	<KeyListEntry name="help" description="Help"/>
+
+</KeyListEntries>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- turtle-shell: entries moved into 50-turtle-shell.xml (Desktop & Spotlight). -->
+<KeyListEntries schema="org.gnome.shell.keybindings"
+                group="system"
+                name="Desktop &amp; Spotlight"
+                wm_name="GNOME Shell"/>

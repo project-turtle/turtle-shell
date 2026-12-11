@@ -167,6 +167,24 @@ keybinding_files = [
 
 install_data(keybinding_files, install_dir: keysdir)
 
+turtle_keybinding_files = [
+  'turtle-keybindings/00-multimedia.xml',
+  'turtle-keybindings/01-input-sources.xml',
+  'turtle-keybindings/01-launchers.xml',
+  'turtle-keybindings/01-system.xml',
+  'turtle-keybindings/50-accessibility.xml',
+  'turtle-keybindings/50-gnome-shell-screenshots.xml',
+  'turtle-keybindings/50-gnome-shell-system.xml',
+  'turtle-keybindings/50-mutter-navigation.xml',
+  'turtle-keybindings/50-mutter-system.xml',
+  'turtle-keybindings/50-mutter-wayland.xml',
+  'turtle-keybindings/50-mutter-windows.xml',
+  'turtle-keybindings/50-turtle-shell.xml',
+]
+
+install_data(turtle_keybinding_files,
+  install_dir: join_paths(pkgdatadir, 'turtle-keybindings'))
+
 
 schemaconf = configuration_data()
 schemaconf.set('GETTEXT_PACKAGE', meson.project_name())

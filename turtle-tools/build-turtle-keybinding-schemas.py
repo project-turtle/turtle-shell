@@ -18,7 +18,11 @@ import pathlib
 import sys
 import xml.etree.ElementTree as ET
 
-# (source xml filename, schema id, relocated dconf path, default overrides)
+# (source xml filename, schema id, target dconf path, default overrides)
+# Defaults reflect the Turtle Shell keymap (copied from the turtle session on
+# the test device). org.gnome.settings-daemon.plugins.media-keys keeps its
+# stock dconf path because gsd-media-keys hardcodes it, while overriding only
+# its session-scoped defaults.
 RELOCATIONS = [
     (
         'org.gnome.desktop.wm.keybindings.gschema.xml',
@@ -28,6 +32,34 @@ RELOCATIONS = [
             # Super+Space is reserved for Spotlight in Turtle Shell.
             'switch-input-source': "['<Primary><Super>space', 'XF86Keyboard']",
             'switch-input-source-backward': "['<Primary><Shift><Super>space', '<Shift>XF86Keyboard']",
+            # Windows & app switching
+            'close': "['<Super>w']",
+            'toggle-fullscreen': "['<Super>f']",
+            'toggle-maximized': '[]',
+            'show-desktop': "['<Shift><Super>h']",
+            'switch-applications': "['<Super>Tab']",
+            'switch-applications-backward': "['<Shift><Super>Tab']",
+            'begin-move': '[]',
+            'begin-resize': '[]',
+            'raise-or-lower': '[]',
+            'cycle-group': '[]',
+            'cycle-group-backward': '[]',
+            'cycle-panels': '[]',
+            'cycle-panels-backward': '[]',
+            'cycle-windows': '[]',
+            'cycle-windows-backward': '[]',
+            # Workspaces & monitors
+            'switch-to-workspace-left': "['<Alt><Super>Left']",
+            'switch-to-workspace-right': "['<Alt><Super>Right']",
+            'switch-to-workspace-1': "['<Shift><Alt><Super>Left']",
+            'switch-to-workspace-last': "['<Shift><Alt><Super>Right']",
+            'move-to-workspace-left': "['<Control><Alt><Super>Left']",
+            'move-to-workspace-right': "['<Control><Alt><Super>Right']",
+            'move-to-workspace-1': "['<Shift><Control><Alt><Super>Left']",
+            'move-to-workspace-last': "['<Shift><Control><Alt><Super>Right']",
+            'move-to-monitor-down': "['<Shift><Super>Down']",
+            # System
+            'panel-run-dialog': "['<Super>slash']",
         },
     ),
     (
@@ -40,7 +72,9 @@ RELOCATIONS = [
         'org.gnome.mutter.wayland.gschema.xml',
         'org.gnome.mutter.wayland.keybindings',
         '/org/gnome/shell/turtle/keybindings/mutter-wayland/',
-        {},
+        {
+            'restore-shortcuts': "['<Shift><Control><Alt><Super>Delete']",
+        },
     ),
     (
         'org.gnome.shell.gschema.xml',
@@ -52,6 +86,26 @@ RELOCATIONS = [
             # the active notification).
             'toggle-message-tray': "['<Super>n', '<Super>m']",
             'focus-active-notification': '[]',
+            'toggle-application-view': "['<Super>a']",
+            'show-screenshot-ui': "['<Shift><Super>s']",
+            'screenshot': "['Print']",
+            'screenshot-window': "['<Super>Print']",
+            'show-screen-recording-ui': "['<Shift><Super>r']",
+        },
+    ),
+    (
+        'org.gnome.settings-daemon.plugins.media-keys.gschema.xml',
+        'org.gnome.settings-daemon.plugins.media-keys',
+        '/org/gnome/settings-daemon/plugins/media-keys/',
+        {
+            'calculator': "['<Super>c']",
+            'home': "['<Super>e']",
+            'logout': "['<Shift><Super>l']",
+            'help': '[]',
+            'magnifier': '[]',
+            'magnifier-zoom-in': '[]',
+            'magnifier-zoom-out': '[]',
+            'screenreader': '[]',
         },
     ),
 ]

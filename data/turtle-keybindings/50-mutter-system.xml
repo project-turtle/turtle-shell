@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.desktop.wm.keybindings"
+                group="system"
+                name="System &amp; Power"
+                wm_name="Mutter">
+
+	<KeyListEntry name="panel-run-dialog" description="Run command"/>
+
+	<KeyListEntry name="switch-panels"
+	              reverse-entry="switch-panels-backward"
+	              description="Switch system controls"/>
+
+	<KeyListEntry name="switch-panels-backward"
+	              reverse-entry="switch-panels"
+	              hidden="true"
+	              description="Switch to previous system control"/>
+
+	<KeyListEntry name="cycle-panels"
+	              reverse-entry="cycle-panels-backward"
+	              description="Switch system controls directly"/>
+
+	<KeyListEntry name="cycle-panels-backward"
+	              reverse-entry="cycle-panels"
+	              hidden="true"
+	              description="Switch directly to previous system control"/>
+
+</KeyListEntries>

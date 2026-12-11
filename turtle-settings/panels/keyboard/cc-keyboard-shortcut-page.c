@@ -173,11 +173,33 @@ shortcut_custom_items_changed (CcKeyboardShortcutPage *self)
 }
 
 static int
+shortcut_section_rank (const char *id)
+{
+    static const char *const order[] = {
+        "Desktop & Spotlight",
+        "Workspaces & Displays",
+        "Windows",
+        "Screenshots & Recording",
+        "Launchers",
+        "System & Power",
+        "Sound & Media",
+        "Typing & Input",
+        "Accessibility",
+    };
+
+    for (guint i = 0; i < G_N_ELEMENTS (order); i++) {
+        if (g_strcmp0 (id, order[i]) == 0)
+            return (int) i;
+    }
+    return (int) G_N_ELEMENTS (order);
+}
+
+static int
 compare_sections_title (gconstpointer a, gconstpointer b, gpointer user_data)
 {
     GObject *obj_a, *obj_b;
-
     const char *title_a, *title_b, *id_a, *id_b;
+    int rank_a, rank_b;
 
     obj_a = G_OBJECT (a);
     obj_b = G_OBJECT (b);
@@ -191,6 +213,11 @@ compare_sections_title (gconstpointer a, gconstpointer b, gpointer user_data)
 
     if (g_str_equal (id_b, "custom"))
         return -1;
+
+    rank_a = shortcut_section_rank (id_a);
+    rank_b = shortcut_section_rank (id_b);
+    if (rank_a != rank_b)
+        return rank_a - rank_b;
 
     title_a = _(g_object_get_data (obj_a, "title"));
     title_b = _(g_object_get_data (obj_b, "title"));
@@ -287,7 +314,7 @@ shortcut_page_row_new (gpointer item, gpointer user_data)
 
     group = g_object_get_data (item, "search-group");
     title = g_object_get_data (item, "title");
-    row = g_object_new (CC_TYPE_LIST_ROW, "title", _(title), "show-arrow", TRUE, NULL);
+    row = g_object_new (CC_TYPE_LIST_ROW, "title", _(title), "use-markup", FALSE, "show-arrow", TRUE, NULL);
 
     g_object_set_data (G_OBJECT (row), "section", item);
 

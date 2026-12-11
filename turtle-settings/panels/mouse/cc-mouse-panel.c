@@ -62,7 +62,11 @@ struct _CcMousePanel {
     AdwSwitchRow *touchpad_typing_row;
     AdwSwitchRow *touchpad_external_mouse_row;
 
-    /* turtle-settings: touchpad scroll and gesture speed */
+    /* turtle-settings: shake to find pointer, touchpad speed, swipe down */
+    AdwSwitchRow *shake_enabled_row;
+    AdwActionRow *shake_sensitivity_row;
+    GtkAdjustment *shake_sensitivity_adjustment;
+    AdwComboRow *touchpad_swipe_down_row;
     AdwPreferencesGroup *touchpad_speed_group;
     AdwActionRow *touchpad_scroll_speed_row;
     GtkScale *touchpad_scroll_speed_scale;
@@ -70,6 +74,7 @@ struct _CcMousePanel {
     GtkScale *touchpad_gesture_speed_scale;
     AdwButtonRow *touchpad_calibrate_row;
     GSettings *turtle_settings;
+    gboolean updating_turtle;
 
     GtkSwitch *pointingstick_accel_switch;
     AdwViewStackPage *pointingstick_stack_page;
@@ -331,13 +336,136 @@ schema_has_key (const char *schema_id, const char *key)
     return schema && g_settings_schema_has_key (schema, key);
 }
 
+static const char *const SHAKE_SENSITIVITIES[] = {
+    "low",
+    "medium",
+    "high",
+};
+
+static const char *const SWIPE_DOWN_ACTIONS[] = {
+    "none",
+    "apps",
+    "search",
+};
+
+static guint
+find_choice (const char *const *choices, gsize n_choices, const char *value, guint fallback)
+{
+    for (gsize i = 0; i < n_choices; i++) {
+        if (g_strcmp0 (choices[i], value) == 0)
+            return (guint) i;
+    }
+    return fallback;
+}
+
+static void
+sync_shake_controls (CcMousePanel *self)
+{
+    gboolean enabled;
+    g_autofree char *val = NULL;
+    guint idx;
+
+    if (self->turtle_settings == NULL ||
+        !gtk_widget_get_visible (GTK_WIDGET (self->shake_enabled_row)))
+        return;
+
+    enabled = g_settings_get_boolean (self->turtle_settings, "shake-to-enlarge");
+    gtk_widget_set_visible (GTK_WIDGET (self->shake_sensitivity_row), enabled);
+
+    val = g_settings_get_string (self->turtle_settings, "shake-to-enlarge-sensitivity");
+    idx = find_choice (SHAKE_SENSITIVITIES, G_N_ELEMENTS (SHAKE_SENSITIVITIES), val, 1);
+
+    self->updating_turtle = TRUE;
+    gtk_adjustment_set_value (self->shake_sensitivity_adjustment, (double) idx);
+    self->updating_turtle = FALSE;
+}
+
+static void
+on_shake_sensitivity_changed_cb (CcMousePanel *self)
+{
+    double value;
+    guint idx;
+    g_autofree char *current = NULL;
+
+    if (self->updating_turtle || self->turtle_settings == NULL ||
+        !gtk_widget_get_visible (GTK_WIDGET (self->shake_enabled_row)))
+        return;
+
+    value = gtk_adjustment_get_value (self->shake_sensitivity_adjustment);
+    idx = (guint) CLAMP ((int) (value + 0.5), 0, (int) G_N_ELEMENTS (SHAKE_SENSITIVITIES) - 1);
+    if (value != (double) idx) {
+        self->updating_turtle = TRUE;
+        gtk_adjustment_set_value (self->shake_sensitivity_adjustment, (double) idx);
+        self->updating_turtle = FALSE;
+    }
+
+    current = g_settings_get_string (self->turtle_settings, "shake-to-enlarge-sensitivity");
+    if (g_strcmp0 (current, SHAKE_SENSITIVITIES[idx]) != 0)
+        g_settings_set_string (self->turtle_settings, "shake-to-enlarge-sensitivity",
+                               SHAKE_SENSITIVITIES[idx]);
+}
+
+static void
+sync_touchpad_swipe_down (CcMousePanel *self)
+{
+    guint idx = 1;
+
+    if (self->turtle_settings == NULL ||
+        !gtk_widget_get_visible (GTK_WIDGET (self->touchpad_swipe_down_row)))
+        return;
+
+    if (schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-action")) {
+        g_autofree char *val = g_settings_get_string (self->turtle_settings, "spotlight-swipe-action");
+        idx = find_choice (SWIPE_DOWN_ACTIONS, G_N_ELEMENTS (SWIPE_DOWN_ACTIONS), val, 1);
+    } else if (schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-enabled")) {
+        idx = g_settings_get_boolean (self->turtle_settings, "spotlight-swipe-enabled") ? 1 : 0;
+    }
+
+    self->updating_turtle = TRUE;
+    adw_combo_row_set_selected (self->touchpad_swipe_down_row, idx);
+    self->updating_turtle = FALSE;
+}
+
+static void
+on_touchpad_swipe_down_changed_cb (CcMousePanel *self)
+{
+    guint idx;
+
+    if (self->updating_turtle || self->turtle_settings == NULL)
+        return;
+
+    idx = adw_combo_row_get_selected (self->touchpad_swipe_down_row);
+    if (idx >= G_N_ELEMENTS (SWIPE_DOWN_ACTIONS))
+        return;
+
+    if (schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-action"))
+        g_settings_set_string (self->turtle_settings, "spotlight-swipe-action",
+                               SWIPE_DOWN_ACTIONS[idx]);
+    if (schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-enabled"))
+        g_settings_set_boolean (self->turtle_settings, "spotlight-swipe-enabled", idx != 0);
+}
+
+static void
+on_turtle_settings_changed (GSettings *settings, const char *key, CcMousePanel *self)
+{
+    if (g_strcmp0 (key, "shake-to-enlarge") == 0 ||
+        g_strcmp0 (key, "shake-to-enlarge-sensitivity") == 0)
+        sync_shake_controls (self);
+    else if (g_strcmp0 (key, "spotlight-swipe-action") == 0 ||
+             g_strcmp0 (key, "spotlight-swipe-enabled") == 0)
+        sync_touchpad_swipe_down (self);
+}
+
 static void
 setup_touchpad_speed (CcMousePanel *self)
 {
     gboolean have_scroll_speed = schema_has_key ("org.gnome.desktop.peripherals.touchpad", "scroll-speed");
     gboolean have_gesture_speed = schema_has_key (TURTLE_SCHEMA, GESTURE_SPEED_KEY);
+    gboolean have_shake = schema_has_key (TURTLE_SCHEMA, "shake-to-enlarge") &&
+                          schema_has_key (TURTLE_SCHEMA, "shake-to-enlarge-sensitivity");
+    gboolean have_swipe = schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-action") ||
+                          schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-enabled");
 
-    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_speed_group), have_scroll_speed || have_gesture_speed);
     gtk_widget_set_visible (GTK_WIDGET (self->touchpad_scroll_speed_row), have_scroll_speed);
     gtk_widget_set_visible (GTK_WIDGET (self->touchpad_gesture_speed_row), have_gesture_speed);
     /* Calibration divides out the current scroll speed, so it needs the key. */
@@ -351,13 +479,33 @@ setup_touchpad_speed (CcMousePanel *self)
                                       speed_get_mapping, speed_set_mapping, NULL, NULL);
     }
 
-    if (have_gesture_speed) {
+    if (have_gesture_speed || have_shake || have_swipe)
         self->turtle_settings = g_settings_new (TURTLE_SCHEMA);
+
+    if (have_gesture_speed) {
         gtk_scale_set_format_value_func (self->touchpad_gesture_speed_scale, format_speed, NULL, NULL);
         g_settings_bind_with_mapping (self->turtle_settings, GESTURE_SPEED_KEY,
                                       gtk_range_get_adjustment (GTK_RANGE (self->touchpad_gesture_speed_scale)),
                                       "value", G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_NO_SENSITIVITY,
                                       speed_get_mapping, speed_set_mapping, NULL, NULL);
+    }
+
+    if (have_shake) {
+        gtk_widget_set_visible (GTK_WIDGET (self->shake_enabled_row), TRUE);
+        g_settings_bind (self->turtle_settings, "shake-to-enlarge",
+                         self->shake_enabled_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+        sync_shake_controls (self);
+    }
+
+    if (have_swipe) {
+        gtk_widget_set_visible (GTK_WIDGET (self->touchpad_swipe_down_row), TRUE);
+        sync_touchpad_swipe_down (self);
+    }
+
+    if (self->turtle_settings != NULL) {
+        g_signal_connect_object (self->turtle_settings, "changed",
+                                 G_CALLBACK (on_turtle_settings_changed), self, 0);
     }
 }
 
@@ -575,6 +723,10 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_typing_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_external_mouse_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, two_finger_push_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_enabled_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_adjustment);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_swipe_down_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_speed_group);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_scale);
@@ -583,6 +735,8 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_calibrate_row);
 
     gtk_widget_class_bind_template_callback (widget_class, on_primary_button_changed_cb);
+    gtk_widget_class_bind_template_callback (widget_class, on_shake_sensitivity_changed_cb);
+    gtk_widget_class_bind_template_callback (widget_class, on_touchpad_swipe_down_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_touchpad_scroll_method_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, primary_toggle_right_click_pressed_cb);
     gtk_widget_class_bind_template_callback (widget_class, test_button_row_activated_cb);

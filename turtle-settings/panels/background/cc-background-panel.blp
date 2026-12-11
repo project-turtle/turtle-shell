@@ -21,7 +21,7 @@ template $CcBackgroundPanel: $CcPanel {
       Adw.HeaderBar {}
 
       content: Adw.ToastOverlay toast_overlay {
-        child: Adw.PreferencesPage {
+        child: Adw.PreferencesPage page {
           Adw.PreferencesGroup {
             title: _("Style");
 
@@ -131,6 +131,11 @@ template $CcBackgroundPanel: $CcPanel {
                 halign: center;
               }
             }
+          }
+
+          Adw.PreferencesGroup shell_appearance_group {
+            title: _("Shell Appearance");
+            visible: false;
           }
 
           Adw.PreferencesGroup {

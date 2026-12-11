@@ -5,13 +5,11 @@
 
 #pragma once
 
-#include <adwaita.h>
+#include "shell/cc-panel.h"
 
 G_BEGIN_DECLS
 
-#define CC_TYPE_TURTLE_EXTENSIONS_PAGE (cc_turtle_extensions_page_get_type ())
-G_DECLARE_FINAL_TYPE (CcTurtleExtensionsPage, cc_turtle_extensions_page, CC, TURTLE_EXTENSIONS_PAGE, AdwNavigationPage)
-
-CcTurtleExtensionsPage *cc_turtle_extensions_page_new (void);
+#define CC_TYPE_TURTLE_EXTENSIONS_PANEL (cc_turtle_extensions_panel_get_type ())
+G_DECLARE_FINAL_TYPE (CcTurtleExtensionsPanel, cc_turtle_extensions_panel, CC, TURTLE_EXTENSIONS_PANEL, CcPanel)
 
 G_END_DECLS

@@ -40,6 +40,7 @@ import {buildPopupCss} from './blurPopupStyle.js';
 import * as DynamicColors from './dynamicColors.js';
 
 const SCHEMA = 'org.gnome.shell.turtle.blur';
+const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
 
 const BLUR_EFFECT = 'turtle-blur';
 const SHADOW_EFFECT = 'turtle-blur-shadow';
@@ -133,6 +134,10 @@ class BlurManager extends Signals.EventEmitter {
         super();
 
         this._settings = new Gio.Settings({schema_id: SCHEMA});
+        const turtleSchema = Gio.SettingsSchemaSource.get_default()?.lookup(TURTLE_SCHEMA, true);
+        this._turtleSettings = turtleSchema?.has_key('transparent-ui')
+            ? new Gio.Settings({schema_id: TURTLE_SCHEMA})
+            : null;
         this._surfaces = new Map(); // actor -> Surface
         this._syncId = 0;
 
@@ -141,6 +146,7 @@ class BlurManager extends Signals.EventEmitter {
             GLib.build_filenamev([dir, `turtle-shell-blur-${new Gio.Credentials().get_unix_pid()}.css`]));
 
         this._settings.connectObject('changed', () => this._queueSync(), this);
+        this._turtleSettings?.connectObject('changed::transparent-ui', () => this._queueSync(), this);
         St.ThemeContext.get_for_stage(global.stage).connectObject(
             'notify::scale-factor', () => this._queueSync(), this);
 
@@ -154,14 +160,26 @@ class BlurManager extends Signals.EventEmitter {
     /** @returns {object} the look of the dock and the popups */
     style() {
         const s = this._settings;
+        const transparent = this._turtleSettings?.get_boolean('transparent-ui') ?? true;
         const tint = this._dynamicColors?.getShellColors() ?? null;
         const manualBg = parseColor(s.get_string('dock-background-color'));
+        const baseOverviewTint = tint?.overview ?? OVERVIEW_TINT;
+        const overviewTint = transparent
+            ? baseOverviewTint
+            : new Cogl.Color({
+                red: baseOverviewTint.red,
+                green: baseOverviewTint.green,
+                blue: baseOverviewTint.blue,
+                alpha: 255,
+            });
         return {
-            blur: s.get_boolean('dock-blur'),
+            transparent,
+            blur: transparent && s.get_boolean('dock-blur'),
+            overviewBlur: transparent,
             radius: s.get_int('dock-blur-radius'),
             color: tint?.dock ?? manualBg,
             popupColor: tint?.popup ?? manualBg,
-            opacity: s.get_double('dock-background-opacity'),
+            opacity: transparent ? s.get_double('dock-background-opacity') : 1.0,
             border: s.get_boolean('dock-border'),
             borderColor: tint?.border ?? parseColor(s.get_string('dock-border-color')),
             borderOpacity: s.get_double('dock-border-opacity'),
@@ -169,7 +187,7 @@ class BlurManager extends Signals.EventEmitter {
             shadow: s.get_boolean('dock-shadow'),
             shadowOpacity: s.get_double('dock-shadow-opacity'),
             shadowSize: s.get_int('dock-shadow-size'),
-            overviewTint: tint?.overview ?? OVERVIEW_TINT,
+            overviewTint,
             controlRgb: tint?.controlRgb ?? null,
         };
     }
@@ -513,13 +531,14 @@ class OverviewBackground {
     }
 
     sync() {
+        const style = this._manager.style();
         const radius = Math.round(OVERVIEW_BLUR_RADIUS * scaleFactor());
-        const overviewTint = this._manager.style().overviewTint;
         for (const entry of this._monitors) {
             if (entry.destroyed)
                 continue;
             entry.effect.radius = radius;
-            entry.tint.background_color = overviewTint;
+            entry.effect.enabled = style.overviewBlur && radius > 0;
+            entry.tint.background_color = style.overviewTint;
         }
     }
 }

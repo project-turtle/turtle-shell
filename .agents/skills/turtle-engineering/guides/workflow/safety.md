@@ -5,14 +5,14 @@ The machine you run on (the **host**) and the **test device** (the laptop in `.t
 ## Hard rules on real machines
 
 1. **Never install or run `gnome-shell` or `mutter` on the host.** Build and test inside the VMs (`./turtle vm ...`) or the test device's rootless podman container (`./turtle laptop ...`).
-2. **Use `./turtle` for everything** (on the test device it runs `turtle-tools/laptop/turtlectl`). No raw `ssh`, `rsync`, `scp` or `qemu` to the VMs or the device: use `./turtle vm ssh|push|pull` and `./turtle laptop ...`.
+2. **Use `./turtle` for VMs and laptop builds/deploys** (on the test device it runs `turtle-tools/laptop/turtlectl`). No raw `qemu` or raw `ssh`/`rsync`/`scp` to VMs (`./turtle vm ssh|push|pull` wrap them with locks). Direct `ssh` to the test device (`ryly@…` or `turtle@…`) is allowed for read-only inspection and debugging; builds, deploys, and rollbacks still go through `./turtle laptop ...`.
    - Read-only, any time: `laptop status`, `builds`, `logs`.
    - Changes the next Turtle login only: `laptop deploy`, `rollback`, `prune`.
    - `turtlectl nested` opens a window on the device owner's real desktop. Only the user runs it.
 3. **Never kill processes by name on real machines.** No `pkill`, `killall`, or `kill $(pgrep ...)`: the user's own `gnome-shell`, `Xwayland` and `pipewire` share those names.
 4. **Never touch the user's desktop session or settings.** No `gsettings`/`dconf` writes, nothing in `~/.config`, `~/.local` or `~/.cache` outside this repo, no edits to the user's systemd units (only the transient `turtle-vm-*` units `./turtle vm` manages), and never log out, lock, suspend or reboot.
 5. **No system changes.** No `dnf`, `rpm -i`, `flatpak install` or `sudo` on the host or the device. `turtle-tools/laptop/setup-root.sh` and `uninstall-root.sh` run only when the user asks, with the password from `request_secret` (or the user runs them).
-6. **The `turtle` account on the test device is the playground.** Never log into it or edit its files; only manage `/opt/turtle-shell/current` through `./turtle laptop deploy|rollback`, and read its journal with `./turtle laptop logs`.
+6. **The `turtle` account on the test device is the playground.** Don't edit its files or mutate its session state unasked (read-only SSH inspection such as `dconf dump` or journal checks is fine); manage `/opt/turtle-shell/current` through `./turtle laptop deploy|rollback`, and read its journal with `./turtle laptop logs`.
 7. **Stay inside the repo.** Everything you create goes in this repo (`_work/` for VMs, logs, screenshots and scratch files).
 
 ## Keeping the Turtle session usable

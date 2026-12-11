@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries group="system"
+                schema="org.gnome.desktop.wm.keybindings"
+                name="Typing &amp; Input">
+
+	<KeyListEntry name="switch-input-source"
+		      reverse-entry="switch-input-source-backward"
+                      description="Next input source"/>
+
+	<KeyListEntry name="switch-input-source-backward"
+		      reverse-entry="switch-input-source"
+		      is-reversed="true"
+                      description="Previous input source"/>
+
+</KeyListEntries>

@@ -33,6 +33,7 @@
 #include "cc-background-item.h"
 #include "cc-background-preview.h"
 #include "cc-background-resources.h"
+#include "cc-turtle-appearance.h"
 
 #define WP_PATH_ID "org.gnome.desktop.background"
 #define WP_LOCK_PATH_ID "org.gnome.desktop.screensaver"
@@ -61,6 +62,9 @@ struct _CcBackgroundPanel {
     CcBackgroundItem *current_background;
 
     GtkWidget *accent_box;
+    AdwPreferencesPage *page;
+    AdwPreferencesGroup *shell_appearance_group;
+    CcTurtleAppearance *turtle_appearance;
     CcBackgroundChooser *background_chooser;
     CcBackgroundPreview *default_preview;
     CcBackgroundPreview *dark_preview;
@@ -426,6 +430,7 @@ cc_background_panel_dispose (GObject *object)
     g_clear_object (&self->lock_settings);
     g_clear_object (&self->interface_settings);
     g_clear_object (&self->proxy);
+    g_clear_object (&self->turtle_appearance);
 
     G_OBJECT_CLASS (cc_background_panel_parent_class)->dispose (object);
 }
@@ -459,6 +464,8 @@ cc_background_panel_class_init (CcBackgroundPanelClass *klass)
                                                  "/org/gnome/control-center/background/cc-background-panel.ui");
 
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, accent_box);
+    gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, page);
+    gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, shell_appearance_group);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, background_chooser);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, default_preview);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, dark_preview);
@@ -513,4 +520,7 @@ cc_background_panel_init (CcBackgroundPanel *self)
 
     g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_NONE, NULL, "org.gnome.Shell", "/org/gnome/Shell",
                               "org.gnome.Shell", NULL, got_transition_proxy_cb, self);
+
+    self->turtle_appearance = cc_turtle_appearance_attach (CC_PANEL (self), self->page,
+                                                           self->shell_appearance_group);
 }

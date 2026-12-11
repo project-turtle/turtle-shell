@@ -881,11 +881,10 @@ update_permissions_group (CcApplicationsPanel *self, GAppInfo *info)
     gboolean set, allowed, disabled;
     gboolean has_any = FALSE;
 
-    disabled = g_settings_get_boolean (self->search_settings, "disable-external");
-    get_search_enabled (self, app_id, &set, &allowed);
-    adw_switch_row_set_active (self->search_row, allowed);
-    gtk_widget_set_visible (GTK_WIDGET (self->search_row), set && !disabled);
-    gtk_widget_set_visible (GTK_WIDGET (self->no_search_row), set && disabled);
+    /* turtle-shell: Spotlight does not use GNOME Shell search providers. */
+    (void) get_search_enabled;
+    gtk_widget_set_visible (GTK_WIDGET (self->search_row), FALSE);
+    gtk_widget_set_visible (GTK_WIDGET (self->no_search_row), FALSE);
 
     if (app_id != NULL) {
         g_autofree gchar *desktop_id = g_strconcat (app_id, ".desktop", NULL);

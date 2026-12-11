@@ -154,9 +154,15 @@ cmd_build() {
             > "$P/session-data/dconf/profile"
 
         # Keybinding definitions for Turtle Settings Keyboard Shortcuts dialog.
+        # Shadows system XML filenames with reorganized Turtle sections.
         mkdir -p "$P/session-data/gnome-control-center/keybindings"
-        cp "$P/share/gnome-control-center/keybindings/50-turtle-shell.xml" \
-            "$P/session-data/gnome-control-center/keybindings/"
+        if [ -d "$P/share/gnome-shell/turtle-keybindings" ]; then
+            cp "$P/share/gnome-shell/turtle-keybindings"/*.xml \
+                "$P/session-data/gnome-control-center/keybindings/"
+        else
+            cp "$P/share/gnome-control-center/keybindings/50-turtle-shell.xml" \
+                "$P/session-data/gnome-control-center/keybindings/"
+        fi
 
         # Shadow Settings and panel .desktop files in session-data so Turtle
         # sees strictly one unified Settings app (stock GNOME never sees session-data).

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.desktop.wm.keybindings"
+                group="system"
+                name="Workspaces &amp; Displays"
+                wm_name="Mutter">
+
+	<KeyListEntry name="switch-to-workspace-left"
+	              description="Switch workspace left"/>
+
+	<KeyListEntry name="switch-to-workspace-right"
+	              description="Switch workspace right"/>
+
+	<KeyListEntry name="switch-to-workspace-1"
+	              description="Switch to workspace 1"/>
+
+	<KeyListEntry name="switch-to-workspace-2"
+	              description="Switch to workspace 2"/>
+
+	<KeyListEntry name="switch-to-workspace-3"
+	              description="Switch to workspace 3"/>
+
+	<KeyListEntry name="switch-to-workspace-4"
+	              description="Switch to workspace 4"/>
+
+	<KeyListEntry name="switch-to-workspace-last"
+	              description="Switch to last workspace"/>
+
+	<KeyListEntry name="switch-to-workspace-up"
+	              description="Switch to workspace above"
+	              hidden="true"/>
+
+	<KeyListEntry name="switch-to-workspace-down"
+	              description="Switch to workspace below"
+	              hidden="true"/>
+
+	<KeyListEntry name="move-to-workspace-left"
+	              description="Move window to workspace left"/>
+
+	<KeyListEntry name="move-to-workspace-right"
+	              description="Move window to workspace right"/>
+
+	<KeyListEntry name="move-to-workspace-1"
+	              description="Move window to workspace 1"/>
+
+	<KeyListEntry name="move-to-workspace-2"
+	              description="Move window to workspace 2"/>
+
+	<KeyListEntry name="move-to-workspace-3"
+	              description="Move window to workspace 3"/>
+
+	<KeyListEntry name="move-to-workspace-4"
+	              description="Move window to workspace 4"/>
+
+	<KeyListEntry name="move-to-workspace-last"
+	              description="Move window to last workspace"/>
+
+	<KeyListEntry name="move-to-workspace-up"
+	              description="Move window one workspace up"
+	              hidden="true"/>
+
+	<KeyListEntry name="move-to-workspace-down"
+	              description="Move window one workspace down"
+	              hidden="true"/>
+
+	<KeyListEntry name="move-to-monitor-left"
+	              description="Move window to display left"/>
+
+	<KeyListEntry name="move-to-monitor-right"
+	              description="Move window to display right"/>
+
+	<KeyListEntry name="move-to-monitor-up"
+	              description="Move window to display above"/>
+
+	<KeyListEntry name="move-to-monitor-down"
+	              description="Move window to display below"/>
+
+</KeyListEntries>

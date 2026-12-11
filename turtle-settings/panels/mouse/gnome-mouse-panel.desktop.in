@@ -11,4 +11,4 @@ StartupNotify=true
 Categories=GNOME;GTK;Settings;HardwareSettings;X-GNOME-Settings-Panel;X-GNOME-DevicesSettings;
 OnlyShowIn=GNOME;Unity;
 # Translators: Search terms to find the Mouse and Touchpad panel. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
-Keywords=Trackpad;Pointer;Click;Tap;Double;Button;Trackball;Scroll;
+Keywords=Mouse;Touchpad;Trackpad;Pointer;Cursor;Speed;Acceleration;Sensitivity;Calibration;Shake;Find;Locate;Click;Tap;Double;Primary;Secondary;Button;Trackball;Scroll;Scrolling;Direction;Natural;Traditional;Drag;Swipe;Three;Finger;Two;Edge;Gesture;Gestures;Behavior;Spotlight;Typing;While;Disable;

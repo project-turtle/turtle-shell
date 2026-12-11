@@ -59,6 +59,7 @@ const HIDE_DELAY = 500; // ms after the pointer leaves the dock
 const REVEAL_TIMEOUT = 1500; // ms a revealed dock waits for the pointer
 
 const PRESSURE_THRESHOLDS = {
+    instant: 0,
     sensitive: 40,
     standard: 100,
     extra: 180,
@@ -119,6 +120,7 @@ class Dock extends St.Bin {
         this._hideTimeoutId = 0;
 
         this._hideMode = 'dodge-windows';
+        this._sensitivity = 'standard';
         this._pressureThreshold = PRESSURE_THRESHOLDS.standard;
         this._iconSize = DEFAULT_ICON_SIZE;
         this._settings = null;
@@ -126,6 +128,7 @@ class Dock extends St.Bin {
 
         this._pressureBarrier = null;
         this._barriers = [];
+        this._edgeTriggers = [];
         this._rebuildPressureBarrier();
         // Slid away, it stays off a monitor below.
         Layout.clipSlideToMonitor(this, () => Main.layoutManager.primaryMonitor);
@@ -174,17 +177,27 @@ class Dock extends St.Bin {
             this._hideMode = this._settings.get_string('dock-hide-mode');
             this._settings.connectObject('changed::dock-hide-mode', () => {
                 this._hideMode = this._settings.get_string('dock-hide-mode');
+                if (this._hideMode === 'overview-only') {
+                    this._revealed = false;
+                    this._pushed = false;
+                    this._removeHideTimeout();
+                }
+                this._updateBarrier();
                 this._updateVisibility();
             }, this);
         }
         if (schema.has_key('dock-pressure-sensitivity')) {
-            const readThreshold = () => {
+            const readSensitivity = () => {
                 const mode = this._settings.get_string('dock-pressure-sensitivity');
-                return PRESSURE_THRESHOLDS[mode] ?? PRESSURE_THRESHOLDS.standard;
+                if (Object.hasOwn(PRESSURE_THRESHOLDS, mode))
+                    return mode;
+                return 'standard';
             };
-            this._pressureThreshold = readThreshold();
+            this._sensitivity = readSensitivity();
+            this._pressureThreshold = PRESSURE_THRESHOLDS[this._sensitivity];
             this._settings.connectObject('changed::dock-pressure-sensitivity', () => {
-                this._pressureThreshold = readThreshold();
+                this._sensitivity = readSensitivity();
+                this._pressureThreshold = PRESSURE_THRESHOLDS[this._sensitivity];
                 this._rebuildPressureBarrier();
             }, this);
         }
@@ -444,6 +457,8 @@ class Dock extends St.Bin {
     }
 
     _reveal() {
+        if (this._hideMode === 'overview-only')
+            return;
         this._revealed = true;
         this._pushed = true;
         this._updateVisibility();
@@ -563,6 +578,8 @@ class Dock extends St.Bin {
         this._coversMonitor = desktop * SwitchProgress.blend(index,
             ws => (fullscreenOn(ws) || this._windowCoversMonitor(index, ws)) ? 1 : 0);
         const hidden = desktop * SwitchProgress.blend(index, ws => {
+            if (this._hideMode === 'overview-only')
+                return 1;
             if (fullscreenOn(ws))
                 return kept ? 0 : 1;
             if (keptOnDesktop)
@@ -590,7 +607,8 @@ class Dock extends St.Bin {
         let inhibit = false;
         if (!this._destroyed) {
             const sliding = !!this.get_transition('translation-y');
-            const visible = this._fullscreen < 1 || this._shown || sliding;
+            const visible = (this._fullscreen < 1 && this._hideMode !== 'overview-only') ||
+                this._shown || sliding;
             if (this.visible !== visible)
                 this.visible = visible;
             inhibit = (this._fullscreen > 0 || this._coversMonitor > 0) &&
@@ -598,6 +616,7 @@ class Dock extends St.Bin {
             // Away again: hover needs a new push over a fullscreen window.
             if (!this._shown && !sliding)
                 this._pushed = false;
+            this._syncEdgeTriggers();
         }
         if (inhibit === this._unredirectDisabled)
             return;
@@ -665,10 +684,27 @@ class Dock extends St.Bin {
             barrier.destroy();
         }
         this._barriers = [];
+        for (const trigger of this._edgeTriggers) {
+            Main.layoutManager.removeChrome(trigger);
+            trigger.destroy();
+        }
+        this._edgeTriggers = [];
+    }
+
+    _syncEdgeTriggers() {
+        const active = !this._shown &&
+            this._hideMode !== 'overview-only' &&
+            this._sensitivity === 'instant' &&
+            Main.sessionMode.hasOverview;
+        for (const trigger of this._edgeTriggers)
+            trigger.visible = active;
     }
 
     _updateBarrier() {
         this._removeBarriers();
+
+        if (this._hideMode === 'overview-only')
+            return;
 
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
@@ -679,6 +715,47 @@ class Dock extends St.Bin {
         this._barriers = Main.layoutManager.createEdgeBarriers(monitor,
             Meta.Side.BOTTOM, monitor.x, monitor.x + monitor.width);
         this._barriers.forEach(b => this._pressureBarrier.addBarrier(b));
+
+        // Touch ('instant') mode: also catch a pointer resting on or gently
+        // reaching the bottom pixel with zero push force.
+        if (this._sensitivity === 'instant') {
+            const spans = Main.layoutManager.getFreeEdgeSpans(monitor, Meta.Side.BOTTOM);
+            const y = monitor.y + monitor.height - 1;
+            for (const [x1, x2] of spans) {
+                if (x2 <= x1)
+                    continue;
+                const trigger = new St.Widget({
+                    name: 'turtleDockEdgeTrigger',
+                    reactive: true,
+                    x: x1,
+                    y,
+                    width: x2 - x1,
+                    height: 1,
+                });
+                const onEdge = (_actor, event) => {
+                    if (!(Main.actionMode & Shell.ActionMode.NORMAL))
+                        return Clutter.EVENT_PROPAGATE;
+                    const buttons = Clutter.ModifierType.BUTTON1_MASK |
+                        Clutter.ModifierType.BUTTON2_MASK |
+                        Clutter.ModifierType.BUTTON3_MASK;
+                    if (event.get_state() & buttons)
+                        return Clutter.EVENT_PROPAGATE;
+                    if (!this._shown)
+                        this._reveal();
+                    return Clutter.EVENT_PROPAGATE;
+                };
+                trigger.connect('enter-event', onEdge);
+                trigger.connect('motion-event', onEdge);
+                Main.layoutManager.addChrome(trigger, {
+                    affectsStruts: false,
+                    trackFullscreen: false,
+                });
+                Main.layoutManager.uiGroup.set_child_below_sibling(trigger,
+                    Main.layoutManager.screenShieldGroup);
+                this._edgeTriggers.push(trigger);
+            }
+            this._syncEdgeTriggers();
+        }
     }
 
     _queueUpdatePosition() {

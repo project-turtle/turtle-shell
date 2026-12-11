@@ -136,14 +136,15 @@ const SYSTEM_SHORTCUTS = {
 };
 
 // Settings pages (gnome-<id>-panel.desktop), shown when installed. Turtle
-// Shell's own page is the "Turtle Settings" command.
+// Shell's Desktop & Dock page is the "Desktop & Dock" command / panel.
 const SETTINGS_PANELS = [
     'wifi', 'network', 'bluetooth', 'background', 'notifications',
-    'multitasking', 'applications', 'privacy', 'online-accounts', 'sharing',
+    'applications', 'extensions', 'privacy', 'online-accounts', 'sharing',
     'sound', 'power', 'display', 'mouse', 'keyboard', 'printers',
     'universal-access', 'system', 'color', 'wacom', 'wellbeing',
 ];
 export const TURTLE_PANEL = 'gnome-turtle-panel.desktop';
+export const EXTENSIONS_PANEL = 'gnome-extensions-panel.desktop';
 
 function launchDesktopFile(id) {
     const app = Shell.AppSystem.get_default().lookup_app(id);
@@ -162,9 +163,14 @@ function launchDesktopFile(id) {
     }
 }
 
-// Turtle Shell's Settings page; section: a part of it to show
-// ('clipboard').
+// Turtle Shell's Settings page; section: 'clipboard' (scrolls to clipboard
+// history in Desktop & Dock) or 'extensions' (opens the top-level Extensions
+// panel).
 export function openTurtleSettings(section = null) {
+    if (section === 'extensions') {
+        launchDesktopFile(EXTENSIONS_PANEL);
+        return;
+    }
     if (!section) {
         launchDesktopFile(TURTLE_PANEL);
         return;
@@ -189,7 +195,11 @@ export class Items {
         this._spotlight = spotlight;
         this._appSystem = Shell.AppSystem.get_default();
         this._panels = null;
-        this._appSystem.connect('installed-changed', () => (this._panels = null));
+        this._turtleKeywords = null;
+        this._appSystem.connect('installed-changed', () => {
+            this._panels = null;
+            this._turtleKeywords = null;
+        });
         this._fixed = [
             ...this._modes(),
             ...this._systemActions(),
@@ -248,6 +258,7 @@ export class Items {
     }
 
     _turtleCommands() {
+        const items = this;
         const spotlight = this._spotlight;
         const clipboard = () => spotlight.clipboard;
         return [{
@@ -295,14 +306,32 @@ export class Items {
             activate: () => Main.overview.show(),
         }, {
             id: 'turtle:settings',
-            name: 'Turtle Settings',
-            description: 'Turtle Shell',
+            name: 'Desktop & Dock',
+            description: 'Settings',
             iconName: 'preferences-system-symbolic',
-            keywords: tokenize('turtle shell settings preferences dock top bar'),
+            get keywords() {
+                return items._turtleSettingsKeywords();
+            },
             shortcut: () => null,
             available: () => true,
             activate: () => openTurtleSettings(),
         }];
+    }
+
+    _turtleSettingsKeywords() {
+        if (this._turtleKeywords)
+            return this._turtleKeywords;
+        const base = tokenize(
+            'turtle shell settings preferences desktop dock top bar panel ' +
+            'transparent autohide intellihide edge reveal icon size fullscreen ' +
+            'maximized tiled tiling hot corner app switcher alt tab windows ' +
+            'workspaces multitasking swipe gesture clipboard history');
+        const desktop = this._appSystem.lookup_app(TURTLE_PANEL)?.app_info;
+        const fromDesktop = (desktop?.get_keywords() ?? [])
+            .flatMap(k => tokenize(k))
+            .filter(k => k !== 'spotlight');
+        this._turtleKeywords = [...new Set([...base, ...fromDesktop])];
+        return this._turtleKeywords;
     }
 
     _settingsPanels() {

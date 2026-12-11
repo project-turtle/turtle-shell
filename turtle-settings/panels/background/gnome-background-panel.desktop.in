@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Appearance
-Comment=Change your background image or the UI colors
+Comment=Change your wallpaper, colors, transparency, and tinting
 Exec=gnome-control-center background
 # Translators: Do NOT translate or transliterate this text (this is an icon file name)!
 Icon=org.gnome.Settings-appearance-symbolic
@@ -11,4 +11,4 @@ StartupNotify=true
 Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
 OnlyShowIn=GNOME;
 # Translators: Search terms to find the Appearance panel. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
-Keywords=Background;Wallpaper;Screen;Desktop;Style;Light;Dark;Appearance;
+Keywords=Background;Wallpaper;Screen;Desktop;Style;Light;Dark;Appearance;Accent;Color;Transparent;Transparency;UI;Opaque;Translucent;Glass;Blur;Radius;Tint;Tinting;Surface;Surfaces;Hue;Custom;Intensity;Monochrome;Neutral;Soft;Bright;Bold;Tone;Tones;Border;Shadow;Drop;Opacity;Developer;Tuning;Shell;Theme;Picture;Overview;

@@ -100,7 +100,7 @@ export class PanelLook {
         this._barriers = [];
         this._watchedMenu = null;
         this._hideMode = 'fullscreen';
-        this._edgeReveal = false;
+        this._edgeRevealMode = 'never';
         this._transparent = true;
         this._unredirectDisabled = false;
         this._settings = null;
@@ -176,7 +176,11 @@ export class PanelLook {
     }
 
     get edgeReveal() {
-        return this._edgeReveal;
+        return this._edgeRevealMode !== 'never';
+    }
+
+    get edgeRevealMode() {
+        return this._edgeRevealMode;
     }
 
     get transparent() {
@@ -199,16 +203,34 @@ export class PanelLook {
                 this._sync();
             }, this);
         }
+        const applyRevealMode = mode => {
+            this._edgeRevealMode = mode;
+            if (mode === 'never') {
+                this._revealed = false;
+                this._removeHideTimeout();
+            }
+            this._updateBarrier();
+            this._sync();
+        };
+        if (schema.has_key('panel-edge-reveal-mode')) {
+            this._edgeRevealMode = this._settings.get_string('panel-edge-reveal-mode');
+            if (this._edgeRevealMode === 'never' &&
+                schema.has_key('panel-edge-reveal') &&
+                this._settings.get_boolean('panel-edge-reveal'))
+                this._edgeRevealMode = 'windowed';
+            this._settings.connectObject('changed::panel-edge-reveal-mode', () => {
+                applyRevealMode(this._settings.get_string('panel-edge-reveal-mode'));
+            }, this);
+        }
         if (schema.has_key('panel-edge-reveal')) {
-            this._edgeReveal = this._settings.get_boolean('panel-edge-reveal');
+            if (!schema.has_key('panel-edge-reveal-mode'))
+                this._edgeRevealMode = this._settings.get_boolean('panel-edge-reveal') ? 'windowed' : 'never';
             this._settings.connectObject('changed::panel-edge-reveal', () => {
-                this._edgeReveal = this._settings.get_boolean('panel-edge-reveal');
-                if (!this._edgeReveal) {
-                    this._revealed = false;
-                    this._removeHideTimeout();
-                }
-                this._updateBarrier();
-                this._sync();
+                const on = this._settings.get_boolean('panel-edge-reveal');
+                if (on && this._edgeRevealMode === 'never')
+                    applyRevealMode('windowed');
+                else if (!on)
+                    applyRevealMode('never');
             }, this);
         }
         if (schema.has_key('panel-transparent')) {
@@ -537,13 +559,15 @@ export class PanelLook {
                     this._scheduleHide(HIDE_DELAY);
             }, this);
         }
-        const keptForWindow = this._edgeReveal &&
+        const keptForFullscreen = this._edgeRevealMode === 'always' &&
+            (this._revealed || !!activeMenu);
+        const keptForWindow = this._edgeRevealMode !== 'never' &&
             (this._revealed || this._panel.hover || !!activeMenu);
 
         const away = Main.sessionMode.hasWindows && this._revealHolds.size === 0
             ? SwitchProgress.blend(index, ws => {
                 if (SwitchProgress.fullscreenOn(index, ws))
-                    return 1;
+                    return keptForFullscreen ? 0 : 1;
                 if (this._shouldHideForWindow(index, ws))
                     return keptForWindow ? 0 : 1;
                 return 0;
@@ -566,7 +590,7 @@ export class PanelLook {
     // sliding over it.
     _syncUnredirect() {
         let inhibit = false;
-        if (this._enabled && this._box && this._hiddenForWindow) {
+        if (this._enabled && this._box && (this._hiddenForWindow || this._fullscreen)) {
             const sliding = !!this._box.get_transition('translation-y');
             inhibit = this._box.visible || sliding || this._awayTo < 1;
         }
@@ -598,18 +622,20 @@ export class PanelLook {
         return false;
     }
 
-    // Solid black only when visible behind a maximized/tiled window, or when
-    // edge-reveal can summon it over a window-hidden workspace.
+    // Solid black when visible behind a maximized/tiled window, or when
+    // edge-reveal can summon it over a window-hidden or fullscreen workspace.
     _shouldBeSolid(index, ws) {
         if (SwitchProgress.fullscreenOn(index, ws))
-            return false;
+            return this._edgeRevealMode === 'always';
         if (this._shouldHideForWindow(index, ws))
-            return this._edgeReveal;
+            return this._edgeRevealMode !== 'never';
         return this._isFilled(index, ws);
     }
 
     _onPanelHover() {
-        if (!this._edgeReveal || this._hideMode === 'fullscreen')
+        const allowFullscreen = this._fullscreen && this._edgeRevealMode === 'always' && this._revealed;
+        const allowWindow = !this._fullscreen && this._hideMode !== 'fullscreen' && this._edgeRevealMode !== 'never';
+        if (!allowFullscreen && !allowWindow)
             return;
         if (this._panel.hover) {
             this._revealed = true;
@@ -621,8 +647,10 @@ export class PanelLook {
     }
 
     _reveal() {
-        if (!this._edgeReveal || this._hideMode === 'fullscreen' ||
-            this._fullscreen || !this._hiddenForWindow)
+        const canRevealFullscreen = this._fullscreen && this._edgeRevealMode === 'always';
+        const canRevealWindow = !this._fullscreen && this._hiddenForWindow &&
+            this._hideMode !== 'fullscreen' && this._edgeRevealMode !== 'never';
+        if (!canRevealFullscreen && !canRevealWindow)
             return;
         this._revealed = true;
         this._sync();
@@ -657,8 +685,9 @@ export class PanelLook {
 
     _updateBarrier() {
         this._removeBarriers();
-        if (!this._enabled || !this._pressureBarrier ||
-            this._hideMode === 'fullscreen' || !this._edgeReveal)
+        const needBarrier = this._edgeRevealMode === 'always' ||
+            (this._edgeRevealMode === 'windowed' && this._hideMode !== 'fullscreen');
+        if (!this._enabled || !this._pressureBarrier || !needBarrier)
             return;
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)

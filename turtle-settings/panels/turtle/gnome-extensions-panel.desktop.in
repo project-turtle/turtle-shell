@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Extensions
+Comment=Add controls to the top bar and quick settings
+Exec=gnome-control-center extensions
+Icon=application-x-addon-symbolic
+Terminal=false
+Type=Application
+NoDisplay=true
+StartupNotify=true
+Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
+OnlyShowIn=Turtle;GNOME;
+Keywords=Extensions;Extension;Browse;Install;Store;Website;Controls;Plugins;Plugin;Addons;Addon;Top;Bar;Panel;Quick;Settings;Menu;Tray;Indicators;AppIndicator;Applets;Shell;Turtle;

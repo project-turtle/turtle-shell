@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<KeyListEntries schema="org.gnome.desktop.wm.keybindings"
+                group="system"
+                name="Windows"
+                wm_name="Mutter">
+
+	<KeyListEntry name="close" description="Close window"/>
+
+	<KeyListEntry name="minimize" description="Minimize window"/>
+
+	<KeyListEntry name="toggle-maximized" description="Toggle maximize"/>
+
+	<KeyListEntry name="maximize" description="Maximize window"/>
+
+	<KeyListEntry name="unmaximize" description="Restore window"/>
+
+	<KeyListEntry name="toggle-fullscreen" description="Toggle fullscreen"/>
+
+	<KeyListEntry name="toggle-tiled-left"
+                      schema="org.gnome.mutter.keybindings"
+                      description="Tile window left"/>
+
+	<KeyListEntry name="toggle-tiled-right"
+                      schema="org.gnome.mutter.keybindings"
+                      description="Tile window right"/>
+
+	<KeyListEntry name="switch-applications"
+	              reverse-entry="switch-applications-backward"
+	              description="Switch apps"/>
+
+	<KeyListEntry name="switch-applications-backward"
+	              reverse-entry="switch-applications"
+	              hidden="true"
+	              description="Switch to previous app"/>
+
+	<KeyListEntry name="switch-windows"
+	              reverse-entry="switch-windows-backward"
+	              description="Switch windows"/>
+
+	<KeyListEntry name="switch-windows-backward"
+	              reverse-entry="switch-windows"
+	              hidden="true"
+	              description="Switch to previous window"/>
+
+	<KeyListEntry name="switch-group"
+	              reverse-entry="switch-group-backward"
+	              description="Switch windows of an app"/>
+
+	<KeyListEntry name="switch-group-backward"
+	              reverse-entry="switch-group"
+	              hidden="true"
+	              description="Switch to previous window of an app"/>
+
+	<KeyListEntry name="show-desktop" description="Show desktop"/>
+
+	<KeyListEntry name="cycle-windows"
+	              reverse-entry="cycle-windows-backward"
+	              description="Switch windows directly"/>
+
+	<KeyListEntry name="cycle-windows-backward"
+	              reverse-entry="cycle-windows"
+	              hidden="true"
+	              description="Switch directly to previous window"/>
+
+	<KeyListEntry name="cycle-group"
+	              reverse-entry="cycle-group-backward"
+	              description="Switch windows of an app directly"/>
+
+	<KeyListEntry name="cycle-group-backward"
+	              reverse-entry="cycle-group"
+	              hidden="true"
+	              description="Switch directly to previous window of an app"/>
+
+	<KeyListEntry name="begin-move" description="Move window"/>
+
+	<KeyListEntry name="begin-resize" description="Resize window"/>
+
+	<KeyListEntry name="activate-window-menu" description="Window menu"/>
+
+	<KeyListEntry name="toggle-on-all-workspaces"
+	              description="Always on visible workspace"/>
+
+	<KeyListEntry name="maximize-vertically" description="Maximize vertically"/>
+
+	<KeyListEntry name="maximize-horizontally" description="Maximize horizontally"/>
+
+	<KeyListEntry name="raise-or-lower" description="Raise or lower window"/>
+
+	<KeyListEntry name="raise" description="Raise window"/>
+
+	<KeyListEntry name="lower" description="Lower window"/>
+
+</KeyListEntries>

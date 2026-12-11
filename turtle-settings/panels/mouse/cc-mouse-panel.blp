@@ -86,6 +86,40 @@ template $CcMousePanel: $CcPanel {
                   }
                 }
               }
+
+              Adw.SwitchRow shake_enabled_row {
+                visible: false;
+                title: _("_Shake to Find Pointer");
+                subtitle: _("Briefly enlarge the pointer when shaken");
+                use-underline: true;
+              }
+
+              Adw.ActionRow shake_sensitivity_row {
+                visible: false;
+                title: _("Se_nsitivity");
+                use-underline: true;
+                activatable-widget: shake_sensitivity_scale;
+
+                [suffix]
+                Scale shake_sensitivity_scale {
+                  orientation: horizontal;
+                  valign: center;
+                  width-request: 220;
+                  draw-value: false;
+                  has-origin: false;
+                  digits: 0;
+                  round-digits: 0;
+                  adjustment: shake_sensitivity_adjustment;
+
+                  marks [
+                    mark (0, bottom, _("Low")),
+                    mark (1, bottom, _("Medium")),
+                    mark (2, bottom, _("High")),
+                  ]
+
+                  value-changed => $on_shake_sensitivity_changed_cb(template);
+                }
+              }
             }
 
             Adw.PreferencesGroup mouse_group {
@@ -170,19 +204,10 @@ template $CcMousePanel: $CcPanel {
               }
             }
 
-            Adw.PreferencesGroup {
-              sensitive: bind touchpad_toggle_row.active;
-              title: _("General");
-
-              Adw.SwitchRow touchpad_typing_row {
-                title: _("_Disable While Typing");
-                use-underline: true;
-              }
-
-              Adw.SwitchRow touchpad_external_mouse_row {
-                title: _("Disable While a _Mouse Is Connected");
-                use-underline: true;
-              }
+            /* turtle-settings: speed & calibration right at the top. */
+            Adw.PreferencesGroup touchpad_speed_group {
+              title: _("Speed &amp; Calibration");
+              visible: bind touchpad_toggle_row.active;
 
               Adw.ActionRow {
                 title: _("Po_inter Speed");
@@ -207,76 +232,6 @@ template $CcMousePanel: $CcPanel {
                   };
                 }
               }
-            }
-
-            Adw.PreferencesGroup {
-              title: _("Clicking");
-              sensitive: bind touchpad_toggle_row.active;
-
-              $CcSplitRow two_finger_push_row {
-                title: _("Secondary Click");
-                default-option-title: _("Two _Finger Push");
-                default-option-subtitle: _("Push anywhere with 2 fingers");
-                default-illustration-resource: "/org/gnome/control-center/mouse/assets/push-to-click-anywhere.webm";
-                alternative-option-title: _("_Corner Push");
-                alternative-option-subtitle: _("Push with a single finger in the corner");
-                alternative-illustration-resource: "/org/gnome/control-center/mouse/assets/push-areas.webm";
-              }
-            }
-
-            Adw.PreferencesGroup {
-              sensitive: bind touchpad_toggle_row.active;
-
-              $CcIllustratedRow tap_to_click_row {
-                visible: false;
-                title: _("T_ap to Click");
-                use-underline: true;
-                subtitle: _("Quickly touch the touchpad to click");
-                resource: "/org/gnome/control-center/mouse/assets/tap-to-click.webm";
-                activatable-widget: "tap_to_click_switch";
-
-                Switch tap_to_click_switch {
-                  valign: center;
-                }
-              }
-            }
-
-            Adw.PreferencesGroup {
-              title: _("Scrolling");
-              sensitive: bind touchpad_toggle_row.active;
-
-              $CcSplitRow touchpad_scroll_method_row {
-                title: _("Scroll Method");
-                default-option-title: _("T_wo Finger");
-                default-option-subtitle: _("Drag two fingers on the touchpad");
-                default-illustration-resource: "/org/gnome/control-center/mouse/assets/scroll-2finger.webm";
-                alternative-option-title: _("_Edge");
-                alternative-option-subtitle: _("Drag one finger on the edge");
-                alternative-illustration-resource: "/org/gnome/control-center/mouse/assets/edge-scroll.webm";
-                notify::use-default => $on_touchpad_scroll_method_changed_cb(template);
-              }
-            }
-
-            Adw.PreferencesGroup {
-              sensitive: bind touchpad_toggle_row.active;
-
-              $CcSplitRow touchpad_scroll_direction_row {
-                title: _("Scroll Direction");
-                default-option-title: _("T_raditional");
-                default-option-subtitle: _("Scrolling moves the view");
-                default-illustration-resource: "/org/gnome/control-center/mouse/assets/touch-scroll-traditional.webm";
-                alternative-option-title: _("_Natural");
-                alternative-option-subtitle: _("Scrolling moves the content");
-                alternative-illustration-resource: "/org/gnome/control-center/mouse/assets/touch-scroll-natural.webm";
-              }
-            }
-
-            /* turtle-settings: touchpad scroll and gesture speed. Log
-             * scales (0 = 1x), 0.1x to 4x; see cc-touchpad-calibration.c. */
-            Adw.PreferencesGroup touchpad_speed_group {
-              title: _("Speed");
-              description: _("Calibrate by swiping across the whole touchpad, then fine-tune");
-              sensitive: bind touchpad_toggle_row.active;
 
               Adw.ActionRow touchpad_scroll_speed_row {
                 title: _("Scroll S_peed");
@@ -341,11 +296,105 @@ template $CcMousePanel: $CcPanel {
             }
 
             Adw.PreferencesGroup {
+              visible: bind touchpad_toggle_row.active;
+              title: _("Gestures &amp; Behavior");
+
+              Adw.ComboRow touchpad_swipe_down_row {
+                visible: false;
+                title: _("Three-Finger Swipe _Down");
+                use-underline: true;
+
+                model: StringList {
+                  strings [
+                    _("Off"),
+                    _("Apps"),
+                    _("Search"),
+                  ]
+                };
+
+                notify::selected => $on_touchpad_swipe_down_changed_cb(template);
+              }
+
+              Adw.SwitchRow touchpad_typing_row {
+                title: _("_Disable While Typing");
+                use-underline: true;
+              }
+
+              Adw.SwitchRow touchpad_external_mouse_row {
+                title: _("Disable When _Mouse Connected");
+                use-underline: true;
+              }
+            }
+
+            Adw.PreferencesGroup {
+              title: _("Scrolling");
+              visible: bind touchpad_toggle_row.active;
+
+              $CcSplitRow touchpad_scroll_direction_row {
+                title: _("Scroll Direction");
+                default-option-title: _("T_raditional");
+                default-option-subtitle: _("Scrolling moves the view");
+                default-illustration-resource: "/org/gnome/control-center/mouse/assets/touch-scroll-traditional.webm";
+                alternative-option-title: _("_Natural");
+                alternative-option-subtitle: _("Scrolling moves the content");
+                alternative-illustration-resource: "/org/gnome/control-center/mouse/assets/touch-scroll-natural.webm";
+              }
+            }
+
+            Adw.PreferencesGroup {
+              visible: bind touchpad_toggle_row.active;
+
+              $CcSplitRow touchpad_scroll_method_row {
+                title: _("Scroll Method");
+                default-option-title: _("T_wo Finger");
+                default-option-subtitle: _("Drag two fingers on the touchpad");
+                default-illustration-resource: "/org/gnome/control-center/mouse/assets/scroll-2finger.webm";
+                alternative-option-title: _("_Edge");
+                alternative-option-subtitle: _("Drag one finger on the edge");
+                alternative-illustration-resource: "/org/gnome/control-center/mouse/assets/edge-scroll.webm";
+                notify::use-default => $on_touchpad_scroll_method_changed_cb(template);
+              }
+            }
+
+            Adw.PreferencesGroup {
+              title: _("Clicking");
+              visible: bind touchpad_toggle_row.active;
+
+              $CcIllustratedRow tap_to_click_row {
+                visible: false;
+                title: _("T_ap to Click");
+                use-underline: true;
+                subtitle: _("Quickly touch the touchpad to click");
+                resource: "/org/gnome/control-center/mouse/assets/tap-to-click.webm";
+                activatable-widget: "tap_to_click_switch";
+
+                Switch tap_to_click_switch {
+                  valign: center;
+                }
+              }
+            }
+
+            Adw.PreferencesGroup {
+              visible: bind touchpad_toggle_row.active;
+
+              $CcSplitRow two_finger_push_row {
+                title: _("Secondary Click");
+                default-option-title: _("Two _Finger Push");
+                default-option-subtitle: _("Push anywhere with 2 fingers");
+                default-illustration-resource: "/org/gnome/control-center/mouse/assets/push-to-click-anywhere.webm";
+                alternative-option-title: _("_Corner Push");
+                alternative-option-subtitle: _("Push with a single finger in the corner");
+                alternative-illustration-resource: "/org/gnome/control-center/mouse/assets/push-areas.webm";
+              }
+            }
+
+            Adw.PreferencesGroup {
+              visible: bind touchpad_toggle_row.active;
+
               Adw.ButtonRow {
                 title: _("Test _Settings");
                 end-icon-name: "go-next-symbolic";
                 use-underline: true;
-                sensitive: bind touchpad_toggle_row.active;
                 activated => $test_button_row_activated_cb(template);
               }
             }
@@ -417,4 +466,12 @@ template $CcMousePanel: $CcPanel {
       };
     };
   };
+}
+
+Adjustment shake_sensitivity_adjustment {
+  lower: 0.0;
+  upper: 2.0;
+  step-increment: 1.0;
+  page-increment: 1.0;
+  value: 1.0;
 }

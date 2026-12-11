@@ -1,20 +1,10 @@
 using Gtk 4.0;
 using Adw 1;
 
-template $CcTurtleExtensionsPage: Adw.NavigationPage {
-  title: _("Extensions");
-  tag: "extensions";
-
+template $CcTurtleExtensionsPanel: $CcPanel {
   child: Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {
-      [end]
-      MenuButton install_button {
-        icon-name: "list-add-symbolic";
-        tooltip-text: _("Install Extension");
-        menu-model: install_menu;
-      }
-    }
+    Adw.HeaderBar {}
 
     [top]
     Adw.Banner unavailable_banner {
@@ -28,20 +18,65 @@ template $CcTurtleExtensionsPage: Adw.NavigationPage {
 
     content: Adw.ToastOverlay toast_overlay {
       child: Adw.PreferencesPage page {
-        description: _("Turtle Extensions add controls to the top bar and quick settings. They run inside Turtle Shell: only install extensions you trust.");
+        description: _("Add controls to the top bar and quick settings. Only install extensions you trust.");
+
+        Adw.PreferencesGroup {
+          Adw.ActionRow browse_row {
+            title: _("_Browse Extensions");
+            subtitle: _("Find extensions at extensions.turtleos.org");
+            use-underline: true;
+            activatable: true;
+            activated => $on_browse_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "adw-external-link-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+        }
+
+        Adw.PreferencesGroup installed_group {
+          title: _("Installed");
+
+          header-suffix: MenuButton install_button {
+            tooltip-text: _("Install Extension");
+            menu-model: install_menu;
+
+            Adw.ButtonContent {
+              icon-name: "list-add-symbolic";
+              label: _("_Install…");
+              use-underline: true;
+            }
+
+            styles [
+              "flat",
+            ]
+          };
+
+          ListBox list_box {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+        }
 
         Adw.PreferencesGroup {
           title: _("Updates");
 
           Adw.SwitchRow auto_update_row {
-            title: _("Update _Automatically");
-            subtitle: _("Install new releases of extensions from GitHub once a day");
+            title: _("Automatic _Updates");
+            subtitle: _("Install new GitHub releases daily");
             use-underline: true;
           }
 
           Adw.ActionRow {
             title: _("Check for Updates");
-            subtitle: _("Look for new releases now");
 
             [suffix]
             Button check_button {
@@ -50,18 +85,6 @@ template $CcTurtleExtensionsPage: Adw.NavigationPage {
               valign: center;
               clicked => $on_check_clicked(template);
             }
-          }
-        }
-
-        Adw.PreferencesGroup installed_group {
-          title: _("Installed");
-
-          ListBox list_box {
-            selection-mode: none;
-
-            styles [
-              "boxed-list",
-            ]
           }
         }
       };

@@ -68,6 +68,7 @@ sources = common_sources + files(
   'cc-background-panel.c',
   'cc-background-preview.c',
   'cc-background-xml.c',
+  'cc-turtle-appearance.c',
 )
 
 deps = common_deps + [
