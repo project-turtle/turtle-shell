@@ -275,6 +275,15 @@ async function testVersion() {
 
 async function testPanel() {
     const caffeine = registry.get('turtle.caffeine');
+    // Its icon ships with the shell (a missing one draws image-missing).
+    const iconName = caffeine.icon?.get_names?.()[0];
+    let iconShipped = false;
+    try {
+        iconShipped = !!Gio.resources_lookup_data(
+            `/org/gnome/shell/icons/scalable/status/${iconName}.svg`, 0);
+    } catch {}
+    check(iconName === 'coffee-mug-symbolic' && iconShipped,
+        `Caffeine's icon (${iconName}) is in the shell's icon resources`);
     const volume = registry.get('gnome.volume-output');
     registry.place('turtle.caffeine', 'right');
     registry.place('gnome.volume-output', 'left');
