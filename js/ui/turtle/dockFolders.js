@@ -256,14 +256,11 @@ class FolderSection extends St.BoxLayout {
         this._drag = null;
         this._popup = null;
 
-        this._separator = new St.Widget({
-            style_class: 'dash-separator',
-            y_align: Clutter.ActorAlign.CENTER,
-            height: this._dash.iconSize,
-        });
+        this._separator = new Dash.DashSeparator(this._dash.iconSize);
+        this._dash.separatorHook?.(this._separator);
         this.add_child(this._separator);
         this._dash.connectObject('icon-size-changed', () => {
-            this._separator.height = this._dash.iconSize;
+            this._separator.line.height = this._dash.iconSize;
         }, this);
 
         // Drives and the trash, after the folders.

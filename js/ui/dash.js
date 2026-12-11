@@ -307,17 +307,32 @@ class EmptyDropTargetItem extends DashItemContainer {
     }
 });
 
+// turtle-shell: a dash separator: the line inside a handle whose side
+// padding is the gap beside it, so the gap can be grabbed too (the dock
+// resizes by dragging it, dockMenu.js). Dash.separatorHook, if set, is
+// called with each new one.
+export const DashSeparator = GObject.registerClass(
+class DashSeparator extends St.Bin {
+    _init(height) {
+        super._init({
+            style_class: 'dash-separator-handle',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this.line = new St.Widget({
+            style_class: 'dash-separator',
+            height,
+        });
+        this.set_child(this.line);
+    }
+});
+
 // turtle-shell: the separator between favorites and running apps, in a
 // DashItemContainer so it grows in and shrinks out with the icons.
 const SeparatorItem = GObject.registerClass(
 class SeparatorItem extends DashItemContainer {
     _init(height) {
         super._init();
-        this.setChild(new St.Widget({
-            style_class: 'dash-separator',
-            y_align: Clutter.ActorAlign.CENTER,
-            height,
-        }));
+        this.setChild(new DashSeparator(height));
     }
 });
 
@@ -373,6 +388,8 @@ export const Dash = GObject.registerClass({
         this._labelShowing = false;
         // turtle-shell: the dock's dash is on screen outside the overview.
         this.animateOutsideOverview = false;
+        // turtle-shell: called with each new DashSeparator (dockMenu.js).
+        this.separatorHook = null;
 
         super._init({
             name: 'dash',
@@ -568,6 +585,15 @@ export const Dash = GObject.registerClass({
         this.queueIconSizeUpdate();
     }
 
+    // turtle-shell: shows or hides the Show Apps button (the dock's
+    // dock-show-apps-button).
+    setShowAppsVisible(visible) {
+        if (this._showAppsIcon.visible === visible)
+            return;
+        this._showAppsIcon.visible = visible;
+        this.queueIconSizeUpdate();
+    }
+
     hookUpLabel(item, icon) {
         this._hookUpLabel(item, icon);
     }
@@ -680,9 +706,13 @@ export const Dash = GObject.registerClass({
                    !actor.animatingOut;
         });
 
-        iconChildren.push(this._showAppsIcon);
+        // turtle-shell: unless the dock hides Show Apps.
+        if (this._showAppsIcon.visible)
+            iconChildren.push(this._showAppsIcon);
         // turtle-shell: the trailing section's icons share the size.
         iconChildren.push(...this._trailingSection?.getIconItems() ?? []);
+        if (iconChildren.length === 0)
+            iconChildren.push(this._showAppsIcon);
 
         if (this._maxWidth === -1 || this._maxHeight === -1)
             return;
@@ -771,7 +801,7 @@ export const Dash = GObject.registerClass({
         }
 
         if (this._separator) {
-            this._separator.child.ease({
+            this._separator.child.line.ease({
                 height: this.iconSize,
                 duration: DASH_ANIMATION_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
@@ -925,6 +955,7 @@ export const Dash = GObject.registerClass({
         if (nFavorites > 0 && nFavorites < nIcons) {
             if (!this._separator) {
                 this._separator = new SeparatorItem(this.iconSize);
+                this.separatorHook?.(this._separator.child);
                 this._box.add_child(this._separator);
                 this._separator.show(animate);
             }

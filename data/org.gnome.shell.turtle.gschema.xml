@@ -68,6 +68,15 @@
         monitor's workspace, like scrolling over the workspace indicator.
       </description>
     </key>
+    <key name="dock-show-apps-button" type="b">
+      <default>true</default>
+      <summary>Show the Apps button in the dock</summary>
+      <description>
+        Whether the dock shows its Show Apps button, which opens Spotlight's
+        app grid. Super+A and the 3-finger swipe still open it without the
+        button.
+      </description>
+    </key>
     <key name="dock-icon-size" type="i">
       <range min="24" max="64"/>
       <default>48</default>

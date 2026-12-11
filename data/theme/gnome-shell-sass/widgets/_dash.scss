@@ -97,10 +97,16 @@ $dash_spacing: $base_margin * 0.5;
   }
 
   // separator between pinned and running apps
+  // turtle-shell: drawn inside a handle (Dash.DashSeparator) whose side
+  // padding replaces the separator's side margins, so the gap beside the
+  // line can be grabbed too (the dock resizes by dragging it).
+  .dash-separator-handle {
+    padding-left: $base_margin;
+    padding-right: $base_margin;
+  }
+
   .dash-separator {
     width: 1px;
-    margin-left:$base_margin;
-    margin-right:$base_margin;
     background-color: $system_borders_color;
 
     @if $contrast == 'high' {

@@ -119,6 +119,7 @@
     <file>ui/turtle/materialColor.js</file>
     <file>ui/turtle/dock.js</file>
     <file>ui/turtle/dockApps.js</file>
+    <file>ui/turtle/dockMenu.js</file>
     <file>ui/turtle/dockDrop.js</file>
     <file>ui/turtle/dockFolders.js</file>
     <file>ui/turtle/dockPlaces.js</file>

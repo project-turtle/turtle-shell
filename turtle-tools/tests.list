@@ -16,6 +16,7 @@
 #
 # Core Turtle feature tests
 dock                  | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
+dockMenu              | all | user   | 1 | 150 | -         | TURTLE_BLUR=1                                                       | core
 spotlight             | all | user   | 1 | 120 | -         | TURTLE_SPOTLIGHT=1                                                  | core
 virtualWorkspaces     | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 overviewWorkspaces    | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1                  | core

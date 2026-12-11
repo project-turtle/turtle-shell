@@ -25,6 +25,69 @@
   }
 }
 
+// The dock scaled to its icon size (dock-icon-size, set as
+// .turtle-dock-size-N on the dock's #dash; see dock.js): padding, corner
+// radii and the distance from the screen edge follow the icon size from
+// the stock dash's at 64 px; the spacing between icons from 48 px. Border
+// widths and the separator line stay as they are. Whole pixels (St rounds
+// lengths anyway).
+@for $i from 12 through 32 {
+  $size: $i * 2;
+  $f: $size / 64;   // padding and radii
+  $g: $size / 48;   // spacing
+  $pad: round($dash_padding * $f);
+  $space: round($dash_spacing * $g);
+
+  #dash.turtle-dock-size-#{$size} {
+    .dash-background {
+      border-radius: round($dash_border_radius * $f);
+      padding-top: $pad;
+      padding-bottom: $pad;
+      padding-left: $pad - $space;
+      padding-right: $pad - $space;
+    }
+
+    .dash-separator,
+    .dash-background {
+      margin-bottom: round($dash_edge_offset * $f);
+    }
+
+    .dash-separator-handle {
+      padding-left: round($base_margin * $g);
+      padding-right: round($base_margin * $g);
+    }
+
+    .dash-item-container {
+      .show-apps,
+      .overview-tile,
+      .turtle-dock-folder {
+        margin: 0 $space;
+        padding-bottom: round($dash_edge_offset * $f);
+
+        .overview-icon {
+          border-radius: round($base_border_radius * 2 * $f);
+          padding: round($base_padding * $f);
+        }
+      }
+
+      .app-grid-running-dot,
+      .turtle-running-dots {
+        @if $contrast == 'high' {
+          offset-y: -$pad - 1px;
+        } @else {
+          offset-y: -$pad;
+        }
+      }
+    }
+  }
+}
+
+// The dock menu (dockMenu.js): its title, not dimmed like a disabled item.
+.popup-inactive-menu-item.turtle-dock-menu-title {
+  font-weight: bold;
+  &:insensitive { color: $fg_color; }
+}
+
 // The window picker: a popup above the icon with the app's windows.
 .turtle-window-picker .popup-menu-content {
   padding: $base_padding;
