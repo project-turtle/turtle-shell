@@ -68,6 +68,16 @@
         monitor's workspace, like scrolling over the workspace indicator.
       </description>
     </key>
+    <key name="quick-workspace-scroll" type="b">
+      <default>false</default>
+      <summary>Switch workspaces as fast as the wheel scrolls</summary>
+      <description>
+        Scrolling over the dock, the workspace indicator or a workspace pill
+        normally switches one workspace at a time, each switch waiting a
+        moment for the slide. With this on, every wheel step switches right
+        away and the slide follows to the newest workspace.
+      </description>
+    </key>
     <key name="dock-show-apps-button" type="b">
       <default>true</default>
       <summary>Show the Apps button in the dock</summary>

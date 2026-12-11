@@ -182,6 +182,12 @@ template $CcTurtlePanel: $CcPanel {
           notify::selected => $on_app_switcher_changed(template);
         }
 
+        Adw.SwitchRow quick_workspace_scroll_row {
+          title: _("_Quick Workspace Scroll");
+          subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
+          use-underline: true;
+        }
+
         Adw.SwitchRow save_restore_row {
           visible: false;
           title: _("Reopen _Windows");

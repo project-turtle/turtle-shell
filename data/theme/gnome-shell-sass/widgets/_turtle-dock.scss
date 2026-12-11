@@ -112,3 +112,20 @@
 .turtle-window-picker-title {
   text-align: center;
 }
+
+// Windows on their monitor's current workspace.
+.turtle-window-picker-item.turtle-current .turtle-window-picker-title {
+  font-weight: bold;
+}
+
+// Between two workspaces' windows (GROUP_SEPARATOR_WIDTH in dockApps.js:
+// its width and one more of the list's spacing).
+.turtle-window-picker-separator {
+  width: 1px;
+  margin: $base_padding * 2 0;
+  background-color: transparentize($fg_color, .85);
+}
+
+.turtle-window-picker-scroll {
+  -st-hfade-offset: $base_padding * 4;
+}
