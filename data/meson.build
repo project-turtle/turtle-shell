@@ -118,7 +118,7 @@ install_data('turtle-ext.js',
   install_dir: join_paths(prefix, 'session-bin'),
   install_mode: 'rwxr-xr-x',
 )
-# Its turtle-ext:// link handler (copied into session-data by turtlectl).
+# Its turtle-ext:// link handler (copied into session-data by assemble-session-data.sh).
 turtle_ext_desktop_conf = configuration_data()
 turtle_ext_desktop_conf.set('session_bin', join_paths(prefix, 'session-bin'))
 configure_file(
@@ -126,6 +126,63 @@ configure_file(
   output: 'org.gnome.Shell.Turtle.Extensions.desktop',
   configuration: turtle_ext_desktop_conf,
   install_dir: desktopdir,
+)
+
+# turtle-shell: session launcher, cleanup script, runtime keybinding-schema
+# generator, and configured systemd/GDM session templates (all parameterized
+# by the Meson prefix so RPM and /opt dev builds share one code path).
+turtle_session_conf = configuration_data()
+turtle_session_conf.set('prefix', prefix)
+turtle_session_conf.set('bindir', bindir)
+turtle_session_conf.set('datadir', datadir)
+turtle_session_conf.set('libexecdir', libexecdir)
+
+configure_file(
+  input: 'turtle-session/turtle-shell-launch.in',
+  output: 'turtle-shell-launch',
+  configuration: turtle_session_conf,
+  install: true,
+  install_dir: bindir,
+  install_mode: 'rwxr-xr-x',
+)
+configure_file(
+  input: 'turtle-session/turtle-session-cleanup.in',
+  output: 'turtle-session-cleanup',
+  configuration: turtle_session_conf,
+  install: true,
+  install_dir: bindir,
+  install_mode: 'rwxr-xr-x',
+)
+install_data(
+  'turtle-session/build-turtle-keybinding-schemas.py',
+  rename: 'turtle-build-keybinding-schemas',
+  install_dir: libexecdir,
+  install_mode: 'rwxr-xr-x',
+)
+
+turtle_session_dir = join_paths(datadir, 'turtle-session')
+configure_file(
+  input: 'turtle-session/turtle-shell@.service.in',
+  output: 'turtle-shell@.service',
+  configuration: turtle_session_conf,
+  install: true,
+  install_dir: join_paths(turtle_session_dir, 'systemd-user'),
+)
+install_data(
+  'turtle-session/gnome-session-turtle.conf',
+  rename: 'turtle.conf',
+  install_dir: join_paths(turtle_session_dir, 'systemd-user', 'gnome-session@turtle.target.d'),
+)
+configure_file(
+  input: 'turtle-session/turtle.desktop.in',
+  output: 'turtle.desktop',
+  configuration: turtle_session_conf,
+  install: true,
+  install_dir: turtle_session_dir,
+)
+install_data(
+  'turtle-session/turtle.session',
+  install_dir: turtle_session_dir,
 )
 
 data_resources_targets = []

@@ -112,7 +112,8 @@ RELOCATIONS = [
 
 
 def relocate_schema(src_path: pathlib.Path, schema_id: str, new_path: str,
-                    overrides: dict[str, str], out_path: pathlib.Path) -> None:
+                    overrides: dict[str, str], out_path: pathlib.Path,
+                    strict: bool = False) -> bool:
     tree = ET.parse(src_path)
     root = tree.getroot()
 
@@ -122,7 +123,11 @@ def relocate_schema(src_path: pathlib.Path, schema_id: str, new_path: str,
             target = schema
             break
     if target is None:
-        raise RuntimeError(f'Schema {schema_id!r} not found in {src_path}')
+        msg = f'Schema {schema_id!r} not found in {src_path}'
+        if strict:
+            raise RuntimeError(msg)
+        print(f'warning: {msg}', file=sys.stderr)
+        return False
 
     target.set('path', new_path)
 
@@ -133,7 +138,11 @@ def relocate_schema(src_path: pathlib.Path, schema_id: str, new_path: str,
                 key_el = k
                 break
         if key_el is None:
-            raise RuntimeError(f'Key {key_name!r} not found in {schema_id}')
+            msg = f'Key {key_name!r} not found in {schema_id}'
+            if strict:
+                raise RuntimeError(msg)
+            print(f'warning: {msg}; skipping override', file=sys.stderr)
+            continue
         default_el = key_el.find('default')
         if default_el is None:
             default_el = ET.SubElement(key_el, 'default')
@@ -148,6 +157,7 @@ def relocate_schema(src_path: pathlib.Path, schema_id: str, new_path: str,
     ET.indent(out_tree, space='  ')
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_tree.write(out_path, encoding='utf-8', xml_declaration=True)
+    return True
 
 
 def main() -> int:
@@ -158,6 +168,8 @@ def main() -> int:
                         help='Optional path to built org.gnome.shell.gschema.xml')
     parser.add_argument('--out-dir', required=True, type=pathlib.Path,
                         help='Output directory for relocated schema XMLs')
+    parser.add_argument('--strict', action='store_true',
+                        help='Fail if any source schema or override key is missing')
     args = parser.parse_args()
 
     for filename, schema_id, new_path, overrides in RELOCATIONS:
@@ -166,10 +178,14 @@ def main() -> int:
         else:
             src = args.system_schemas / filename
         if not src.exists():
-            print(f'error: missing source schema {src}', file=sys.stderr)
-            return 1
+            msg = f'missing source schema {src}'
+            if args.strict:
+                print(f'error: {msg}', file=sys.stderr)
+                return 1
+            print(f'warning: {msg}; skipping {schema_id}', file=sys.stderr)
+            continue
         out = args.out_dir / f'turtle-relocated-{schema_id}.gschema.xml'
-        relocate_schema(src, schema_id, new_path, overrides, out)
+        relocate_schema(src, schema_id, new_path, overrides, out, strict=args.strict)
 
     return 0
 

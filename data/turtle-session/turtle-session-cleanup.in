@@ -1,0 +1,58 @@
+#!/bin/sh
+# turtle-shell: cleans Turtle session environment variables from systemd --user
+# and dbus-daemon on session exit, so logging out of Turtle and into stock GNOME
+# on the same account never inherits Turtle's XDG_DATA_DIRS, PATH, or DCONF_PROFILE.
+PREFIX="@prefix@"
+SESSION_DATA="$PREFIX/session-data"
+RT_DATA="${XDG_RUNTIME_DIR:-/tmp/turtle-shell-$(id -u)}/turtle-shell/keybinding-data"
+SESSION_BIN="$PREFIX/session-bin"
+
+if command -v systemctl >/dev/null 2>&1; then
+    cur=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_DATA_DIRS=//p')
+    case ":$cur:" in
+        *":$SESSION_DATA:"*|*":$RT_DATA:"*)
+            clean=$(printf '%s' "$cur" | awk -v d1="$SESSION_DATA" -v d2="$RT_DATA" -F: '
+                {
+                    out = ""
+                    for (i = 1; i <= NF; i++) {
+                        if ($i != "" && $i != d1 && $i != d2)
+                            out = (out == "" ? $i : out ":" $i)
+                    }
+                    print out
+                }
+            ')
+            if [ -n "$clean" ]; then
+                systemctl --user set-environment "XDG_DATA_DIRS=$clean" 2>/dev/null || true
+                if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+                    XDG_DATA_DIRS="$clean" dbus-update-activation-environment XDG_DATA_DIRS 2>/dev/null || true
+                fi
+            else
+                systemctl --user unset-environment XDG_DATA_DIRS 2>/dev/null || true
+            fi
+            ;;
+    esac
+    systemctl --user unset-environment DCONF_PROFILE 2>/dev/null || true
+
+    cur=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p')
+    case ":$cur:" in
+        *":$SESSION_BIN:"*)
+            clean=$(printf '%s' "$cur" | awk -v drop="$SESSION_BIN" -F: '
+                {
+                    out = ""
+                    for (i = 1; i <= NF; i++) {
+                        if ($i != "" && $i != drop)
+                            out = (out == "" ? $i : out ":" $i)
+                    }
+                    print out
+                }
+            ')
+            if [ -n "$clean" ]; then
+                systemctl --user set-environment "PATH=$clean" 2>/dev/null || true
+                if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+                    PATH="$clean" dbus-update-activation-environment PATH 2>/dev/null || true
+                fi
+            fi
+            ;;
+    esac
+fi
+exit 0

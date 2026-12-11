@@ -19,7 +19,11 @@ import Shell from 'gi://Shell';
 import * as Main from '../main.js';
 import * as SystemActions from '../../misc/systemActions.js';
 import * as DockPlaces from './dockPlaces.js';
-import {openSettingsApp, showRunningSettingsPage} from './settingsPanels.js';
+import {
+    openSettingsApp,
+    settingsExecutable,
+    showRunningSettingsPage,
+} from './settingsPanels.js';
 
 const SHELL_KEYBINDINGS = 'org.gnome.shell.keybindings';
 const MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
@@ -155,8 +159,11 @@ function launchDesktopFile(id) {
     }
     // Not installed as a desktop file: the panel by its name.
     const panel = id.replace(/^gnome-(.*)-panel\.desktop$/, '$1');
+    const exe = settingsExecutable();
+    if (showRunningSettingsPage(panel, [], {exe}))
+        return;
     try {
-        GLib.spawn_async(null, ['gnome-control-center', panel], null,
+        GLib.spawn_async(null, [exe, panel], null,
             GLib.SpawnFlags.SEARCH_PATH, null);
     } catch (e) {
         console.warn(`turtle-spotlight: can't open Settings: ${e.message}`);
@@ -177,7 +184,7 @@ export function openTurtleSettings(section = null) {
     }
     // The Settings binary the page's desktop file runs (Turtle's own).
     const app = Shell.AppSystem.get_default().lookup_app(TURTLE_PANEL);
-    const exe = app?.app_info.get_executable() ?? 'gnome-control-center';
+    const exe = app?.app_info?.get_executable() || settingsExecutable();
     if (showRunningSettingsPage('turtle', [section], {exe}))
         return;
     try {
