@@ -681,9 +681,17 @@ paint_background (ShellBlurEffect     *self,
           blit_background (self, src, capture.x, capture.y,
                            capture.width, capture.height);
           self->background_valid = covered;
+          if (!covered)
+            queue_redraw_later (self);
         }
       else
         {
+          /* Outside the repainted part the copy still holds what is
+           * beneath (it didn't change). Repainting the actor whole here
+           * too would never end for two blurred actors whose redraws
+           * reach into each other (Edit Mode's palette and quick
+           * settings): each one's whole repaint is the other's partial
+           * one. */
           for (i = 0; i < mtk_region_num_rectangles (repainted); i++)
             {
               MtkRectangle r = mtk_region_get_rectangle (repainted, i);
@@ -691,9 +699,6 @@ paint_background (ShellBlurEffect     *self,
               blit_background (self, src, r.x, r.y, r.width, r.height);
             }
         }
-
-      if (!covered)
-        queue_redraw_later (self);
     }
 
   /* Background node */
