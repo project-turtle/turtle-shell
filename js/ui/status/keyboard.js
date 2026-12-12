@@ -69,8 +69,8 @@ export class InputSource extends Signals.EventEmitter {
         if (!engineDesc)
             return this.id;
 
-        if (engineDesc.variant && engineDesc.variant.length > 0)
-            return `${engineDesc.layout}+${engineDesc.variant}`;
+        if (engineDesc.layout_variant && engineDesc.layout_variant.length > 0)
+            return `${engineDesc.layout}+${engineDesc.layout_variant}`;
         else
             return engineDesc.layout;
     }
@@ -989,10 +989,10 @@ class InputSourceIndicator extends PanelMenu.Button {
 
             this._menuItems[indicatorIndex] = menuItem;
             this._indicatorLabels[indicatorIndex] = indicatorLabel;
-            is.connect('changed', () => {
+            is.connectObject('changed', () => {
                 menuItem.indicator.set_text(is.shortName);
                 indicatorLabel.set_text(is.shortName);
-            });
+            }, menuItem);
 
             this.menu.addMenuItem(menuItem, indicatorIndex);
             this._container.add_child(indicatorLabel);

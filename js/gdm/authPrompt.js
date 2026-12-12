@@ -234,6 +234,24 @@ export const AuthPrompt = GObject.registerClass({
         this._inputWell.add_child(this._message);
     }
 
+    /**
+     * Get the Y offset from the prompt's top to the point aligned with the
+     * screen's vertical center: the bottom of the identity header for normal
+     * prompts, or the midpoint of the whole prompt for web login.
+     *
+     * @param {number} forWidth
+     * @returns {number}
+     */
+    getYAlignmentOffset(forWidth) {
+        if (this._webLoginDialog.visible) {
+            const [, naturalHeight] = this.get_preferred_height(forWidth);
+            return naturalHeight / 2;
+        }
+
+        const [, naturalHeight] = this._userWell.get_preferred_height(forWidth);
+        return naturalHeight;
+    }
+
     _createUserVerifier(gdmClient, params) {
         return new UserVerifier.ShellUserVerifier(gdmClient, params);
     }
@@ -452,14 +470,13 @@ export const AuthPrompt = GObject.registerClass({
         if (!this._entry.reactive)
             return;
 
-        this.verificationStatus = AuthPromptStatus.VERIFICATION_IN_PROGRESS;
         this.updateSensitivity({sensitive: false});
 
         if (this._entry === this._passwordEntry)
             this.startSpinning({animate: true});
 
         if (this._queryingService)
-            this._completePendingCallback(this._entry.text);
+            this._submitAnswer(this._entry.text);
         else
             this._preemptiveAnswer = this._entry.text;
 
@@ -491,6 +508,11 @@ export const AuthPrompt = GObject.registerClass({
         this._capsLockWarningLabel.visible = secret;
     }
 
+    _submitAnswer(answer) {
+        this.verificationStatus = AuthPromptStatus.VERIFICATION_IN_PROGRESS;
+        this._completePendingCallback(answer);
+    }
+
     _setPendingCallback(callback) {
         if (this._pendingCallback)
             throw new Error('A pending request is already active');
@@ -518,15 +540,6 @@ export const AuthPrompt = GObject.registerClass({
 
         this._setPendingCallback(answerHandler);
 
-        const preemptiveAnswer = this._preemptiveAnswer;
-        this._clearPreemptiveState();
-        if (preemptiveAnswer) {
-            this._completePendingCallback(preemptiveAnswer);
-            return;
-        }
-
-        this.updateEntry(secret);
-
         // Hack: The question string comes directly from PAM, if it's "Password:"
         // we replace it with our own to allow localization, if it's something
         // else we remove the last colon and any trailing or leading spaces.
@@ -534,6 +547,15 @@ export const AuthPrompt = GObject.registerClass({
             this.setQuestion(_('Password'));
         else
             this.setQuestion(question.replace(/[:：] *$/, '').trim());
+
+        const preemptiveAnswer = this._preemptiveAnswer;
+        this._clearPreemptiveState();
+        if (preemptiveAnswer) {
+            this._submitAnswer(preemptiveAnswer);
+            return;
+        }
+
+        this.updateEntry(secret);
 
         this.emit('prompted');
     }
@@ -952,7 +974,7 @@ export const AuthPrompt = GObject.registerClass({
 
         const oldStatus = this.verificationStatus;
         this.verificationStatus = AuthPromptStatus.NOT_VERIFYING;
-        if (oldStatus !== AuthPromptStatus.VERIFICATION_IN_PROGRESS)
+        if (oldStatus !== AuthPromptStatus.VERIFYING)
             this._preemptiveAnswer = null;
         this.promptStep = 0;
 
