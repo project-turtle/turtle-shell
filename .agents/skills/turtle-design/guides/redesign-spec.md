@@ -122,6 +122,14 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 - **Settings** (`org.gnome.shell.turtle` `shake-to-enlarge`, on by default, and `shake-to-enlarge-sensitivity` low / medium / high, medium by default; Settings → Mouse & Touchpad → Mouse → General: a switch and a 3-notch slider Low / Medium / High, hidden while off). Changes apply live.
 - **Open (not confirmed by the user):** the generic arrow is shown whatever the current cursor shape is (I-beam, hand…), since the shell isn't told the shape and themed cursors stop at ~96 px. `ArrowActor` in `shakeToLocate.js` is the one place to change it.
 
+## Clicking a background window (added 2026-12-12 at the user's request, like macOS)
+
+- **Settings** (`org.gnome.shell.turtle` `background-window-click`; Settings → Mouse & Touchpad → Mouse → General, **Clicking a Background Window**, applied live): **Click Right Away** (`click-through`, default: stock behavior), **Bring to Front First** (`focus-first`: the first left click on a window that isn't focused only focuses and raises it), **Bring to Front First When Covered** (`focus-first-if-covered`: only while another window overlaps it by even a pixel, so side-by-side/tiled windows click through).
+- Only the **left** click (touchpad taps too) is held back. Scrolling and hovering always reach the window; right and middle clicks focus it and go in, as on macOS. Touch and pen are unchanged.
+- **Press-and-drag works in one go:** once the pointer moves past the drag threshold the app gets the press where it happened (title-bar moves, text selection, dragging a file out). Only a plain click is swallowed.
+- Never held back: Super+click (move/resize/window menu), clicks while an app menu is open (the click closes the menu as usual), drops onto the window, clicks on PiP windows and the shell's helper windows, or with focus-follows-mouse.
+- Covering windows: normal windows, dialogs, toolbars; not PiP windows, menus, the dock/top bar (shell chrome) or the dock's invisible helper windows. Shadows don't count (frame rects).
+
 ## Touchpad speed (added 2026-12-09 at the user's request)
 
 - Touchpad only. Turtle Settings → Mouse & Touchpad → Touchpad → Speed: **Scroll Speed** (upstream `org.gnome.desktop.peripherals.touchpad` `scroll-speed`) and **Gesture Speed** (`org.gnome.shell.turtle` `touchpad-gesture-speed`) sliders, log scale ~0.1×–4×, applied live, and **Calibrate…**.
