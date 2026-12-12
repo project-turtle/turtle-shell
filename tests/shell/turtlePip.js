@@ -2,7 +2,8 @@
 
 // turtle-shell: checks picture-in-picture windows (js/ui/turtle/pip.js)
 // headless, with real GTK4 client windows of one app: a main window and a
-// window titled "Picture-in-Picture". Run with TURTLE_PIP=1
+// window titled "Picture-in-Picture", and an everywhere window (on all
+// workspaces) in the overview. Run with TURTLE_PIP=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 (set by tests/meson.build).
 
 import Clutter from 'gi://Clutter';
@@ -129,12 +130,12 @@ async function testDetection(M, P) {
     check(!pip.isPip(M) && !M.is_above() && !M.is_on_all_workspaces(), 'the main window is left alone');
 
     // Live settings: what was turned on is turned off again.
-    settings.set_boolean('always-on-top', false);
+    settings.set_boolean('all-workspaces', false);
     await settle();
-    check(!P.is_above() && P.is_on_all_workspaces(), 'always-on-top off: no longer above');
-    settings.reset('always-on-top');
+    check(P.is_above() && !P.is_on_all_workspaces(), 'all-workspaces off: on one workspace, still above');
+    settings.reset('all-workspaces');
     await settle();
-    check(P.is_above(), 'always-on-top back on');
+    check(P.is_on_all_workspaces(), 'all-workspaces back on');
 
     settings.set_strv('titles', ['Something else']);
     await settle();
@@ -144,7 +145,7 @@ async function testDetection(M, P) {
     await waitFor(() => pip.isPip(P) && P.is_above() && P.is_on_all_workspaces(), 'PiP again');
 }
 
-async function testFocus(M, P) {
+async function testFocus(M, P, pointer) {
     M.activate(rt());
     await settle();
     check(display.focus_window === M, 'the main window has the focus');
@@ -165,8 +166,6 @@ async function testFocus(M, P) {
 
     // A click on it: it has the focus while the button is down, and gives
     // it back on release (click-focus 'return').
-    const seat = global.stage.context.get_backend().get_default_seat();
-    const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     const now = () => GLib.get_monotonic_time();
     const f = P.get_frame_rect();
     const [cx, cy] = [f.x + f.width / 2, f.y + f.height / 2];
@@ -186,15 +185,11 @@ async function testFocus(M, P) {
     await waitFor(() => display.focus_window === M, 'the focus to return on release', 2000);
     check(true, 'releasing the click gives the focus back to the main window');
 
-    settings.set_string('click-focus', 'keep');
-    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
-    await settle(100);
-    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-    await settle(400);
-    check(display.focus_window === P, 'click-focus keep: the PiP keeps the focus after a click');
-
     // Super+Tab with the focus on the PiP: not listed, the first press
     // goes to the window used before it.
+    Main.activateWindow(P, rt());
+    await settle(300);
+    check(display.focus_window === P, 'the PiP has the focus again');
     const popup = new AltTab.WindowSwitcherPopup();
     const listed = popup._items.map(item => item.window);
     check(listed.includes(M) && !listed.includes(P), 'the PiP is not in the window switcher');
@@ -205,7 +200,6 @@ async function testFocus(M, P) {
     check(popup._items[popup._selectedIndex]?.window === M,
         'with the focus on the PiP the first press selects the previous window');
     popup.destroy();
-    settings.reset('click-focus');
 
     pointer.notify_absolute_motion(now(), 10, 300);
     M.activate(rt());
@@ -216,12 +210,8 @@ async function testDockAndActivation(M, P) {
     const tracker = Shell.WindowTracker.get_default();
     const app = tracker.get_window_app(M);
     check(app && tracker.get_window_app(P) === app, `both windows belong to one app (${app?.get_id()})`);
-    let windows = appWindows(app);
+    const windows = appWindows(app);
     check(windows.includes(M) && !windows.includes(P), 'the dock leaves the PiP out (dots, picker)');
-    settings.set_boolean('hide-from-dock', false);
-    windows = appWindows(app);
-    check(windows.includes(P), 'hide-from-dock off: the dock lists it');
-    settings.reset('hide-from-dock');
 
     // The main window parked on another workspace: activating the app goes
     // there, not to the PiP (which is on every workspace).
@@ -251,8 +241,36 @@ async function testSlide(P) {
     await settle();
 }
 
-async function testOverview(M, P, O) {
+// The overview's workspaces view of the primary monitor.
+function primaryView() {
+    const search = actor => {
+        if (typeof actor._syncEverywhere === 'function' &&
+            actor._monitorIndex === Main.layoutManager.primaryIndex)
+            return actor;
+        for (const child of actor.get_children()) {
+            const found = search(child);
+            if (found)
+                return found;
+        }
+        return null;
+    };
+    return search(Main.layoutManager.overviewGroup);
+}
+
+function extents(actor) {
+    const r = actor.get_transformed_extents();
+    return {x: r.origin.x, y: r.origin.y, width: r.size.width, height: r.size.height};
+}
+
+async function scrollTo(view, value) {
+    view._scrollAdjustment.remove_transition('value');
+    view._scrollAdjustment.value = value;
+    await settle(150);
+}
+
+async function testOverview(M, P, pointer) {
     const mon = Main.layoutManager.primaryMonitor;
+    const now = () => GLib.get_monotonic_time();
     P.move_frame(true, mon.x + mon.width - 400, mon.y + mon.height - 330);
     await settle(300);
     await screenshot('desktop');
@@ -263,59 +281,93 @@ async function testOverview(M, P, O) {
     check(clone, 'the PiP floats above the overview');
     check(!overviewPreview(P), 'the PiP has no window preview in the overview');
     check(overviewPreview(M), 'the main window has its preview');
-    check(overviewPreview(O), 'a window on all workspaces shows on the workspace shown');
-    const scale = settings.get_double('overview-corner-scale');
-    const margin = settings.get_int('overview-corner-margin');
     const actor = P.get_compositor_private();
     const f = P.get_frame_rect();
     const frameRight = clone.x + (f.x - actor.x + f.width) * clone.scale_x;
     const frameBottom = clone.y + (f.y - actor.y + f.height) * clone.scale_y;
-    check(near(clone.scale_x, scale, 0.01), `pushed away it is smaller (${clone.scale_x})`);
-    check(near(frameRight, mon.x + mon.width - margin) && near(frameBottom, mon.y + mon.height - margin),
+    check(near(clone.scale_x, 0.6, 0.01), `pushed away it is smaller (${clone.scale_x})`);
+    check(near(frameRight, mon.x + mon.width - 24) && near(frameBottom, mon.y + mon.height - 24),
         `pushed into the bottom right corner (${Math.round(frameRight)},${Math.round(frameBottom)})`);
     await screenshot('overview-corner');
 
-    layer.toggle();
-    await Scripting.sleep(500);
-    check(near(clone.scale_x, 1, 0.01) && near(clone.x, actor.x) && near(clone.y, actor.y),
-        'clicked, it comes back to its place');
-    await screenshot('overview-back');
-    layer.toggle();
-    await Scripting.sleep(500);
-    check(near(clone.scale_x, scale, 0.01), 'clicked again, pushed away again');
+    // Clicks go through; the pointer over it makes it see-through.
+    const [cx, cy] = [frameRight - f.width * clone.scale_x / 2, frameBottom - f.height * clone.scale_y / 2];
+    const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, cx, cy);
+    check(!clone.reactive && !layer.actor.contains(picked),
+        `clicks on it reach the overview underneath (${picked?.constructor.name})`);
+    pointer.notify_absolute_motion(now(), cx, cy);
+    await waitFor(() => layer.isHovered(P) && clone.opacity < 128, 'the PiP to turn see-through', 2000);
+    check(true, `with the pointer over it the PiP is see-through (${clone.opacity})`);
+    await screenshot('overview-hover');
+    pointer.notify_absolute_motion(now(), mon.x + mon.width / 2, mon.y + mon.height / 2);
+    await waitFor(() => !layer.isHovered(P) && clone.opacity === 255, 'the PiP to turn opaque again', 2000);
+    check(true, 'the pointer gone, it is opaque again');
 
-    settings.set_string('other-sticky', 'like-pip');
+    // Its size there is capped.
+    settings.set_double('overview-max-size', 0.1);
     await settle();
-    check(pip.overviewLayer?.cloneOf(O) && !overviewPreview(O),
-        'other-sticky like-pip: the window on all workspaces floats like a PiP');
-    settings.reset('other-sticky');
+    const width = f.width * clone.scale_x;
+    check(width <= mon.width * 0.1 + 1 && f.height * clone.scale_y <= mon.height * 0.1 + 1,
+        `overview-max-size caps its size (${Math.round(width)} px wide)`);
+    settings.reset('overview-max-size');
     await settle();
-    check(!pip.overviewLayer?.cloneOf(O), 'other-sticky regular again');
+
     await hideOverview();
     check(!pip.overviewLayer, 'the overview layer is gone with the overview');
 }
 
-async function testDock(P) {
-    const actor = P.get_compositor_private();
-    settings.set_string('dock', 'pip-over');
-    await settle();
-    check(actor.get_parent() === global.top_window_group, 'pip-over: the PiP is drawn above the chrome');
-    settings.set_string('dock', 'dodge');
-    await settle();
-    check(actor.get_parent() === global.window_group, 'dodge: the PiP is among the windows again');
+// An everywhere window (O, shown with M on the first workspace; the second
+// has no other window).
+async function testEverywhere(O) {
+    const turtle = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    try {
+        await showOverview();
+        const view = primaryView();
+        check(view && view._workspaces.length >= 2, 'the overview shows two workspaces or more');
+        const first = view._workspaces[0].previewOf(O);
+        const second = view._workspaces[1].previewOf(O);
+        check(first && second, 'the everywhere window has a preview on every workspace');
+        check(first.visible && !second.visible,
+            'glide: only the workspace shown shows it; the next keeps its place free');
 
-    const dash = Main.dock?.dashRect;
-    if (!dash || dash.width <= 0) {
-        console.log('pip test: no dock, skipping pip-avoids');
-        return;
+        const at0 = extents(first);
+        await scrollTo(view, 1);
+        check(!first.visible && second.visible, 'scrolled to the next workspace, its preview shows');
+        const at1 = extents(second);
+        check(!near(at0.x, at1.x, 10) || !near(at0.width, at1.width, 10),
+            `alone on the next workspace it has another place (${Math.round(at0.x)} -> ${Math.round(at1.x)})`);
+
+        for (const t of [0.25, 0.75]) {
+            await scrollTo(view, t);
+            const shown = t < 0.5 ? first : second;
+            const hidden = t < 0.5 ? second : first;
+            const e = extents(shown);
+            const want = {
+                x: at0.x + (at1.x - at0.x) * t,
+                y: at0.y + (at1.y - at0.y) * t,
+                width: at0.width + (at1.width - at0.width) * t,
+            };
+            check(shown.visible && !hidden.visible && near(e.x, want.x, 4) &&
+                near(e.y, want.y, 4) && near(e.width, want.width, 4),
+                `at ${t} it glides between its places (${Math.round(e.x)},${Math.round(e.y)} ${Math.round(e.width)} wide, want ${Math.round(want.x)},${Math.round(want.y)} ${Math.round(want.width)})`);
+            if (t === 0.25)
+                await screenshot('everywhere-glide');
+        }
+
+        turtle.set_string('everywhere-windows-overview', 'copies');
+        await settle();
+        check(first.visible && second.visible && first.translation_x === 0 && second.translation_x === 0,
+            'copies: every workspace shows its own copy, in its place');
+        turtle.reset('everywhere-windows-overview');
+        await settle();
+        await scrollTo(view, 0);
+        check(first.visible && !second.visible && near(first.translation_x, 0, 0.5) &&
+            near(first.scale_x, 1, 0.01),
+            `glide again, at rest on the first workspace (${first.visible} ${second.visible} ${first.translation_x} ${first.scale_x})`);
+    } finally {
+        turtle.reset('everywhere-windows-overview');
+        await hideOverview();
     }
-    settings.set_string('dock', 'pip-avoids');
-    P.move_frame(true, dash.x, dash.y);
-    await waitFor(() => P.get_frame_rect().y + P.get_frame_rect().height <= dash.y,
-        'the PiP to move above the dock', 2000);
-    check(true, `pip-avoids: a PiP dropped on the dock moves above it (y ${P.get_frame_rect().y})`);
-    settings.reset('dock');
-    await settle();
 }
 
 export async function run() {
@@ -342,8 +394,10 @@ export async function run() {
         check(display.focus_window === M,
             `opening the PiP leaves the focus on the main window (${display.focus_window?.get_title()})`);
 
+        const seat = global.stage.context.get_backend().get_default_seat();
+        const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         await testDetection(M, P);
-        await testFocus(M, P);
+        await testFocus(M, P, pointer);
         await testDockAndActivation(M, P);
         await testSlide(P);
         // An ordinary window the user put on all workspaces (opened last:
@@ -353,8 +407,8 @@ export async function run() {
         O.move_frame(true, 40, 80);
         M.activate(rt());
         await settle();
-        await testOverview(M, P, O);
-        await testDock(P);
+        await testOverview(M, P, pointer);
+        await testEverywhere(O);
         console.log('pip test: all checks passed');
     } finally {
         for (const key of settings.settings_schema.list_keys())

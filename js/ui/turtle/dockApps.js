@@ -110,7 +110,7 @@ export function appWindows(app) {
     return app.get_windows()
         .filter(w => !w.is_skip_taskbar() && !w.get_transient_for() &&
             WINDOW_TYPES.includes(w.get_window_type()) &&
-            !Main.pip?.hiddenFromDock(w))
+            !Main.pip?.isPip(w))
         .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
 }
 

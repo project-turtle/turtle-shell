@@ -128,15 +128,21 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 
 ## Picture-in-picture windows (added 2026-12-11 at the user's request; replaces the "PiP on top" extension)
 
-PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", matched by exact title) are a floating layer, not ordinary windows (`js/ui/turtle/pip.js`). **The behavior isn't settled yet:** every point is a development toggle in `org.gnome.shell.turtle.pip` (Turtle Settings → Desktop & Dock → Picture-in-Picture), and the user is trying them out. Current defaults:
-- Always on top (also above fullscreen windows: mutter's TOP layer) and on every workspace of its monitor.
+PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", matched by exact title) are a floating layer, not ordinary windows (`js/ui/turtle/pip.js`). Settled by the user after trying the development toggles (2026-12-11); settings left in `org.gnome.shell.turtle.pip` (Turtle Settings → Desktop & Dock → Picture-in-Picture): on/off, on every workspace, the window titles, and one development setting, the overview size limit.
+- Always on top, as the core of a PiP (no toggle; also above fullscreen windows: mutter's TOP layer). On every workspace of its monitor (toggle).
 - Not in the dock (no dot, not in the window picker), not in Super+Tab / Alt+Tab (with the focus on the PiP, the first press goes back to the window before it). Activating the app (dock, Spotlight) never picks the PiP.
-- Focus: only taken when clicked, and handed back to the previous window when the click is released (user's choice; toggle: the PiP keeps it so its keys work).
-- Overview: no window preview; it floats above the overview, pushed into the nearest corner of its monitor at 60 % size, following the overview 1:1; a click there brings it back to its place or pushes it away again (options: float in place, hidden; click closes the overview or does nothing).
-- Dock: dodges the PiP like any window (options: dock over PiP, PiP over dock and the other chrome, PiP moves up above the dock).
+- Focus: only taken while clicked, handed back to the previous window when the click is released.
+- Overview: no window preview; a copy floats above the overview, pushed into the nearest corner of its monitor at 60 % of its size, following the overview 1:1. It is click-through (clicks reach the overview underneath) and turns see-through while the pointer is over it. Its size there is capped at `overview-max-size` (share of the monitor's width and height, default 0.25) — still being tuned; an automatic limit that keeps it off the workspace's window previews is an open idea.
+- Dock: dodges the PiP like any window.
 - Dragging it doesn't drop the workspace strip.
-- While workspaces slide, windows on all workspaces stay put above them (a fix for all such windows).
-- Other windows the user puts on all workspaces stay ordinary windows (user's choice: dock, Super+Tab, focus as usual) and show in the overview on the workspace their monitor shows (toggle: treat them like PiPs).
+- While workspaces slide, windows on all workspaces stay put above them.
+
+## Everywhere windows (added 2026-12-11)
+
+An **everywhere window** is one the user put on every workspace (window menu "Always on Visible Workspace"; `isEverywhereWindow()` in `virtualWorkspaces.js`). Apart from showing on every workspace it is an ordinary window (dock, Super+Tab, focus as usual; user's choice). PiP windows are not everywhere windows.
+- On the desktop it stays put while the workspaces slide (cloned above the switch animation).
+- Every workspace strip thumbnail shows it (not draggable from there).
+- Overview: every workspace has a preview of it. **Not settled yet**, development setting `everywhere-windows-overview` in `org.gnome.shell.turtle` (on the PiP settings page): `glide` (default: every workspace keeps its place free, and one preview glides from its place on one workspace to its place on the next, 1:1 with the scroll, drawn above the other previews) or `copies` (each workspace shows its own copy, sliding with it, as stock GNOME does).
 
 ## Deferred (not built yet — do not sneak in unasked)
 

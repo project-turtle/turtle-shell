@@ -59,7 +59,7 @@ function getWindows(workspace) {
     // ... and filter out skip-taskbar windows and duplicates
     // (turtle-shell: and picture-in-picture windows, pip.js)
     }).filter((w, i, a) => !w.skip_taskbar && a.indexOf(w) === i &&
-        !Main.pip?.hiddenFromSwitcher(w));
+        !Main.pip?.isPip(w));
 }
 
 // turtle-shell: whether the focused window isn't listed (a PiP, pip.js): the
@@ -67,7 +67,7 @@ function getWindows(workspace) {
 // the second.
 function focusIsUnlisted() {
     const focus = global.display.focus_window;
-    return !!focus && !!Main.pip?.hiddenFromSwitcher(focus);
+    return !!focus && !!Main.pip?.isPip(focus);
 }
 
 export const AppSwitcherPopup = GObject.registerClass(
@@ -572,7 +572,7 @@ class GroupCyclerPopup extends CyclerPopup {
                 window => window.located_on_workspace(workspace));
         }
 
-        return appWindows.filter(w => !Main.pip?.hiddenFromSwitcher(w));
+        return appWindows.filter(w => !Main.pip?.isPip(w));
     }
 
     _keyPressHandler(keysym, action) {

@@ -109,6 +109,31 @@ export function isEnabled() {
         Main.sessionMode.hasWorkspaces;
 }
 
+// Kinds of window that can be everywhere windows.
+const EVERYWHERE_TYPES = [
+    Meta.WindowType.NORMAL,
+    Meta.WindowType.DIALOG,
+    Meta.WindowType.UTILITY,
+];
+
+/**
+ * An "everywhere window": a window the user put on every workspace
+ * ("Always on Visible Workspace"). The engine leaves it alone (it is on
+ * screen whatever workspace is shown); the overview shows it on every
+ * workspace of its monitor (workspace.js, workspacesView.js) and so does
+ * the workspace strip. Not the shell's own helper surfaces (stuck too),
+ * not picture-in-picture windows (pip.js, which float over the overview).
+ *
+ * @param {Meta.Window} window
+ * @returns {boolean}
+ */
+export function isEverywhereWindow(window) {
+    return !window.is_override_redirect() && window.is_on_all_workspaces() &&
+        EVERYWHERE_TYPES.includes(window.get_window_type()) &&
+        !window.get_transient_for() && !window.is_skip_taskbar() &&
+        !window._turtleUnmanaged && !Main.pip?.isPip(window);
+}
+
 // The event's timestamp; outside an event, the last user time. (0 makes
 // mutter use the current time as a new user time, which makes the startup
 // token of any app still launching look stale: "is ready" instead of focus.)
@@ -575,7 +600,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const time = global.get_current_time();
         const next = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
             .find(w => rootOf(w) !== root && !w.minimized && !this._backend.isHidden(w) &&
-                !Main.pip?.isPipLike(w));
+                !Main.pip?.isPip(w));
         if (next)
             next.focus(time);
         else
@@ -935,6 +960,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const ids = [
             window.connect('notify::user-time', () => this._onUserTime(window)),
             window.connect('workspace-changed', () => this._onWorkspaceChanged(window)),
+            // Put on every workspace or taken off: the overview and the
+            // strips show it elsewhere.
+            window.connect('notify::on-all-workspaces', () => this._queueChanged()),
             window.connect('unmanaged', () => this._forget(window)),
         ];
         this._windowSignals.set(window, ids);
@@ -1079,7 +1107,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             if (focus || focusOnMonitor) {
                 const mru = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
                     .find(w => incoming.includes(rootOf(w)) && !w.minimized &&
-                        !Main.pip?.isPipLike(w));
+                        !Main.pip?.isPip(w));
                 if (mru)
                     mru.focus(time);
                 else if (focusOnMonitor)

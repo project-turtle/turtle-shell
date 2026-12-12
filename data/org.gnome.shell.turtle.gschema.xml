@@ -87,6 +87,22 @@
         away and the slide follows to the newest workspace.
       </description>
     </key>
+    <key name="everywhere-windows-overview" type="s">
+      <choices>
+        <choice value="glide"/>
+        <choice value="copies"/>
+      </choices>
+      <default>'glide'</default>
+      <summary>Everywhere windows in the overview</summary>
+      <description>
+        Development setting. How a window shown on every workspace looks in
+        the overview while you move between workspaces. 'glide': every
+        workspace keeps an empty space for it and one preview glides from
+        space to space as you scroll, as the window itself stays put on the
+        desktop. 'copies': every workspace shows its own copy, sliding with
+        the workspace.
+      </description>
+    </key>
     <key name="dock-show-apps-button" type="b">
       <default>true</default>
       <summary>Show the Apps button in the dock</summary>
@@ -588,101 +604,22 @@
     <key name="enabled" type="b">
       <default>true</default>
       <summary>Treat picture-in-picture windows specially</summary>
-      <description>Off: PiP windows are ordinary windows (all other keys are ignored).</description>
+      <description>On: PiP windows stay above other windows, stay out of the dock, Super+Tab and the overview's window previews, and only take the focus while clicked. Off: they are ordinary windows.</description>
     </key>
     <key name="titles" type="as">
       <default>['Picture-in-Picture', 'Picture in picture', 'Picture-in-picture']</default>
       <summary>Titles of picture-in-picture windows</summary>
       <description>A window whose title is exactly one of these is a PiP (Firefox, Chrome and Chromium in English; add translated titles here).</description>
     </key>
-    <key name="always-on-top" type="b">
-      <default>true</default>
-      <summary>Keep PiP windows above other windows</summary>
-    </key>
     <key name="all-workspaces" type="b">
       <default>true</default>
       <summary>Show PiP windows on every workspace of their monitor</summary>
     </key>
-    <key name="overview" type="s">
-      <choices>
-        <choice value="corner"/>
-        <choice value="float"/>
-        <choice value="hide"/>
-      </choices>
-      <default>'corner'</default>
-      <summary>PiP windows in the overview</summary>
-      <description>'corner': pushed into the nearest corner, smaller; 'float': stays where it is, above the overview; 'hide': fades out.</description>
-    </key>
-    <key name="overview-corner-scale" type="d">
-      <range min="0.1" max="1"/>
-      <default>0.6</default>
-      <summary>Size of a PiP pushed into the corner in the overview</summary>
-    </key>
-    <key name="overview-corner-margin" type="i">
-      <range min="0" max="200"/>
-      <default>24</default>
-      <summary>Gap between a PiP pushed into the corner and the screen edge</summary>
-    </key>
-    <key name="overview-click" type="s">
-      <choices>
-        <choice value="toggle"/>
-        <choice value="close"/>
-        <choice value="nothing"/>
-      </choices>
-      <default>'toggle'</default>
-      <summary>Clicking a PiP in the overview</summary>
-      <description>'toggle': brings it back to its place, or pushes it into the corner again; 'close': closes the overview; 'nothing'.</description>
-    </key>
-    <key name="hide-from-dock" type="b">
-      <default>true</default>
-      <summary>Leave PiP windows out of the dock's dots and window picker</summary>
-    </key>
-    <key name="skip-on-app-activate" type="b">
-      <default>true</default>
-      <summary>Activating the app never picks its PiP window</summary>
-      <description>A dock click or Spotlight goes to one of the app's other windows.</description>
-    </key>
-    <key name="hide-from-switcher" type="b">
-      <default>true</default>
-      <summary>Leave PiP windows out of Super+Tab and Alt+Tab</summary>
-    </key>
-    <key name="focus-guard" type="b">
-      <default>true</default>
-      <summary>PiP windows only take the focus when clicked</summary>
-      <description>When the focus would land on a PiP otherwise (it opened, the focused window closed), it goes back to the last window used.</description>
-    </key>
-    <key name="click-focus" type="s">
-      <choices>
-        <choice value="return"/>
-        <choice value="keep"/>
-      </choices>
-      <default>'return'</default>
-      <summary>Focus after clicking a PiP window</summary>
-      <description>'return': back to the previous window once the button is released (keep typing there); 'keep': the PiP keeps it (its keyboard shortcuts work).</description>
-    </key>
-    <key name="dock" type="s">
-      <choices>
-        <choice value="dodge"/>
-        <choice value="dock-over"/>
-        <choice value="pip-over"/>
-        <choice value="pip-avoids"/>
-      </choices>
-      <default>'dodge'</default>
-      <summary>PiP windows and the dock</summary>
-      <description>'dodge': the dock slides away when a PiP covers it; 'dock-over': the dock ignores PiPs and is drawn over them; 'pip-over': PiPs are drawn over the dock and the rest of the shell; 'pip-avoids': a PiP landing on the dock moves up above it.</description>
-    </key>
-    <key name="drop-strip" type="b">
-      <default>false</default>
-      <summary>Dragging a PiP over the workspace indicator drops the workspace strip</summary>
-    </key>
-    <key name="other-sticky" type="s">
-      <choices>
-        <choice value="regular"/>
-        <choice value="like-pip"/>
-      </choices>
-      <default>'regular'</default>
-      <summary>Other windows on all workspaces</summary>
-      <description>'regular': ordinary windows (in the overview on the workspace shown); 'like-pip': treated like PiP windows (everything but always-on-top).</description>
+    <key name="overview-max-size" type="d">
+      <range min="0.05" max="1"/>
+      <default>0.25</default>
+      <summary>Largest size of a PiP in the overview's corner</summary>
+      <description>Development setting. In the overview a PiP is pushed into the nearest corner at 60% of its size, but never wider or taller than this share of its monitor's width and height.</description>
     </key>
   </schema>
 </schemalist>

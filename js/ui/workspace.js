@@ -13,6 +13,7 @@ import * as OverviewControls from './overviewControls.js';
 import * as Params from '../misc/params.js';
 
 import * as Util from '../misc/util.js';
+import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import {WindowPreview} from './windowPreview.js';
 
 const WINDOW_PREVIEW_MAXIMUM_SCALE = 0.95;
@@ -686,6 +687,7 @@ export const WorkspaceLayout = GObject.registerClass({
         }
 
         const slotsScale = box.get_width() / this._windowSlotsBox.get_width();
+        this._slotsScale = slotsScale;
         const workareaX = this._workarea.x;
         const workareaY = this._workarea.y;
         const workareaWidth = this._workarea.width;
@@ -793,6 +795,22 @@ export const WorkspaceLayout = GObject.registerClass({
         }
 
         this._lastBox = containerBox.copy();
+    }
+
+    /**
+     * turtle-shell: where the layout puts a window in the overview, laid
+     * out or not (a hidden preview keeps its slot but isn't allocated).
+     *
+     * @param {WindowPreview} window
+     * @returns {?{x: number, y: number, width: number, height: number}}
+     */
+    slotOf(window) {
+        const slot = this._windowSlots.find(s => s[4] === window);
+        if (!slot || !this._slotsScale)
+            return null;
+        const [x, y, width, height] = slot;
+        const scale = this._slotsScale;
+        return {x: x * scale, y: y * scale, width: width * scale, height: height * scale};
     }
 
     _syncOverlay(preview) {
@@ -1569,16 +1587,62 @@ class VirtualWorkspace extends Workspace {
             this);
     }
 
-    // Picture-in-picture windows float above the overview instead
-    // (pip.js). Other windows on all workspaces show on the workspace their
-    // monitor shows.
+    // Everywhere windows are on every workspace: each workspace has a
+    // preview of its own (in 'glide' the view shows only one of them, see
+    // workspacesView.js). Picture-in-picture windows float above the
+    // overview instead (pip.js).
     _isMyWindow(window) {
         const handle = this.metaWorkspace;
-        if (window.get_monitor() !== this.monitorIndex || Main.pip?.hiddenFromOverview(window))
+        if (window.get_monitor() !== this.monitorIndex || Main.pip?.isPip(window))
             return false;
         if (window.is_on_all_workspaces())
-            return !!Main.pip?.showsOnAllWorkspaces(window) && handle.active;
+            return VirtualWorkspaces.isEverywhereWindow(window);
         return handle.vws.getWorkspaceOf(window) === handle.index();
+    }
+
+    // The view hides or moves a new everywhere window's preview at once
+    // (workspacesView.js _syncEverywhere(), run as it is laid out).
+    _addWindowClone(metaWindow) {
+        const clone = super._addWindowClone(metaWindow);
+        if (metaWindow.is_on_all_workspaces())
+            this.get_parent()?.queue_relayout();
+        return clone;
+    }
+
+    /** @returns {WindowPreview[]} the previews of everywhere windows */
+    everywherePreviews() {
+        return this._windows.filter(p => p.metaWindow.is_on_all_workspaces());
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {?WindowPreview} the window's preview here, if any
+     */
+    previewOf(window) {
+        return this._windows.find(p => p.metaWindow === window) ?? null;
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {?{x: number, y: number, width: number, height: number}}
+     *   where the window's preview is here (container coordinates): where
+     *   it is laid out, or for a hidden one the place kept for it
+     */
+    placeOf(window) {
+        const preview = this.previewOf(window);
+        if (!preview)
+            return null;
+        if (preview.visible && preview.has_allocation()) {
+            const box = preview.allocation;
+            return {x: box.x1, y: box.y1, width: box.get_width(), height: box.get_height()};
+        }
+        return this._container.layout_manager.slotOf(preview);
+    }
+
+    // Keyboard navigation skips the hidden previews (gliding everywhere
+    // windows shown by another workspace).
+    vfunc_get_focus_chain() {
+        return super.vfunc_get_focus_chain().filter(a => a.visible);
     }
 
     // Windows moved between virtual workspaces or monitors.
@@ -1592,8 +1656,7 @@ class VirtualWorkspace extends Workspace {
     }
 
     // Drops the previews of windows no longer on it (before another
-    // workspace adds them: a window has one preview at a time, its
-    // _delegate).
+    // workspace adds them).
     removeMovedWindows() {
         for (const preview of [...this._windows]) {
             if (!this._isMyWindow(preview.metaWindow))

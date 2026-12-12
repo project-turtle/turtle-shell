@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
@@ -561,6 +562,21 @@ class VirtualWorkspacesView extends WorkspacesView {
             fitModeAdjustment, overviewAdjustment);
         scrollAdjustment.actor = this;
 
+        // Previews of everywhere windows hidden or moved by
+        // _syncEverywhere().
+        this._gliding = new Set();
+        this._turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+        this._turtleSettings.connectObject('changed::everywhere-windows-overview', () => {
+            this._syncEverywhere(true);
+            this.queue_relayout();
+        }, this);
+        this._everywhereLaterId = 0;
+        this.connect('destroy', () => {
+            if (this._everywhereLaterId)
+                global.compositor.get_laters().remove(this._everywhereLaterId);
+            this._everywhereLaterId = 0;
+        });
+
         vws.connectObject(
             'renumbered', (_vws, monitor, map) => this._onRenumbered(monitor, map),
             'changed', () => this._sync(),
@@ -706,7 +722,163 @@ class VirtualWorkspacesView extends WorkspacesView {
         if (!this.has_allocation())
             return;
         this._updateWorkspacesState();
+        this._syncEverywhere(true);
         this.queue_relayout();
+    }
+
+    vfunc_allocate(box) {
+        super.vfunc_allocate(box);
+        // Moves only: showing, hiding or restacking an actor while laid out
+        // would leave it needing another allocation (clutter aborts).
+        if (this._syncEverywhere(false) && !this._everywhereLaterId) {
+            this._everywhereLaterId = global.compositor.get_laters().add(
+                Meta.LaterType.BEFORE_REDRAW, () => {
+                    this._everywhereLaterId = 0;
+                    this._syncEverywhere(true);
+                    return GLib.SOURCE_REMOVE;
+                });
+        }
+    }
+
+    // Everywhere windows (virtualWorkspaces.js isEverywhereWindow()) have a
+    // preview on every workspace (workspace.js). With
+    // everywhere-windows-overview 'glide' every workspace keeps the place
+    // of its preview free, but only one preview shows: the one of the
+    // workspace nearest to the scroll position, moved and scaled to between
+    // the window's places on the two workspaces around the scroll position.
+    // So the window glides from its place on one workspace to its place on
+    // the next, 1:1 with the scroll, the way it stays put on the desktop
+    // while the workspaces slide. 'copies': each workspace shows its own.
+    //
+    // Only moves previews unless `full`; returns whether a preview is left
+    // to show, hide or restack.
+    _syncEverywhere(full) {
+        const workspaces = this._workspaces;
+        const count = workspaces.length;
+        const glide = count > 1 &&
+            this._turtleSettings.get_string('everywhere-windows-overview') === 'glide';
+        const position = Math.clamp(this._scrollAdjustment.value, 0, count - 1);
+        const a = Math.min(Math.floor(position), count - 2);
+        const b = a + 1;
+        const t = position - a;
+        const shown = t < 0.5 ? a : b;
+        const touched = new Set();
+        let gliding = false;
+        let pending = false;
+        const setVisible = (preview, visible) => {
+            if (preview.visible === visible)
+                return;
+            if (full)
+                preview.visible = visible;
+            else
+                pending = true;
+        };
+
+        if (glide) {
+            workspaces.forEach((workspace, i) => {
+                for (const preview of workspace.everywherePreviews()) {
+                    if (preview.inDrag)
+                        continue;
+                    this._touch(preview);
+                    touched.add(preview);
+                    setVisible(preview, i === shown);
+                    if (i !== shown || !this._glide(preview, i, a, b, position, t)) {
+                        this._unglide(preview);
+                        continue;
+                    }
+                    gliding = true;
+                    // Above the other previews it passes over.
+                    const container = preview.get_parent();
+                    if (t > 0 && t < 1 && container?.get_last_child() !== preview) {
+                        if (full)
+                            container.set_child_above_sibling(preview, null);
+                        else
+                            pending = true;
+                    }
+                }
+            });
+        }
+
+        // No longer an everywhere window, or 'copies': as it was.
+        for (const preview of this._gliding) {
+            if (touched.has(preview) || preview.inDrag)
+                continue;
+            this._unglide(preview);
+            setVisible(preview, true);
+            if (preview.visible)
+                this._gliding.delete(preview);
+        }
+
+        // The preview moves over the neighboring workspace: above it.
+        if (gliding && this.get_last_child() !== workspaces[shown]) {
+            if (full)
+                this.set_child_above_sibling(workspaces[shown], null);
+            else
+                pending = true;
+        }
+        return pending;
+    }
+
+    _touch(preview) {
+        if (this._gliding.has(preview))
+            return;
+        this._gliding.add(preview);
+        preview.connectObject('destroy', () => this._gliding.delete(preview), this);
+    }
+
+    // Places the preview (on workspace i, at the given scroll position)
+    // where the window is on screen at that position: between its places on
+    // workspaces a and b, by t, as if that workspace were centered and full
+    // size. Returns false if it can't (no preview on a or b yet).
+    _glide(preview, i, a, b, position, t) {
+        const window = preview.metaWindow;
+        const from = this._workspaces[a].placeOf(window);
+        const to = this._workspaces[b].placeOf(window);
+        if (!from || !to || !preview.has_allocation())
+            return false;
+        const own = preview.allocation;
+        if (own.get_width() <= 0 || own.get_height() <= 0)
+            return false;
+
+        // The window's place (container coordinates), between a and b.
+        const gx = Util.lerp(from.x, to.x, t);
+        const gy = Util.lerp(from.y, to.y, t);
+        const gw = Util.lerp(from.width, to.width, t);
+
+        // Workspace i is scaled about its center and offset from the
+        // centered place by (i - position) workspace steps; undo both.
+        const workspace = this._workspaces[i];
+        const scale = workspace.scale_x || 1;
+        const [width, height] = workspace.allocation.get_size();
+        const [cx, cy] = [width / 2, height / 2];
+        const container = preview.get_parent();
+        const ox = container?.allocation.x1 ?? 0;
+        const oy = container?.allocation.y1 ?? 0;
+        const stepX = this._workspaces[b].allocation.x1 - this._workspaces[a].allocation.x1;
+        const stepY = this._workspaces[b].allocation.y1 - this._workspaces[a].allocation.y1;
+        const offset = i - position;
+        const x = cx - ox + (ox + gx - cx - offset * stepX) / scale;
+        const y = cy - oy + (oy + gy - cy - offset * stepY) / scale;
+        const size = gw / scale / own.get_width();
+
+        preview.translation_x = x - own.x1;
+        preview.translation_y = y - own.y1;
+        // (Not while it grows in as a new preview.)
+        if (!preview.get_transition('scale-x')) {
+            preview.set_pivot_point(0, 0);
+            preview.set_scale(size, size);
+        }
+        return true;
+    }
+
+    _unglide(preview) {
+        if (preview.translation_x === 0 && preview.translation_y === 0 &&
+            preview.scale_x === 1)
+            return;
+        preview.translation_x = 0;
+        preview.translation_y = 0;
+        if (!preview.get_transition('scale-x'))
+            preview.set_scale(1, 1);
     }
 });
 
