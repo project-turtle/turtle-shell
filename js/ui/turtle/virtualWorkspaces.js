@@ -574,7 +574,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         const time = global.get_current_time();
         const next = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
-            .find(w => rootOf(w) !== root && !w.minimized && !this._backend.isHidden(w));
+            .find(w => rootOf(w) !== root && !w.minimized && !this._backend.isHidden(w) &&
+                !Main.pip?.isPipLike(w));
         if (next)
             next.focus(time);
         else
@@ -1077,7 +1078,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const focusOnMonitor = focused && outgoing.includes(rootOf(focused));
             if (focus || focusOnMonitor) {
                 const mru = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
-                    .find(w => incoming.includes(rootOf(w)) && !w.minimized);
+                    .find(w => incoming.includes(rootOf(w)) && !w.minimized &&
+                        !Main.pip?.isPipLike(w));
                 if (mru)
                     mru.focus(time);
                 else if (focusOnMonitor)
@@ -1485,6 +1487,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 hiddenActors.push(actor);
                 actor.opacity = 0;
             }
+        }
+        // Windows on all workspaces (picture-in-picture, pip.js) stay put
+        // above the sliding workspaces instead of being covered by them.
+        // (A PiP lifted above the chrome is above the overlay already.)
+        for (const actor of global.get_window_actors()) {
+            const window = actor.meta_window;
+            if (!window.is_on_all_workspaces() || window.minimized ||
+                window.is_override_redirect() || !actor.visible || window._turtleUnmanaged ||
+                actor.get_parent() !== global.window_group ||
+                window.get_monitor() !== monitor)
+                continue;
+            container.add_child(new Clutter.Clone({
+                source: actor,
+                x: actor.x - geometry.x,
+                y: actor.y - geometry.y,
+            }));
         }
         return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
     }

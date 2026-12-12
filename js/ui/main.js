@@ -23,6 +23,7 @@ import * as Spotlight from './turtle/spotlight.js';
 import * as PanelLook from './turtle/panelLook.js';
 import * as PopupLayer from './turtle/popupLayer.js';
 import * as ShakeToLocate from './turtle/shakeToLocate.js';
+import * as Pip from './turtle/pip.js';
 import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import * as WindowDrop from './turtle/windowDrop.js';
 import * as WorkspacePills from './turtle/workspacePills.js';
@@ -83,6 +84,7 @@ export let windowDrop = null;
 export let appIndicators = null;
 export let turtleControls = null;
 export let shakeToLocate = null;
+export let pip = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -436,6 +438,18 @@ async function _initializeUI() {
             shakeToLocate = new ShakeToLocate.ShakeToLocate();
         } catch (e) {
             logError(e, 'turtle-shake: disabled');
+        }
+    }
+
+    // turtle-shell: picture-in-picture windows float above everything.
+    // TURTLE_PIP=1 turns it on in other modes (tests). Never fatal.
+    if (Pip.isEnabled()) {
+        try {
+            if (!Pip.isAvailable())
+                throw new Error('the org.gnome.shell.turtle.pip schema is not installed');
+            pip = new Pip.PipManager();
+        } catch (e) {
+            logError(e, 'turtle-pip: disabled');
         }
     }
 
@@ -1005,6 +1019,10 @@ export function activateWindow(window, time, workspaceNum) {
 
     if (!time)
         time = global.get_current_time();
+
+    // turtle-shell: a window chosen explicitly (Super+Tab, the window
+    // picker, a notification) takes the focus even if it is a PiP.
+    pip?.allowFocus(window);
 
     if (virtualWorkspaces) {
         // turtle-shell: the virtual workspace engine reveals the window.

@@ -62,6 +62,9 @@ const _modes = {
         // turtle-shell: shake the pointer to enlarge it
         // (js/ui/turtle/shakeToLocate.js)
         shakeToLocate: false,
+        // turtle-shell: picture-in-picture windows float above everything
+        // (js/ui/turtle/pip.js)
+        pip: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,

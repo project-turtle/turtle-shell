@@ -550,7 +550,8 @@ class Dock extends St.Bin {
                 window.is_override_redirect() ||
                 !window.showing_on_its_workspace() ||
                 !SwitchProgress.isWindowOn(window, index, ws) ||
-                !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
+                !DODGE_WINDOW_TYPES.includes(window.get_window_type()) ||
+                Main.pip?.chromeIgnores(window))
                 return false;
 
             const f = window.get_frame_rect();

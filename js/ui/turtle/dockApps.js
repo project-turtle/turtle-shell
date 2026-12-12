@@ -104,11 +104,13 @@ const WINDOW_TYPES = [
     Meta.WindowType.UTILITY,
 ];
 
-// The app's top-level taskbar windows, in the order they were opened.
+// The app's top-level taskbar windows, in the order they were opened
+// (picture-in-picture windows left out, pip.js).
 export function appWindows(app) {
     return app.get_windows()
         .filter(w => !w.is_skip_taskbar() && !w.get_transient_for() &&
-            WINDOW_TYPES.includes(w.get_window_type()))
+            WINDOW_TYPES.includes(w.get_window_type()) &&
+            !Main.pip?.hiddenFromDock(w))
         .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
 }
 

@@ -177,6 +177,10 @@ shell_tests = [
     'env': {'TURTLE_SHAKE_TO_LOCATE': '1'},
   },
   {
+    'name': 'turtlePip',
+    'env': {'TURTLE_PIP': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+  },
+  {
     'name': 'touchpadSpeed',
   },
   {

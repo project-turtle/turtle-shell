@@ -286,7 +286,8 @@ class WorkspacePill extends St.Bin {
         return windows.some(window => {
             if (window.get_monitor() !== this.monitorIndex ||
                 !window.showing_on_its_workspace() ||
-                !DODGE_WINDOW_TYPES.includes(window.get_window_type()))
+                !DODGE_WINDOW_TYPES.includes(window.get_window_type()) ||
+                Main.pip?.chromeIgnores(window))
                 return false;
             const f = window.get_frame_rect();
             return f.x < pill.x + pill.width && pill.x < f.x + f.width &&

@@ -1569,10 +1569,16 @@ class VirtualWorkspace extends Workspace {
             this);
     }
 
+    // Picture-in-picture windows float above the overview instead
+    // (pip.js). Other windows on all workspaces show on the workspace their
+    // monitor shows.
     _isMyWindow(window) {
         const handle = this.metaWorkspace;
-        return window.get_monitor() === this.monitorIndex &&
-            handle.vws.getWorkspaceOf(window) === handle.index();
+        if (window.get_monitor() !== this.monitorIndex || Main.pip?.hiddenFromOverview(window))
+            return false;
+        if (window.is_on_all_workspaces())
+            return !!Main.pip?.showsOnAllWorkspaces(window) && handle.active;
+        return handle.vws.getWorkspaceOf(window) === handle.index();
     }
 
     // Windows moved between virtual workspaces or monitors.

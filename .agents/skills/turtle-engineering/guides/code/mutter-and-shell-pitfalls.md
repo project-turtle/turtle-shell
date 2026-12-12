@@ -137,3 +137,10 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 ## Scrolling
 
 56. **Touchpad scrolls come with emulated wheel clicks.** Mutter follows each 10 libinput units of a finger scroll with a discrete UP/DOWN scroll event flagged emulated (`check_notify_discrete_scroll()` in `meta-seat-impl.c`), so a real flick sends one after nearly every smooth delta; skip them as St does. In JS the flag is `Clutter.EventFlags.FLAG_POINTER_EMULATED`: `Clutter.EventFlags.POINTER_EMULATED` is `undefined` and `& undefined` is always 0 (upstream `windowManager.js` has the same slip). Tests that scroll 1 unit per event never get the clicks; use steps of 10 or more (`kineticScroll.js` glided in the VM but never on hardware).
+
+## Picture-in-picture & windows on all workspaces
+
+57. **`make_above()` / `stick()` on a window that was never mapped trips `meta_window_set_stack_position_no_sync: assertion 'window->stack_position >= 0'`** (fatal in tests). Wayland clients set their title before the first commit, so title-based rules (`pip.js`) wait for the first map. Don't use `window.mapped` as "ready": it goes false again when the window is minimized.
+58. **Windows on all workspaces fall through Turtle's virtual workspaces:** `_isManaged()` is false for them, `getWorkspaceOf()` is `undefined`, and ShellApp sorts them first in `get_windows()` (they are "on the active workspace"), so `app.activate()` picks them over the app's real window. The switch animation's overlay covered them too (now cloned above it), and the overview showed them nowhere (now on the shown workspace, or `pip.js`'s floating layer).
+59. **A window actor can live outside `global.window_group`:** mutter's `sync_actor_stacking()` restacks window actors within whatever parent they have, so `pip.js` lifts a PiP into `global.top_window_group` (above all `addChrome()` actors). `top_window_group` is hidden with the windows in the overview. Move the actor back before anything else might destroy that parent.
+60. **`Clutter.ClickAction` is gone in Clutter 51;** use `Clutter.ClickGesture({required_button})` and its `recognize` signal.

@@ -126,6 +126,18 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 - Touchpad only. Turtle Settings → Mouse & Touchpad → Touchpad → Speed: **Scroll Speed** (upstream `org.gnome.desktop.peripherals.touchpad` `scroll-speed`) and **Gesture Speed** (`org.gnome.shell.turtle` `touchpad-gesture-speed`) sliders, log scale ~0.1×–4×, applied live, and **Calibrate…**.
 - Calibrate: swipe two fingers **up**, from the bottom edge to the top edge, 3 times. One measurement sets both: scroll so a full-pad swipe ≈ one page (800 logical px); gestures so a **half**-pad swipe ≈ one workspace/view (a full-pad target was tried and felt much slower than stock). Then Test Settings opens.
 
+## Picture-in-picture windows (added 2026-12-11 at the user's request; replaces the "PiP on top" extension)
+
+PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", matched by exact title) are a floating layer, not ordinary windows (`js/ui/turtle/pip.js`). **The behavior isn't settled yet:** every point is a development toggle in `org.gnome.shell.turtle.pip` (Turtle Settings → Desktop & Dock → Picture-in-Picture), and the user is trying them out. Current defaults:
+- Always on top (also above fullscreen windows: mutter's TOP layer) and on every workspace of its monitor.
+- Not in the dock (no dot, not in the window picker), not in Super+Tab / Alt+Tab (with the focus on the PiP, the first press goes back to the window before it). Activating the app (dock, Spotlight) never picks the PiP.
+- Focus: only taken when clicked, and handed back to the previous window when the click is released (user's choice; toggle: the PiP keeps it so its keys work).
+- Overview: no window preview; it floats above the overview, pushed into the nearest corner of its monitor at 60 % size, following the overview 1:1; a click there brings it back to its place or pushes it away again (options: float in place, hidden; click closes the overview or does nothing).
+- Dock: dodges the PiP like any window (options: dock over PiP, PiP over dock and the other chrome, PiP moves up above the dock).
+- Dragging it doesn't drop the workspace strip.
+- While workspaces slide, windows on all workspaces stay put above them (a fix for all such windows).
+- Other windows the user puts on all workspaces stay ordinary windows (user's choice: dock, Super+Tab, focus as usual) and show in the overview on the workspace their monitor shows (toggle: treat them like PiPs).
+
 ## Deferred (not built yet — do not sneak in unasked)
 
 - Ports of the controls extensions would enable (Vitals, Bluetooth Battery Meter, GSConnect).

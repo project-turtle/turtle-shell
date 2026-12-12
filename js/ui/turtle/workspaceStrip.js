@@ -187,12 +187,19 @@ class StripThumbnail extends St.Widget {
                 continue;
             if (!WINDOW_TYPES.includes(window.get_window_type()))
                 continue;
-            if (vws.getWorkspaceOf(window) !== this.index)
+            // Picture-in-picture windows aren't on any workspace (pip.js);
+            // other windows on all workspaces are on every one.
+            if (Main.pip?.hiddenFromOverview(window))
+                continue;
+            if (window.is_on_all_workspaces() && !Main.pip?.showsOnAllWorkspaces(window))
+                continue;
+            const sticky = window.is_on_all_workspaces();
+            if (!sticky && vws.getWorkspaceOf(window) !== this.index)
                 continue;
             if (held && (window === held || held.is_ancestor_of_transient(window)))
                 continue;
             this._windows.add_child(new StripWindow(actor,
-                actor.x - monitor.x, actor.y - monitor.y, draggable));
+                actor.x - monitor.x, actor.y - monitor.y, draggable && !sticky));
         }
         this.empty = this._windows.get_n_children() === 0;
     }
