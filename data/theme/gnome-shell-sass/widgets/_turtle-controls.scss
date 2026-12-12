@@ -14,6 +14,11 @@
 }
 .quick-settings .quick-toggle.turtle-quick-toggle-small.button { padding: 0; }
 
+// Every view of a control asks for its symbolic icon, as stock quick
+// settings buttons do (.icon-button): an app icon (Settings) would be drawn
+// in full color in the top bar and the palette otherwise.
+.turtle-control-icon { -st-icon-style: symbolic; }
+
 // A control's button in the quick settings top row.
 .turtle-control-top-row {
   &:checked { @extend %default_button; }

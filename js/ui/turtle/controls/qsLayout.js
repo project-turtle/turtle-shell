@@ -36,6 +36,7 @@ import {
     CompactTile,
     GhostTile,
     StatusIcon,
+    addTextTooltip,
     createLargeTile,
     createSliderTile,
     prepareMenu,
@@ -69,6 +70,7 @@ export class QsLayout {
         this._statusIcons = new Map(); // id → StatusIcon
         this._anchors = new Map(); // id → its view in quick settings
         this._ghosts = new Map(); // `${id}:${shape}` → GhostTile
+        this._namedTopRow = new WeakSet(); // stock top row buttons with a tooltip
         this._ready = false;
         this._editing = false;
         this._syncLaterId = 0;
@@ -311,7 +313,16 @@ export class QsLayout {
     _topRowView(control) {
         if (this._showsGhost(control))
             return this._ghost(control, 'top-row');
-        return control.topRowActor ?? this._compactTile(control, true);
+        const actor = control.topRowActor;
+        if (!actor)
+            return this._compactTile(control, true);
+        // A stock button (Settings, Lock…) has no tooltip: in Edit Mode it
+        // shows its name, like the top bar's controls.
+        if (!this._namedTopRow.has(actor)) {
+            this._namedTopRow.add(actor);
+            addTextTooltip(actor, () => this._editing ? control.name : null);
+        }
+        return actor;
     }
 
     _isOurs(actor) {

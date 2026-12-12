@@ -722,6 +722,52 @@ async function testEditMode() {
     check(editor.active && editor.palette.searchEntry.text === '' &&
         editor.palette.items.length > 1, 'Escape clears the search first');
 
+    // Hovering a top bar control or a top row button shows its name; a 2×1
+    // tile (its name is on it) and a drag show none.
+    const tooltipText = () => Main.uiGroup.get_children().find(c =>
+        c.has_style_class_name?.('turtle-control-tooltip') && c.visible)?.text ?? null;
+    const hover = async actor => {
+        await input.move(center(actor), 150);
+        await settle(700);
+        return tooltipText();
+    };
+    let tip = await hover(caffeineButton);
+    check(tip === 'Caffeine', `hovering a top bar control shows its name (${tip})`);
+    await screenshot('edit-mode-tooltip');
+    tip = await hover(controls.qsLayout.viewFor('gnome.screenshot'));
+    check(tip === 'Take Screenshot', `hovering a stock top row button shows its name (${tip})`);
+    const largeTile = registry.controls.map(c => controls.qsLayout.viewFor(c.id))
+        .find(v => v?.mapped && v.get_parent() === qs().menu._grid && spanOf(v) === 2);
+    if (largeTile) {
+        tip = await hover(largeTile);
+        check(tip === null, `a 2×1 tile shows no tooltip (${tip})`);
+    }
+    tip = await hover(caffeineButton);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    const [cx, cy] = center(caffeineButton);
+    await glide([cx, cy], [cx + 30, cy + 40], 4);
+    await settle(700);
+    check(tip === 'Caffeine' && editor.dragging && tooltipText() === null,
+        `a drag hides the tooltip (${tip}, ${editor.dragging}, ${tooltipText()})`);
+    await glide([cx + 30, cy + 40], [cx, cy], 4);
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(300);
+
+    // Every view asks for symbolic icons: the Settings app's icon is the
+    // same symbolic gear in the top bar, the palette and quick settings.
+    registry.place('gnome.settings', 'right');
+    await settle(300);
+    const settingsIcon = button('gnome.settings')?._icon;
+    const paletteIcon = editor.palette.items.find(i => i.itemId === 'gnome.settings')?.get_first_child();
+    for (const [where, icon] of [['top bar', settingsIcon], ['palette', paletteIcon]]) {
+        const style = icon?.get_theme_node().get_icon_style();
+        check(style === St.IconStyle.SYMBOLIC, `the ${where} asks for the symbolic Settings icon (${style})`);
+        if (registry.get('gnome.settings').visible)
+            check(icon.is_symbolic, `the ${where} draws a symbolic Settings icon`);
+    }
+    registry.remove('gnome.settings', 'panel');
+    await settle(200);
+
     // Hidden controls placed in quick settings show greyed out there (and
     // their hidden stock tiles stay hidden).
     stillHidden('in Edit Mode');

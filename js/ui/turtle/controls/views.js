@@ -51,10 +51,15 @@ export function hiddenTooltip(control) {
 }
 
 /**
+ * Shows the control's icon. Like stock quick settings buttons, every view
+ * asks for its symbolic version: the top bar (.system-status-icon) and the
+ * palette would otherwise draw an app icon (Settings) in full color.
+ *
  * @param {TurtleControl} control
  * @param {St.Icon} icon
  */
 export function bindIcon(control, icon) {
+    icon.add_style_class_name('turtle-control-icon');
     control.bind_property('icon', icon, 'gicon', SYNC);
     control.bind_property('fallback-icon-name', icon, 'fallback-icon-name', SYNC);
 }
@@ -75,6 +80,7 @@ function eventButton(event) {
 
 let tooltip = null;
 let tooltipTimeoutId = 0;
+let tooltipsBlocked = false;
 
 function hideTooltip() {
     if (tooltipTimeoutId) {
@@ -82,6 +88,16 @@ function hideTooltip() {
         tooltipTimeoutId = 0;
     }
     tooltip?.hide();
+}
+
+/**
+ * Hides the tooltip and shows none while blocked (an Edit Mode drag).
+ *
+ * @param {boolean} blocked
+ */
+export function blockTooltips(blocked) {
+    tooltipsBlocked = blocked;
+    hideTooltip();
 }
 
 /**
@@ -109,7 +125,7 @@ export function addTextTooltip(actor, getText) {
             return;
         tooltipTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY, () => {
             tooltipTimeoutId = 0;
-            const text = actor.hover && actor.mapped ? getText() : null;
+            const text = actor.hover && actor.mapped && !tooltipsBlocked ? getText() : null;
             if (!text)
                 return GLib.SOURCE_REMOVE;
             if (!tooltip) {
@@ -788,14 +804,18 @@ class ControlButton extends PanelMenu.Button {
         box.add_child(this._label);
 
         // Hidden while the control is, except in Edit Mode (greyed out).
+        // In Edit Mode, its name shows on hover.
         this._editing = false;
         control.connectObject(
             'notify::short-text', () => this._syncLabel(),
             'notify::visible', () => this._syncVisible(),
             this);
         this._syncVisible();
-        addTextTooltip(this, () => this._editing && !control.visible
-            ? hiddenTooltip(control) : null);
+        addTextTooltip(this, () => {
+            if (!this._editing)
+                return null;
+            return control.visible ? control.name : hiddenTooltip(control);
+        });
 
         this.setMenu(new ControlPopupMenu(this, control, controls));
 

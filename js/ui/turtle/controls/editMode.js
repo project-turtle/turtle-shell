@@ -18,7 +18,9 @@
 // everything else is dimmed, the top bar's controls are highlighted and a
 // floating, blurred Controls Palette lists every control (searchable).
 // Placed controls that are hidden right now (no device, nothing
-// recording…) show greyed out where they are. Dragging from the palette
+// recording…) show greyed out where they are. Hovering a top bar control,
+// a top row button or a 1×1 tile shows its name (2×1 tiles show it
+// already; no tooltips while dragging). Dragging from the palette
 // adds a control to the top bar or quick settings (keeping its other place),
 // dragging between them moves it, and dropping it off them (on the palette
 // or the desktop) removes it from where it came from. Over a place it can't
@@ -50,7 +52,7 @@ import * as Blur from '../blur.js';
 import {Zone} from './control.js';
 import {eventButton, superHeld} from './contextMenu.js';
 import {PANEL_ZONES, QS_ZONES, SPACER_ID, TRAY_ID} from './registry.js';
-import {bindIcon} from './views.js';
+import {bindIcon, blockTooltips} from './views.js';
 
 const HOLD_TOKEN = 'turtle-edit-mode';
 const DRAG_OPACITY = 220;
@@ -634,6 +636,7 @@ export class Editor {
     // --- Dragging ---
 
     _startDrag(params) {
+        blockTooltips(true);
         this._drag = new Drag(this, params);
     }
 
@@ -819,6 +822,7 @@ export class Editor {
 
     dragEnded(drag, drop) {
         this._drag = null;
+        blockTooltips(false);
         if (drop && isDrop(drag.target))
             this._registry.commitPreview();
         else
