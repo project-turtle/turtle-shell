@@ -152,14 +152,3 @@ $submenu_bg_color: if($variant == 'light', darken($menu_bg_color, 17%),  lighten
     }
   }
 }
-
-// turtle-shell: the window menu's row of icons (Hide, Maximize, Always on
-// Top; windowMenu.js).
-.turtle-window-menu-buttons {
-  spacing: $base_padding * 2;
-  padding: $base_padding * 0.5 0 $base_padding;
-  .icon-button {
-    padding: $base_padding * 1.5;
-    &:checked { @extend %default_button; }
-  }
-}

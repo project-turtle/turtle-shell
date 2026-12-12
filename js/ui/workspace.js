@@ -1602,26 +1602,64 @@ class VirtualWorkspace extends Workspace {
     }
 
     // The view hides or moves a new tag-along window's preview at once
-    // (workspacesView.js _syncTagAlong(), run as it is laid out). Below
-    // the other previews (syncStacking()).
+    // (workspacesView.js _syncTagAlong(), run as it is laid out).
     _addWindowClone(metaWindow) {
         const clone = super._addWindowClone(metaWindow);
         if (metaWindow.is_on_all_workspaces()) {
-            clone.setStackAbove(null);
+            if (this._tagAlongBelow)
+                clone.setStackAbove(null);
             this.get_parent()?.queue_relayout();
         }
         return clone;
     }
 
-    // Tag-along windows below the other windows: less in the way as they
-    // glide past them.
+    // In the stack as on the desktop, but tag-along windows below the
+    // other windows while they glide from one workspace to the next
+    // (setTagAlongBelow()): less in the way as they pass them.
     syncStacking(stackIndices) {
+        super.syncStacking(this._withTagAlongBelow(stackIndices));
+    }
+
+    _withTagAlongBelow(stackIndices) {
         const indices = {...stackIndices};
-        for (const preview of this.tagAlongPreviews()) {
-            const seq = preview.metaWindow.get_stable_sequence();
-            indices[seq] = (indices[seq] ?? 0) - 1e6;
+        if (this._tagAlongBelow) {
+            for (const preview of this.tagAlongPreviews()) {
+                const seq = preview.metaWindow.get_stable_sequence();
+                indices[seq] = (indices[seq] ?? 0) - 1e6;
+            }
         }
-        super.syncStacking(indices);
+        return indices;
+    }
+
+    /**
+     * Restacks: not while laid out.
+     *
+     * @param {boolean} below - tag-along windows below the other windows
+     */
+    setTagAlongBelow(below) {
+        if (!!this._tagAlongBelow === below)
+            return;
+        this._tagAlongBelow = below;
+        // (As overview.js _onRestacked().)
+        const stack = {};
+        global.get_window_actors().forEach((actor, i) => {
+            stack[actor.meta_window.get_stable_sequence()] = i;
+        });
+        // As WorkspaceLayout.syncStacking(), but without laying the
+        // windows out again (that could move them a little: a jump as a
+        // swipe starts).
+        const indices = this._withTagAlongBelow(stack);
+        const seq = p => indices[p.metaWindow.get_stable_sequence()] ?? 0;
+        let last = null;
+        for (const preview of [...this._windows].sort((p, q) => seq(p) - seq(q))) {
+            preview.setStackAbove(last);
+            last = preview;
+        }
+    }
+
+    /** @returns {boolean} whether tag-along windows are kept below */
+    get tagAlongBelow() {
+        return !!this._tagAlongBelow;
     }
 
     /** @returns {WindowPreview[]} the previews of tag-along windows */

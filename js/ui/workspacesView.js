@@ -509,7 +509,12 @@ class WorkspacesView extends WorkspacesViewBase {
     // sync the workspaces' positions to the value of the scroll adjustment
     // and change the active workspace if appropriate
     _onScrollAdjustmentChanged() {
-        if (!this.has_allocation())
+        // (Also while a relayout is pending, as in a swipe: restacking
+        // doesn't need one, and in the allocation it would be a frame late.
+        // It queues one itself, so asked first.)
+        const allocated = this.has_allocation();
+        this._syncTagAlongStacking();
+        if (!allocated)
             return;
 
         const adj = this._scrollAdjustment;
@@ -714,7 +719,12 @@ class VirtualWorkspacesView extends WorkspacesView {
 
     // Only follows the virtual workspace engine; never switches itself.
     _onScrollAdjustmentChanged() {
-        if (!this.has_allocation())
+        // (Also while a relayout is pending, as in a swipe: restacking
+        // doesn't need one, and in the allocation it would be a frame late.
+        // It queues one itself, so asked first.)
+        const allocated = this.has_allocation();
+        this._syncTagAlongStacking();
+        if (!allocated)
             return;
         this._updateWorkspacesState();
         this._syncTagAlong(true);
@@ -743,9 +753,10 @@ class VirtualWorkspacesView extends WorkspacesView {
     // of the two workspaces around the scroll position are moved and scaled
     // to the same place between the two, and each is cut off at the middle
     // of the gap between the two workspaces. Each shows the part over its
-    // own workspace, below that workspace's other windows (workspace.js
-    // syncStacking()), so together they make one window passing behind
-    // the windows of both. The other workspaces' previews are faded out.
+    // own workspace, below that workspace's other windows while it passes
+    // (workspace.js setTagAlongBelow()), so together they make one window
+    // passing behind the windows of both. At rest it is in the stack as on
+    // the desktop. The other workspaces' previews are faded out.
     //
     // Faded out (opacity 0, not reactive), not hidden: a preview shown
     // again here, while laid out, would only be allocated in the next
@@ -754,14 +765,11 @@ class VirtualWorkspacesView extends WorkspacesView {
     // flicker as the scroll crosses a workspace).
     //
     // Only moves, clips and fades previews unless `full`; returns whether
-    // a preview is left to show or restack.
+    // a preview is left to show or restack. (The scroll moving, it runs in
+    // full at once, so the restack is in the same frame as the move.)
     _syncTagAlong(full) {
         const workspaces = this._workspaces;
-        const count = workspaces.length;
-        const position = Math.clamp(this._scrollAdjustment.value, 0, Math.max(count - 1, 0));
-        const a = Math.max(Math.min(Math.floor(position), count - 2), 0);
-        const b = a + 1;
-        const t = count > 1 ? position - a : 0;
+        const {count, position, a, b, t, passing} = this._tagAlongSpan();
         const touched = new Set();
         let pending = false;
         const show = preview => {
@@ -773,33 +781,30 @@ class VirtualWorkspacesView extends WorkspacesView {
                 pending = true;
         };
 
-        if (count > 1) {
-            workspaces.forEach((workspace, i) => {
-                const previews = workspace.tagAlongPreviews().filter(p => !p.inDrag);
-                for (const preview of previews) {
-                    this._touch(preview);
-                    touched.add(preview);
-                    const shown = (i === a && t < 1) || (i === b && t > 0);
-                    show(preview);
-                    this._fade(preview, !shown);
-                    if (!shown || !this._glide(preview, i, a, b, position, t))
-                        this._unglide(preview);
-                    else if (t > 0 && t < 1)
-                        this._cutAtGap(preview, i, a, b);
-                    else
-                        preview.remove_clip();
-                }
-                // Below the workspace's other windows.
-                const container = previews[0]?.get_parent();
-                const children = container?.get_children() ?? [];
-                const misplaced = previews.filter(p =>
-                    children.indexOf(p) >= previews.length);
-                if (misplaced.length > 0 && full)
-                    misplaced.reverse().forEach(p => p.setStackAbove(null));
-                else if (misplaced.length > 0)
-                    pending = true;
-            });
-        }
+        workspaces.forEach((workspace, i) => {
+            const previews = count > 1
+                ? workspace.tagAlongPreviews().filter(p => !p.inDrag) : [];
+            for (const preview of previews) {
+                this._touch(preview);
+                touched.add(preview);
+                const shown = (i === a && t < 1) || (i === b && t > 0);
+                show(preview);
+                this._fade(preview, !shown);
+                // (Hovered, a preview is raised: not while it passes.)
+                if (shown)
+                    preview.reactive = !passing;
+                if (!shown || !this._glide(preview, i, a, b, position, t))
+                    this._unglide(preview);
+                else if (passing)
+                    this._cutAtGap(preview, i, a, b);
+                else
+                    preview.remove_clip();
+            }
+        });
+        if (full)
+            this._syncTagAlongStacking();
+        else if (this._tagAlongStackingOff())
+            pending = true;
 
         // No longer a tag-along window: as it was.
         for (const preview of this._gliding) {
@@ -807,11 +812,45 @@ class VirtualWorkspacesView extends WorkspacesView {
                 continue;
             this._unglide(preview);
             this._fade(preview, false);
+            preview.reactive = true;
             show(preview);
             if (preview.visible)
                 this._gliding.delete(preview);
         }
         return pending;
+    }
+
+    // The two workspaces around the scroll position (a, b) and how far it
+    // is from a to b (t).
+    _tagAlongSpan() {
+        const count = this._workspaces.length;
+        const position = Math.clamp(this._scrollAdjustment.value, 0, Math.max(count - 1, 0));
+        const a = Math.max(Math.min(Math.floor(position), count - 2), 0);
+        const b = a + 1;
+        const t = count > 1 ? position - a : 0;
+        return {count, position, a, b, t, passing: count > 1 && t > 0 && t < 1};
+    }
+
+    // Whether each workspace keeps tag-along windows below its other
+    // windows: those passing them (on a and b, while gliding); otherwise
+    // in the stack as on the desktop.
+    _tagAlongBelow() {
+        const {a, b, passing} = this._tagAlongSpan();
+        return this._workspaces.map((workspace, i) => passing && (i === a || i === b) &&
+            workspace.tagAlongPreviews().some(p => !p.inDrag));
+    }
+
+    _tagAlongStackingOff() {
+        const below = this._tagAlongBelow();
+        return this._workspaces.some((workspace, i) => workspace.tagAlongBelow !== below[i]);
+    }
+
+    // Restacks: not while laid out.
+    _syncTagAlongStacking() {
+        if (!this._workspaces)
+            return;
+        const below = this._tagAlongBelow();
+        this._workspaces.forEach((workspace, i) => workspace.setTagAlongBelow(below[i]));
     }
 
     _fade(preview, out) {

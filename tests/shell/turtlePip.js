@@ -18,6 +18,7 @@ import St from 'gi://St';
 
 import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {appWindows} from 'resource:///org/gnome/shell/ui/turtle/dockApps.js';
 import {WindowMenu} from 'resource:///org/gnome/shell/ui/windowMenu.js';
@@ -130,32 +131,50 @@ function overviewPreview(win) {
 
 const near = (a, b, tolerance = 3) => Math.abs(a - b) <= tolerance;
 
-// What the window menu of a window offers: the labels of its items and
-// the names of the buttons in its row of icons.
-function menuOf(win) {
+// What fn(items) returns for the items of a window's menu.
+function withMenu(win, fn) {
     const source = new St.Widget();
     Main.uiGroup.add_child(source);
     const menu = new WindowMenu(win, source);
-    const labels = menu._getMenuItems()
-        .map(item => item.label?.text).filter(Boolean);
-    const row = menu.box.get_children().find(actor =>
-        actor.has_style_class_name?.('turtle-window-menu-buttons'));
-    const buttons = row?.get_children().map(b => b.accessible_name) ?? [];
-    menu.destroy();
-    source.destroy();
-    return {labels, buttons};
+    try {
+        return fn(menu._getMenuItems().filter(item => item.label?.text));
+    } finally {
+        menu.destroy();
+        source.destroy();
+    }
 }
 
+// The labels of a window's menu items.
+const menuOf = win => withMenu(win, items => items.map(item => item.label.text));
+// Whether the item is checked.
+const checked = (win, label) => withMenu(win, items =>
+    items.find(item => item.label.text === label)?._ornament === PopupMenu.Ornament.CHECK);
+// Chooses the item.
+const choose = (win, label) => withMenu(win, items =>
+    items.find(item => item.label.text === label).activate(Clutter.get_current_event()));
+
 async function testWindowMenu(M, P) {
-    check(St.IconTheme.new().has_icon('view-pin-symbolic'), 'the pin icon is in the icon theme');
-    const main = menuOf(M);
-    check(main.buttons.join() === 'Hide,Maximize,Always on Top',
-        `the window menu starts with a row of icons (${main.buttons.join()})`);
-    check(main.labels.join() === 'Take Screenshot,Tag Along,Close',
-        `then Take Screenshot, Tag Along and Close (${main.labels.join()})`);
-    const pipMenu = menuOf(P);
-    check(pipMenu.buttons.join() === 'Hide,Maximize' && !pipMenu.labels.includes('Tag Along'),
-        `a PiP's menu has no Always on Top, nor Tag Along while its setting decides (${pipMenu.buttons.join()}; ${pipMenu.labels.join()})`);
+    const want = 'Take Screenshot,Hide,Maximize,Full Screen,Pin to Top,Tag Along,Close';
+    check(menuOf(M).join() === want, `the window menu: ${want} (${menuOf(M).join()})`);
+    check(menuOf(P).join() === 'Take Screenshot,Hide,Maximize,Full Screen,Close',
+        `a PiP's menu has no Pin to Top, nor Tag Along while its setting decides (${menuOf(P).join()})`);
+
+    // Full Screen works as Super+F.
+    choose(M, 'Full Screen');
+    await waitFor(() => M.is_fullscreen(), 'Full Screen to make the window full screen');
+    check(checked(M, 'Full Screen'), 'Full Screen makes the window full screen, and is then checked');
+    choose(M, 'Full Screen');
+    await waitFor(() => !M.is_fullscreen(), 'Full Screen again to leave full screen');
+    check(!checked(M, 'Full Screen'), 'chosen again, it leaves full screen');
+    await settle();
+
+    choose(M, 'Pin to Top');
+    await waitFor(() => M.is_above(), 'Pin to Top to keep the window on top');
+    check(checked(M, 'Pin to Top'), 'Pin to Top keeps the window on top, and is then checked');
+    choose(M, 'Pin to Top');
+    await waitFor(() => !M.is_above(), 'Pin to Top again to unpin');
+    check(!checked(M, 'Pin to Top'), 'chosen again, it unpins');
+
     // How it looks.
     const f = M.get_frame_rect();
     Main.wm._windowMenuManager.showWindowMenuForWindow(M, Meta.WindowMenuType.WM,
@@ -167,7 +186,7 @@ async function testWindowMenu(M, P) {
 
     settings.set_boolean('all-workspaces', false);
     await settle();
-    check(menuOf(P).labels.includes('Tag Along'), 'with tag along off for PiPs, the PiP\'s menu has Tag Along');
+    check(menuOf(P).includes('Tag Along'), 'with tag along off for PiPs, the PiP\'s menu has Tag Along');
     settings.reset('all-workspaces');
     await waitFor(() => P.is_on_all_workspaces(), 'the PiP to tag along again');
 }
@@ -395,7 +414,7 @@ function clipEdge(actor, right) {
 }
 
 // Whether a tag-along window's preview shows (the others are faded out).
-const shows = p => p.visible && p.opacity > 0 && p.reactive;
+const shows = p => p.visible && p.opacity > 0;
 
 // What fn() returns when the next frame has been drawn.
 function afterNextFrame(fn) {
@@ -419,8 +438,26 @@ async function testTagAlong(M, O) {
         check(first && second, 'the tag-along window has a preview on every workspace');
         check(shows(first) && !shows(second),
             'only the workspace shown shows it; the next keeps its place free');
-        check(first.get_parent().get_first_child() === first,
-            'it is below the other windows of its workspace');
+        // At rest in the stack as on the desktop; below the other windows
+        // only while it passes them.
+        const belowM = () => {
+            const stack = global.get_window_actors();
+            return stack.indexOf(O.get_compositor_private()) <
+                stack.indexOf(M.get_compositor_private());
+        };
+        const inStack = () => {
+            const kids = first.get_parent().get_children();
+            const mPreview = view._workspaces[0].previewOf(M);
+            return mPreview && (kids.indexOf(first) < kids.indexOf(mPreview)) === belowM();
+        };
+        check(inStack(), `at rest it is in the stack as on the desktop (${belowM() ? 'below' : 'above'} the main window)`);
+        // Above it, to see it go below as it passes.
+        if (belowM()) {
+            O.raise();
+            await settle();
+            check(!belowM() && inStack() && Main.overview.visible,
+                `raised on the desktop, raised in the overview (${belowM()} ${inStack()} ${Main.overview.visible})`);
+        }
 
         const at0 = extents(first);
         await scrollTo(view, 1);
@@ -452,6 +489,10 @@ async function testTagAlong(M, O) {
             check(first.has_clip && second.has_clip && near(cutFirst, cutSecond, 1) &&
                 near(cutFirst, gap, 2),
                 `at ${t} each workspace shows its part, cut at the gap (${Math.round(cutFirst)}, ${Math.round(cutSecond)}, gap ${Math.round(gap)})`);
+            check(first.get_parent().get_first_child() === first &&
+                second.get_parent().get_first_child() === second &&
+                !first.reactive && !second.reactive,
+                `at ${t} it passes below the other windows`);
             if (t === 0.25)
                 await screenshot('tag-along-glide');
         }
@@ -460,6 +501,8 @@ async function testTagAlong(M, O) {
         check(shows(first) && !shows(second) && !first.has_clip &&
             near(first.translation_x, 0, 0.5) && near(first.scale_x, 1, 0.01),
             `at rest on the first workspace again (${shows(first)} ${shows(second)} ${first.translation_x} ${first.scale_x})`);
+        check(inStack() && first.reactive && !second.reactive,
+            'and back in the stack as on the desktop, clickable again');
 
         // A swipe moves the scroll several times a frame, while a relayout
         // is pending: the frame drawn right after still shows both parts in
@@ -467,14 +510,16 @@ async function testTagAlong(M, O) {
         view.queue_relayout();
         view._scrollAdjustment.value = 0.5;
         const mid = await afterNextFrame(() => [shows(first), shows(second),
-            second.has_clip, Math.round(second.translation_x)]);
-        check(mid[0] && mid[1] && mid[2] && mid[3] !== 0,
-            `the first frame after a jump shows both parts, in place (${mid})`);
+            second.has_clip, Math.round(second.translation_x),
+            first.get_parent().get_first_child() === first]);
+        check(mid[0] && mid[1] && mid[2] && mid[3] !== 0 && mid[4],
+            `the first frame after a jump shows both parts, in place, below (${mid})`);
         await settle(150);
         view.queue_relayout();
         view._scrollAdjustment.value = 0;
-        const back = await afterNextFrame(() => [shows(first), shows(second)]);
-        check(back[0] && !back[1], `the first frame after jumping back leaves no part behind (${back})`);
+        const back = await afterNextFrame(() => [shows(first), shows(second), inStack()]);
+        check(back[0] && !back[1] && back[2],
+            `the first frame after jumping back leaves no part behind, back in the stack (${back})`);
         await settle(150);
     } finally {
         await hideOverview();

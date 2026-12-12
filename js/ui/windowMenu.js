@@ -24,10 +24,6 @@ export class WindowMenu extends PopupMenu.PopupMenu {
 
         let item;
 
-        // turtle-shell: Hide, Maximize and Always on Top as a row of icons.
-        // (A picture-in-picture window is always on top, pip.js.)
-        this._addButtonRow(window, type, isPip);
-
         // Translators: entry in the window right click menu.
         item = this.addAction(C_('window-menu', 'Take Screenshot'), async () => {
             try {
@@ -40,6 +36,58 @@ export class WindowMenu extends PopupMenu.PopupMenu {
                 logError(e, 'Error capturing screenshot');
             }
         });
+
+        this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        // turtle-shell: Hide, Maximize, Full Screen, Pin to Top, Tag Along.
+        item = this.addAction(_('Hide'), () => {
+            window.minimize();
+        });
+        if (!window.can_minimize())
+            item.setSensitive(false);
+
+        if (window.is_maximized()) {
+            item = this.addAction(_('Restore'), () => {
+                window.unmaximize();
+            });
+        } else {
+            item = this.addAction(_('Maximize'), () => {
+                window.maximize();
+            });
+        }
+        if (!window.can_maximize())
+            item.setSensitive(false);
+
+        // As Super+F (mutter's toggle-fullscreen).
+        const isFullscreen = window.is_fullscreen();
+        item = this.addAction(_('Full Screen'), () => {
+            if (isFullscreen)
+                window.unmake_fullscreen();
+            else
+                window.make_fullscreen();
+        });
+        if (isFullscreen)
+            item.setOrnament(PopupMenu.Ornament.CHECK);
+        else if (!window.allows_resize())
+            item.setSensitive(false);
+
+        // (A picture-in-picture window is always on top, pip.js.)
+        if (!isPip) {
+            const isAbove = window.is_above();
+            item = this.addAction(_('Pin to Top'), () => {
+                if (isAbove)
+                    window.unmake_above();
+                else
+                    window.make_above();
+            });
+            if (isAbove)
+                item.setOrnament(PopupMenu.Ornament.CHECK);
+            if (window.is_maximized() ||
+                type === Meta.WindowType.DOCK ||
+                type === Meta.WindowType.DESKTOP ||
+                type === Meta.WindowType.SPLASHSCREEN)
+                item.setSensitive(false);
+        }
 
         // turtle-shell: a tag-along window follows to whichever workspace
         // its monitor shows (on all workspaces). Not for a PiP that tags
@@ -69,61 +117,6 @@ export class WindowMenu extends PopupMenu.PopupMenu {
         });
         if (!window.can_close())
             item.setSensitive(false);
-    }
-
-    _addButtonRow(window, type, isPip) {
-        // (Not a menu item: a row that isn't reactive is drawn dimmed.)
-        const box = new St.BoxLayout({
-            x_expand: true,
-            x_align: Clutter.ActorAlign.CENTER,
-            style_class: 'turtle-window-menu-buttons',
-        });
-        this.box.add_child(box);
-
-        const addButton = (iconName, label, sensitive, callback) => {
-            const button = new St.Button({
-                style_class: 'icon-button',
-                icon_name: iconName,
-                accessible_name: label,
-                // (Not reactive: also styled :insensitive.)
-                can_focus: sensitive,
-                reactive: sensitive,
-            });
-            button.connect('clicked', () => {
-                callback();
-                this.itemActivated();
-            });
-            box.add_child(button);
-            return button;
-        };
-
-        addButton('window-minimize-symbolic', _('Hide'), window.can_minimize(),
-            () => window.minimize());
-
-        if (window.is_maximized()) {
-            addButton('window-restore-symbolic', _('Restore'), window.can_maximize(),
-                () => window.unmaximize());
-        } else {
-            addButton('window-maximize-symbolic', _('Maximize'), window.can_maximize(),
-                () => window.maximize());
-        }
-
-        if (isPip)
-            return;
-        const above = window.is_above();
-        const pin = addButton('view-pin-symbolic', _('Always on Top'),
-            !(window.is_maximized() ||
-              type === Meta.WindowType.DOCK ||
-              type === Meta.WindowType.DESKTOP ||
-              type === Meta.WindowType.SPLASHSCREEN),
-            () => {
-                if (window.is_above())
-                    window.unmake_above();
-                else
-                    window.make_above();
-            });
-        pin.toggle_mode = true;
-        pin.checked = above;
     }
 
     addAction(label, callback) {
