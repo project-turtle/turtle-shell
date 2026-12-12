@@ -106,6 +106,9 @@ jobs:
           COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
         run: |
           set -euo pipefail
+          COPR_WEBHOOK_URL="$(printf '%s' "$COPR_WEBHOOK_URL" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          COPR_LOGIN="$(printf '%s' "$COPR_LOGIN" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          COPR_TOKEN="$(printf '%s' "$COPR_TOKEN" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
           if [ -n "$COPR_WEBHOOK_URL" ]; then
             echo "Triggering COPR custom webhook for ${COPR_OWNER}/${COPR_PROJECT} (${COPR_PACKAGE})..."
             curl -fsS -X POST "$COPR_WEBHOOK_URL"

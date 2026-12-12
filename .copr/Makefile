@@ -25,7 +25,7 @@ srpm:
 	REL="$(RELEASE)"; \
 	CHAN="$(CHANNEL)"; \
 	if [ -z "$$REL" ]; then \
-	    GIT_DATE=$$(git -C "$(ROOT)" show -s --format=%cd --date=format:%Y%m%d HEAD 2>/dev/null || date +%Y%m%d); \
+	    GIT_DATE=$$(TZ=UTC git -C "$(ROOT)" show -s --format=%cd --date=format-local:%Y%m%d%H%M%S HEAD 2>/dev/null || date -u +%Y%m%d%H%M%S); \
 	    REL="0.1.$${GIT_DATE}git$${GIT_SHA}"; \
 	    [ -n "$$CHAN" ] || CHAN="nightly"; \
 	else \
