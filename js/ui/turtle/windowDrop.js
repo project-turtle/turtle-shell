@@ -329,7 +329,8 @@ export class WindowDrop extends Signals.EventEmitter {
 
     _onGrabBegin(window, op) {
         if (!MOVE_OPS.includes(op) || !window || !this._enabled() ||
-            !DROP_TYPES.includes(window.get_window_type()) || this._drag?.shell)
+            !DROP_TYPES.includes(window.get_window_type()) || this._drag?.shell ||
+            Main.pip?.floatsAbove(window))
             return;
         this._stop();
         this._drag = {

@@ -57,7 +57,17 @@ function getWindows(workspace) {
     return windows.map(w => {
         return w.is_attached_dialog() ? w.get_transient_for() : w;
     // ... and filter out skip-taskbar windows and duplicates
-    }).filter((w, i, a) => !w.skip_taskbar && a.indexOf(w) === i);
+    // (turtle-shell: and picture-in-picture windows, pip.js)
+    }).filter((w, i, a) => !w.skip_taskbar && a.indexOf(w) === i &&
+        !Main.pip?.isPip(w));
+}
+
+// turtle-shell: whether the focused window isn't listed (a PiP, pip.js): the
+// first press then goes to the first item (the window used before it), not
+// the second.
+function focusIsUnlisted() {
+    const focus = global.display.focus_window;
+    return !!focus && !!Main.pip?.isPip(focus);
 }
 
 export const AppSwitcherPopup = GObject.registerClass(
@@ -127,7 +137,7 @@ class AppSwitcherPopup extends SwitcherPopup.SwitcherPopup {
             this._select(0, this._items[0].cachedWindows.length - 1);
         } else if (binding === 'switch-applications-backward') {
             this._select(this._items.length - 1);
-        } else if (this._items.length === 1) {
+        } else if (this._items.length === 1 || focusIsUnlisted()) {
             this._select(0);
         } else if (backward) {
             this._select(this._items.length - 1);
@@ -562,7 +572,7 @@ class GroupCyclerPopup extends CyclerPopup {
                 window => window.located_on_workspace(workspace));
         }
 
-        return appWindows;
+        return appWindows.filter(w => !Main.pip?.isPip(w));
     }
 
     _keyPressHandler(keysym, action) {
@@ -588,6 +598,13 @@ class WindowSwitcherPopup extends SwitcherPopup.SwitcherPopup {
         const mode = this._settings.get_enum('app-icon-mode');
         this._switcherList = new WindowSwitcher(windows, mode);
         this._items = this._switcherList.icons;
+    }
+
+    _initialSelection(backward, binding) {
+        if (!backward && this._items.length > 1 && focusIsUnlisted())
+            this._select(0);
+        else
+            super._initialSelection(backward, binding);
     }
 
     _getWindowList() {
@@ -711,6 +728,21 @@ class AppSwitcher extends SwitcherPopup.SwitcherList {
         }
 
         const allWindows = getWindows(workspace);
+
+        // turtle-shell: apps in the order their listed windows were used,
+        // fully minimized ones last (like stock). Stock orders them by the
+        // last user time of any of their windows, which a click on a PiP
+        // (left out, pip.js) would bump.
+        if (Main.pip) {
+            const rank = app => {
+                const windows = allWindows.filter(w => windowTracker.get_window_app(w) === app);
+                const index = windows.length > 0 ? allWindows.indexOf(windows[0]) : allWindows.length;
+                return windows.length > 0 && windows.every(w => w.minimized)
+                    ? allWindows.length + index : index;
+            };
+            const ranks = new Map(apps.map(app => [app, rank(app)]));
+            apps = [...apps].sort((a, b) => ranks.get(a) - ranks.get(b));
+        }
 
         // Construct the AppIcons, add to the popup
         for (let i = 0; i < apps.length; i++) {

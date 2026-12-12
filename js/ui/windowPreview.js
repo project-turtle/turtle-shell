@@ -553,7 +553,10 @@ export class WindowPreview extends Shell.WindowPreview {
     }
 
     _onDestroy() {
-        this.metaWindow._delegate = null;
+        // turtle-shell: a window on all workspaces moves to the workspace
+        // shown, whose new preview may already be its _delegate.
+        if (this.metaWindow._delegate === this)
+            this.metaWindow._delegate = null;
         this._delegate = null;
         this._destroyed = true;
 

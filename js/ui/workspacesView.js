@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
@@ -508,7 +509,12 @@ class WorkspacesView extends WorkspacesViewBase {
     // sync the workspaces' positions to the value of the scroll adjustment
     // and change the active workspace if appropriate
     _onScrollAdjustmentChanged() {
-        if (!this.has_allocation())
+        // (Also while a relayout is pending, as in a swipe: restacking
+        // doesn't need one, and in the allocation it would be a frame late.
+        // It queues one itself, so asked first.)
+        const allocated = this.has_allocation();
+        this._syncTagAlongStacking();
+        if (!allocated)
             return;
 
         const adj = this._scrollAdjustment;
@@ -560,6 +566,16 @@ class VirtualWorkspacesView extends WorkspacesView {
         super._init(monitorIndex, controls, scrollAdjustment,
             fitModeAdjustment, overviewAdjustment);
         scrollAdjustment.actor = this;
+
+        // Previews of tag-along windows hidden, moved or clipped by
+        // _syncTagAlong().
+        this._gliding = new Set();
+        this._tagAlongLaterId = 0;
+        this.connect('destroy', () => {
+            if (this._tagAlongLaterId)
+                global.compositor.get_laters().remove(this._tagAlongLaterId);
+            this._tagAlongLaterId = 0;
+        });
 
         vws.connectObject(
             'renumbered', (_vws, monitor, map) => this._onRenumbered(monitor, map),
@@ -703,10 +719,254 @@ class VirtualWorkspacesView extends WorkspacesView {
 
     // Only follows the virtual workspace engine; never switches itself.
     _onScrollAdjustmentChanged() {
-        if (!this.has_allocation())
+        // (Also while a relayout is pending, as in a swipe: restacking
+        // doesn't need one, and in the allocation it would be a frame late.
+        // It queues one itself, so asked first.)
+        const allocated = this.has_allocation();
+        this._syncTagAlongStacking();
+        if (!allocated)
             return;
         this._updateWorkspacesState();
+        this._syncTagAlong(true);
         this.queue_relayout();
+    }
+
+    vfunc_allocate(box) {
+        super.vfunc_allocate(box);
+        // Moves only: showing, hiding or restacking an actor while laid out
+        // would leave it needing another allocation (clutter aborts).
+        if (this._syncTagAlong(false) && !this._tagAlongLaterId) {
+            this._tagAlongLaterId = global.compositor.get_laters().add(
+                Meta.LaterType.BEFORE_REDRAW, () => {
+                    this._tagAlongLaterId = 0;
+                    this._syncTagAlong(true);
+                    return GLib.SOURCE_REMOVE;
+                });
+        }
+    }
+
+    // Tag-along windows (virtualWorkspaces.js isTagAlongWindow()) have a
+    // preview on every workspace (workspace.js), and every workspace keeps
+    // the place of its preview. On the desktop the window stays put while
+    // the workspaces slide under it; here it glides from its place on one
+    // workspace to its place on the next, 1:1 with the scroll: the previews
+    // of the two workspaces around the scroll position are moved and scaled
+    // to the same place between the two, and each is cut off at the middle
+    // of the gap between the two workspaces. Each shows the part over its
+    // own workspace, below that workspace's other windows while it passes
+    // (workspace.js setTagAlongBelow()), so together they make one window
+    // passing behind the windows of both. At rest it is in the stack as on
+    // the desktop. The other workspaces' previews are faded out.
+    //
+    // Faded out (opacity 0, not reactive), not hidden: a preview shown
+    // again here, while laid out, would only be allocated in the next
+    // frame, and one hidden would only go then too, so for a frame a
+    // preview would be missing or drawn unmoved at its own place (a
+    // flicker as the scroll crosses a workspace).
+    //
+    // Only moves, clips and fades previews unless `full`; returns whether
+    // a preview is left to show or restack. (The scroll moving, it runs in
+    // full at once, so the restack is in the same frame as the move.)
+    _syncTagAlong(full) {
+        const workspaces = this._workspaces;
+        const {count, position, a, b, t, passing} = this._tagAlongSpan();
+        const touched = new Set();
+        let pending = false;
+        const show = preview => {
+            if (preview.visible)
+                return;
+            if (full)
+                preview.visible = true;
+            else
+                pending = true;
+        };
+
+        workspaces.forEach((workspace, i) => {
+            const previews = count > 1
+                ? workspace.tagAlongPreviews().filter(p => !p.inDrag) : [];
+            for (const preview of previews) {
+                this._touch(preview);
+                touched.add(preview);
+                const shown = (i === a && t < 1) || (i === b && t > 0);
+                show(preview);
+                this._fade(preview, !shown);
+                // (Hovered, a preview is raised: not while it passes.)
+                if (shown)
+                    preview.reactive = !passing;
+                if (!shown || !this._glide(preview, i, a, b, position, t))
+                    this._unglide(preview);
+                else if (passing)
+                    this._cutAtGap(preview, i, a, b);
+                else
+                    preview.remove_clip();
+            }
+        });
+        if (full)
+            this._syncTagAlongStacking();
+        else if (this._tagAlongStackingOff())
+            pending = true;
+
+        // No longer a tag-along window: as it was.
+        for (const preview of this._gliding) {
+            if (touched.has(preview) || preview.inDrag)
+                continue;
+            this._unglide(preview);
+            this._fade(preview, false);
+            preview.reactive = true;
+            show(preview);
+            if (preview.visible)
+                this._gliding.delete(preview);
+        }
+        return pending;
+    }
+
+    // The two workspaces around the scroll position (a, b) and how far it
+    // is from a to b (t).
+    _tagAlongSpan() {
+        const count = this._workspaces.length;
+        const position = Math.clamp(this._scrollAdjustment.value, 0, Math.max(count - 1, 0));
+        const a = Math.max(Math.min(Math.floor(position), count - 2), 0);
+        const b = a + 1;
+        const t = count > 1 ? position - a : 0;
+        return {count, position, a, b, t, passing: count > 1 && t > 0 && t < 1};
+    }
+
+    // Whether each workspace keeps tag-along windows below its other
+    // windows: those passing them (on a and b, while gliding); otherwise
+    // in the stack as on the desktop.
+    _tagAlongBelow() {
+        const {a, b, passing} = this._tagAlongSpan();
+        return this._workspaces.map((workspace, i) => passing && (i === a || i === b) &&
+            workspace.tagAlongPreviews().some(p => !p.inDrag));
+    }
+
+    _tagAlongStackingOff() {
+        const below = this._tagAlongBelow();
+        return this._workspaces.some((workspace, i) => workspace.tagAlongBelow !== below[i]);
+    }
+
+    // Restacks: not while laid out.
+    _syncTagAlongStacking() {
+        if (!this._workspaces)
+            return;
+        const below = this._tagAlongBelow();
+        this._workspaces.forEach((workspace, i) => workspace.setTagAlongBelow(below[i]));
+    }
+
+    _fade(preview, out) {
+        if (!!preview._turtleFaded === out)
+            return;
+        preview._turtleFaded = out;
+        preview.reactive = !out;
+        preview.opacity = out ? 0 : 255;
+        if (!out) // (A minimized window's preview fades with the overview.)
+            preview.get_parent()?.layout_manager?._syncOpacity?.(preview, preview.metaWindow);
+    }
+
+    // Clips the preview of workspace i (a or b, placed by _glide()) to the
+    // side of the middle of the gap between workspaces a and b that
+    // workspace i is on.
+    _cutAtGap(preview, i, a, b) {
+        const workspaces = this._workspaces;
+        const [boxA, boxB] = [workspaces[a].allocation, workspaces[b].allocation];
+        const horizontal = Math.abs(boxB.x1 - boxA.x1) >= Math.abs(boxB.y1 - boxA.y1);
+        const start = w => horizontal ? w.allocation.x1 : w.allocation.y1;
+        const length = w => horizontal ? w.allocation.get_width() : w.allocation.get_height();
+        const scaleOf = w => (horizontal ? w.scale_x : w.scale_y) || 1;
+        // A workspace's edges in the view (scaled about its center).
+        const edges = w => {
+            const center = start(w) + length(w) / 2;
+            const half = length(w) * scaleOf(w) / 2;
+            return [center - half, center + half];
+        };
+        const [a0, a1] = edges(workspaces[a]);
+        const [b0, b1] = edges(workspaces[b]);
+        const forward = start(workspaces[b]) > start(workspaces[a]);
+        const line = forward ? (a1 + b0) / 2 : (b1 + a0) / 2;
+
+        // The line in the preview's own coordinates.
+        const workspace = workspaces[i];
+        const container = preview.get_parent();
+        const half = length(workspace) / 2;
+        const inWorkspace = half + (line - start(workspace) - half) / scaleOf(workspace);
+        const origin = horizontal ? container.allocation.x1 : container.allocation.y1;
+        const own = horizontal
+            ? preview.allocation.x1 + preview.translation_x
+            : preview.allocation.y1 + preview.translation_y;
+        const size = (horizontal ? preview.scale_x : preview.scale_y) || 1;
+        const cut = (inWorkspace - origin - own) / size;
+
+        const far = 100000;
+        const before = (i === a) === forward;
+        const [from, span] = before ? [-far, cut + far] : [cut, far];
+        if (horizontal)
+            preview.set_clip(from, -far, Math.max(span, 0), 2 * far);
+        else
+            preview.set_clip(-far, from, 2 * far, Math.max(span, 0));
+    }
+
+    _touch(preview) {
+        if (this._gliding.has(preview))
+            return;
+        this._gliding.add(preview);
+        preview.connectObject('destroy', () => this._gliding.delete(preview), this);
+    }
+
+    // Places the preview (on workspace i, at the given scroll position)
+    // where the window is on screen at that position: between its places on
+    // workspaces a and b, by t, as if that workspace were centered and full
+    // size. Returns false if it can't (no preview on a or b yet).
+    _glide(preview, i, a, b, position, t) {
+        const window = preview.metaWindow;
+        const from = this._workspaces[a].placeOf(window);
+        const to = this._workspaces[b].placeOf(window);
+        if (!from || !to || !preview.has_allocation())
+            return false;
+        const own = preview.allocation;
+        if (own.get_width() <= 0 || own.get_height() <= 0)
+            return false;
+
+        // The window's place (container coordinates), between a and b.
+        const gx = Util.lerp(from.x, to.x, t);
+        const gy = Util.lerp(from.y, to.y, t);
+        const gw = Util.lerp(from.width, to.width, t);
+
+        // Workspace i is scaled about its center and offset from the
+        // centered place by (i - position) workspace steps; undo both.
+        const workspace = this._workspaces[i];
+        const scale = workspace.scale_x || 1;
+        const [width, height] = workspace.allocation.get_size();
+        const [cx, cy] = [width / 2, height / 2];
+        const container = preview.get_parent();
+        const ox = container?.allocation.x1 ?? 0;
+        const oy = container?.allocation.y1 ?? 0;
+        const stepX = this._workspaces[b].allocation.x1 - this._workspaces[a].allocation.x1;
+        const stepY = this._workspaces[b].allocation.y1 - this._workspaces[a].allocation.y1;
+        const offset = i - position;
+        const x = cx - ox + (ox + gx - cx - offset * stepX) / scale;
+        const y = cy - oy + (oy + gy - cy - offset * stepY) / scale;
+        const size = gw / scale / own.get_width();
+
+        preview.translation_x = x - own.x1;
+        preview.translation_y = y - own.y1;
+        // (Not while it grows in as a new preview.)
+        if (!preview.get_transition('scale-x')) {
+            preview.set_pivot_point(0, 0);
+            preview.set_scale(size, size);
+        }
+        return true;
+    }
+
+    _unglide(preview) {
+        if (preview.has_clip)
+            preview.remove_clip();
+        if (preview.translation_x === 0 && preview.translation_y === 0 &&
+            preview.scale_x === 1)
+            return;
+        preview.translation_x = 0;
+        preview.translation_y = 0;
+        if (!preview.get_transition('scale-x'))
+            preview.set_scale(1, 1);
     }
 });
 

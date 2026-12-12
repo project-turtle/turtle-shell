@@ -41,6 +41,8 @@ Use these names consistently in code, docs, and replies:
 - **Window picker**: the popup of an app's window previews opened by clicking its focused dock icon again (`js/ui/turtle/dockApps.js`).
 - **Drop helper**: the GTK4 `Meta.WaylandClient` subprocess (`data/turtle-dock-drop-helper.js`) that handles real Wayland file DnD over the dock and draws **folder popups**.
 - **Folder popup**: the GTK4 file grid opened by clicking a pinned folder on the dock (`js/ui/turtle/dockFolders.js`).
+- **Tag-along window**: a window the user put on every workspace (window menu "Tag Along", formerly "Always on Visible Workspace"; `isTagAlongWindow()` in `js/ui/turtle/virtualWorkspaces.js`). It follows to whichever workspace its monitor shows; in the overview every workspace keeps a place for it and it glides between them.
+- **PiP window**: a picture-in-picture video window (Firefox, Chrome), matched by title; always on top, out of the dock and Super+Tab; when it tags along (setting, default on) it floats above the overview (`js/ui/turtle/pip.js`).
 - **Virtual workspaces** / **parking**: Turtle's per-monitor workspace engine (`js/ui/turtle/virtualWorkspaces.js`). Visible windows sit on Mutter's workspace `0` (`STAGE`); hidden windows are parked on never-shown real workspace `1` (`PARK`).
 - **Top bar** (or **panel**): the primary monitor's top bar: clock left, **workspace indicator** center, system menu right; clear by default, solid black behind maximized/full-width-tiled windows, slides away for fullscreen (`js/ui/turtle/panelLook.js`).
 - **Workspace pill**: the floating dock-style workspace indicator at the top of each non-primary monitor (`js/ui/turtle/workspacePills.js`).

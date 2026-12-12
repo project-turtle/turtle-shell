@@ -33,6 +33,7 @@ blueprints = custom_target(
 sources = files(
   'cc-turtle-extensions-page.c',
   'cc-turtle-panel.c',
+  'cc-turtle-pip-page.c',
 )
 
 sources += gnome.compile_resources(

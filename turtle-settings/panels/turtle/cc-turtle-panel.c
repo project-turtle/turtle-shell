@@ -7,6 +7,7 @@
  */
 
 #include "cc-turtle-panel.h"
+#include "cc-turtle-pip-page.h"
 #include "cc-turtle-resources.h"
 #include "shell/cc-window.h"
 
@@ -827,4 +828,12 @@ cc_turtle_panel_init (CcTurtlePanel *self)
                              G_CALLBACK (on_setting_changed), self, 0);
 
     setup_clipboard (self);
+
+    /* Picture-in-Picture development settings (a subpage). */
+    {
+        AdwPreferencesGroup *pip_group = cc_turtle_pip_group_new (CC_PANEL (self));
+
+        if (pip_group != NULL)
+            adw_preferences_page_add (self->page, pip_group);
+    }
 }

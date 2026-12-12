@@ -20,6 +20,7 @@ export class WindowMenu extends PopupMenu.PopupMenu {
 
     _buildMenu(window) {
         const type = window.get_window_type();
+        const isPip = !!Main.pip?.isPip(window);
 
         let item;
 
@@ -36,11 +37,17 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             }
         });
 
-        item = this.addAction(_('Hide'), () => {
-            window.minimize();
-        });
-        if (!window.can_minimize())
-            item.setSensitive(false);
+        this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        // turtle-shell: Hide, Maximize, Full Screen, Pin to Top, Tag Along.
+        // (A picture-in-picture window can't be hidden, pip.js.)
+        if (!isPip) {
+            item = this.addAction(_('Hide'), () => {
+                window.minimize();
+            });
+            if (!window.can_minimize())
+                item.setSensitive(false);
+        }
 
         if (window.is_maximized()) {
             item = this.addAction(_('Restore'), () => {
@@ -54,54 +61,52 @@ export class WindowMenu extends PopupMenu.PopupMenu {
         if (!window.can_maximize())
             item.setSensitive(false);
 
-        item = this.addAction(_('Move'), event => {
-            const backend = global.stage.get_context().get_backend();
-            const sprite = backend.get_sprite(global.stage, event) ||
-                backend.get_pointer_sprite(global.stage);
-
-            window.begin_grab_op(
-                Meta.GrabOp.KEYBOARD_MOVING,
-                sprite,
-                event.get_time(),
-                null);
-        });
-        if (!window.allows_move())
-            item.setSensitive(false);
-
-        item = this.addAction(_('Resize'), event => {
-            const backend = global.stage.get_context().get_backend();
-            const sprite = backend.get_sprite(global.stage, event) ||
-                backend.get_pointer_sprite(global.stage);
-
-            window.begin_grab_op(
-                Meta.GrabOp.KEYBOARD_RESIZING_UNKNOWN,
-                sprite,
-                event.get_time(),
-                null);
-        });
-        if (!window.allows_resize())
-            item.setSensitive(false);
-
-        item = this.addAction(_('Always on Top'), () => {
-            if (window.is_above())
-                window.unmake_above();
+        // As Super+F (mutter's toggle-fullscreen).
+        const isFullscreen = window.is_fullscreen();
+        item = this.addAction(_('Full Screen'), () => {
+            if (isFullscreen)
+                window.unmake_fullscreen();
             else
-                window.make_above();
+                window.make_fullscreen();
         });
-        if (window.is_above())
+        if (isFullscreen)
             item.setOrnament(PopupMenu.Ornament.CHECK);
-        if (window.is_maximized() ||
-            type === Meta.WindowType.DOCK ||
-            type === Meta.WindowType.DESKTOP ||
-            type === Meta.WindowType.SPLASHSCREEN)
+        else if (!window.allows_resize())
             item.setSensitive(false);
 
+        this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        // (A picture-in-picture window is always on top, pip.js. Neither
+        // while full screen or maximized: going so turns both off,
+        // virtualWorkspaces.js _onFillsScreen().)
+        const fillsScreen = isFullscreen || window.is_maximized();
+        if (!isPip) {
+            const isAbove = window.is_above();
+            item = this.addAction(_('Pin to Top'), () => {
+                if (isAbove)
+                    window.unmake_above();
+                else
+                    window.make_above();
+            });
+            if (isAbove)
+                item.setOrnament(PopupMenu.Ornament.CHECK);
+            if (fillsScreen ||
+                type === Meta.WindowType.DOCK ||
+                type === Meta.WindowType.DESKTOP ||
+                type === Meta.WindowType.SPLASHSCREEN)
+                item.setSensitive(false);
+        }
+
+        // turtle-shell: a tag-along window follows to whichever workspace
+        // its monitor shows (on all workspaces). Not for a PiP that tags
+        // along by its setting.
         if (Main.sessionMode.hasWorkspaces &&
             (!Meta.prefs_get_workspaces_only_on_primary() ||
-             window.is_on_primary_monitor())) {
+             window.is_on_primary_monitor()) &&
+            !(isPip && Main.pip.tagsAlongBySetting(window))) {
             const isSticky = window.is_on_all_workspaces();
 
-            item = this.addAction(_('Always on Visible Workspace'), () => {
+            item = this.addAction(_('Tag Along'), () => {
                 if (isSticky)
                     window.unstick();
                 else
@@ -109,91 +114,8 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             });
             if (isSticky)
                 item.setOrnament(PopupMenu.Ornament.CHECK);
-            if (window.is_always_on_all_workspaces())
+            if (window.is_always_on_all_workspaces() || fillsScreen)
                 item.setSensitive(false);
-
-            const vws = Main.virtualWorkspaces;
-            if (!isSticky && vws) {
-                // turtle-shell: per-monitor workspaces
-                const current = vws.getWorkspaceOf(window) ?? 0;
-                if (current > 0) {
-                    this.addAction(_('Move to Workspace Left'),
-                        () => vws.moveWindow(window, current - 1));
-                }
-                if (current + 1 < vws.getCount(window.get_monitor())) {
-                    this.addAction(_('Move to Workspace Right'),
-                        () => vws.moveWindow(window, current + 1));
-                }
-            } else if (!isSticky) {
-                const workspace = window.get_workspace();
-                if (workspace !== workspace.get_neighbor(Meta.MotionDirection.LEFT)) {
-                    this.addAction(_('Move to Workspace Left'), () => {
-                        const dir = Meta.MotionDirection.LEFT;
-                        window.change_workspace(workspace.get_neighbor(dir));
-                    });
-                }
-                if (workspace !== workspace.get_neighbor(Meta.MotionDirection.RIGHT)) {
-                    this.addAction(_('Move to Workspace Right'), () => {
-                        const dir = Meta.MotionDirection.RIGHT;
-                        window.change_workspace(workspace.get_neighbor(dir));
-                    });
-                }
-                if (workspace !== workspace.get_neighbor(Meta.MotionDirection.UP)) {
-                    this.addAction(_('Move to Workspace Up'), () => {
-                        const dir = Meta.MotionDirection.UP;
-                        window.change_workspace(workspace.get_neighbor(dir));
-                    });
-                }
-                if (workspace !== workspace.get_neighbor(Meta.MotionDirection.DOWN)) {
-                    this.addAction(_('Move to Workspace Down'), () => {
-                        const dir = Meta.MotionDirection.DOWN;
-                        window.change_workspace(workspace.get_neighbor(dir));
-                    });
-                }
-            }
-        }
-
-        const display = global.display;
-        const nMonitors = display.get_n_monitors();
-        const monitorIndex = window.get_monitor();
-        if (nMonitors > 1 && monitorIndex >= 0) {
-            this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-            let dir = Meta.DisplayDirection.UP;
-            const upMonitorIndex =
-                display.get_monitor_neighbor_index(monitorIndex, dir);
-            if (upMonitorIndex !== -1) {
-                this.addAction(_('Move to Monitor Up'), () => {
-                    window.move_to_monitor(upMonitorIndex);
-                });
-            }
-
-            dir = Meta.DisplayDirection.DOWN;
-            const downMonitorIndex =
-                display.get_monitor_neighbor_index(monitorIndex, dir);
-            if (downMonitorIndex !== -1) {
-                this.addAction(_('Move to Monitor Down'), () => {
-                    window.move_to_monitor(downMonitorIndex);
-                });
-            }
-
-            dir = Meta.DisplayDirection.LEFT;
-            const leftMonitorIndex =
-                display.get_monitor_neighbor_index(monitorIndex, dir);
-            if (leftMonitorIndex !== -1) {
-                this.addAction(_('Move to Monitor Left'), () => {
-                    window.move_to_monitor(leftMonitorIndex);
-                });
-            }
-
-            dir = Meta.DisplayDirection.RIGHT;
-            const rightMonitorIndex =
-                display.get_monitor_neighbor_index(monitorIndex, dir);
-            if (rightMonitorIndex !== -1) {
-                this.addAction(_('Move to Monitor Right'), () => {
-                    window.move_to_monitor(rightMonitorIndex);
-                });
-            }
         }
 
         this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());

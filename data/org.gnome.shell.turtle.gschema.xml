@@ -580,4 +580,31 @@
       <description>Where GitHub releases are looked up (tests use a local server).</description>
     </key>
   </schema>
+  <!-- turtle-shell: picture-in-picture windows (js/ui/turtle/pip.js).
+       Development settings (Turtle Settings → Picture-in-Picture) for
+       trying out how PiP windows should behave; the chosen values become
+       the defaults later. -->
+  <schema id="org.gnome.shell.turtle.pip" path="/org/gnome/shell/turtle/pip/">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Treat picture-in-picture windows specially</summary>
+      <description>On: PiP windows stay above other windows, stay out of the dock, Super+Tab and the overview's window previews, and only take the focus while clicked. Off: they are ordinary windows.</description>
+    </key>
+    <key name="titles" type="as">
+      <default>['Picture-in-Picture', 'Picture in picture', 'Picture-in-picture']</default>
+      <summary>Titles of picture-in-picture windows</summary>
+      <description>A window whose title is exactly one of these is a PiP (Firefox, Chrome and Chromium in English; add translated titles here).</description>
+    </key>
+    <key name="all-workspaces" type="b">
+      <default>true</default>
+      <summary>PiP windows tag along</summary>
+      <description>On every workspace of their monitor, following to whichever workspace it shows, and floating above the overview. Off: on one workspace, like other windows.</description>
+    </key>
+    <key name="overview-max-size" type="d">
+      <range min="0.05" max="1"/>
+      <default>0.25</default>
+      <summary>Largest size of a PiP in the overview's corner</summary>
+      <description>Development setting. In the overview a PiP is pushed into the nearest corner at 60% of its size, but never wider or taller than this share of its monitor's width and height.</description>
+    </key>
+  </schema>
 </schemalist>

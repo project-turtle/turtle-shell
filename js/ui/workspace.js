@@ -13,6 +13,7 @@ import * as OverviewControls from './overviewControls.js';
 import * as Params from '../misc/params.js';
 
 import * as Util from '../misc/util.js';
+import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import {WindowPreview} from './windowPreview.js';
 
 const WINDOW_PREVIEW_MAXIMUM_SCALE = 0.95;
@@ -686,6 +687,7 @@ export const WorkspaceLayout = GObject.registerClass({
         }
 
         const slotsScale = box.get_width() / this._windowSlotsBox.get_width();
+        this._slotsScale = slotsScale;
         const workareaX = this._workarea.x;
         const workareaY = this._workarea.y;
         const workareaWidth = this._workarea.width;
@@ -793,6 +795,22 @@ export const WorkspaceLayout = GObject.registerClass({
         }
 
         this._lastBox = containerBox.copy();
+    }
+
+    /**
+     * turtle-shell: where the layout puts a window in the overview, laid
+     * out or not (a hidden preview keeps its slot but isn't allocated).
+     *
+     * @param {WindowPreview} window
+     * @returns {?{x: number, y: number, width: number, height: number}}
+     */
+    slotOf(window) {
+        const slot = this._windowSlots.find(s => s[4] === window);
+        if (!slot || !this._slotsScale)
+            return null;
+        const [x, y, width, height] = slot;
+        const scale = this._slotsScale;
+        return {x: x * scale, y: y * scale, width: width * scale, height: height * scale};
     }
 
     _syncOverlay(preview) {
@@ -1569,10 +1587,116 @@ class VirtualWorkspace extends Workspace {
             this);
     }
 
+    // Tag-along windows are on every workspace: each workspace has a
+    // preview of its own, which the view shows only while the window is on
+    // that workspace's part of the screen (workspacesView.js). Picture-in-
+    // picture windows that tag along float above the overview instead
+    // (pip.js).
     _isMyWindow(window) {
         const handle = this.metaWorkspace;
-        return window.get_monitor() === this.monitorIndex &&
-            handle.vws.getWorkspaceOf(window) === handle.index();
+        if (window.get_monitor() !== this.monitorIndex || Main.pip?.floatsAbove(window))
+            return false;
+        if (window.is_on_all_workspaces())
+            return VirtualWorkspaces.isTagAlongWindow(window);
+        return handle.vws.getWorkspaceOf(window) === handle.index();
+    }
+
+    // The view hides or moves a new tag-along window's preview at once
+    // (workspacesView.js _syncTagAlong(), run as it is laid out).
+    _addWindowClone(metaWindow) {
+        const clone = super._addWindowClone(metaWindow);
+        if (metaWindow.is_on_all_workspaces()) {
+            if (this._tagAlongBelow)
+                clone.setStackAbove(null);
+            this.get_parent()?.queue_relayout();
+        }
+        return clone;
+    }
+
+    // In the stack as on the desktop, but tag-along windows below the
+    // other windows while they glide from one workspace to the next
+    // (setTagAlongBelow()): less in the way as they pass them.
+    syncStacking(stackIndices) {
+        super.syncStacking(this._withTagAlongBelow(stackIndices));
+    }
+
+    _withTagAlongBelow(stackIndices) {
+        const indices = {...stackIndices};
+        if (this._tagAlongBelow) {
+            for (const preview of this.tagAlongPreviews()) {
+                const seq = preview.metaWindow.get_stable_sequence();
+                indices[seq] = (indices[seq] ?? 0) - 1e6;
+            }
+        }
+        return indices;
+    }
+
+    /**
+     * Restacks: not while laid out.
+     *
+     * @param {boolean} below - tag-along windows below the other windows
+     */
+    setTagAlongBelow(below) {
+        if (!!this._tagAlongBelow === below)
+            return;
+        this._tagAlongBelow = below;
+        // (As overview.js _onRestacked().)
+        const stack = {};
+        global.get_window_actors().forEach((actor, i) => {
+            stack[actor.meta_window.get_stable_sequence()] = i;
+        });
+        // As WorkspaceLayout.syncStacking(), but without laying the
+        // windows out again (that could move them a little: a jump as a
+        // swipe starts).
+        const indices = this._withTagAlongBelow(stack);
+        const seq = p => indices[p.metaWindow.get_stable_sequence()] ?? 0;
+        let last = null;
+        for (const preview of [...this._windows].sort((p, q) => seq(p) - seq(q))) {
+            preview.setStackAbove(last);
+            last = preview;
+        }
+    }
+
+    /** @returns {boolean} whether tag-along windows are kept below */
+    get tagAlongBelow() {
+        return !!this._tagAlongBelow;
+    }
+
+    /** @returns {WindowPreview[]} the previews of tag-along windows */
+    tagAlongPreviews() {
+        return this._windows.filter(p => p.metaWindow.is_on_all_workspaces());
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {?WindowPreview} the window's preview here, if any
+     */
+    previewOf(window) {
+        return this._windows.find(p => p.metaWindow === window) ?? null;
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {?{x: number, y: number, width: number, height: number}}
+     *   where the window's preview is here (container coordinates): where
+     *   it is laid out, or for a hidden one (not allocated) the place kept
+     *   for it
+     */
+    placeOf(window) {
+        const preview = this.previewOf(window);
+        if (!preview)
+            return null;
+        if (preview.visible && preview.has_allocation()) {
+            const box = preview.allocation;
+            return {x: box.x1, y: box.y1, width: box.get_width(), height: box.get_height()};
+        }
+        return this._container.layout_manager.slotOf(preview);
+    }
+
+    // Keyboard navigation skips the faded out previews (tag-along windows
+    // shown by another workspace, workspacesView.js).
+    vfunc_get_focus_chain() {
+        return super.vfunc_get_focus_chain().filter(a => a.visible && !a._turtleFaded);
     }
 
     // Windows moved between virtual workspaces or monitors.
@@ -1586,8 +1710,7 @@ class VirtualWorkspace extends Workspace {
     }
 
     // Drops the previews of windows no longer on it (before another
-    // workspace adds them: a window has one preview at a time, its
-    // _delegate).
+    // workspace adds them).
     removeMovedWindows() {
         for (const preview of [...this._windows]) {
             if (!this._isMyWindow(preview.metaWindow))

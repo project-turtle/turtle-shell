@@ -130,6 +130,7 @@
     <file>ui/turtle/popupGrow.js</file>
     <file>ui/turtle/popupLayer.js</file>
     <file>ui/turtle/settingsPanels.js</file>
+    <file>ui/turtle/pip.js</file>
     <file>ui/turtle/shakeToLocate.js</file>
     <file>ui/turtle/switchProgress.js</file>
     <file>ui/turtle/touchpadSpeed.js</file>

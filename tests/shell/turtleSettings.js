@@ -302,7 +302,9 @@ export async function run() {
         vws._setProgress(anim, 0.6);
         await settle();
         const winActor = win.get_compositor_private();
-        const cloneToMax = anim.strip.get_children().find(c => c.source === winActor);
+        // (One group per workspace: its wallpaper, then its windows.)
+        const cloneToMax = anim.strip.get_children().flatMap(g => g.get_children())
+            .find(c => c.source === winActor);
         check(!!cloneToMax && cloneToMax.y === 0,
             `swipe clone of parked maximized window is at y=0 (got ${cloneToMax?.y})`);
         vws._cancelAnimation();
