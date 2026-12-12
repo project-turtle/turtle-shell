@@ -180,21 +180,31 @@
         shake), 'medium' (default), or 'high' (a short, gentle shake).
       </description>
     </key>
-    <key name="background-window-click" type="s">
-      <choices>
-        <choice value="click-through"/>
-        <choice value="focus-first"/>
-        <choice value="focus-first-if-covered"/>
-      </choices>
-      <default>'click-through'</default>
-      <summary>Clicking a background window</summary>
+    <key name="first-click-brings-forward" type="b">
+      <default>false</default>
+      <summary>First click brings forward</summary>
       <description>
-        What a left click on a window that isn't focused does:
-        'click-through' (default) focuses it and clicks inside it at once;
-        'focus-first' only brings it to the front, so the next click goes in;
-        'focus-first-if-covered' does that only while another window overlaps
-        it (side-by-side windows still click through). Scrolling, right and
-        middle clicks, and press-and-drag always reach the window.
+        When on, a left click on a window that isn't focused only brings it
+        to the front (macOS style); the next click goes in. Scrolling, right
+        and middle clicks, and press-and-drag always reach the window. When
+        off (default), the click focuses the window and goes in at once.
+      </description>
+    </key>
+    <key name="first-click-covered-only" type="b">
+      <default>false</default>
+      <summary>First click brings forward only when covered</summary>
+      <description>
+        With first-click-brings-forward on, hold back the first click only
+        while another window overlaps the clicked one, so windows side by
+        side (tiled) take clicks right away.
+      </description>
+    </key>
+    <key name="first-click-dim" type="b">
+      <default>false</default>
+      <summary>Dim until clicked</summary>
+      <description>
+        With first-click-brings-forward on, slightly darken the windows whose
+        next click would only bring them forward.
       </description>
     </key>
     <key name="touchpad-gesture-speed" type="d">
@@ -598,7 +608,7 @@
     </key>
   </schema>
   <!-- turtle-shell: picture-in-picture windows (js/ui/turtle/pip.js).
-       Development settings (Turtle Settings → Picture-in-Picture) for
+       Development settings (Turtle Settings → Windows → Picture-in-Picture) for
        trying out how PiP windows should behave; the chosen values become
        the defaults later. -->
   <schema id="org.gnome.shell.turtle.pip" path="/org/gnome/shell/turtle/pip/">

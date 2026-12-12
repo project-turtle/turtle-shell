@@ -443,13 +443,13 @@ async function _initializeUI() {
         }
     }
 
-    // turtle-shell: clicking a background window only brings it to the
-    // front (off by default). TURTLE_BACKGROUND_CLICK=1 turns it on in other
-    // modes (tests). Never fatal.
+    // turtle-shell: First Click Brings Forward: clicking a background window
+    // only brings it to the front (off by default). TURTLE_BACKGROUND_CLICK=1
+    // turns it on in other modes (tests). Never fatal.
     if (BackgroundClick.isEnabled()) {
         try {
             if (!BackgroundClick.isAvailable())
-                throw new Error('the org.gnome.shell.turtle schema has no background-window-click key');
+                throw new Error('the org.gnome.shell.turtle schema lacks the first-click-* keys');
             backgroundClick = new BackgroundClick.BackgroundClick();
         } catch (e) {
             logError(e, 'turtle-background-click: disabled');

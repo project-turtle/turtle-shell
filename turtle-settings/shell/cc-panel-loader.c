@@ -55,6 +55,7 @@ extern GType cc_sound_panel_get_type (void);
 extern GType cc_system_panel_get_type (void);
 extern GType cc_turtle_extensions_panel_get_type (void);
 extern GType cc_turtle_panel_get_type (void);
+extern GType cc_turtle_windows_panel_get_type (void);
 extern GType cc_ua_panel_get_type (void);
 #ifdef BUILD_WACOM
 extern GType cc_wacom_panel_get_type (void);
@@ -113,6 +114,7 @@ static CcPanelLoaderVtable default_panels[] = {
     PANEL_TYPE ("wacom", cc_wacom_panel_get_type, cc_wacom_panel_static_init_func),
 #endif
     PANEL_TYPE ("wellbeing", cc_wellbeing_panel_get_type, NULL),
+    PANEL_TYPE ("windows", cc_turtle_windows_panel_get_type, NULL),
 #ifdef BUILD_WWAN
     PANEL_TYPE ("wwan", cc_wwan_panel_get_type, cc_wwan_panel_static_init_func),
 #endif

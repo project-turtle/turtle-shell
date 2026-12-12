@@ -1,7 +1,8 @@
 panels_list += cappletname
 panels_list += 'extensions'
+panels_list += 'windows'
 
-foreach panel_name : [cappletname, 'extensions']
+foreach panel_name : [cappletname, 'extensions', 'windows']
   desktop = 'gnome-@0@-panel.desktop'.format(panel_name)
 
   i18n.merge_file(
@@ -17,6 +18,7 @@ endforeach
 ui_sources = files(
   'cc-turtle-extensions-page.blp',
   'cc-turtle-panel.blp',
+  'cc-turtle-windows-panel.blp',
 )
 
 ui_compiled = []
@@ -34,6 +36,7 @@ sources = files(
   'cc-turtle-extensions-page.c',
   'cc-turtle-panel.c',
   'cc-turtle-pip-page.c',
+  'cc-turtle-windows-panel.c',
 )
 
 sources += gnome.compile_resources(

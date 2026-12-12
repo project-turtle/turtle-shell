@@ -6,13 +6,11 @@
 #pragma once
 
 #include <adwaita.h>
-#include <shell/cc-panel.h>
 
 G_BEGIN_DECLS
 
-/* A preferences group with one row that opens the Picture-in-Picture
- * development settings (org.gnome.shell.turtle.pip), or NULL when the
- * running shell doesn't have that schema. */
-AdwPreferencesGroup *cc_turtle_pip_group_new (CcPanel *panel);
+/* Adds the Picture-in-Picture groups (org.gnome.shell.turtle.pip) to `page`;
+ * FALSE (nothing added) when the running shell doesn't have that schema. */
+gboolean cc_turtle_pip_add_groups (AdwPreferencesPage *page);
 
 G_END_DECLS

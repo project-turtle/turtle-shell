@@ -160,49 +160,6 @@ template $CcTurtlePanel: $CcPanel {
       }
 
       Adw.PreferencesGroup {
-        title: _("Windows");
-
-        Adw.SwitchRow hot_corner_row {
-          title: _("_Hot Corner");
-          subtitle: _("Open the Overview from the top-left corner");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow edge_tiling_row {
-          title: _("Edge _Tiling");
-          subtitle: _("Drag windows to screen edges to tile or maximize");
-          use-underline: true;
-        }
-
-        Adw.ComboRow app_switcher_row {
-          title: _("App _Switcher");
-          use-underline: true;
-
-          model: StringList {
-            strings [
-              _("All Workspaces"),
-              _("Current Workspace"),
-            ]
-          };
-
-          notify::selected => $on_app_switcher_changed(template);
-        }
-
-        Adw.SwitchRow quick_workspace_scroll_row {
-          title: _("_Quick Workspace Scroll");
-          subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow save_restore_row {
-          visible: false;
-          title: _("Reopen _Windows");
-          subtitle: _("Restore open windows after logging in");
-          use-underline: true;
-        }
-      }
-
-      Adw.PreferencesGroup {
         title: _("Spotlight");
 
         Adw.ComboRow spotlight_swipe_row {

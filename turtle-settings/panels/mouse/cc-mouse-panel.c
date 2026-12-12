@@ -67,7 +67,6 @@ struct _CcMousePanel {
     AdwActionRow *shake_sensitivity_row;
     GtkAdjustment *shake_sensitivity_adjustment;
     AdwComboRow *touchpad_swipe_down_row;
-    AdwComboRow *background_click_row;
     AdwPreferencesGroup *touchpad_speed_group;
     AdwActionRow *touchpad_scroll_speed_row;
     GtkScale *touchpad_scroll_speed_scale;
@@ -349,12 +348,6 @@ static const char *const SWIPE_DOWN_ACTIONS[] = {
     "search",
 };
 
-static const char *const BACKGROUND_CLICK_MODES[] = {
-    "click-through",
-    "focus-first",
-    "focus-first-if-covered",
-};
-
 static guint
 find_choice (const char *const *choices, gsize n_choices, const char *value, guint fallback)
 {
@@ -453,38 +446,6 @@ on_touchpad_swipe_down_changed_cb (CcMousePanel *self)
 }
 
 static void
-sync_background_click (CcMousePanel *self)
-{
-    g_autofree char *val = NULL;
-
-    if (self->turtle_settings == NULL ||
-        !gtk_widget_get_visible (GTK_WIDGET (self->background_click_row)))
-        return;
-
-    val = g_settings_get_string (self->turtle_settings, "background-window-click");
-    self->updating_turtle = TRUE;
-    adw_combo_row_set_selected (self->background_click_row,
-                                find_choice (BACKGROUND_CLICK_MODES,
-                                             G_N_ELEMENTS (BACKGROUND_CLICK_MODES),
-                                             val, 0));
-    self->updating_turtle = FALSE;
-}
-
-static void
-on_background_click_changed_cb (CcMousePanel *self)
-{
-    guint idx;
-
-    if (self->updating_turtle || self->turtle_settings == NULL)
-        return;
-
-    idx = adw_combo_row_get_selected (self->background_click_row);
-    if (idx < G_N_ELEMENTS (BACKGROUND_CLICK_MODES))
-        g_settings_set_string (self->turtle_settings, "background-window-click",
-                               BACKGROUND_CLICK_MODES[idx]);
-}
-
-static void
 on_turtle_settings_changed (GSettings *settings, const char *key, CcMousePanel *self)
 {
     if (g_strcmp0 (key, "shake-to-enlarge") == 0 ||
@@ -493,8 +454,6 @@ on_turtle_settings_changed (GSettings *settings, const char *key, CcMousePanel *
     else if (g_strcmp0 (key, "spotlight-swipe-action") == 0 ||
              g_strcmp0 (key, "spotlight-swipe-enabled") == 0)
         sync_touchpad_swipe_down (self);
-    else if (g_strcmp0 (key, "background-window-click") == 0)
-        sync_background_click (self);
 }
 
 static void
@@ -506,7 +465,6 @@ setup_touchpad_speed (CcMousePanel *self)
                           schema_has_key (TURTLE_SCHEMA, "shake-to-enlarge-sensitivity");
     gboolean have_swipe = schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-action") ||
                           schema_has_key (TURTLE_SCHEMA, "spotlight-swipe-enabled");
-    gboolean have_background_click = schema_has_key (TURTLE_SCHEMA, "background-window-click");
 
     gtk_widget_set_visible (GTK_WIDGET (self->touchpad_scroll_speed_row), have_scroll_speed);
     gtk_widget_set_visible (GTK_WIDGET (self->touchpad_gesture_speed_row), have_gesture_speed);
@@ -521,7 +479,7 @@ setup_touchpad_speed (CcMousePanel *self)
                                       speed_get_mapping, speed_set_mapping, NULL, NULL);
     }
 
-    if (have_gesture_speed || have_shake || have_swipe || have_background_click)
+    if (have_gesture_speed || have_shake || have_swipe)
         self->turtle_settings = g_settings_new (TURTLE_SCHEMA);
 
     if (have_gesture_speed) {
@@ -543,11 +501,6 @@ setup_touchpad_speed (CcMousePanel *self)
     if (have_swipe) {
         gtk_widget_set_visible (GTK_WIDGET (self->touchpad_swipe_down_row), TRUE);
         sync_touchpad_swipe_down (self);
-    }
-
-    if (have_background_click) {
-        gtk_widget_set_visible (GTK_WIDGET (self->background_click_row), TRUE);
-        sync_background_click (self);
     }
 
     if (self->turtle_settings != NULL) {
@@ -774,7 +727,6 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_swipe_down_row);
-    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, background_click_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_speed_group);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_scale);
@@ -785,7 +737,6 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_primary_button_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_shake_sensitivity_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_touchpad_swipe_down_changed_cb);
-    gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_touchpad_scroll_method_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, primary_toggle_right_click_pressed_cb);
     gtk_widget_class_bind_template_callback (widget_class, test_button_row_activated_cb);

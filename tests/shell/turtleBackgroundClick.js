@@ -1,13 +1,16 @@
 /* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
 
-// turtle-shell: clicking a background window only brings it to the front
-// (js/ui/turtle/backgroundClick.js, src/shell-background-click.c).
+// turtle-shell: First Click Brings Forward: clicking a background window
+// only brings it to the front (js/ui/turtle/backgroundClick.js,
+// src/shell-background-click.c).
 //
 // A GTK4 client with two windows prints every button, scroll and motion
-// event it gets. With the virtual pointer the test checks, per mode of
-// `background-window-click`, that a left click on the unfocused window only
-// activates it (the app sees nothing) or goes in, and that scrolling, right
-// clicks and press-and-drag always reach the app.
+// event it gets. With the virtual pointer the test checks, for the
+// `first-click-brings-forward` / `first-click-covered-only` keys, that a left
+// click on the unfocused window only activates it (the app sees nothing) or
+// goes in, and that scrolling, right clicks and press-and-drag always reach
+// the app. It also checks which windows Dim Until Clicked (`first-click-dim`)
+// darkens.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -88,12 +91,25 @@ export async function run() {
     check(!!Main.backgroundClick, 'the feature runs');
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
-    const setMode = async mode => {
-        settings.set_string('background-window-click', mode);
-        await waitFor(() => Main.backgroundClick.mode === mode, `mode ${mode}`);
+    const KEYS = ['first-click-brings-forward', 'first-click-covered-only', 'first-click-dim'];
+    const MODES = {
+        'click-through': [false, false],
+        'focus-first': [true, false],
+        'focus-first-if-covered': [true, true],
     };
-    check(settings.get_string('background-window-click') === 'click-through',
-        'the default is click-through');
+    const bc = () => Main.backgroundClick;
+    const setMode = async mode => {
+        const [enabled, coveredOnly] = MODES[mode];
+        settings.set_boolean(KEYS[0], enabled);
+        settings.set_boolean(KEYS[1], coveredOnly);
+        await waitFor(() => bc().enabled === enabled && bc().coveredOnly === coveredOnly,
+            `mode ${mode}`);
+    };
+    const setDim = async on => {
+        settings.set_boolean(KEYS[2], on);
+        await waitFor(() => bc().dimming === on, `dim ${on ? 'on' : 'off'}`);
+    };
+    check(KEYS.every(k => settings.get_boolean(k) === false), 'every toggle is off by default');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
@@ -182,6 +198,10 @@ export async function run() {
         };
         const isAbove = (upper, lower) =>
             global.display.sort_windows_by_stacking([upper, lower])[1] === upper;
+        const DIM = 'turtle-first-click-dim';
+        const dimmed = w => bc().dimmedWindows().includes(w);
+        const hasDimEffect = w => !!w.get_compositor_private().get_effect(DIM);
+        const dimState = () => `dimmed: ${bc().dimmedWindows().map(name).join(', ') || 'none'}`;
 
         // 1. Default: the click goes in.
         await focus(a);
@@ -190,16 +210,45 @@ export async function run() {
         check(global.display.focus_window === b, 'click-through: B has the focus');
         check(releasesSince(mark, b).length === 1, 'click-through: B gets the release');
 
-        // 2. Bring to Front First.
+        // Dim Until Clicked does nothing while the feature is off.
+        await setDim(false);
+        settings.set_boolean(KEYS[2], true);
+        await settle(150);
+        check(!bc().dimming && bc().dimmedWindows().length === 0,
+            `dim: nothing is dimmed while the feature is off (${dimState()})`);
+
+        // 2. First Click Brings Forward, on every background window.
         await setMode('focus-first');
         await focus(a);
         check(isAbove(a, b), 'A is above B');
+        await waitFor(() => dimmed(b) && !dimmed(a), `dim: B (unfocused) is dimmed, A isn't (${dimState()})`);
+        check(hasDimEffect(b) && !hasDimEffect(a), 'dim: only B carries the dim effect');
+        await settle(300);
+        await screenshot('dim-b');
         mark = await click(b);
         check(global.display.focus_window === b, 'focus-first: the click focuses B');
         check(isAbove(b, a), 'focus-first: the click raises B');
         check(pressesSince(mark, b).length === 0 && releasesSince(mark, b).length === 0,
             `focus-first: B gets neither press nor release (${eventsSince(mark).join('; ')})`);
+        await waitFor(() => dimmed(a) && !dimmed(b), `dim: now A is dimmed, B isn't (${dimState()})`);
+        await waitFor(() => !hasDimEffect(b), 'dim: the effect leaves B once it fades out');
         await screenshot('focus-first-raised');
+
+        // The overview never shows dimmed windows.
+        Main.overview.show();
+        await waitFor(() => Main.overview.visible && bc().dimmedWindows().length === 0,
+            `dim: nothing is dimmed in the overview (${dimState()})`);
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'overview hides');
+        await waitFor(() => Main.modalCount === 0, 'no shell grab after the overview');
+        await waitFor(() => dimmed(a) && !dimmed(b), `dim: A is dimmed again after the overview (${dimState()})`);
+
+        // Turning dimming off clears it.
+        await setDim(false);
+        await waitFor(() => bc().dimmedWindows().length === 0 && !hasDimEffect(a),
+            `dim off: nothing is dimmed (${dimState()})`);
+        await setDim(true);
+        await waitFor(() => dimmed(a), `dim on again: A is dimmed (${dimState()})`);
 
         mark = await click(b);
         await waitFor(() => pressesSince(mark, b).length === 1,
@@ -254,9 +303,12 @@ export async function run() {
         moveTo(bx, by);
         await settle();
 
-        // 3. Bring to Front First When Covered.
+        // 3. Only when covered.
         await setMode('focus-first-if-covered');
         await focus(a);
+        await settle(150);
+        check(bc().dimmedWindows().length === 0,
+            `if-covered dim: side by side, nothing is dimmed (${dimState()})`);
         mark = await click(b);
         await waitFor(() => pressesSince(mark, b).length === 1,
             'if-covered: side by side, the click goes into B');
@@ -266,6 +318,10 @@ export async function run() {
         await place(b, left + WIDTH - 10, top + 40);
         await focus(a);
         check(isAbove(a, b), 'A is above B, overlapping it');
+        await waitFor(() => dimmed(b) && !dimmed(a),
+            `if-covered dim: the covered B is dimmed (${dimState()})`);
+        await settle(300);
+        await screenshot('dim-covered-b');
         mark = await click(b, {at: [left + WIDTH + 100, top + 40 + HEIGHT / 2]});
         check(global.display.focus_window === b, 'if-covered: the click focuses the covered B');
         check(isAbove(b, a), 'if-covered: the click raises B');
@@ -280,12 +336,14 @@ export async function run() {
 
         // 4. Back to the default: a covered window clicks through.
         await setMode('click-through');
+        await waitFor(() => bc().dimmedWindows().length === 0,
+            `feature off: nothing is dimmed (${dimState()})`);
         mark = await click(b, {at: [left + WIDTH + 100, top + 40 + HEIGHT / 2]});
         await waitFor(() => pressesSince(mark, b).length === 1,
             'click-through again: the covered B gets the click');
         check(global.display.focus_window === b, 'click-through again: B has the focus');
     } finally {
-        settings.reset('background-window-click');
+        KEYS.forEach(k => settings.reset(k));
         proc.force_exit();
     }
 }

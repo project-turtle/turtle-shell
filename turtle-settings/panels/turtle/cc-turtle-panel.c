@@ -1,13 +1,13 @@
 /* cc-turtle-panel.c
  *
- * Desktop & Dock panel: Dock, Top Bar, Windows (merged from Multitasking),
- * Spotlight, and Clipboard History.
+ * Desktop & Dock panel: Dock, Top Bar, Spotlight, and Clipboard History.
+ * Window settings and Picture-in-Picture are in the Windows panel
+ * (cc-turtle-windows-panel.c).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "cc-turtle-panel.h"
-#include "cc-turtle-pip-page.h"
 #include "cc-turtle-resources.h"
 #include "shell/cc-window.h"
 
@@ -95,11 +95,6 @@ struct _CcTurtlePanel {
 
     GSettings *settings;
     GSettings *clipboard_settings;
-    GSettings *interface_settings;
-    GSettings *mutter_settings;
-    GSettings *app_switcher_settings;
-    GSettings *wm_keybindings_settings;
-    GSettings *session_settings;
     gboolean updating;
 
     AdwPreferencesPage *page;
@@ -110,7 +105,6 @@ struct _CcTurtlePanel {
     AdwComboRow *dock_click_action_row;
     AdwSwitchRow *dock_scroll_workspaces_row;
     AdwSwitchRow *dock_show_apps_button_row;
-    AdwSwitchRow *quick_workspace_scroll_row;
     AdwSwitchRow *dock_drop_minimize_row;
     GtkScale *dock_icon_size_scale;
     GtkLabel *dock_icon_size_label;
@@ -120,11 +114,6 @@ struct _CcTurtlePanel {
     AdwSwitchRow *panel_fullscreen_reveal_row;
     AdwComboRow *panel_edge_reveal_row;
     AdwSwitchRow *panel_transparent_row;
-
-    AdwSwitchRow *hot_corner_row;
-    AdwSwitchRow *edge_tiling_row;
-    AdwComboRow *app_switcher_row;
-    AdwSwitchRow *save_restore_row;
 
     AdwComboRow *spotlight_swipe_row;
     GtkShortcutLabel *spotlight_shortcut_label;
@@ -387,88 +376,6 @@ on_panel_edge_reveal_changed (CcTurtlePanel *self)
     }
 }
 
-/* ---- Windows (merged from Multitasking) --------------------------------- */
-
-static void
-sync_app_switcher_subtitle (CcTurtlePanel *self)
-{
-    g_auto(GStrv) bindings = NULL;
-    guint keyval = 0;
-    GdkModifierType mods = 0;
-
-    if (self->wm_keybindings_settings != NULL)
-        bindings = g_settings_get_strv (self->wm_keybindings_settings, "switch-applications");
-
-    if (bindings != NULL && bindings[0] != NULL &&
-        gtk_accelerator_parse (bindings[0], &keyval, &mods)) {
-        g_autofree char *label = gtk_accelerator_get_label (keyval, mods);
-        g_autofree char *subtitle = g_strdup_printf (_("Workspaces shown when pressing %s"), label);
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->app_switcher_row), subtitle);
-    } else {
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->app_switcher_row),
-                                     _("Workspaces shown in the app switcher"));
-    }
-}
-
-static void
-sync_app_switcher (CcTurtlePanel *self)
-{
-    gboolean current_only = g_settings_get_boolean (self->app_switcher_settings,
-                                                    "current-workspace-only");
-
-    self->updating = TRUE;
-    adw_combo_row_set_selected (self->app_switcher_row, current_only ? 1 : 0);
-    self->updating = FALSE;
-    sync_app_switcher_subtitle (self);
-}
-
-static void
-on_app_switcher_changed (CcTurtlePanel *self)
-{
-    if (self->updating || self->app_switcher_settings == NULL)
-        return;
-
-    g_settings_set_boolean (self->app_switcher_settings, "current-workspace-only",
-                            adw_combo_row_get_selected (self->app_switcher_row) == 1);
-}
-
-static void
-query_supports_restore_cb (GObject *source_object, GAsyncResult *result, gpointer data)
-{
-    CcTurtlePanel *self = CC_TURTLE_PANEL (data);
-    g_autoptr(GVariant) value = NULL;
-    g_autoptr(GError) error = NULL;
-    gboolean supported = FALSE;
-
-    value = g_dbus_connection_call_finish (G_DBUS_CONNECTION (source_object), result, &error);
-    if (value != NULL) {
-        g_autoptr(GVariant) unwrapped = NULL;
-        g_variant_get (value, "(v)", &unwrapped);
-        supported = g_variant_get_boolean (unwrapped);
-    } else if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
-        g_debug ("Failed to query RestoreSupported: %s", error->message);
-    }
-
-    gtk_widget_set_visible (GTK_WIDGET (self->save_restore_row), supported);
-}
-
-static void
-check_session_supports_save_restore (CcTurtlePanel *self)
-{
-    g_autoptr(GDBusConnection) bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
-
-    if (bus == NULL)
-        return;
-
-    g_dbus_connection_call (
-        bus, "org.gnome.SessionManager", "/org/gnome/SessionManager",
-        "org.freedesktop.DBus.Properties", "Get",
-        g_variant_new ("(ss)", "org.gnome.SessionManager", "RestoreSupported"),
-        G_VARIANT_TYPE ("(v)"), G_DBUS_CALL_FLAGS_NONE, -1,
-        cc_panel_get_cancellable (CC_PANEL (self)),
-        query_supports_restore_cb, self);
-}
-
 /* ---- Spotlight & Shortcuts ---------------------------------------------- */
 
 static void
@@ -672,11 +579,6 @@ cc_turtle_panel_finalize (GObject *object)
 
     g_clear_object (&self->settings);
     g_clear_object (&self->clipboard_settings);
-    g_clear_object (&self->interface_settings);
-    g_clear_object (&self->mutter_settings);
-    g_clear_object (&self->app_switcher_settings);
-    g_clear_object (&self->wm_keybindings_settings);
-    g_clear_object (&self->session_settings);
 
     G_OBJECT_CLASS (cc_turtle_panel_parent_class)->finalize (object);
 }
@@ -702,7 +604,6 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_click_action_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_scroll_workspaces_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_show_apps_button_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, quick_workspace_scroll_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_scale);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
@@ -711,10 +612,6 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_fullscreen_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_edge_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_transparent_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, hot_corner_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, edge_tiling_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, app_switcher_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, save_restore_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_swipe_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_shortcut_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_group);
@@ -732,7 +629,6 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_panel_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_fullscreen_reveal_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_edge_reveal_changed);
-    gtk_widget_class_bind_template_callback (widget_class, on_app_switcher_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_spotlight_swipe_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_shortcut_row_activated);
 }
@@ -745,31 +641,6 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     g_resources_register (cc_turtle_get_resource ());
     gtk_widget_init_template (GTK_WIDGET (self));
-
-    /* Windows group (stock GNOME settings). */
-    self->interface_settings = g_settings_new ("org.gnome.desktop.interface");
-    g_settings_bind (self->interface_settings, "enable-hot-corners",
-                     self->hot_corner_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-
-    self->mutter_settings = g_settings_new ("org.gnome.mutter");
-    g_settings_bind (self->mutter_settings, "edge-tiling",
-                     self->edge_tiling_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-
-    self->app_switcher_settings = g_settings_new ("org.gnome.shell.app-switcher");
-    self->wm_keybindings_settings = g_settings_new ("org.gnome.desktop.wm.keybindings");
-    g_signal_connect_object (self->app_switcher_settings, "changed::current-workspace-only",
-                             G_CALLBACK (sync_app_switcher), self, G_CONNECT_SWAPPED);
-    g_signal_connect_object (self->wm_keybindings_settings, "changed::switch-applications",
-                             G_CALLBACK (sync_app_switcher_subtitle), self, G_CONNECT_SWAPPED);
-    sync_app_switcher (self);
-
-    self->session_settings = g_settings_new ("org.gnome.desktop.session");
-    g_settings_bind (self->session_settings, "save-restore",
-                     self->save_restore_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-    check_session_supports_save_restore (self);
 
     source = g_settings_schema_source_get_default ();
     if (source != NULL)
@@ -813,13 +684,6 @@ cc_turtle_panel_init (CcTurtlePanel *self)
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_drop_minimize_row), FALSE);
 
-    if (has_key (self->settings, "quick-workspace-scroll"))
-        g_settings_bind (self->settings, "quick-workspace-scroll",
-                         self->quick_workspace_scroll_row, "active",
-                         G_SETTINGS_BIND_DEFAULT);
-    else
-        gtk_widget_set_visible (GTK_WIDGET (self->quick_workspace_scroll_row), FALSE);
-
     g_settings_bind (self->settings, "panel-transparent",
                      self->panel_transparent_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
@@ -828,12 +692,4 @@ cc_turtle_panel_init (CcTurtlePanel *self)
                              G_CALLBACK (on_setting_changed), self, 0);
 
     setup_clipboard (self);
-
-    /* Picture-in-Picture development settings (a subpage). */
-    {
-        AdwPreferencesGroup *pip_group = cc_turtle_pip_group_new (CC_PANEL (self));
-
-        if (pip_group != NULL)
-            adw_preferences_page_add (self->page, pip_group);
-    }
 }

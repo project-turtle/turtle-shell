@@ -145,7 +145,7 @@ const SETTINGS_PANELS = [
     'wifi', 'network', 'bluetooth', 'background', 'notifications',
     'applications', 'extensions', 'privacy', 'online-accounts', 'sharing',
     'sound', 'power', 'display', 'mouse', 'keyboard', 'printers',
-    'universal-access', 'system', 'color', 'wacom', 'wellbeing',
+    'universal-access', 'system', 'color', 'wacom', 'wellbeing', 'windows',
 ];
 export const TURTLE_PANEL = 'gnome-turtle-panel.desktop';
 export const EXTENSIONS_PANEL = 'gnome-extensions-panel.desktop';
@@ -331,8 +331,7 @@ export class Items {
         const base = tokenize(
             'turtle shell settings preferences desktop dock top bar panel ' +
             'transparent autohide intellihide edge reveal icon size fullscreen ' +
-            'maximized tiled tiling hot corner app switcher alt tab windows ' +
-            'workspaces multitasking swipe gesture clipboard history');
+            'maximized tiled swipe gesture clipboard history');
         const desktop = this._appSystem.lookup_app(TURTLE_PANEL)?.app_info;
         const fromDesktop = (desktop?.get_keywords() ?? [])
             .flatMap(k => tokenize(k))

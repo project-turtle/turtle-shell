@@ -1,39 +1,48 @@
-// turtle-shell: clicking a background window only brings it to the front
-// (macOS style), per the `background-window-click` key:
+// turtle-shell: First Click Brings Forward (macOS style). Settings → Windows
+// → Background Windows; three keys in org.gnome.shell.turtle:
 //
-// - 'click-through' (default): stock behavior, the click focuses the window
-//   and goes into it.
-// - 'focus-first': the first left click on a window that isn't focused only
-//   activates it; the next one goes in.
-// - 'focus-first-if-covered': the same, but only while another window
-//   overlaps it, so side-by-side (tiled) windows still click through.
+// - `first-click-brings-forward` (off by default): the first left click on
+//   a window that isn't focused only brings it to the front; the next one
+//   goes in. Off: stock behavior, the click focuses and goes in at once.
+// - `first-click-covered-only`: only while another window overlaps it, so
+//   side-by-side (tiled) windows still take clicks right away.
+// - `first-click-dim` (Dim Until Clicked): slightly darken the windows whose
+//   next click would only bring them forward.
 //
-// The mechanics live in src/shell-background-click.c: clicks on app windows
-// never reach shell event filters, so libshell wraps Mutter's own filter.
-// For every plain left press on a window (no Super, no other button down,
-// no shell grab, no pen) it asks wantsFirstClick() below; on yes it activates
-// the window and keeps the click from the app. Press-and-drag still reaches
-// the app (the press is replayed once the pointer moves past the drag
-// threshold), and scrolling, hovering, right/middle clicks and drops are
-// never touched. In 'click-through' no handler is set, so the hook only
-// forwards events.
+// The click mechanics live in src/shell-background-click.c: clicks on app
+// windows never reach shell event filters, so libshell wraps Mutter's own
+// filter. For every plain left press on a window (no Super, no other button
+// down, no shell grab, no pen) it asks wantsFirstClick() below; on yes it
+// activates the window and keeps the click from the app. Press-and-drag
+// still reaches the app (the press is replayed once the pointer moves past
+// the drag threshold), and scrolling, hovering, right/middle clicks and drops
+// are never touched. While the feature is off no handler is set, so the hook
+// only forwards events.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import * as Main from '../main.js';
+import {adjustAnimationTime} from '../../misc/animationUtils.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
-const KEY = 'background-window-click';
+const KEY_ENABLED = 'first-click-brings-forward';
+const KEY_COVERED_ONLY = 'first-click-covered-only';
+const KEY_DIM = 'first-click-dim';
+const KEYS = [KEY_ENABLED, KEY_COVERED_ONLY, KEY_DIM];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
-export const Mode = {
-    CLICK_THROUGH: 'click-through',
-    FOCUS_FIRST: 'focus-first',
-    FOCUS_FIRST_IF_COVERED: 'focus-first-if-covered',
-};
+// Dim Until Clicked: how dark (the stock dimming of a parent of an attached
+// modal dialog is -0.3) and how fast.
+export const DIM_BRIGHTNESS = -0.15;
+const DIM_TIME = 200;
+const UNDIM_TIME = 150;
+const DIM_EFFECT_NAME = 'turtle-first-click-dim';
+// windowManager.js's dimmer for parents of attached modal dialogs.
+const STOCK_DIMMER_NAME = 'gnome-shell-window-dimmer';
 
 // Windows whose first click can be held back.
 const CLICKED_TYPES = [
@@ -65,10 +74,10 @@ export function isEnabled() {
         GLib.getenv('TURTLE_BACKGROUND_CLICK') === '1';
 }
 
-/** @returns {boolean} whether the settings schema has the key */
+/** @returns {boolean} whether the settings schema has the keys */
 export function isAvailable() {
     const schema = Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
-    return !!schema?.has_key(KEY);
+    return KEYS.every(k => !!schema?.has_key(k));
 }
 
 const isShown = w => !w.minimized && !!w.get_compositor_private()?.visible &&
@@ -83,32 +92,58 @@ export class BackgroundClick {
     constructor() {
         this._settings = new Gio.Settings({schema_id: SCHEMA});
         this._wmSettings = new Gio.Settings({schema_id: WM_SCHEMA});
-        this._mode = Mode.CLICK_THROUGH;
+        this._enabled = false;
+        this._coveredOnly = false;
+        this._dim = false;
         this._handlerSet = false;
+        this._dimTracking = false;
+        this._dimLaterId = 0;
+        this._dimmed = new Set();
+        // actor -> {effect, level (0 = normal, 1 = dimmed), timeline}
+        this._dimStates = new Map();
 
         const state = Shell.util_get_background_click_hook_state();
-        if (state !== 'active')
+        this._hookActive = state === 'active';
+        if (!this._hookActive)
             console.log(`turtle-background-click: hook ${state}; clicks always go through`);
 
-        this._settings.connectObject(`changed::${KEY}`, () => this._sync(), this);
+        this._settings.connectObject('changed', (_s, key) => {
+            if (KEYS.includes(key))
+                this._sync();
+        }, this);
+        this._wmSettings.connectObject('changed::focus-mode', () => this._queueDimUpdate(), this);
         this._sync();
     }
 
-    /** @returns {string} the current mode (a Mode value) */
-    get mode() {
-        return this._mode;
+    /** @returns {boolean} whether First Click Brings Forward is on */
+    get enabled() {
+        return this._enabled;
+    }
+
+    /** @returns {boolean} whether it only applies to covered windows */
+    get coveredOnly() {
+        return this._coveredOnly;
+    }
+
+    /** @returns {boolean} whether Dim Until Clicked is in effect */
+    get dimming() {
+        return this._dim;
     }
 
     _sync() {
-        this._mode = this._settings.get_string(KEY);
-        const want = this._mode === Mode.FOCUS_FIRST ||
-            this._mode === Mode.FOCUS_FIRST_IF_COVERED;
-        if (want === this._handlerSet)
-            return;
+        this._enabled = this._settings.get_boolean(KEY_ENABLED);
+        this._coveredOnly = this._settings.get_boolean(KEY_COVERED_ONLY);
+        this._dim = this._enabled && this._hookActive &&
+            this._settings.get_boolean(KEY_DIM);
 
-        this._handlerSet = want;
-        Shell.util_set_background_click_handler(
-            want ? window => this._wantsFirstClick(window) : null);
+        if (this._enabled !== this._handlerSet) {
+            this._handlerSet = this._enabled;
+            Shell.util_set_background_click_handler(
+                this._enabled ? window => this._wantsFirstClick(window) : null);
+        }
+
+        this._syncDimTracking();
+        this._queueDimUpdate();
     }
 
     /**
@@ -132,7 +167,24 @@ export class BackgroundClick {
      *   to the front
      */
     wantsFirstClick(window) {
-        if (this._mode !== Mode.FOCUS_FIRST && this._mode !== Mode.FOCUS_FIRST_IF_COVERED)
+        if (!this._enabled)
+            return false;
+        const shown = global.display.list_all_windows().filter(isShown);
+        if (shown.some(w => MENU_TYPES.includes(w.get_window_type())))
+            return false;
+        return this._isWaiting(window, shown);
+    }
+
+    /**
+     * Whether `window`'s next click would only bring it forward (leaving out
+     * open menus, which only matter for the click itself).
+     *
+     * @param {Meta.Window} window
+     * @param {Meta.Window[]} shown - the windows on screen
+     * @returns {boolean}
+     */
+    _isWaiting(window, shown) {
+        if (!this._enabled)
             return false;
         if (window === global.display.focus_window || window.has_focus())
             return false;
@@ -143,11 +195,7 @@ export class BackgroundClick {
         if (this._wmSettings.get_enum('focus-mode') !== 0 /* click */)
             return false;
 
-        const shown = global.display.list_all_windows().filter(isShown);
-        if (shown.some(w => MENU_TYPES.includes(w.get_window_type())))
-            return false;
-
-        if (this._mode === Mode.FOCUS_FIRST_IF_COVERED)
+        if (this._coveredOnly)
             return this._isCovered(window, shown);
         return true;
     }
@@ -166,10 +214,183 @@ export class BackgroundClick {
             overlaps(rect, w.get_frame_rect()));
     }
 
+    // ---- Dim Until Clicked ------------------------------------------------
+
+    _syncDimTracking() {
+        if (this._dim === this._dimTracking)
+            return;
+        this._dimTracking = this._dim;
+
+        if (!this._dim) {
+            global.display.disconnectObject(this);
+            global.workspace_manager.disconnectObject(this);
+            Main.overview.disconnectObject(this);
+            for (const window of global.display.list_all_windows())
+                window.disconnectObject(this);
+            return;
+        }
+
+        const queue = () => this._queueDimUpdate();
+        global.display.connectObject(
+            'notify::focus-window', queue,
+            'restacked', queue,
+            'window-created', (_d, window) => {
+                this._trackWindow(window);
+                queue();
+            }, this);
+        global.workspace_manager.connectObject(
+            'active-workspace-changed', queue, this);
+        Main.overview.connectObject(
+            'showing', queue,
+            'hidden', queue, this);
+        for (const window of global.display.list_all_windows())
+            this._trackWindow(window);
+    }
+
+    _trackWindow(window) {
+        const queue = () => this._queueDimUpdate();
+        window.connectObject(
+            'position-changed', queue,
+            'size-changed', queue,
+            'notify::minimized', queue,
+            'workspace-changed', queue,
+            'shown', queue,
+            'unmanaged', () => {
+                window.disconnectObject(this);
+                queue();
+            }, this);
+    }
+
+    _queueDimUpdate() {
+        if (this._dimLaterId)
+            return;
+        this._dimLaterId = global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW, () => {
+                this._dimLaterId = 0;
+                try {
+                    this._updateDim();
+                } catch (e) {
+                    logError(e, 'turtle-background-click: dim');
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    /** @returns {Meta.Window[]} the windows Dim Until Clicked darkens now */
+    dimmedWindows() {
+        return [...this._dimmed].map(a => a.meta_window).filter(w => !!w);
+    }
+
+    _updateDim() {
+        const want = new Set();
+        // The overview shows every window as a clone of its actor; dimming
+        // there would only look broken.
+        if (this._dim && !Main.overview.visible) {
+            const shown = global.display.list_all_windows().filter(isShown);
+            for (const window of shown) {
+                const actor = window.get_compositor_private();
+                // A parent of an attached modal dialog is dimmed already.
+                if (!actor || actor.get_effect(STOCK_DIMMER_NAME)?.enabled)
+                    continue;
+                if (this._isWaiting(window, shown))
+                    want.add(actor);
+            }
+        }
+
+        for (const actor of [...this._dimmed]) {
+            if (!want.has(actor))
+                this._setDimmed(actor, false);
+        }
+        for (const actor of want) {
+            if (!this._dimmed.has(actor))
+                this._setDimmed(actor, true);
+        }
+    }
+
+    // The brightness is animated by hand: GJS crashes setting the effect's
+    // `brightness` property (a Cogl.Color whose setter takes a float), which
+    // is what ease_property() does when it doesn't animate.
+    _setDimmed(actor, dimmed) {
+        let state = this._dimStates.get(actor);
+        if (!state) {
+            if (!dimmed)
+                return;
+            const effect = new Clutter.BrightnessContrastEffect({name: DIM_EFFECT_NAME});
+            actor.add_effect(effect);
+            state = {effect, level: 0, timeline: null};
+            this._dimStates.set(actor, state);
+            actor.connectObject('destroy', () => {
+                state.timeline?.stop();
+                this._dimStates.delete(actor);
+                this._dimmed.delete(actor);
+            }, this);
+        }
+
+        if (dimmed)
+            this._dimmed.add(actor);
+        else
+            this._dimmed.delete(actor);
+
+        state.timeline?.stop();
+        state.timeline = null;
+
+        const apply = level => {
+            state.level = level;
+            state.effect.set_brightness(level * DIM_BRIGHTNESS);
+        };
+        const finish = () => {
+            state.timeline = null;
+            apply(dimmed ? 1 : 0);
+            // Leave no effect on an undimmed window (it costs an offscreen
+            // redirect every frame).
+            if (!dimmed) {
+                actor.disconnectObject(this);
+                actor.remove_effect(state.effect);
+                this._dimStates.delete(actor);
+            }
+        };
+
+        const from = state.level;
+        const to = dimmed ? 1 : 0;
+        const duration = actor.mapped
+            ? adjustAnimationTime(dimmed ? DIM_TIME : UNDIM_TIME) : 0;
+        if (duration <= 0 || from === to) {
+            finish();
+            return;
+        }
+
+        const timeline = new Clutter.Timeline({
+            actor,
+            duration,
+            progress_mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        timeline.connect('new-frame',
+            () => apply(from + (to - from) * timeline.get_progress()));
+        timeline.connect('completed', () => {
+            if (state.timeline === timeline)
+                finish();
+        });
+        state.timeline = timeline;
+        timeline.start();
+    }
+
     destroy() {
         if (this._handlerSet)
             Shell.util_set_background_click_handler(null);
         this._handlerSet = false;
+        if (this._dimLaterId)
+            global.compositor.get_laters().remove(this._dimLaterId);
+        this._dimLaterId = 0;
+        this._dim = false;
+        this._syncDimTracking();
+        for (const [actor, state] of this._dimStates) {
+            state.timeline?.stop();
+            actor.disconnectObject(this);
+            actor.remove_effect(state.effect);
+        }
+        this._dimStates.clear();
+        this._dimmed.clear();
         this._settings.disconnectObject(this);
+        this._wmSettings.disconnectObject(this);
     }
 }
