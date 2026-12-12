@@ -1,8 +1,8 @@
 /* cc-turtle-pip-page.c
  *
  * Picture-in-Picture settings (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js
- * in Turtle Shell), plus development settings for trying out how PiP and
- * everywhere windows look in the overview. Every row applies live.
+ * in Turtle Shell), plus a development setting for trying out how large a
+ * PiP may be in the overview. Every row applies live.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -12,18 +12,6 @@
 #include <glib/gi18n.h>
 
 #define PIP_SCHEMA "org.gnome.shell.turtle.pip"
-#define TURTLE_SCHEMA "org.gnome.shell.turtle"
-
-typedef struct {
-    const char *value;
-    const char *label;
-} Choice;
-
-static const Choice EVERYWHERE_CHOICES[] = {
-    { "glide", N_("One Glides Between Workspaces") },
-    { "copies", N_("A Copy on Every Workspace") },
-    { NULL, NULL },
-};
 
 /* ---- rows ---------------------------------------------------------------- */
 
@@ -37,74 +25,6 @@ add_switch (GSettings *settings, AdwPreferencesGroup *group,
     if (subtitle != NULL)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
     g_settings_bind (settings, key, row, "active", G_SETTINGS_BIND_DEFAULT);
-    adw_preferences_group_add (group, row);
-    return row;
-}
-
-static void
-sync_combo (AdwComboRow *row)
-{
-    GSettings *settings = g_object_get_data (G_OBJECT (row), "pip-settings");
-    const char *key = g_object_get_data (G_OBJECT (row), "pip-key");
-    const Choice *choices = g_object_get_data (G_OBJECT (row), "pip-choices");
-    g_autofree char *value = g_settings_get_string (settings, key);
-
-    for (guint i = 0; choices[i].value != NULL; i++) {
-        if (g_strcmp0 (choices[i].value, value) == 0) {
-            if (adw_combo_row_get_selected (row) != i)
-                adw_combo_row_set_selected (row, i);
-            return;
-        }
-    }
-}
-
-static void
-on_combo_selected (AdwComboRow *row)
-{
-    GSettings *settings = g_object_get_data (G_OBJECT (row), "pip-settings");
-    const char *key = g_object_get_data (G_OBJECT (row), "pip-key");
-    const Choice *choices = g_object_get_data (G_OBJECT (row), "pip-choices");
-    guint selected = adw_combo_row_get_selected (row);
-    g_autofree char *value = g_settings_get_string (settings, key);
-
-    for (guint i = 0; choices[i].value != NULL; i++) {
-        if (i == selected) {
-            if (g_strcmp0 (choices[i].value, value) != 0)
-                g_settings_set_string (settings, key, choices[i].value);
-            return;
-        }
-    }
-}
-
-static void
-on_combo_setting_changed (GSettings *settings, const char *key, AdwComboRow *row)
-{
-    sync_combo (row);
-}
-
-static GtkWidget *
-add_combo (GSettings *settings, AdwPreferencesGroup *group, const char *key,
-           const char *title, const char *subtitle, const Choice *choices)
-{
-    GtkWidget *row = adw_combo_row_new ();
-    g_autoptr(GtkStringList) model = gtk_string_list_new (NULL);
-    g_autofree char *signal = g_strdup_printf ("changed::%s", key);
-
-    for (guint i = 0; choices[i].value != NULL; i++)
-        gtk_string_list_append (model, _(choices[i].label));
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    if (subtitle != NULL)
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    adw_combo_row_set_model (ADW_COMBO_ROW (row), G_LIST_MODEL (model));
-
-    g_object_set_data_full (G_OBJECT (row), "pip-settings", g_object_ref (settings), g_object_unref);
-    g_object_set_data_full (G_OBJECT (row), "pip-key", g_strdup (key), g_free);
-    g_object_set_data (G_OBJECT (row), "pip-choices", (gpointer) choices);
-    sync_combo (ADW_COMBO_ROW (row));
-
-    g_signal_connect (row, "notify::selected", G_CALLBACK (on_combo_selected), NULL);
-    g_signal_connect_object (settings, signal, G_CALLBACK (on_combo_setting_changed), row, 0);
     adw_preferences_group_add (group, row);
     return row;
 }
@@ -187,7 +107,6 @@ static void
 on_pip_row_activated (CcPanel *panel)
 {
     g_autoptr(GSettings) settings = g_settings_new (PIP_SCHEMA);
-    g_autoptr(GSettings) turtle_settings = g_settings_new (TURTLE_SCHEMA);
     AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
     AdwNavigationPage *nav_page;
@@ -203,8 +122,8 @@ on_pip_row_activated (CcPanel *panel)
                          "out of the dock and Super+Tab, and only take the keyboard while clicked."));
     add_switch (settings, group, "enabled", _("Picture-in-Picture Windows"),
                 _("Off: they are ordinary windows"));
-    add_switch (settings, group, "all-workspaces", _("On Every Workspace"),
-                _("Stays on every workspace of its monitor"));
+    add_switch (settings, group, "all-workspaces", _("Tag Along"),
+                _("Follows to whichever workspace its monitor shows, and floats above the overview"));
     titles = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (titles), _("Window Titles (comma separated)"));
     adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (titles), TRUE);
@@ -219,10 +138,6 @@ on_pip_row_activated (CcPanel *panel)
     add_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
                _("Share of the screen's width and height a PiP may take in the overview's corner"),
                0.05, 1.0, 0.01, 2);
-    add_combo (turtle_settings, group, "everywhere-windows-overview",
-               _("Everywhere Windows in the Overview"),
-               _("Windows shown on every workspace, while moving between workspaces"),
-               EVERYWHERE_CHOICES);
 
     cc_panel_push_subpage (panel, nav_page);
 }

@@ -2,19 +2,25 @@
 
 // turtle-shell: checks picture-in-picture windows (js/ui/turtle/pip.js)
 // headless, with real GTK4 client windows of one app: a main window and a
-// window titled "Picture-in-Picture", and an everywhere window (on all
-// workspaces) in the overview. Run with TURTLE_PIP=1
+// window titled "Picture-in-Picture", the window menu, and a tag-along
+// window (on all workspaces) in the overview and the desktop's switch
+// animation. Run with TURTLE_PIP=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 (set by tests/meson.build).
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Graphene from 'gi://Graphene';
+import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {appWindows} from 'resource:///org/gnome/shell/ui/turtle/dockApps.js';
+import {WindowMenu} from 'resource:///org/gnome/shell/ui/windowMenu.js';
 
 import {createTestHelpers} from './turtleHelpers.js';
 
@@ -123,6 +129,48 @@ function overviewPreview(win) {
 }
 
 const near = (a, b, tolerance = 3) => Math.abs(a - b) <= tolerance;
+
+// What the window menu of a window offers: the labels of its items and
+// the names of the buttons in its row of icons.
+function menuOf(win) {
+    const source = new St.Widget();
+    Main.uiGroup.add_child(source);
+    const menu = new WindowMenu(win, source);
+    const labels = menu._getMenuItems()
+        .map(item => item.label?.text).filter(Boolean);
+    const row = menu.box.get_children().find(actor =>
+        actor.has_style_class_name?.('turtle-window-menu-buttons'));
+    const buttons = row?.get_children().map(b => b.accessible_name) ?? [];
+    menu.destroy();
+    source.destroy();
+    return {labels, buttons};
+}
+
+async function testWindowMenu(M, P) {
+    check(St.IconTheme.new().has_icon('view-pin-symbolic'), 'the pin icon is in the icon theme');
+    const main = menuOf(M);
+    check(main.buttons.join() === 'Hide,Maximize,Always on Top',
+        `the window menu starts with a row of icons (${main.buttons.join()})`);
+    check(main.labels.join() === 'Take Screenshot,Tag Along,Close',
+        `then Take Screenshot, Tag Along and Close (${main.labels.join()})`);
+    const pipMenu = menuOf(P);
+    check(pipMenu.buttons.join() === 'Hide,Maximize' && !pipMenu.labels.includes('Tag Along'),
+        `a PiP's menu has no Always on Top, nor Tag Along while its setting decides (${pipMenu.buttons.join()}; ${pipMenu.labels.join()})`);
+    // How it looks.
+    const f = M.get_frame_rect();
+    Main.wm._windowMenuManager.showWindowMenuForWindow(M, Meta.WindowMenuType.WM,
+        new Mtk.Rectangle({x: f.x + 60, y: f.y + 20, width: 1, height: 1}));
+    await settle(400);
+    await screenshot('window-menu');
+    Main.wm._windowMenuManager._manager.activeMenu?.close();
+    await settle(300);
+
+    settings.set_boolean('all-workspaces', false);
+    await settle();
+    check(menuOf(P).labels.includes('Tag Along'), 'with tag along off for PiPs, the PiP\'s menu has Tag Along');
+    settings.reset('all-workspaces');
+    await waitFor(() => P.is_on_all_workspaces(), 'the PiP to tag along again');
+}
 
 async function testDetection(M, P) {
     await waitFor(() => pip.isPip(P) && P.is_above() && P.is_on_all_workspaces(),
@@ -244,7 +292,7 @@ async function testSlide(P) {
 // The overview's workspaces view of the primary monitor.
 function primaryView() {
     const search = actor => {
-        if (typeof actor._syncEverywhere === 'function' &&
+        if (typeof actor._syncTagAlong === 'function' &&
             actor._monitorIndex === Main.layoutManager.primaryIndex)
             return actor;
         for (const child of actor.get_children()) {
@@ -299,6 +347,18 @@ async function testOverview(M, P, pointer) {
     await waitFor(() => layer.isHovered(P) && clone.opacity < 128, 'the PiP to turn see-through', 2000);
     check(true, `with the pointer over it the PiP is see-through (${clone.opacity})`);
     await screenshot('overview-hover');
+    // As much as the overview is open: half way, half as see-through.
+    const state = Main.overview._overview.controls._stateAdjustment;
+    state.value = 0.5;
+    const half = clone.opacity;
+    state.value = 1;
+    check(half > 120 && half < 200, `half way open it is half as see-through (${half})`);
+    // Above the other monitors' views, which a swipe makes again.
+    const other = new St.Widget();
+    Main.layoutManager.overviewGroup.add_child(other);
+    check(Main.layoutManager.overviewGroup.get_last_child() === layer.actor,
+        'the PiPs stay above what is added to the overview later');
+    other.destroy();
     pointer.notify_absolute_motion(now(), mon.x + mon.width / 2, mon.y + mon.height / 2);
     await waitFor(() => !layer.isHovered(P) && clone.opacity === 255, 'the PiP to turn opaque again', 2000);
     check(true, 'the pointer gone, it is opaque again');
@@ -314,21 +374,40 @@ async function testOverview(M, P, pointer) {
 
     await hideOverview();
     check(!pip.overviewLayer, 'the overview layer is gone with the overview');
+
+    // A PiP that doesn't tag along is an ordinary preview on its workspace.
+    settings.set_boolean('all-workspaces', false);
+    await settle();
+    await showOverview();
+    check(!pip.overviewLayer?.cloneOf(P) && overviewPreview(P),
+        'not tagging along, the PiP has a window preview instead of floating');
+    await hideOverview();
+    settings.reset('all-workspaces');
+    await waitFor(() => P.is_on_all_workspaces(), 'the PiP to tag along again');
 }
 
-// An everywhere window (O, shown with M on the first workspace; the second
+// The left or right edge of an actor's clip, on the stage.
+function clipEdge(actor, right) {
+    const [x, y, width] = actor.get_clip();
+    const point = actor.apply_relative_transform_to_point(null,
+        new Graphene.Point3D({x: right ? x + width : x, y, z: 0}));
+    return point.x;
+}
+
+// A tag-along window (O, shown with M on the first workspace; the second
 // has no other window).
-async function testEverywhere(O) {
-    const turtle = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+async function testTagAlong(M, O) {
     try {
         await showOverview();
         const view = primaryView();
         check(view && view._workspaces.length >= 2, 'the overview shows two workspaces or more');
         const first = view._workspaces[0].previewOf(O);
         const second = view._workspaces[1].previewOf(O);
-        check(first && second, 'the everywhere window has a preview on every workspace');
+        check(first && second, 'the tag-along window has a preview on every workspace');
         check(first.visible && !second.visible,
-            'glide: only the workspace shown shows it; the next keeps its place free');
+            'only the workspace shown shows it; the next keeps its place free');
+        check(first.get_parent().get_first_child() === first,
+            'it is below the other windows of its workspace');
 
         const at0 = extents(first);
         await scrollTo(view, 1);
@@ -339,35 +418,61 @@ async function testEverywhere(O) {
 
         for (const t of [0.25, 0.75]) {
             await scrollTo(view, t);
-            const shown = t < 0.5 ? first : second;
-            const hidden = t < 0.5 ? second : first;
-            const e = extents(shown);
             const want = {
                 x: at0.x + (at1.x - at0.x) * t,
                 y: at0.y + (at1.y - at0.y) * t,
                 width: at0.width + (at1.width - at0.width) * t,
             };
-            check(shown.visible && !hidden.visible && near(e.x, want.x, 4) &&
-                near(e.y, want.y, 4) && near(e.width, want.width, 4),
+            const placed = p => {
+                const e = extents(p);
+                return near(e.x, want.x, 4) && near(e.y, want.y, 4) && near(e.width, want.width, 4);
+            };
+            const e = extents(first);
+            check(first.visible && second.visible && placed(first) && placed(second),
                 `at ${t} it glides between its places (${Math.round(e.x)},${Math.round(e.y)} ${Math.round(e.width)} wide, want ${Math.round(want.x)},${Math.round(want.y)} ${Math.round(want.width)})`);
+            // Cut in two at the middle of the gap between the workspaces.
+            const cutFirst = clipEdge(first, true);
+            const cutSecond = clipEdge(second, false);
+            const cardA = extents(view._workspaces[0]);
+            const cardB = extents(view._workspaces[1]);
+            const gap = (cardA.x + cardA.width + cardB.x) / 2;
+            check(first.has_clip && second.has_clip && near(cutFirst, cutSecond, 1) &&
+                near(cutFirst, gap, 2),
+                `at ${t} each workspace shows its part, cut at the gap (${Math.round(cutFirst)}, ${Math.round(cutSecond)}, gap ${Math.round(gap)})`);
             if (t === 0.25)
-                await screenshot('everywhere-glide');
+                await screenshot('tag-along-glide');
         }
 
-        turtle.set_string('everywhere-windows-overview', 'copies');
-        await settle();
-        check(first.visible && second.visible && first.translation_x === 0 && second.translation_x === 0,
-            'copies: every workspace shows its own copy, in its place');
-        turtle.reset('everywhere-windows-overview');
-        await settle();
         await scrollTo(view, 0);
-        check(first.visible && !second.visible && near(first.translation_x, 0, 0.5) &&
-            near(first.scale_x, 1, 0.01),
-            `glide again, at rest on the first workspace (${first.visible} ${second.visible} ${first.translation_x} ${first.scale_x})`);
+        check(first.visible && !second.visible && !first.has_clip &&
+            near(first.translation_x, 0, 0.5) && near(first.scale_x, 1, 0.01),
+            `at rest on the first workspace again (${first.visible} ${second.visible} ${first.translation_x} ${first.scale_x})`);
     } finally {
-        turtle.reset('everywhere-windows-overview');
         await hideOverview();
     }
+
+    // The desktop's switch animation: it stays put, at its place in the
+    // stack of each workspace.
+    const actor = O.get_compositor_private();
+    const stack = global.get_window_actors();
+    const below = stack.indexOf(actor) < stack.indexOf(M.get_compositor_private());
+    vws.switchMonitor(0, 1, {animate: true});
+    await Scripting.sleep(120);
+    const overlay = Main.layoutManager.uiGroup.get_children().find(a => a.name === 'turtle-vws-switch');
+    const groups = overlay?.get_first_child()?.get_children() ?? [];
+    const clones = groups.map(g => g.get_children().find(c => c.source === actor));
+    check(groups.length >= 2 && clones.every(Boolean), 'every workspace has the tag-along window');
+    const mClone = groups[0]?.get_children().find(c => c.source === M.get_compositor_private());
+    const kids = groups[0]?.get_children() ?? [];
+    check(mClone && (kids.indexOf(clones[0]) < kids.indexOf(mClone)) === below,
+        `in the stack of its workspace (${below ? 'below' : 'above'} the main window)`);
+    const xs = clones.map(c => extents(c).x);
+    check(xs.every(x => near(x, actor.x, 1)), `held still while the workspaces slide (${xs.map(Math.round)} vs ${actor.x})`);
+    await screenshot('tag-along-slide');
+    await Scripting.sleep(500);
+    await settle();
+    vws.switchMonitor(0, 0, {animate: false});
+    await settle();
 }
 
 export async function run() {
@@ -397,6 +502,7 @@ export async function run() {
         const seat = global.stage.context.get_backend().get_default_seat();
         const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         await testDetection(M, P);
+        await testWindowMenu(M, P);
         await testFocus(M, P, pointer);
         await testDockAndActivation(M, P);
         await testSlide(P);
@@ -408,7 +514,7 @@ export async function run() {
         M.activate(rt());
         await settle();
         await testOverview(M, P, pointer);
-        await testEverywhere(O);
+        await testTagAlong(M, O);
         console.log('pip test: all checks passed');
     } finally {
         for (const key of settings.settings_schema.list_keys())

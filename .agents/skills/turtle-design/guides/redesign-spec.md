@@ -128,21 +128,26 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 
 ## Picture-in-picture windows (added 2026-12-11 at the user's request; replaces the "PiP on top" extension)
 
-PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", matched by exact title) are a floating layer, not ordinary windows (`js/ui/turtle/pip.js`). Settled by the user after trying the development toggles (2026-12-11); settings left in `org.gnome.shell.turtle.pip` (Turtle Settings → Desktop & Dock → Picture-in-Picture): on/off, on every workspace, the window titles, and one development setting, the overview size limit.
-- Always on top, as the core of a PiP (no toggle; also above fullscreen windows: mutter's TOP layer). On every workspace of its monitor (toggle).
+PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", matched by exact title) are a floating layer, not ordinary windows (`js/ui/turtle/pip.js`). Settled by the user after trying the development toggles (2026-12-11); settings left in `org.gnome.shell.turtle.pip` (Turtle Settings → Desktop & Dock → Picture-in-Picture): on/off, Tag Along (`all-workspaces`), the window titles, and one development setting, the overview size limit.
+- Always on top, as the core of a PiP (no toggle; also above fullscreen windows: mutter's TOP layer). Tags along (on every workspace of its monitor) by the Tag Along setting (default on).
+- Window menu: no Always on Top button; no Tag Along item while the setting decides it (setting on).
 - Not in the dock (no dot, not in the window picker), not in Super+Tab / Alt+Tab (with the focus on the PiP, the first press goes back to the window before it). Activating the app (dock, Spotlight) never picks the PiP.
 - Focus: only taken while clicked, handed back to the previous window when the click is released.
-- Overview: no window preview; a copy floats above the overview, pushed into the nearest corner of its monitor at 60 % of its size, following the overview 1:1. It is click-through (clicks reach the overview underneath) and turns see-through while the pointer is over it. Its size there is capped at `overview-max-size` (share of the monitor's width and height, default 0.25) — still being tuned; an automatic limit that keeps it off the workspace's window previews is an open idea.
+- Overview, when it tags along: no window preview; a copy floats above the overview (above every monitor's view), pushed into the nearest corner of its monitor at 60 % of its size, following the overview 1:1. It is click-through (clicks reach the overview underneath) and turns see-through while the pointer is over it, by as much as the overview is open (so the fade follows the open/close animation 1:1). Its size there is capped at `overview-max-size` (share of the monitor's width and height, default 0.25) — still being tuned; an automatic limit that keeps it off the workspace's window previews is an open idea. A PiP that doesn't tag along is an ordinary window preview on its workspace (and in the workspace strip).
 - Dock: dodges the PiP like any window.
-- Dragging it doesn't drop the workspace strip.
-- While workspaces slide, windows on all workspaces stay put above them.
+- Dragging a tagging-along PiP doesn't drop the workspace strip.
+- While workspaces slide on the desktop, a PiP that tags along stays put above them.
 
-## Everywhere windows (added 2026-12-11)
+## Tag-along windows (added 2026-12-11; renamed from "everywhere windows")
 
-An **everywhere window** is one the user put on every workspace (window menu "Always on Visible Workspace"; `isEverywhereWindow()` in `virtualWorkspaces.js`). Apart from showing on every workspace it is an ordinary window (dock, Super+Tab, focus as usual; user's choice). PiP windows are not everywhere windows.
-- On the desktop it stays put while the workspaces slide (cloned above the switch animation).
+A **tag-along window** is one the user put on every workspace (window menu "Tag Along"; `isTagAlongWindow()` in `virtualWorkspaces.js`): it follows to whichever workspace its monitor shows. Apart from that it is an ordinary window (dock, Super+Tab, focus as usual; user's choice). PiP windows are not tag-along windows here (they float above the overview).
+- Desktop: it stays put while the workspaces slide, at its place in each workspace's stack (behind the windows above it, as it will be when the switch ends).
 - Every workspace strip thumbnail shows it (not draggable from there).
-- Overview: every workspace has a preview of it. **Not settled yet**, development setting `everywhere-windows-overview` in `org.gnome.shell.turtle` (on the PiP settings page): `glide` (default: every workspace keeps its place free, and one preview glides from its place on one workspace to its place on the next, 1:1 with the scroll, drawn above the other previews) or `copies` (each workspace shows its own copy, sliding with it, as stock GNOME does).
+- Overview (settled by the user 2026-12-11; the `copies` alternative was dropped): every workspace keeps its place free, and it glides from its place on one workspace to its place on the next, 1:1 with the scroll, behind the other windows (less distracting): cut at the middle of the gap between the two workspaces, each workspace draws its part below its own windows. At rest it is the bottom preview of its workspace.
+
+## Window menu (changed by the user on 2026-12-11)
+
+Top to bottom (`js/ui/windowMenu.js`): a row of icon buttons (Hide, Maximize/Restore, Always on Top as a pin, checked while on top), Take Screenshot, Tag Along (check), separator, Close. Removed: Move, Resize, Move to Workspace Left/Right, Move to Monitor Up/Down/Left/Right. The titlebar's close button belongs to the app (client-side decorations), so the shell can't turn it into an "unpin first" button.
 
 ## Deferred (not built yet — do not sneak in unasked)
 

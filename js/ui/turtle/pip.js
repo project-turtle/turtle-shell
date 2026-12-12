@@ -8,9 +8,10 @@
 //
 // What a PiP gets (org.gnome.shell.turtle.pip, Turtle Settings →
 // Picture-in-Picture, applied live):
-//  - always on top ("Always on Top", the core of a PiP; only turned off
-//    again if this module turned it on), and with `all-workspaces` on
-//    every workspace of its monitor ("Always on Visible Workspace").
+//  - always on top (the core of a PiP; only turned off again if this
+//    module turned it on), and with `all-workspaces` it tags along: on
+//    every workspace of its monitor. The window menu (windowMenu.js) leaves
+//    out Always on Top, and Tag Along while the setting decides it.
 //  - not in the dock's dots or window picker (dockApps.js appWindows()),
 //    not in Super+Tab / Alt+Tab, where with the focus on the PiP the first
 //    press goes back to the window before it (altTab.js), and no workspace
@@ -24,11 +25,13 @@
 //    as soon as the button is released, so typing goes on where it was.
 //    An explicit choice (Main.activateWindow()) lets it keep the focus.
 //  - the dock slides away when it covers the dock, as for any window.
-//  - in the overview it has no window preview; a copy of it floats above
-//    the overview, pushed into the nearest corner of its monitor and
-//    smaller, following the overview 1:1. Clicks go through it to what is
-//    underneath, and it turns see-through while the pointer is over it.
-//    `overview-max-size` (a development setting) caps its size there.
+//  - in the overview, when it tags along, it has no window preview; a copy
+//    of it floats above the overview, pushed into the nearest corner of its
+//    monitor and smaller, following the overview 1:1. Clicks go through it
+//    to what is underneath, and it turns see-through while the pointer is
+//    over it (by as much as the overview is open). `overview-max-size` (a
+//    development setting) caps its size there. A PiP that doesn't tag
+//    along is an ordinary window preview on its workspace.
 //
 // Log lines are prefixed with "turtle-pip:".
 
@@ -101,8 +104,16 @@ class OverviewLayer {
             x: 0,
             y: 0,
         });
-        Main.layoutManager.overviewGroup.add_child(this._actor);
-        // window -> {clone, rect: the frame's place on screen, hovered}
+        const group = Main.layoutManager.overviewGroup;
+        group.add_child(this._actor);
+        // Above the views of the other monitors too, which the overview
+        // makes again (in overviewGroup) when a swipe starts.
+        group.connectObject('child-added', (_group, child) => {
+            if (child !== this._actor)
+                group.set_child_above_sibling(this._actor, null);
+        }, this);
+        // window -> {clone, rect: the frame's place on screen, hovered,
+        // hover: St.Adjustment easing 0..1 with the pointer over it}
         this._clones = new Map();
         SwitchProgress.overviewAdjustment()?.connectObject('notify::value',
             () => this.layout(), this);
@@ -128,6 +139,7 @@ class OverviewLayer {
         const windows = this._manager.overviewWindows();
         for (const [window, entry] of this._clones) {
             if (!windows.includes(window)) {
+                entry.hover.remove_transition('value');
                 entry.clone.destroy();
                 this._clones.delete(window);
             }
@@ -138,7 +150,10 @@ class OverviewLayer {
             const actor = window.get_compositor_private();
             const clone = new Clutter.Clone({source: actor, reactive: false});
             this._actor.add_child(clone);
-            this._clones.set(window, {clone, rect: null, hovered: false});
+            const hover = new St.Adjustment({actor: clone, lower: 0, upper: 1, value: 0});
+            const entry = {clone, rect: null, hovered: false, hover};
+            hover.connect('notify::value', () => this._syncOpacity(entry));
+            this._clones.set(window, entry);
         }
         this._actor.get_parent()?.set_child_above_sibling(this._actor, null);
         this.layout();
@@ -205,7 +220,13 @@ class OverviewLayer {
         return !!this._clones.get(window)?.hovered;
     }
 
-    // See-through while the pointer is over it.
+    // See-through while the pointer is over it, as much as the overview is
+    // open (so it fades in and out with the overview, 1:1).
+    _syncOpacity(entry) {
+        const amount = entry.hover.value * SwitchProgress.overviewProgress();
+        entry.clone.opacity = Math.round(lerp(255, HOVER_OPACITY, amount));
+    }
+
     _syncHover(px, py) {
         if (px === undefined)
             [px, py] = global.get_pointer();
@@ -213,20 +234,23 @@ class OverviewLayer {
             const r = entry.rect;
             const hovered = !!r && px >= r.x && px < r.x + r.width &&
                 py >= r.y && py < r.y + r.height;
-            if (hovered === entry.hovered)
-                continue;
-            entry.hovered = hovered;
-            entry.clone.ease({
-                opacity: hovered ? HOVER_OPACITY : 255,
-                duration: HOVER_TIME,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
+            if (hovered !== entry.hovered) {
+                entry.hovered = hovered;
+                entry.hover.ease(hovered ? 1 : 0, {
+                    duration: HOVER_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            }
+            this._syncOpacity(entry);
         }
     }
 
     destroy() {
         SwitchProgress.overviewAdjustment()?.disconnectObject(this);
         global.stage.disconnectObject(this);
+        Main.layoutManager.overviewGroup.disconnectObject(this);
+        for (const entry of this._clones.values())
+            entry.hover.remove_transition('value');
         this._actor.destroy();
         this._clones.clear();
     }
@@ -303,6 +327,25 @@ export class PipManager {
      */
     isPip(window) {
         return !!window && this._pips.has(window);
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether the window is a PiP that tags along (on
+     *   all workspaces): it floats above the overview instead of having a
+     *   window preview, and stays out of the workspace strips
+     */
+    floatsAbove(window) {
+        return this.isPip(window) && window.is_on_all_workspaces();
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether the window is a PiP whose Tag Along the
+     *   `all-workspaces` setting decides (left out of the window menu)
+     */
+    tagsAlongBySetting(window) {
+        return this.isPip(window) && this._settings.get_boolean('all-workspaces');
     }
 
     _matches(window) {
@@ -551,6 +594,7 @@ export class PipManager {
     // The PiPs drawn over the overview.
     overviewWindows() {
         return [...this._pips.keys()].filter(w => !this._gone.has(w) &&
+            w.is_on_all_workspaces() &&
             !w.minimized && w.get_compositor_private() && this._isShown(w));
     }
 

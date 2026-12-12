@@ -109,27 +109,30 @@ export function isEnabled() {
         Main.sessionMode.hasWorkspaces;
 }
 
-// Kinds of window that can be everywhere windows.
-const EVERYWHERE_TYPES = [
+// Kinds of window that can be tag-along windows.
+const TAG_ALONG_TYPES = [
     Meta.WindowType.NORMAL,
     Meta.WindowType.DIALOG,
     Meta.WindowType.UTILITY,
 ];
 
 /**
- * An "everywhere window": a window the user put on every workspace
- * ("Always on Visible Workspace"). The engine leaves it alone (it is on
- * screen whatever workspace is shown); the overview shows it on every
- * workspace of its monitor (workspace.js, workspacesView.js) and so does
- * the workspace strip. Not the shell's own helper surfaces (stuck too),
- * not picture-in-picture windows (pip.js, which float over the overview).
+ * A "tag-along window": a window the user put on every workspace (window
+ * menu "Tag Along"), so it follows to whichever workspace its monitor
+ * shows. The engine leaves it alone (it is on screen whatever workspace is
+ * shown); the overview keeps a place for it on every workspace of its
+ * monitor and glides it between them (workspace.js, workspacesView.js),
+ * the workspace strip shows it on every workspace, and the desktop's
+ * switch animation keeps it in place, behind the windows above it
+ * (_buildAnimation()). Not the shell's own helper surfaces (stuck too), not
+ * picture-in-picture windows (pip.js, which float over the overview).
  *
  * @param {Meta.Window} window
  * @returns {boolean}
  */
-export function isEverywhereWindow(window) {
+export function isTagAlongWindow(window) {
     return !window.is_override_redirect() && window.is_on_all_workspaces() &&
-        EVERYWHERE_TYPES.includes(window.get_window_type()) &&
+        TAG_ALONG_TYPES.includes(window.get_window_type()) &&
         !window.get_transient_for() && !window.is_skip_taskbar() &&
         !window._turtleUnmanaged && !Main.pip?.isPip(window);
 }
@@ -1459,6 +1462,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // the wallpaper slides too, as in stock GNOME). The real windows of the
     // current workspace are hidden meanwhile; other monitors keep running
     // live.
+    //
+    // A tag-along window (isTagAlongWindow()) stays put while the
+    // workspaces slide under it, at its place in the stack: every workspace
+    // has a clone of it among its windows, held still on screen and cut off
+    // at the workspace's edges, so the window is behind whatever is above
+    // it on each workspace, as it will be once the switch is done.
     _buildAnimation(monitor) {
         const geometry = Main.layoutManager.monitors[monitor];
         const container = new Clutter.Actor({
@@ -1482,13 +1491,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
         const count = this.getCount(monitor);
         const bgManagers = [];
+        // One per workspace: its wallpaper, then its windows bottom to top.
+        const workspaces = [];
         for (let ws = 0; ws < count; ws++) {
-            const background = new Meta.BackgroundGroup({
+            const group = new Clutter.Actor({
                 x: ws * geometry.width,
                 width: geometry.width,
                 height: geometry.height,
+                clip_to_allocation: true,
             });
-            strip.add_child(background);
+            strip.add_child(group);
+            workspaces.push(group);
+            const background = new Meta.BackgroundGroup({
+                width: geometry.width,
+                height: geometry.height,
+            });
+            group.add_child(background);
             bgManagers.push(new Background.BackgroundManager({
                 container: background,
                 monitorIndex: monitor,
@@ -1497,31 +1515,55 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         const roots = new Set(this._rootsOn(monitor));
         const hiddenActors = [];
+        // Clones of tag-along windows, held still: [clone, workspace].
+        const still = [];
         for (const actor of global.get_window_actors()) {
             const window = actor.meta_window;
+            if (window.minimized)
+                continue;
+            if (isTagAlongWindow(window) && window.get_monitor() === monitor &&
+                actor.visible && actor.get_parent() === global.window_group) {
+                workspaces.forEach((group, ws) => {
+                    const clone = new Clutter.Clone({
+                        source: actor,
+                        x: actor.x - geometry.x,
+                        y: actor.y - geometry.y,
+                    });
+                    group.add_child(clone);
+                    still.push([clone, ws]);
+                });
+                continue;
+            }
             const root = rootOf(window);
-            if (!roots.has(root) || window.minimized)
+            if (!roots.has(root))
                 continue;
             const ws = this._ws.get(root);
             if (ws === undefined || ws >= count)
                 continue;
             const clone = new Clutter.Clone({
                 source: actor,
-                x: actor.x - geometry.x + ws * geometry.width,
+                x: actor.x - geometry.x,
                 y: actor.y - geometry.y,
             });
-            strip.add_child(clone);
+            workspaces[ws].add_child(clone);
             if (!this._backend.isHidden(window)) {
                 hiddenActors.push(actor);
                 actor.opacity = 0;
             }
         }
-        // Windows on all workspaces (picture-in-picture, pip.js) stay put
-        // above the sliding workspaces instead of being covered by them.
-        // (A PiP lifted above the chrome is above the overlay already.)
+        if (still.length > 0) {
+            const holdStill = () => {
+                for (const [clone, ws] of still)
+                    clone.translation_x = -strip.translation_x - ws * geometry.width;
+            };
+            strip.connect('notify::translation-x', holdStill);
+            holdStill();
+        }
+        // Other windows on all workspaces (picture-in-picture, pip.js) stay
+        // put above the sliding workspaces instead of being covered by them.
         for (const actor of global.get_window_actors()) {
             const window = actor.meta_window;
-            if (!window.is_on_all_workspaces() || window.minimized ||
+            if (!window.is_on_all_workspaces() || isTagAlongWindow(window) || window.minimized ||
                 window.is_override_redirect() || !actor.visible || window._turtleUnmanaged ||
                 actor.get_parent() !== global.window_group ||
                 window.get_monitor() !== monitor)

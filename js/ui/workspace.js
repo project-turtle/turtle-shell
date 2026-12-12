@@ -1587,30 +1587,45 @@ class VirtualWorkspace extends Workspace {
             this);
     }
 
-    // Everywhere windows are on every workspace: each workspace has a
-    // preview of its own (in 'glide' the view shows only one of them, see
-    // workspacesView.js). Picture-in-picture windows float above the
-    // overview instead (pip.js).
+    // Tag-along windows are on every workspace: each workspace has a
+    // preview of its own, which the view shows only while the window is on
+    // that workspace's part of the screen (workspacesView.js). Picture-in-
+    // picture windows that tag along float above the overview instead
+    // (pip.js).
     _isMyWindow(window) {
         const handle = this.metaWorkspace;
-        if (window.get_monitor() !== this.monitorIndex || Main.pip?.isPip(window))
+        if (window.get_monitor() !== this.monitorIndex || Main.pip?.floatsAbove(window))
             return false;
         if (window.is_on_all_workspaces())
-            return VirtualWorkspaces.isEverywhereWindow(window);
+            return VirtualWorkspaces.isTagAlongWindow(window);
         return handle.vws.getWorkspaceOf(window) === handle.index();
     }
 
-    // The view hides or moves a new everywhere window's preview at once
-    // (workspacesView.js _syncEverywhere(), run as it is laid out).
+    // The view hides or moves a new tag-along window's preview at once
+    // (workspacesView.js _syncTagAlong(), run as it is laid out). Below
+    // the other previews (syncStacking()).
     _addWindowClone(metaWindow) {
         const clone = super._addWindowClone(metaWindow);
-        if (metaWindow.is_on_all_workspaces())
+        if (metaWindow.is_on_all_workspaces()) {
+            clone.setStackAbove(null);
             this.get_parent()?.queue_relayout();
+        }
         return clone;
     }
 
-    /** @returns {WindowPreview[]} the previews of everywhere windows */
-    everywherePreviews() {
+    // Tag-along windows below the other windows: less in the way as they
+    // glide past them.
+    syncStacking(stackIndices) {
+        const indices = {...stackIndices};
+        for (const preview of this.tagAlongPreviews()) {
+            const seq = preview.metaWindow.get_stable_sequence();
+            indices[seq] = (indices[seq] ?? 0) - 1e6;
+        }
+        super.syncStacking(indices);
+    }
+
+    /** @returns {WindowPreview[]} the previews of tag-along windows */
+    tagAlongPreviews() {
         return this._windows.filter(p => p.metaWindow.is_on_all_workspaces());
     }
 
@@ -1639,8 +1654,8 @@ class VirtualWorkspace extends Workspace {
         return this._container.layout_manager.slotOf(preview);
     }
 
-    // Keyboard navigation skips the hidden previews (gliding everywhere
-    // windows shown by another workspace).
+    // Keyboard navigation skips the hidden previews (tag-along windows
+    // shown by another workspace).
     vfunc_get_focus_chain() {
         return super.vfunc_get_focus_chain().filter(a => a.visible);
     }

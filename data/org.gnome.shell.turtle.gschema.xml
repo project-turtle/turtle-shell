@@ -87,22 +87,6 @@
         away and the slide follows to the newest workspace.
       </description>
     </key>
-    <key name="everywhere-windows-overview" type="s">
-      <choices>
-        <choice value="glide"/>
-        <choice value="copies"/>
-      </choices>
-      <default>'glide'</default>
-      <summary>Everywhere windows in the overview</summary>
-      <description>
-        Development setting. How a window shown on every workspace looks in
-        the overview while you move between workspaces. 'glide': every
-        workspace keeps an empty space for it and one preview glides from
-        space to space as you scroll, as the window itself stays put on the
-        desktop. 'copies': every workspace shows its own copy, sliding with
-        the workspace.
-      </description>
-    </key>
     <key name="dock-show-apps-button" type="b">
       <default>true</default>
       <summary>Show the Apps button in the dock</summary>
@@ -613,7 +597,8 @@
     </key>
     <key name="all-workspaces" type="b">
       <default>true</default>
-      <summary>Show PiP windows on every workspace of their monitor</summary>
+      <summary>PiP windows tag along</summary>
+      <description>On every workspace of their monitor, following to whichever workspace it shows, and floating above the overview. Off: on one workspace, like other windows.</description>
     </key>
     <key name="overview-max-size" type="d">
       <range min="0.05" max="1"/>

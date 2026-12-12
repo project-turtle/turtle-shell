@@ -458,7 +458,9 @@ async function wallpaperSlides(window) {
     const overlay = Main.layoutManager.uiGroup.get_children()
         .find(a => a.name === 'turtle-vws-switch');
     const strip = overlay?.get_first_child();
-    const backgrounds = strip?.get_children().filter(c => c instanceof Meta.BackgroundGroup) ?? [];
+    // (One group per workspace: its wallpaper, then its windows.)
+    const backgrounds = strip?.get_children().flatMap(g => g.get_children())
+        .filter(c => c instanceof Meta.BackgroundGroup) ?? [];
     check(backgrounds.length === vws.getCount(p) &&
         backgrounds.every(b => b.get_n_children() > 0),
         `each workspace slides in on its own wallpaper (${backgrounds.length})`);

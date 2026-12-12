@@ -188,11 +188,12 @@ class StripThumbnail extends St.Widget {
                 continue;
             if (!WINDOW_TYPES.includes(window.get_window_type()))
                 continue;
-            // Everywhere windows are on every workspace; picture-in-picture
-            // windows on none (pip.js), like the shell's own helpers.
+            // Tag-along windows are on every workspace; picture-in-picture
+            // windows that tag along on none (they float above the
+            // overview, pip.js), like the shell's own helpers.
             const sticky = window.is_on_all_workspaces();
-            if (Main.pip?.isPip(window) ||
-                (sticky && !VirtualWorkspaces.isEverywhereWindow(window)))
+            if (Main.pip?.floatsAbove(window) ||
+                (sticky && !VirtualWorkspaces.isTagAlongWindow(window)))
                 continue;
             if (!sticky && vws.getWorkspaceOf(window) !== this.index)
                 continue;

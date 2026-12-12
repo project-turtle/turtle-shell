@@ -562,19 +562,14 @@ class VirtualWorkspacesView extends WorkspacesView {
             fitModeAdjustment, overviewAdjustment);
         scrollAdjustment.actor = this;
 
-        // Previews of everywhere windows hidden or moved by
-        // _syncEverywhere().
+        // Previews of tag-along windows hidden, moved or clipped by
+        // _syncTagAlong().
         this._gliding = new Set();
-        this._turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
-        this._turtleSettings.connectObject('changed::everywhere-windows-overview', () => {
-            this._syncEverywhere(true);
-            this.queue_relayout();
-        }, this);
-        this._everywhereLaterId = 0;
+        this._tagAlongLaterId = 0;
         this.connect('destroy', () => {
-            if (this._everywhereLaterId)
-                global.compositor.get_laters().remove(this._everywhereLaterId);
-            this._everywhereLaterId = 0;
+            if (this._tagAlongLaterId)
+                global.compositor.get_laters().remove(this._tagAlongLaterId);
+            this._tagAlongLaterId = 0;
         });
 
         vws.connectObject(
@@ -722,7 +717,7 @@ class VirtualWorkspacesView extends WorkspacesView {
         if (!this.has_allocation())
             return;
         this._updateWorkspacesState();
-        this._syncEverywhere(true);
+        this._syncTagAlong(true);
         this.queue_relayout();
     }
 
@@ -730,40 +725,38 @@ class VirtualWorkspacesView extends WorkspacesView {
         super.vfunc_allocate(box);
         // Moves only: showing, hiding or restacking an actor while laid out
         // would leave it needing another allocation (clutter aborts).
-        if (this._syncEverywhere(false) && !this._everywhereLaterId) {
-            this._everywhereLaterId = global.compositor.get_laters().add(
+        if (this._syncTagAlong(false) && !this._tagAlongLaterId) {
+            this._tagAlongLaterId = global.compositor.get_laters().add(
                 Meta.LaterType.BEFORE_REDRAW, () => {
-                    this._everywhereLaterId = 0;
-                    this._syncEverywhere(true);
+                    this._tagAlongLaterId = 0;
+                    this._syncTagAlong(true);
                     return GLib.SOURCE_REMOVE;
                 });
         }
     }
 
-    // Everywhere windows (virtualWorkspaces.js isEverywhereWindow()) have a
-    // preview on every workspace (workspace.js). With
-    // everywhere-windows-overview 'glide' every workspace keeps the place
-    // of its preview free, but only one preview shows: the one of the
-    // workspace nearest to the scroll position, moved and scaled to between
-    // the window's places on the two workspaces around the scroll position.
-    // So the window glides from its place on one workspace to its place on
-    // the next, 1:1 with the scroll, the way it stays put on the desktop
-    // while the workspaces slide. 'copies': each workspace shows its own.
+    // Tag-along windows (virtualWorkspaces.js isTagAlongWindow()) have a
+    // preview on every workspace (workspace.js), and every workspace keeps
+    // the place of its preview. On the desktop the window stays put while
+    // the workspaces slide under it; here it glides from its place on one
+    // workspace to its place on the next, 1:1 with the scroll: the previews
+    // of the two workspaces around the scroll position are moved and scaled
+    // to the same place between the two, and each is cut off at the middle
+    // of the gap between the two workspaces. Each shows the part over its
+    // own workspace, below that workspace's other windows (workspace.js
+    // syncStacking()), so together they make one window passing behind
+    // the windows of both. The other workspaces' previews are hidden.
     //
-    // Only moves previews unless `full`; returns whether a preview is left
-    // to show, hide or restack.
-    _syncEverywhere(full) {
+    // Only moves and clips previews unless `full`; returns whether a
+    // preview is left to show, hide or restack.
+    _syncTagAlong(full) {
         const workspaces = this._workspaces;
         const count = workspaces.length;
-        const glide = count > 1 &&
-            this._turtleSettings.get_string('everywhere-windows-overview') === 'glide';
-        const position = Math.clamp(this._scrollAdjustment.value, 0, count - 1);
-        const a = Math.min(Math.floor(position), count - 2);
+        const position = Math.clamp(this._scrollAdjustment.value, 0, Math.max(count - 1, 0));
+        const a = Math.max(Math.min(Math.floor(position), count - 2), 0);
         const b = a + 1;
-        const t = position - a;
-        const shown = t < 0.5 ? a : b;
+        const t = count > 1 ? position - a : 0;
         const touched = new Set();
-        let gliding = false;
         let pending = false;
         const setVisible = (preview, visible) => {
             if (preview.visible === visible)
@@ -774,32 +767,34 @@ class VirtualWorkspacesView extends WorkspacesView {
                 pending = true;
         };
 
-        if (glide) {
+        if (count > 1) {
             workspaces.forEach((workspace, i) => {
-                for (const preview of workspace.everywherePreviews()) {
-                    if (preview.inDrag)
-                        continue;
+                const previews = workspace.tagAlongPreviews().filter(p => !p.inDrag);
+                for (const preview of previews) {
                     this._touch(preview);
                     touched.add(preview);
-                    setVisible(preview, i === shown);
-                    if (i !== shown || !this._glide(preview, i, a, b, position, t)) {
+                    const shown = (i === a && t < 1) || (i === b && t > 0);
+                    setVisible(preview, shown);
+                    if (!shown || !this._glide(preview, i, a, b, position, t))
                         this._unglide(preview);
-                        continue;
-                    }
-                    gliding = true;
-                    // Above the other previews it passes over.
-                    const container = preview.get_parent();
-                    if (t > 0 && t < 1 && container?.get_last_child() !== preview) {
-                        if (full)
-                            container.set_child_above_sibling(preview, null);
-                        else
-                            pending = true;
-                    }
+                    else if (t > 0 && t < 1)
+                        this._cutAtGap(preview, i, a, b);
+                    else
+                        preview.remove_clip();
                 }
+                // Below the workspace's other windows.
+                const container = previews[0]?.get_parent();
+                const children = container?.get_children() ?? [];
+                const misplaced = previews.filter(p =>
+                    children.indexOf(p) >= previews.length);
+                if (misplaced.length > 0 && full)
+                    misplaced.reverse().forEach(p => p.setStackAbove(null));
+                else if (misplaced.length > 0)
+                    pending = true;
             });
         }
 
-        // No longer an everywhere window, or 'copies': as it was.
+        // No longer a tag-along window: as it was.
         for (const preview of this._gliding) {
             if (touched.has(preview) || preview.inDrag)
                 continue;
@@ -808,15 +803,49 @@ class VirtualWorkspacesView extends WorkspacesView {
             if (preview.visible)
                 this._gliding.delete(preview);
         }
-
-        // The preview moves over the neighboring workspace: above it.
-        if (gliding && this.get_last_child() !== workspaces[shown]) {
-            if (full)
-                this.set_child_above_sibling(workspaces[shown], null);
-            else
-                pending = true;
-        }
         return pending;
+    }
+
+    // Clips the preview of workspace i (a or b, placed by _glide()) to the
+    // side of the middle of the gap between workspaces a and b that
+    // workspace i is on.
+    _cutAtGap(preview, i, a, b) {
+        const workspaces = this._workspaces;
+        const [boxA, boxB] = [workspaces[a].allocation, workspaces[b].allocation];
+        const horizontal = Math.abs(boxB.x1 - boxA.x1) >= Math.abs(boxB.y1 - boxA.y1);
+        const start = w => horizontal ? w.allocation.x1 : w.allocation.y1;
+        const length = w => horizontal ? w.allocation.get_width() : w.allocation.get_height();
+        const scaleOf = w => (horizontal ? w.scale_x : w.scale_y) || 1;
+        // A workspace's edges in the view (scaled about its center).
+        const edges = w => {
+            const center = start(w) + length(w) / 2;
+            const half = length(w) * scaleOf(w) / 2;
+            return [center - half, center + half];
+        };
+        const [a0, a1] = edges(workspaces[a]);
+        const [b0, b1] = edges(workspaces[b]);
+        const forward = start(workspaces[b]) > start(workspaces[a]);
+        const line = forward ? (a1 + b0) / 2 : (b1 + a0) / 2;
+
+        // The line in the preview's own coordinates.
+        const workspace = workspaces[i];
+        const container = preview.get_parent();
+        const half = length(workspace) / 2;
+        const inWorkspace = half + (line - start(workspace) - half) / scaleOf(workspace);
+        const origin = horizontal ? container.allocation.x1 : container.allocation.y1;
+        const own = horizontal
+            ? preview.allocation.x1 + preview.translation_x
+            : preview.allocation.y1 + preview.translation_y;
+        const size = (horizontal ? preview.scale_x : preview.scale_y) || 1;
+        const cut = (inWorkspace - origin - own) / size;
+
+        const far = 100000;
+        const before = (i === a) === forward;
+        const [from, span] = before ? [-far, cut + far] : [cut, far];
+        if (horizontal)
+            preview.set_clip(from, -far, Math.max(span, 0), 2 * far);
+        else
+            preview.set_clip(-far, from, 2 * far, Math.max(span, 0));
     }
 
     _touch(preview) {
@@ -872,6 +901,8 @@ class VirtualWorkspacesView extends WorkspacesView {
     }
 
     _unglide(preview) {
+        if (preview.has_clip)
+            preview.remove_clip();
         if (preview.translation_x === 0 && preview.translation_y === 0 &&
             preview.scale_x === 1)
             return;
