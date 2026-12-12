@@ -83,6 +83,25 @@ const char *shell_util_get_touchpad_scroll_hook_state (void);
 
 double shell_util_get_touchpad_scroll_factor (void);
 
+/**
+ * ShellBackgroundClickFunc:
+ * @window: the window a plain primary click landed on
+ * @user_data: user data
+ *
+ * turtle-shell: decides whether a click on @window only brings it to the
+ * front (see shell_util_set_background_click_handler()).
+ *
+ * Returns: %TRUE to activate @window and keep the click from it
+ */
+typedef gboolean (* ShellBackgroundClickFunc) (MetaWindow *window,
+                                               gpointer    user_data);
+
+void shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
+                                              gpointer                 user_data,
+                                              GDestroyNotify           notify);
+
+const char *shell_util_get_background_click_hook_state (void);
+
 GPid shell_util_spawn_async_with_pipes_and_fds (const char          *working_directory,
                                                 const char * const  *argv,
                                                 const char * const  *envp,

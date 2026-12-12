@@ -17,6 +17,7 @@
 #include <cogl/cogl.h>
 
 #include "shell-app-cache-private.h"
+#include "shell-background-click-private.h"
 #include "shell-scroll-hook-private.h"
 #include "shell-global.h"
 #include "shell-util.h"
@@ -543,6 +544,53 @@ double
 shell_util_get_touchpad_scroll_factor (void)
 {
   return _shell_scroll_hook_get_factor ();
+}
+
+/**
+ * shell_util_set_background_click_handler:
+ * @handler: (scope notified) (closure user_data) (destroy notify) (nullable):
+ *   asked about each plain primary click on a window, or %NULL to let every
+ *   click through
+ * @user_data: data for @handler
+ * @notify: (nullable): frees @user_data
+ *
+ * turtle-shell: when @handler returns %TRUE for a click, the window is
+ * activated and the click is kept from it, unless the pointer moves past
+ * the drag threshold before the button is released (then the app gets the
+ * press after all). See shell-background-click.c.
+ */
+void
+shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
+                                         gpointer                 user_data,
+                                         GDestroyNotify           notify)
+{
+  _shell_background_click_set_handler (handler, user_data, notify);
+}
+
+/**
+ * shell_util_get_background_click_hook_state:
+ *
+ * turtle-shell: whether the shell can hold back clicks on background
+ * windows (see shell-background-click.c), for tests and diagnostics.
+ *
+ * Returns: one of "uninitialized", "active", "disabled-env" or
+ *   "not-interposed"
+ */
+const char *
+shell_util_get_background_click_hook_state (void)
+{
+  switch (_shell_background_click_get_state ())
+    {
+    case SHELL_BACKGROUND_CLICK_ACTIVE:
+      return "active";
+    case SHELL_BACKGROUND_CLICK_DISABLED_ENV:
+      return "disabled-env";
+    case SHELL_BACKGROUND_CLICK_NOT_INTERPOSED:
+      return "not-interposed";
+    case SHELL_BACKGROUND_CLICK_UNINITIALIZED:
+    default:
+      return "uninitialized";
+    }
 }
 
 typedef enum {

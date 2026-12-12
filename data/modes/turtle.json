@@ -10,6 +10,7 @@
     "blur": true,
     "turtleControls": true,
     "shakeToLocate": true,
+    "backgroundClick": true,
     "pip": true,
     "showWelcomeDialog": false
 }

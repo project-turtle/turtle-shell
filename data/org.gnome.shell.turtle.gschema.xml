@@ -180,6 +180,23 @@
         shake), 'medium' (default), or 'high' (a short, gentle shake).
       </description>
     </key>
+    <key name="background-window-click" type="s">
+      <choices>
+        <choice value="click-through"/>
+        <choice value="focus-first"/>
+        <choice value="focus-first-if-covered"/>
+      </choices>
+      <default>'click-through'</default>
+      <summary>Clicking a background window</summary>
+      <description>
+        What a left click on a window that isn't focused does:
+        'click-through' (default) focuses it and clicks inside it at once;
+        'focus-first' only brings it to the front, so the next click goes in;
+        'focus-first-if-covered' does that only while another window overlaps
+        it (side-by-side windows still click through). Scrolling, right and
+        middle clicks, and press-and-drag always reach the window.
+      </description>
+    </key>
     <key name="touchpad-gesture-speed" type="d">
       <range min="0.05" max="10"/>
       <default>1.0</default>

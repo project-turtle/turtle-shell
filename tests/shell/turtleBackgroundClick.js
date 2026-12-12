@@ -1,0 +1,291 @@
+/* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
+
+// turtle-shell: clicking a background window only brings it to the front
+// (js/ui/turtle/backgroundClick.js, src/shell-background-click.c).
+//
+// A GTK4 client with two windows prints every button, scroll and motion
+// event it gets. With the virtual pointer the test checks, per mode of
+// `background-window-click`, that a left click on the unfocused window only
+// activates it (the app sees nothing) or goes in, and that scrolling, right
+// clicks and press-and-drag always reach the app.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import {createTestHelpers} from './turtleHelpers.js';
+
+export var METRICS = {};
+
+const TITLES = ['BgClick-A', 'BgClick-B'];
+const WIDTH = 400;
+const HEIGHT = 300;
+
+const CLIENT = `
+import Gdk from 'gi://Gdk?version=4.0';
+import Gtk from 'gi://Gtk?version=4.0';
+const css = new Gtk.CssProvider();
+css.load_from_string('window.a { background: #3060c0; } window.b { background: #30a050; }');
+const out = s => print(s);
+const app = new Gtk.Application({application_id: 'org.turtle.BackgroundClickTestClient'});
+app.connect('activate', () => {
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    for (const [title, cls] of [['${TITLES[0]}', 'a'], ['${TITLES[1]}', 'b']]) {
+        const win = new Gtk.ApplicationWindow({application: app, title,
+            default_width: ${WIDTH}, default_height: ${HEIGHT}, decorated: false,
+            resizable: false, css_classes: [cls]});
+        const legacy = new Gtk.EventControllerLegacy();
+        legacy.connect('event', (_c, event) => {
+            const type = event.get_event_type();
+            const [, x, y] = event.get_position();
+            const pos = Math.round(x) + ' ' + Math.round(y);
+            if (type === Gdk.EventType.BUTTON_PRESS)
+                out('press ' + title + ' ' + event.get_button() + ' ' + pos);
+            else if (type === Gdk.EventType.BUTTON_RELEASE)
+                out('release ' + title + ' ' + event.get_button() + ' ' + pos);
+            else if (type === Gdk.EventType.SCROLL)
+                out('scroll ' + title);
+            return false;
+        });
+        win.add_controller(legacy);
+        win.present();
+    }
+    out('ready');
+});
+app.run([]);
+`;
+
+const {check, waitFor, settle, screenshot} = createTestHelpers('turtleBackgroundClick', {
+    shotPrefix: 'tbgclick',
+});
+
+const now = () => GLib.get_monotonic_time();
+
+export async function run() {
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    Scripting.disableHelperAutoExit();
+
+    if (Main.overview.visible) {
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'overview hides');
+    }
+
+    check(Shell.util_get_background_click_hook_state() === 'active',
+        `the hook wraps Mutter's event filter (${Shell.util_get_background_click_hook_state()})`);
+    check(!!Main.backgroundClick, 'the feature runs');
+
+    const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    const setMode = async mode => {
+        settings.set_string('background-window-click', mode);
+        await waitFor(() => Main.backgroundClick.mode === mode, `mode ${mode}`);
+    };
+    check(settings.get_string('background-window-click') === 'click-through',
+        'the default is click-through');
+
+    const seat = global.stage.context.get_backend().get_default_seat();
+    const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const mon = Main.layoutManager.primaryMonitor;
+    await Scripting.sleep(50);
+    const moveTo = (x, y) => pointer.notify_absolute_motion(now(), x, y);
+    moveTo(mon.x + mon.width / 2, mon.y + mon.height / 2);
+    await settle();
+
+    const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-background-click-client.js']);
+    GLib.file_set_contents(scriptPath, CLIENT);
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDOUT_PIPE});
+    launcher.setenv('GSK_RENDERER', 'cairo', true);
+    launcher.setenv('GTK_A11Y', 'none', true);
+    const client = Meta.WaylandClient.new_subprocess(
+        global.context, launcher, ['gjs', '-m', scriptPath]);
+    const proc = client.get_subprocess();
+
+    const lines = [];
+    const stdout = new Gio.DataInputStream({base_stream: proc.get_stdout_pipe()});
+    const read = () => stdout.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, res) => {
+        let line = null;
+        try {
+            [line] = s.read_line_finish_utf8(res);
+        } catch {}
+        if (line === null)
+            return;
+        console.log(`turtleBackgroundClick client: ${line}`);
+        lines.push(line);
+        read();
+    });
+    read();
+
+    try {
+        const find = title => global.display.list_all_windows().find(w => w.get_title() === title);
+        await waitFor(() => lines.includes('ready') &&
+            TITLES.every(t => find(t)?.get_compositor_private()?.visible),
+        'both test windows map', 15000);
+        const [a, b] = TITLES.map(find);
+        const name = w => w.get_title();
+
+        // Side by side, not touching.
+        const top = mon.y + Math.round((mon.height - HEIGHT) / 2);
+        const left = mon.x + Math.round((mon.width - 2 * WIDTH - 40) / 2);
+        const place = async (w, x, y) => {
+            w.move_frame(false, x, y);
+            await waitFor(() => w.get_frame_rect().x === x && w.get_frame_rect().y === y,
+                `${name(w)} moves to ${x},${y}`);
+        };
+        await place(a, left, top);
+        await place(b, left + WIDTH + 40, top);
+        // The overview comes back when the first windows map (user mode).
+        if (Main.overview.visible) {
+            Main.overview.hide();
+            await waitFor(() => !Main.overview.visible, 'overview hides');
+        }
+        await waitFor(() => Main.modalCount === 0, 'no shell grab');
+
+        const center = w => {
+            const r = w.get_frame_rect();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        };
+        const eventsSince = mark => lines.slice(mark);
+        const pressesSince = (mark, w, button = 1) => eventsSince(mark)
+            .filter(l => l.startsWith(`press ${name(w)} ${button} `));
+        const releasesSince = (mark, w, button = 1) => eventsSince(mark)
+            .filter(l => l.startsWith(`release ${name(w)} ${button} `));
+
+        // Clicks a window at (x, y) (default: its center); returns the line
+        // mark before the click.
+        const click = async (w, {button = Clutter.BUTTON_PRIMARY, at = null} = {}) => {
+            const [x, y] = at ?? center(w);
+            moveTo(x, y);
+            await settle(80);
+            const mark = lines.length;
+            pointer.notify_button(now(), button, Clutter.ButtonState.PRESSED);
+            await Scripting.sleep(30);
+            pointer.notify_button(now(), button, Clutter.ButtonState.RELEASED);
+            await settle(250);
+            return mark;
+        };
+        const focus = async w => {
+            w.activate(global.display.get_last_user_time());
+            await waitFor(() => global.display.focus_window === w, `${name(w)} has the focus`);
+            await settle(100);
+        };
+        const isAbove = (upper, lower) =>
+            global.display.sort_windows_by_stacking([upper, lower])[1] === upper;
+
+        // 1. Default: the click goes in.
+        await focus(a);
+        let mark = await click(b);
+        await waitFor(() => pressesSince(mark, b).length === 1, 'click-through: B gets the click');
+        check(global.display.focus_window === b, 'click-through: B has the focus');
+        check(releasesSince(mark, b).length === 1, 'click-through: B gets the release');
+
+        // 2. Bring to Front First.
+        await setMode('focus-first');
+        await focus(a);
+        check(isAbove(a, b), 'A is above B');
+        mark = await click(b);
+        check(global.display.focus_window === b, 'focus-first: the click focuses B');
+        check(isAbove(b, a), 'focus-first: the click raises B');
+        check(pressesSince(mark, b).length === 0 && releasesSince(mark, b).length === 0,
+            `focus-first: B gets neither press nor release (${eventsSince(mark).join('; ')})`);
+        await screenshot('focus-first-raised');
+
+        mark = await click(b);
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'focus-first: the second click goes into B');
+        check(releasesSince(mark, b).length === 1, 'focus-first: B gets the second release');
+
+        // Scrolling an unfocused window still reaches it.
+        await focus(a);
+        moveTo(...center(b));
+        await settle(80);
+        mark = lines.length;
+        pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN,
+            Clutter.ScrollSource.WHEEL);
+        await waitFor(() => eventsSince(mark).includes(`scroll ${name(b)}`),
+            'focus-first: B gets the scroll while unfocused');
+        check(global.display.focus_window === a, 'focus-first: scrolling leaves the focus alone');
+
+        // A right click goes in (and focuses, as usual).
+        mark = await click(b, {button: Clutter.BUTTON_SECONDARY});
+        await waitFor(() => pressesSince(mark, b, 3).length === 1,
+            'focus-first: B gets a right click while unfocused');
+        check(global.display.focus_window === b, 'focus-first: the right click focuses B');
+
+        // Press-and-drag: the app gets the press where it happened, then the
+        // drag.
+        await focus(a);
+        const [bx, by] = center(b);
+        moveTo(bx, by);
+        await settle(80);
+        mark = lines.length;
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await settle(100);
+        check(global.display.focus_window === b, 'drag: the press focuses B');
+        check(pressesSince(mark, b).length === 0, 'drag: the press is held while still');
+        moveTo(bx + 3, by);
+        await settle(80);
+        check(pressesSince(mark, b).length === 0, 'drag: still held within the drag threshold');
+        for (let dx = 6; dx <= 60; dx += 6) {
+            moveTo(bx + dx, by);
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(15);
+        }
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'drag: B gets the press once the pointer moves on');
+        const r = b.get_frame_rect();
+        const [, , , px, py] = pressesSince(mark, b)[0].split(' ').map(Number);
+        check(Math.abs(px - (bx - r.x)) <= 1 && Math.abs(py - (by - r.y)) <= 1,
+            `drag: the press is where the button went down (${px},${py} vs ` +
+            `${bx - r.x},${by - r.y})`);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        await waitFor(() => releasesSince(mark, b).length === 1, 'drag: B gets the release');
+        moveTo(bx, by);
+        await settle();
+
+        // 3. Bring to Front First When Covered.
+        await setMode('focus-first-if-covered');
+        await focus(a);
+        mark = await click(b);
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'if-covered: side by side, the click goes into B');
+        check(global.display.focus_window === b, 'if-covered: B has the focus');
+
+        // A overlaps B by a few pixels.
+        await place(b, left + WIDTH - 10, top + 40);
+        await focus(a);
+        check(isAbove(a, b), 'A is above B, overlapping it');
+        mark = await click(b, {at: [left + WIDTH + 100, top + 40 + HEIGHT / 2]});
+        check(global.display.focus_window === b, 'if-covered: the click focuses the covered B');
+        check(isAbove(b, a), 'if-covered: the click raises B');
+        check(pressesSince(mark, b).length === 0,
+            `if-covered: the covered B doesn't get the click (${eventsSince(mark).join('; ')})`);
+        await screenshot('if-covered-raised');
+
+        // Now A is the covered one.
+        mark = await click(a, {at: [left + 100, top + HEIGHT / 2]});
+        check(global.display.focus_window === a, 'if-covered: the click focuses A');
+        check(pressesSince(mark, a).length === 0, "if-covered: the covered A doesn't get the click");
+
+        // 4. Back to the default: a covered window clicks through.
+        await setMode('click-through');
+        mark = await click(b, {at: [left + WIDTH + 100, top + 40 + HEIGHT / 2]});
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'click-through again: the covered B gets the click');
+        check(global.display.focus_window === b, 'click-through again: B has the focus');
+    } finally {
+        settings.reset('background-window-click');
+        proc.force_exit();
+    }
+}

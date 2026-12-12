@@ -120,6 +120,23 @@ template $CcMousePanel: $CcPanel {
                   value-changed => $on_shake_sensitivity_changed_cb(template);
                 }
               }
+
+              Adw.ComboRow background_click_row {
+                visible: false;
+                title: _("Clicking a _Background Window");
+                subtitle: _("A click on a window that isn’t focused");
+                use-underline: true;
+
+                model: StringList {
+                  strings [
+                    _("Click Right Away"),
+                    _("Bring to Front First"),
+                    _("Bring to Front First When Covered"),
+                  ]
+                };
+
+                notify::selected => $on_background_click_changed_cb(template);
+              }
             }
 
             Adw.PreferencesGroup mouse_group {
