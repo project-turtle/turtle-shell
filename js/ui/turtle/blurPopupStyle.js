@@ -5,8 +5,9 @@
 // src/styles/popup/{base,dark,menu-items}.css), dark style, without their
 // .bms-popup-background-dark scope (js/ui/turtle/blur.js loads them only
 // with blur on). Left out: the popups' own background and border (from the
-// settings, blur.js), the OSDs' corner radius, and the screenshot UI and
-// on-screen keyboard (not blurred here).
+// settings, blur.js), the OSDs' corner radius, and the on-screen keyboard
+// (not blurred here). The screenshot UI's panel controls are turtle-shell's
+// own, in the same style.
 
 export const POPUP_CSS = `
 /* blur-my-shell: base.css */
@@ -520,6 +521,40 @@ StScrollBar > .hhandle:active {
 .popup-menu-item:open,
 .popup-menu-item:checked {
     background-color: rgba(255, 255, 255, 0.19) !important;
+}
+/* turtle-shell: the screenshot UI's panel (js/ui/screenshot.js) */
+.screenshot-ui-panel {
+    color: rgba(255, 255, 255, 0.9);
+}
+.screenshot-ui-type-button,
+.screenshot-ui-show-pointer-button {
+    color: rgba(255, 255, 255, 0.9);
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+.screenshot-ui-type-button:hover,
+.screenshot-ui-type-button:focus,
+.screenshot-ui-show-pointer-button:hover,
+.screenshot-ui-show-pointer-button:focus {
+    background-color: rgba(255, 255, 255, 0.12) !important;
+}
+.screenshot-ui-type-button:checked,
+.screenshot-ui-show-pointer-button:checked {
+    background-color: rgba(255, 255, 255, 0.19) !important;
+}
+.screenshot-ui-type-button:active,
+.screenshot-ui-show-pointer-button:active {
+    background-color: rgba(255, 255, 255, 0.3) !important;
+}
+.screenshot-ui-type-button:insensitive {
+    color: rgba(255, 255, 255, 0.35) !important;
+}
+.screenshot-ui-shot-cast-container {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
+.screenshot-ui-shot-cast-button:hover,
+.screenshot-ui-shot-cast-button:focus {
+    background-color: rgba(255, 255, 255, 0.15) !important;
 }
 `;
 

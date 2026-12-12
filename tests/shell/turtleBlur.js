@@ -18,7 +18,11 @@
 //  - popovers (quick settings, the calendar), notification banners and
 //    Spotlight are blurred and look like the dock (background, border,
 //    hollow shadow), and the controls in them are translucent (Blur my
-//    Shell's styles).
+//    Shell's styles);
+//  - the screenshot UI's panel is blurred like the popups, its window
+//    picker sits on the overview's blurred wallpaper, and windows kept out
+//    of the window list (the dock's drop helper, folder popups) are not
+//    window choices.
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -375,6 +379,69 @@ export async function run() {
         Main.spotlight.close();
         await settle(300);
     }
+
+    await checkScreenshotUI();
+}
+
+async function checkScreenshotUI() {
+    const ui = Main.screenshotUI;
+    const mon = Main.layoutManager.primaryMonitor;
+    const {red, blue, proc} = await openClientWindows();
+    try {
+        red.move_resize_frame(false, mon.x + 100, mon.y + 100, 400, 300);
+        blue.move_resize_frame(false, mon.x + 600, mon.y + 150, 400, 300);
+        // Like the drop helper and the folder popups.
+        blue.hide_from_window_list();
+        await waitFor(() => red.get_frame_rect().x === mon.x + 100 &&
+            blue.get_frame_rect().x === mon.x + 600 && blue.skip_taskbar,
+        'screenshot test windows placed');
+        await settle(300);
+
+        await ui.open();
+        await waitFor(() => ui.visible && ui._windowButton.reactive, 'screenshot UI open');
+        ui._windowButton.checked = true;
+        await settle(500);
+
+        const panel = ui._panel;
+        check(panel.has_style_class_name('turtle-blur-popups') &&
+            panel.get_effect('turtle-blur')?.enabled, 'the screenshot panel is blurred');
+        checkLikeDock(panel, 'the screenshot panel');
+        const types = [];
+        findActor(panel, a => {
+            if (a.has_style_class_name?.('screenshot-ui-type-button'))
+                types.push(a);
+            return false;
+        });
+        const opaque = types.filter(a => a.get_theme_node().get_background_color().alpha === 255);
+        check(types.length > 0 && opaque.length === 0,
+            `the screenshot panel's buttons are translucent (${types.length}, opaque: ${opaque.length})`);
+
+        const selector = ui._windowSelectors[Main.layoutManager.primaryIndex];
+        const wallpaper = selector.get_first_child();
+        check(selector.has_style_class_name('turtle-blur-wallpaper') &&
+            selector.get_theme_node().get_background_color().alpha === 0 &&
+            wallpaper?.name === 'turtleBlurredWallpaper' &&
+            !!findActor(wallpaper, a => a.get_effect?.('turtle-blur')?.enabled),
+        'the window picker is on the blurred wallpaper');
+
+        const boxes = selector.windows().map(w => w.boundingBox);
+        const has = w => boxes.some(b => b.x === w.get_frame_rect().x && b.y === w.get_frame_rect().y);
+        console.log(`turtleBlur: screenshot window choices ${boxes.map(b => `${b.x},${b.y}`).join(' ')}`);
+        check(has(red), 'a normal window is a screenshot window choice');
+        check(!has(blue), 'a window kept out of the window list is not a screenshot window choice');
+        await screenshot('screenshot-ui-window');
+
+        ui._selectionButton.checked = true;
+        await settle(400);
+        await screenshot('screenshot-ui-panel');
+        ui.close(true);
+        await waitFor(() => !ui.visible, 'screenshot UI closed');
+    } finally {
+        if (ui.visible)
+            ui.close(true);
+        proc.force_exit();
+    }
+    await settle(300);
 }
 
 // A wallpaper of vertical red and blue stripes, STRIPE logical pixels wide

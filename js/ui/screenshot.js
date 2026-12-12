@@ -15,6 +15,7 @@ import * as Lightbox from './lightbox.js';
 import * as Main from './main.js';
 import * as MessageTray from './messageTray.js';
 import * as Workspace from './workspace.js';
+import * as Blur from './turtle/blur.js';
 
 Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
@@ -1188,7 +1189,10 @@ class UIWindowSelector extends St.Widget {
             const window = actor.metaWindow;
             const workspaceManager = global.workspace_manager;
             const activeWorkspace = workspaceManager.get_active_workspace();
+            // turtle-shell: not windows kept out of the overview and the
+            // window list (e.g. the dock's drop helper and folder popups)
             if (window.is_override_redirect() ||
+                window.skip_taskbar ||
                 !window.located_on_workspace(activeWorkspace) ||
                 window.get_monitor() !== this._monitorIndex)
                 continue;
@@ -2011,6 +2015,13 @@ export class ScreenshotUI extends St.Widget {
         this._syncCastButton();
 
         if (!this.visible) {
+            // turtle-shell: blur and tint like the rest of the shell
+            // (turtle/blur.js; it starts after this UI is made)
+            Blur.track(this._panel, Blur.Group.POPUPS);
+            this._windowSelectors.forEach((selector, i) => {
+                selector._turtleWallpaper ??= Blur.addWallpaper(selector, i);
+            });
+
             // Screenshot UI is opening from completely closed state
             // (rather than opening back from in process of closing).
             for (const selector of this._windowSelectors)
