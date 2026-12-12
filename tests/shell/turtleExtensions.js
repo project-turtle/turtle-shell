@@ -252,7 +252,10 @@ function counts() {
         stash: controls.qsLayout._stash.get_n_children(),
         ownTiles: controls.qsLayout._ownTiles.size,
         indicators: qs()._indicators.get_n_children(),
-        uiGroup: Main.uiGroup.get_children().map(describeActor).sort().join(';'),
+        // (not the dock's icon labels: the dock rebuilds its icons, labels
+        // and all, when the app list reloads, which can land mid-test)
+        uiGroup: Main.uiGroup.get_children().map(describeActor)
+            .filter(d => d !== 'St_Label.dash-label').sort().join(';'),
         statusArea: Object.keys(Main.panel.statusArea).length,
     };
 }
