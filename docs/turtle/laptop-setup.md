@@ -6,7 +6,7 @@ You don't need this to build, test or contribute. Everything else works with VMs
 
 ## Requirements
 
-- Fedora with the same gnome-shell/mutter version this branch targets (51.1 today), GDM, rootless `podman`.
+- Fedora with the same gnome-shell/mutter version this branch targets (51.2 today), GDM, rootless `podman`.
 - SSH access from your workstation as the device's normal (owner) user, with key auth.
 
 ## Setup

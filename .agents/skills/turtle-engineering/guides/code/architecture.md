@@ -1,6 +1,6 @@
 # Architecture
 
-Turtle Shell is a **GNOME Shell 51.1 fork** (one repo, branch `main`; remote `origin` = this project on GitHub, remote `gnome` = upstream GNOME Shell) running on **stock Fedora Mutter** (no Mutter fork).
+Turtle Shell is a **GNOME Shell 51.2 fork** (one repo, branch `main`; remote `origin` = this project on GitHub, remote `gnome` = upstream GNOME Shell) running on **stock Fedora Mutter** (no Mutter fork).
 
 ## Design principle: small upstream diff
 
@@ -53,7 +53,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 
 ## Reference repos (`ref/`, read-only, `./turtle ref sync`)
 
-- `ref/mutter/`: Mutter 51.1 source. Check it before guessing compositor, grab, strut or DnD behavior.
+- `ref/mutter/`: Mutter 51.2 source. Check it before guessing compositor, grab, strut or DnD behavior.
 - `ref/dash-to-dock/`: dock behaviors (intellihide, workspace isolation).
 - `ref/paperwm/`: per-monitor workspaces and clones.
 - `ref/desktop-icons-ng/`: `Meta.WaylandClient` GTK4 DnD helpers.

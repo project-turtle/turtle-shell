@@ -1,7 +1,7 @@
 {
   "mutter": {
     "url": "https://gitlab.gnome.org/GNOME/mutter.git",
-    "ref": "51.1"
+    "ref": "51.2"
   },
   "dash-to-dock": {
     "url": "https://github.com/micheleg/dash-to-dock.git",

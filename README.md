@@ -1,8 +1,8 @@
 # Turtle Shell
 
-A GNOME Shell **51.1** fork that builds in what people usually add with extensions: a dock, per-monitor workspaces, a Spotlight-style search, and an adaptive top bar. It runs on Fedora's stock Mutter; nothing else on the system is replaced.
+A GNOME Shell **51.2** fork that builds in what people usually add with extensions: a dock, per-monitor workspaces, a Spotlight-style search, and an adaptive top bar. It runs on Fedora's stock Mutter; nothing else on the system is replaced.
 
-It's experimental. It tracks one GNOME release at a time (51.1 today) and is developed and tested on Fedora.
+It's experimental. It tracks one GNOME release at a time (51.2 today) and is developed and tested on Fedora.
 
 ## What's different from stock GNOME
 

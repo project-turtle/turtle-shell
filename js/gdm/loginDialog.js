@@ -47,7 +47,6 @@ import * as A11y from '../ui/status/accessibility.js';
 
 const _FADE_ANIMATION_TIME = 250;
 const _SCROLL_ANIMATION_TIME = 500;
-const _AUTH_PROMPT_VERTICAL_CENTER_OFFSET = 50;
 const _TIMED_LOGIN_IDLE_THRESHOLD = 5.0;
 const _CONFLICTING_SESSION_DIALOG_TIMEOUT = 60;
 const _PRIMARY_LOGIN_METHOD_SECTION_NAME = _('Login Options');
@@ -643,7 +642,7 @@ export const LoginDialog = GObject.registerClass({
         return actorBox;
     }
 
-    _getCenterActorAllocation(dialogBox, actor, offsetY = 0) {
+    _getCenterActorAllocation(dialogBox, actor) {
         const actorBox = new Clutter.ActorBox();
 
         let [, , natWidth, natHeight] = actor.get_preferred_size();
@@ -654,9 +653,22 @@ export const LoginDialog = GObject.registerClass({
         natHeight = Math.min(natHeight, dialogBox.y2 - dialogBox.y1);
 
         actorBox.x1 = Math.floor(centerX - natWidth / 2);
-        actorBox.y1 = Math.floor(centerY - natHeight / 2) + offsetY;
+        actorBox.y1 = Math.floor(centerY - natHeight / 2);
         actorBox.x2 = actorBox.x1 + natWidth;
         actorBox.y2 = actorBox.y1 + natHeight;
+
+        return actorBox;
+    }
+
+    _getAuthPromptAllocation(dialogBox) {
+        const actorBox = this._getCenterActorAllocation(dialogBox, this._authPrompt);
+        const width = actorBox.x2 - actorBox.x1;
+        const height = actorBox.y2 - actorBox.y1;
+        const centerY = actorBox.y1 + height / 2;
+        const yAlignmentOffset = this._authPrompt.getYAlignmentOffset(width);
+
+        actorBox.y1 = Math.max(dialogBox.y1, Math.floor(centerY - yAlignmentOffset));
+        actorBox.y2 = actorBox.y1 + height;
 
         return actorBox;
     }
@@ -681,8 +693,7 @@ export const LoginDialog = GObject.registerClass({
         let authPromptAllocation = null;
         let authPromptWidth = 0;
         if (this._authPrompt.visible) {
-            authPromptAllocation = this._getCenterActorAllocation(
-                dialogBox, this._authPrompt, _AUTH_PROMPT_VERTICAL_CENTER_OFFSET);
+            authPromptAllocation = this._getAuthPromptAllocation(dialogBox);
             authPromptWidth = authPromptAllocation.x2 - authPromptAllocation.x1;
         }
 
@@ -973,22 +984,26 @@ export const LoginDialog = GObject.registerClass({
         }
     }
 
+    get _user() {
+        return this._userName ? this._userManager.get_user(this._userName) : null;
+    }
+
     _onReset(authPrompt, resetType) {
         this._ensureGreeterProxy();
         this._showBottomButtonGroup();
 
-        const previousUser = this._user;
-        this._user = null;
+        const previousUserName = this._userName;
+        this._userName = null;
 
         if (this._nextSignalId) {
             this._authPrompt.disconnect(this._nextSignalId);
             this._nextSignalId = 0;
         }
 
-        if (previousUser && resetType === AuthPrompt.ResetType.REUSE_USERNAME) {
-            this._user = previousUser;
+        if (previousUserName && resetType === AuthPrompt.ResetType.REUSE_USERNAME) {
+            this._userName = previousUserName;
             this._authPrompt.setUser(this._user);
-            this._authPrompt.begin({userName: previousUser.get_user_name()});
+            this._authPrompt.begin({userName: this._userName});
         } else if (resetType === AuthPrompt.ResetType.PROVIDE_USERNAME) {
             if (!this._disableUserList)
                 this._showUserList();
@@ -1095,7 +1110,7 @@ export const LoginDialog = GObject.registerClass({
                 this._nextSignalId = 0;
                 this._authPrompt.updateSensitivity({sensitive: false});
                 const answer = this._authPrompt.getAnswer();
-                this._user = this._userManager.get_user(answer);
+                this._userName = answer;
                 this._updateSessions();
                 this._authPrompt.clear();
                 this._authPrompt.begin({userName: answer});
@@ -1446,7 +1461,7 @@ export const LoginDialog = GObject.registerClass({
     }
 
     _onUserListActivated(activatedItem) {
-        this._user = activatedItem.user;
+        this._userName = activatedItem.user.get_user_name();
 
         this._updateSessions();
 

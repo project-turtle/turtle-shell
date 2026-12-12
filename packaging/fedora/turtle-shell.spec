@@ -17,7 +17,7 @@
 %global __requires_exclude ^lib(shell|st)-%{mutter_api_version}\.so|^libgvc\.so|^libgnome-shell-menu\.so|^libshew-0\.so
 
 Name:           turtle-shell
-Version:        51.1
+Version:        51.2
 Release:        0.1.alpha1%{?dist}
 Summary:        GNOME Shell 51 fork with built-in dock, per-monitor workspaces, and Spotlight
 
@@ -276,5 +276,8 @@ test -f %{buildroot}%{turtle_prefix}/session-data/applications/mimeinfo.cache
 %{_userunitdir}/gnome-session@turtle.target.d/turtle.conf
 
 %changelog
+* Sat Dec 12 2026 Project Turtle <dev@project-turtle.org> - 51.2-0.1.alpha1
+- Rebase on GNOME Shell 51.2
+
 * Thu Dec 10 2026 Project Turtle <dev@project-turtle.org> - 51.1-0.1.alpha1
 - Initial Fedora 45 COPR package (side-by-side under %{_libdir}/turtle-shell)
