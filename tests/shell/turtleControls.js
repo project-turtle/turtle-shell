@@ -875,6 +875,45 @@ async function testEditMode() {
     registry.settings.set_strv('qs-grid', savedGrid);
     await settle(300);
 
+    // In the grid a tile takes the place of the tile under the pointer, so
+    // over each of the half-row tiles after it and back again, it's laid
+    // out right under the pointer.
+    const gridViews = controls.qsLayout.views('qs-grid');
+    const runIds = [first.id];
+    for (const v of gridViews.slice(gridViews.findIndex(g => g.id === first.id) + 1)) {
+        if (spanOf(v.actor) !== 2)
+            break;
+        runIds.push(v.id);
+    }
+    check(runIds.length >= 4, `half-row tiles in a run to drag over (${runIds})`);
+    // (Left of their middles: inserting before the item past the pointer
+    // would put it a place too early there.)
+    const slots = runIds.map(id => {
+        const r = rect(controls.qsLayout.viewFor(id));
+        return [r.x + r.width / 3, r.y + r.height / 2];
+    });
+    const underPointer = ([px, py]) => {
+        const r = rect(first.actor);
+        return px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height;
+    };
+    const missed = [];
+    await input.move(slots[0], 200);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    let from = slots[0];
+    for (const to of [...slots.slice(1), ...slots.slice(0, -1).reverse()]) {
+        await glide(from, to); // eslint-disable-line no-await-in-loop
+        await settle(100); // eslint-disable-line no-await-in-loop
+        if (!underPointer(to))
+            missed.push(`${to.map(Math.round)}: ${registry.zoneIds('qs-grid')}`);
+        from = to;
+    }
+    await input.tap(Clutter.KEY_Escape);
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(200);
+    check(missed.length === 0,
+        `a tile dragged over the others lands under the pointer (${missed.slice(0, 2).join('; ')})`);
+    check(registry.zoneIds('qs-grid').join() === savedGrid.join(), 'and Escape puts it back');
+
     // Dragged off the bar, a control leaves it as it goes; its button waits
     // (the drag draws it) and comes back with it.
     const savedPanel = registry.settings.get_string('panel-layout');

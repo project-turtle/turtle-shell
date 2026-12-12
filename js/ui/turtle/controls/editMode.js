@@ -29,13 +29,15 @@
 // out as if it dropped there (registry.preview()), with the control dimmed
 // where it would land, and the drop saves that. Drops are hit-tested
 // geometrically against that layout (dnd.js picks with PickMode.ALL, which
-// decorations would swallow): in the zone under the pointer, before the
-// first other item whose middle the pointer is before (in reading order);
-// over the dimmed control, it stays. A new drop is only shown if, laid out,
-// it's still the drop under the pointer: in a row, moving past an item moves
-// that item away from the pointer, but in the grid a slider row moving
-// past tiles can wrap them under it again, and the layout would flip back
-// and forth under a still pointer.
+// decorations would swallow), in the zone under the pointer; over the
+// dimmed control, it stays. In a row (the top bar, quick settings' top row)
+// it goes before the first other item whose middle the pointer is before.
+// In the grid it takes the place of the item under the pointer (the items
+// in between shift along by one), past the last item it goes last, and
+// between items nothing changes. A new drop is only shown if, laid out,
+// it's still the drop under the pointer: tiles of different widths (a
+// slider row is a whole row) can wrap other items under the pointer, and
+// the layout would flip back and forth under a still pointer.
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -735,10 +737,42 @@ export class Editor {
                     : _('Can’t be placed in Quick Settings'),
             };
         }
-        const isBefore = zone === Zone.QS_TOP_ROW
-            ? r => x < r.x + r.width / 2
-            : r => y < r.y || (y < r.y + r.height && x < r.x + r.width / 2);
-        return {zone, beforeId: beforeIdAt(layout.views(zone), drag.id, isBefore)};
+        if (zone === Zone.QS_TOP_ROW) {
+            return {
+                zone,
+                beforeId: beforeIdAt(layout.views(zone), drag.id, r => x < r.x + r.width / 2),
+            };
+        }
+        return this._gridDrop(drag, layout.views(zone), x, y);
+    }
+
+    // In the grid: the place of the item under the pointer, last past the
+    // last item, and between items, where it is now.
+    _gridDrop(drag, views, x, y) {
+        const zone = Zone.QS_GRID;
+        const rects = views.map(v => rectOf(v.actor));
+        const last = rects.at(-1);
+        if (!last || y >= last.y + last.height ||
+            (y >= last.y && x >= last.x + last.width))
+            return {zone, beforeId: null};
+
+        let k = rects.findIndex(r => contains(r, x, y));
+        if (k < 0) {
+            const {target} = drag;
+            if (target?.zone === zone || (target === null && drag.from === zone))
+                return target;
+            // Coming in between items: the nearest one.
+            const distance = r => Math.hypot(
+                Math.max(r.x - x, x - r.x - r.width, 0),
+                Math.max(r.y - y, y - r.y - r.height, 0));
+            k = rects.reduce((best, r, i) =>
+                distance(r) < distance(rects[best]) ? i : best, 0);
+        }
+        // Taking item k's place: before it coming back (or in), after it
+        // going on (k moves back into its place).
+        const at = views.findIndex(v => v.id === drag.id);
+        const after = at >= 0 && at <= k;
+        return {zone, beforeId: views[after ? k + 1 : k]?.id ?? null};
     }
 
     // What dropping on target does to the placements.
