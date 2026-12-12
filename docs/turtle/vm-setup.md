@@ -59,7 +59,7 @@ sudo dnf -y install gnome-shell mutter-devel mutter-tests python3-dbusmock \
 sudo poweroff
 ```
 
-The VM's `gnome-shell` and `mutter` must be the same version this branch targets (51.1 today).
+The VM's `gnome-shell` and `mutter` must be the same version this branch targets (51.2 today).
 
 ## 4. Create the pool
 

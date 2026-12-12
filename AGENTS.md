@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Turtle Shell: a GNOME Shell **51.1** fork (branch `main`; remote `origin` = this project, remote `gnome` = upstream GNOME Shell) that replaces extensions with native shell features (dock, per-monitor workspaces, Spotlight, single-state overview with workspace strips, adaptive transparent top bar, folder popups), running on **stock Fedora Mutter** (no Mutter fork). `turtle-settings/` is its gnome-control-center fork.
+Turtle Shell: a GNOME Shell **51.2** fork (branch `main`; remote `origin` = this project, remote `gnome` = upstream GNOME Shell) that replaces extensions with native shell features (dock, per-monitor workspaces, Spotlight, single-state overview with workspace strips, adaptive transparent top bar, folder popups), running on **stock Fedora Mutter** (no Mutter fork). `turtle-settings/` is its gnome-control-center fork.
 
 If the main checkout has an `AGENTS.local.md` (gitignored; from a worktree it is in `$(git rev-parse --path-format=absolute --git-common-dir)/../`), read it too: it describes this particular machine and test device.
 
