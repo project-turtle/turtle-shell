@@ -79,8 +79,8 @@ Three views (modes) sharing one search box (2026-12-08):
 
 ## Blur (added 2026-12-06 at the user's request, like Blur my Shell)
 
-- **Blurred, live (windows behind show through):** the dock, every popover (quick settings, calendar/notifications, app/dock/folder right-click menus, window picker, app indicator menus), notification banners, Spotlight, OSDs, switchers, modal dialogs, dock labels, the window drop strip and the folder popup.
-- **Overview:** the wallpaper, blurred, under the workspaces (nothing else is behind it). The workspace strip thumbnails (overview and drop strip) have **no wallpaper**: a translucent fill over the blur.
+- **Blurred, live (windows behind show through):** the dock, every popover (quick settings, calendar/notifications, app/dock/folder right-click menus, window picker, app indicator menus), notification banners, Spotlight, OSDs, switchers, modal dialogs, dock labels, the window drop strip, the folder popup and the screenshot UI's control panel.
+- **Overview:** the wallpaper, blurred, under the workspaces (nothing else is behind it). The workspace strip thumbnails (overview and drop strip) have **no wallpaper**: a translucent fill over the blur. The screenshot UI's window choices (Window mode) sit on the same blurred, tinted wallpaper. The screenshot window choices leave out windows kept out of the overview (the dock's drop helper, folder popups).
 - **Never** blur behind app windows (e.g. a translucent terminal).
 - **Settings** (`org.gnome.shell.turtle` `transparent-ui`, on by default, in Settings → Appearance → Shell Appearance): turning **Transparent UI** off disables live blur and makes the dock, popups, Spotlight, menus, folder popups, and overview opaque (still tinted if Tinting is on), without requiring manual color edits; Top Bar transparency (`panel-transparent`) remains independent in Desktop & Dock → Top Bar. Detailed tuning keys (`org.gnome.shell.turtle.blur` and tone/border tuning in `org.gnome.shell.turtle.tint`) live under Appearance → **Developer Tuning** subpage.
 - The top bar stays clear / solid black (not blurred).

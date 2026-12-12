@@ -5,12 +5,13 @@
 //  - Dock, menus and popovers (quick settings, the calendar, app, dock and
 //    folder menus, the window picker, app indicator menus), notification
 //    banners, Spotlight, OSDs, switchers, dialogs, dock labels, the window
-//    drop strip and folder popups: whatever is behind them, live (windows
-//    too). Shell.BlurEffect in BACKGROUND mode, which in this fork copies
-//    only what the stage repaints each frame and rounds its corners
-//    (src/shell-blur-effect.c).
+//    drop strip, folder popups and the screenshot UI's panel: whatever is
+//    behind them, live (windows too). Shell.BlurEffect in BACKGROUND mode,
+//    which in this fork copies only what the stage repaints each frame and
+//    rounds its corners (src/shell-blur-effect.c).
 //  - The overview: the wallpaper, blurred once (only the wallpaper is behind
-//    it), under the workspaces.
+//    it), under the workspaces. The screenshot UI's window picker has the
+//    same background (addWallpaper()).
 //
 // The dock and the popups look the same: their blur, background, border and
 // shadow come from org.gnome.shell.turtle.blur (the dock-* keys). The
@@ -107,6 +108,20 @@ export function track(actor, group, params = {}) {
 }
 
 /**
+ * Puts a monitor's wallpaper, blurred and tinted like the overview's, at the
+ * back of a container covering that monitor (e.g. the screenshot UI's window
+ * picker), and gives the container the turtle-blur-wallpaper style class
+ * (no background of its own). Does nothing while blur is off.
+ *
+ * @param {Clutter.Actor} container - a BinLayout actor the size of the monitor
+ * @param {number} monitorIndex
+ * @returns {Clutter.Actor|null} the wallpaper
+ */
+export function addWallpaper(container, monitorIndex) {
+    return manager?.addWallpaper(container, monitorIndex) ?? null;
+}
+
+/**
  * @param {string} string - a CSS color
  * @returns {Cogl.Color}
  */
@@ -139,6 +154,7 @@ class BlurManager extends Signals.EventEmitter {
             ? new Gio.Settings({schema_id: TURTLE_SCHEMA})
             : null;
         this._surfaces = new Map(); // actor -> Surface
+        this._wallpapers = new Set(); // BlurredWallpaper (besides the overview's)
         this._syncId = 0;
 
         const dir = GLib.get_user_runtime_dir() || GLib.get_tmp_dir();
@@ -213,6 +229,16 @@ class BlurManager extends Signals.EventEmitter {
         actor.connectObject('destroy', () => this._surfaces.delete(actor), this);
     }
 
+    addWallpaper(container, monitorIndex) {
+        const wallpaper = new BlurredWallpaper(this, monitorIndex, 'turtleBlurredWallpaper');
+        wallpaper.actor.set({x_expand: true, y_expand: true});
+        this._wallpapers.add(wallpaper);
+        wallpaper.actor.connect('destroy', () => this._wallpapers.delete(wallpaper));
+        container.insert_child_at_index(wallpaper.actor, 0);
+        container.add_style_class_name('turtle-blur-wallpaper');
+        return wallpaper.actor;
+    }
+
     // Settings come in bursts (sliders): apply them once per frame.
     _queueSync() {
         if (this._syncId)
@@ -223,6 +249,8 @@ class BlurManager extends Signals.EventEmitter {
             for (const surface of this._surfaces.values())
                 surface.sync();
             this._overview.sync();
+            for (const wallpaper of this._wallpapers)
+                wallpaper.sync();
             this.emit('changed');
             return GLib.SOURCE_REMOVE;
         });
@@ -242,6 +270,10 @@ ${buildPopupCss(style.controlRgb)}
   background: ${popupBackground} !important;
   ${borderCss}
   box-shadow: none;
+}
+/* Over a blurred wallpaper (addWallpaper()). */
+.turtle-blur-wallpaper {
+  background-color: transparent !important;
 }
 #dash .dash-background.turtle-blur-dock {
   background: ${dockBackground} !important;
@@ -462,83 +494,93 @@ class HollowShadowEffect extends Clutter.Effect {
     }
 });
 
+// A monitor's wallpaper, blurred, under the overview's tint: behind the
+// overview's workspaces and the screenshot UI's window picker.
+class BlurredWallpaper {
+    constructor(blurManager, monitorIndex, name) {
+        this._manager = blurManager;
+        const monitor = Main.layoutManager.monitors[monitorIndex];
+        this.actor = new St.Widget({
+            name,
+            width: monitor.width,
+            height: monitor.height,
+            clip_to_allocation: true,
+            layout_manager: new Clutter.BinLayout(),
+        });
+        // The wallpaper reaches a little past the monitor's edges: a
+        // background actor drawn where the stage is (no transform) draws
+        // only the stage's redraw clip, and the blur would keep that
+        // part only (MetaBackgroundContent's "untransformed" case, e.g.
+        // on the monitor at 0,0 whenever only part of it is repainted).
+        const holder = new St.Widget({x_expand: true, y_expand: true});
+        const group = new Meta.BackgroundGroup({
+            layout_manager: new Clutter.BinLayout(),
+            x: -OVERVIEW_BLEED,
+            y: -OVERVIEW_BLEED,
+            width: monitor.width + 2 * OVERVIEW_BLEED,
+            height: monitor.height + 2 * OVERVIEW_BLEED,
+        });
+        this._effect = new Shell.BlurEffect({name: BLUR_EFFECT});
+        group.add_effect(this._effect);
+        holder.add_child(group);
+        this.actor.add_child(holder);
+        this._bgManager = new Background.BackgroundManager({
+            container: group,
+            monitorIndex,
+            controlPosition: false,
+            useContentSize: false,
+        });
+        this._tint = new St.Widget({x_expand: true, y_expand: true});
+        this.actor.add_child(this._tint);
+        this.actor.connect('destroy', () => {
+            this._bgManager.destroy();
+            this._bgManager = null;
+        });
+        this.sync();
+    }
+
+    get destroyed() {
+        return !this._bgManager;
+    }
+
+    sync() {
+        if (this.destroyed)
+            return;
+        const style = this._manager.style();
+        const radius = Math.round(OVERVIEW_BLUR_RADIUS * scaleFactor());
+        this._effect.radius = radius;
+        this._effect.enabled = style.overviewBlur && radius > 0;
+        this._tint.background_color = style.overviewTint;
+    }
+}
+
 // The overview's background: each monitor's wallpaper, blurred, under a
 // tint (the workspaces' own wallpapers shrink in over it).
 class OverviewBackground {
     constructor(blurManager) {
         this._manager = blurManager;
-        this._monitors = []; // {widget, bgManager, effect, tint}
+        this._wallpapers = [];
         Main.layoutManager.connectObject('monitors-changed',
             () => this._rebuild(), this);
         this._rebuild();
     }
 
     _rebuild() {
-        for (const {widget, bgManager} of this._monitors) {
-            bgManager.destroy();
-            widget.destroy();
-        }
-        this._monitors = [];
+        for (const wallpaper of this._wallpapers)
+            wallpaper.actor.destroy();
 
         const {overviewGroup} = Main.layoutManager;
-        Main.layoutManager.monitors.forEach((monitor, monitorIndex) => {
-            const widget = new St.Widget({
-                name: 'turtleOverviewBackground',
-                x: monitor.x,
-                y: monitor.y,
-                width: monitor.width,
-                height: monitor.height,
-                clip_to_allocation: true,
-                layout_manager: new Clutter.BinLayout(),
-            });
-            // The wallpaper reaches a little past the monitor's edges: a
-            // background actor drawn where the stage is (no transform) draws
-            // only the stage's redraw clip, and the blur would keep that
-            // part only (MetaBackgroundContent's "untransformed" case, e.g.
-            // on the monitor at 0,0 whenever only part of it is repainted).
-            const holder = new St.Widget({x_expand: true, y_expand: true});
-            const group = new Meta.BackgroundGroup({
-                layout_manager: new Clutter.BinLayout(),
-                x: -OVERVIEW_BLEED,
-                y: -OVERVIEW_BLEED,
-                width: monitor.width + 2 * OVERVIEW_BLEED,
-                height: monitor.height + 2 * OVERVIEW_BLEED,
-            });
-            const effect = new Shell.BlurEffect({name: BLUR_EFFECT});
-            group.add_effect(effect);
-            holder.add_child(group);
-            widget.add_child(holder);
-            const bgManager = new Background.BackgroundManager({
-                container: group,
-                monitorIndex,
-                controlPosition: false,
-                useContentSize: false,
-            });
-            const tint = new St.Widget({
-                x_expand: true,
-                y_expand: true,
-                background_color: this._manager.style().overviewTint,
-            });
-            widget.add_child(tint);
-            overviewGroup.insert_child_at_index(widget, 0);
-            const entry = {widget, bgManager, effect, tint, destroyed: false};
-            widget.connect('destroy', () => {
-                entry.destroyed = true;
-            });
-            this._monitors.push(entry);
+        this._wallpapers = Main.layoutManager.monitors.map((monitor, monitorIndex) => {
+            const wallpaper = new BlurredWallpaper(this._manager, monitorIndex,
+                'turtleOverviewBackground');
+            wallpaper.actor.set_position(monitor.x, monitor.y);
+            overviewGroup.insert_child_at_index(wallpaper.actor, 0);
+            return wallpaper;
         });
-        this.sync();
     }
 
     sync() {
-        const style = this._manager.style();
-        const radius = Math.round(OVERVIEW_BLUR_RADIUS * scaleFactor());
-        for (const entry of this._monitors) {
-            if (entry.destroyed)
-                continue;
-            entry.effect.radius = radius;
-            entry.effect.enabled = style.overviewBlur && radius > 0;
-            entry.tint.background_color = style.overviewTint;
-        }
+        for (const wallpaper of this._wallpapers)
+            wallpaper.sync();
     }
 }
