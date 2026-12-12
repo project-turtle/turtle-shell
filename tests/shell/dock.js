@@ -584,6 +584,32 @@ async function testMinimizeIntoIcon(win, app) {
     actor.disconnect(scaleId);
     delete win.is_monitor_sized;
     check(minScale < 0.5, `a screen-sized window shrinks into the icon too (to ${minScale.toFixed(2)})`);
+
+    // A fullscreen window too, and it grows back out of the icon.
+    win.unminimize();
+    await waitFor(() => !Main.wm._unminimizing.has(actor) && actor.visible &&
+        actor.scale_x === 1, 'the window to unminimize');
+    win.make_fullscreen();
+    await waitFor(() => win.is_fullscreen(), 'the window to go fullscreen');
+    await Scripting.sleep(300);
+    minScale = 1;
+    const fullId = actor.connect('notify::scale-x',
+        () => (minScale = Math.min(minScale, actor.scale_x)));
+    win.minimize();
+    await waitFor(() => win.minimized && !actor.visible, 'the fullscreen window to minimize');
+    check(minScale < 0.5, `a fullscreen window shrinks into its icon (to ${minScale.toFixed(2)})`);
+    minScale = 1;
+    win.unminimize();
+    await waitFor(() => Main.wm._unminimizing.has(actor), 'the unminimize animation to start');
+    await waitFor(() => !Main.wm._unminimizing.has(actor), 'the unminimize animation to end');
+    actor.disconnect(fullId);
+    check(minScale < 0.5, `and grows back out of it (from ${minScale.toFixed(2)})`);
+    win.unmake_fullscreen();
+    await waitFor(() => !win.is_fullscreen(), 'the window to leave fullscreen');
+    await Scripting.sleep(300);
+    // Minimized, as the next test expects.
+    win.minimize();
+    await waitFor(() => win.minimized && !actor.visible, 'the window to minimize again');
 }
 
 // Show Previews (the default): clicking an app with only one window just

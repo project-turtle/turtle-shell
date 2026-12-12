@@ -966,9 +966,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             // Put on every workspace or taken off: the overview and the
             // strips show it elsewhere.
             window.connect('notify::on-all-workspaces', () => this._queueChanged()),
+            window.connect('notify::fullscreen', () => this._onFullscreen(window)),
             window.connect('unmanaged', () => this._forget(window)),
         ];
         this._windowSignals.set(window, ids);
+    }
+
+    // Full screen and pinned to top or tagging along make a weird window
+    // (the user, 2026-12-11): going full screen (window menu, Super+F)
+    // turns both off. (A PiP gets them back as it leaves, pip.js.)
+    _onFullscreen(window) {
+        if (!window.is_fullscreen() || !window.mapped)
+            return;
+        if (window.is_above())
+            window.unmake_above();
+        if (window.is_on_all_workspaces() && !window.is_always_on_all_workspaces())
+            window.unstick();
     }
 
     _forget(window) {

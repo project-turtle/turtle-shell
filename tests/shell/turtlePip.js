@@ -168,6 +168,36 @@ async function testWindowMenu(M, P) {
     check(!checked(M, 'Full Screen'), 'chosen again, it leaves full screen');
     await settle();
 
+    // Going full screen turns Pin to Top and Tag Along off (both greyed
+    // out while full screen).
+    M.make_above();
+    M.stick();
+    await waitFor(() => M.is_above() && M.is_on_all_workspaces(), 'M pinned and tagging along');
+    choose(M, 'Full Screen');
+    await waitFor(() => M.is_fullscreen(), 'Full Screen');
+    await waitFor(() => !M.is_above() && !M.is_on_all_workspaces(),
+        'going full screen to turn off Pin to Top and Tag Along');
+    check(true, 'going full screen turns off Pin to Top and Tag Along');
+    const sensitive = label => withMenu(M, items =>
+        items.find(item => item.label.text === label)?.sensitive);
+    check(!sensitive('Pin to Top') && !sensitive('Tag Along'),
+        'while full screen, Pin to Top and Tag Along are greyed out');
+    M.unmake_fullscreen();
+    await waitFor(() => !M.is_fullscreen(), 'M to leave full screen');
+    check(sensitive('Pin to Top') && sensitive('Tag Along') && !M.is_above(),
+        'out of full screen they are available again (and stay off)');
+    // A PiP gets them back as it leaves full screen.
+    P.make_fullscreen();
+    await waitFor(() => P.is_fullscreen() && !P.is_above() && !P.is_on_all_workspaces(),
+        'a full screen PiP not on top nor tagging along');
+    check(true, 'a PiP going full screen is no longer on top nor tagging along');
+    P.unmake_fullscreen();
+    await waitFor(() => !P.is_fullscreen() && P.is_above() && P.is_on_all_workspaces(),
+        'the PiP back on top and tagging along');
+    check(true, 'out of full screen the PiP is on top and tags along again');
+    M.activate(rt());
+    await settle();
+
     choose(M, 'Pin to Top');
     await waitFor(() => M.is_above(), 'Pin to Top to keep the window on top');
     check(checked(M, 'Pin to Top'), 'Pin to Top keeps the window on top, and is then checked');

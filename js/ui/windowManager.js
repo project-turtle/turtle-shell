@@ -1174,12 +1174,9 @@ export class WindowManager {
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
 
         // turtle-shell: a window with a dock icon (icon geometry) shrinks
-        // into it even when it fills the monitor (maximized windows do here,
-        // panelLook.js); only fullscreen ones just fade.
+        // into it even when it fills the monitor, maximized or fullscreen.
         const [success, geom] = actor.meta_window.get_icon_geometry();
-        const fadeOnly = success
-            ? actor.meta_window.is_fullscreen()
-            : actor.meta_window.is_monitor_sized();
+        const fadeOnly = !success && actor.meta_window.is_monitor_sized();
         if (fadeOnly || !useMotion) {
             actor.ease({
                 opacity: 0,
@@ -1250,9 +1247,7 @@ export class WindowManager {
 
         // turtle-shell: grows out of its dock icon (see _minimizeWindow()).
         const [success, geom] = actor.meta_window.get_icon_geometry();
-        const fadeOnly = success
-            ? actor.meta_window.is_fullscreen()
-            : actor.meta_window.is_monitor_sized();
+        const fadeOnly = !success && actor.meta_window.is_monitor_sized();
         if (fadeOnly || !useMotion) {
             actor.opacity = 0;
             actor.set_scale(1.0, 1.0);

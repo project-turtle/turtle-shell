@@ -71,7 +71,11 @@ export class WindowMenu extends PopupMenu.PopupMenu {
         else if (!window.allows_resize())
             item.setSensitive(false);
 
-        // (A picture-in-picture window is always on top, pip.js.)
+        this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        // (A picture-in-picture window is always on top, pip.js. Neither
+        // while full screen: going full screen turns both off,
+        // virtualWorkspaces.js _onFullscreen().)
         if (!isPip) {
             const isAbove = window.is_above();
             item = this.addAction(_('Pin to Top'), () => {
@@ -82,7 +86,7 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             });
             if (isAbove)
                 item.setOrnament(PopupMenu.Ornament.CHECK);
-            if (window.is_maximized() ||
+            if (window.is_maximized() || isFullscreen ||
                 type === Meta.WindowType.DOCK ||
                 type === Meta.WindowType.DESKTOP ||
                 type === Meta.WindowType.SPLASHSCREEN)
@@ -106,7 +110,7 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             });
             if (isSticky)
                 item.setOrnament(PopupMenu.Ornament.CHECK);
-            if (window.is_always_on_all_workspaces())
+            if (window.is_always_on_all_workspaces() || isFullscreen)
                 item.setSensitive(false);
         }
 

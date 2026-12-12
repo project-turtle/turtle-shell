@@ -361,6 +361,7 @@ export class PipManager {
         this._windows.add(window);
         window.connectObject(
             'notify::title', () => this._classify(window),
+            'notify::fullscreen', () => this._classify(window),
             'notify::on-all-workspaces', () => this._syncOverview(),
             'notify::minimized', () => this._syncOverview(),
             'notify::mapped', () => this._onMapped(window),
@@ -428,6 +429,10 @@ export class PipManager {
     }
 
     _apply(window, state) {
+        // Not while full screen (virtualWorkspaces.js _onFullscreen() turns
+        // both off); again once it leaves.
+        if (window.is_fullscreen())
+            return;
         if (!window.is_above()) {
             window.make_above();
             state.above = true;
