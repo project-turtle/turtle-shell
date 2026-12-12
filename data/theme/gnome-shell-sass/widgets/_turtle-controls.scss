@@ -163,12 +163,6 @@
 // Dragged over a place it can't go: why.
 .turtle-controls-drop-reason { -y-offset: 0; }
 
-// Where a dragged control goes.
-.turtle-controls-drop-marker {
-  background-color: -st-accent-color;
-  border-radius: 1px;
-}
-
 // Turtle Extensions: MenuBuilder rows.
 .turtle-extension-menu-subtitle { color: transparentize($fg_color, 0.45); }
 .turtle-extension-menu-widget { padding-top: $base_padding * 0.5; padding-bottom: $base_padding * 0.5; }

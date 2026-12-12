@@ -25,9 +25,19 @@
 // go, the cursor says so and a tooltip says why. Escape, Done, the lock
 // screen or a system modal dialog end it.
 //
-// Drops are hit-tested geometrically (dnd.js picks with PickMode.ALL, which
-// decorations would swallow): the nearest insertion point of the zone under
-// the pointer.
+// A drag shows its drop as it goes: the top bar and quick settings are laid
+// out as if it dropped there (registry.preview()), with the control dimmed
+// where it would land, and the drop saves that. Drops are hit-tested
+// geometrically against that layout (dnd.js picks with PickMode.ALL, which
+// decorations would swallow), in the zone under the pointer; over the
+// dimmed control, it stays. In a row (the top bar, quick settings' top row)
+// it goes before the first other item whose middle the pointer is before.
+// In the grid it takes the place of the item under the pointer (the items
+// in between shift along by one), past the last item it goes last, and
+// between items nothing changes. A new drop is only shown if, laid out,
+// it's still the drop under the pointer: tiles of different widths (a
+// slider row is a whole row) can wrap other items under the pointer, and
+// the layout would flip back and forth under a still pointer.
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -72,6 +82,30 @@ function pressOf(gesture) {
     return [event, event ? global.stage.get_event_actor(event) : null];
 }
 
+/**
+ * @param {{id: string, actor: Clutter.Actor}[]} views - a zone's views, in order
+ * @param {string} id - the dragged control (skipped)
+ * @param {Function} isBefore - whether the pointer is before a view's rect
+ * @returns {string|null} the id of the first view the pointer is before, or
+ *   null (the end of the zone)
+ */
+function beforeIdAt(views, id, isBefore) {
+    return views.find(v => v.id !== id && isBefore(rectOf(v.actor)))?.id ?? null;
+}
+
+function sameTarget(a, b) {
+    return a?.zone === b?.zone && a?.beforeId === b?.beforeId &&
+        a?.remove === b?.remove && a?.invalid === b?.invalid;
+}
+
+/**
+ * @param {object|null} target - what Editor.dropTarget() returned
+ * @returns {boolean} whether dropping there changes the layout
+ */
+function isDrop(target) {
+    return !!target && !target.invalid;
+}
+
 // --- Dragging ---
 
 class Drag {
@@ -90,10 +124,15 @@ class Drag {
         this.from = from;
         this._source = actor;
         this._target = null;
+        this._dimmed = new Map(); // actor → its own opacity
+        // Where it would land: to begin with, where it is.
+        this._placeholder = from === 'palette' ? null : actor;
 
         const rect = rectOf(actor);
         this._offsetX = x - rect.x;
         this._offsetY = y - rect.y;
+        // A clone paints its source even when it's hidden (a top bar button
+        // moved to quick settings waits in a stash).
         this._clone = new Clutter.Clone({
             source: actor,
             opacity: DRAG_OPACITY,
@@ -103,11 +142,8 @@ class Drag {
         });
         Main.uiGroup.add_child(this._clone);
         Main.uiGroup.set_child_above_sibling(this._clone, null);
-        this._sourceOpacity = actor.opacity;
-        actor.opacity = SOURCE_OPACITY;
+        this._syncDimmed();
 
-        this._marker = new St.Widget({style_class: 'turtle-controls-drop-marker', visible: false});
-        Main.uiGroup.add_child(this._marker);
         // Why it can't go where it is.
         this._reason = new St.Label({
             style_class: 'dash-label turtle-controls-drop-reason',
@@ -148,9 +184,57 @@ class Drag {
         return this._reason.visible ? this._reason.text : null;
     }
 
+    /** @returns {object|null} where it drops (Editor.dropTarget()) */
+    get target() {
+        return this._target;
+    }
+
+    /** @returns {Clutter.Actor|null} its view where it would land */
+    get placeholder() {
+        return this._placeholder;
+    }
+
+    /** @param {Clutter.Actor|null} actor - its view where it would land */
+    set placeholder(actor) {
+        this._placeholder = actor;
+        this._syncDimmed();
+    }
+
+    // The palette item it comes from and its view where it would land are
+    // dimmed.
+    _syncDimmed() {
+        const dimmed = this._ended ? [] : [this._placeholder];
+        if (this.from === 'palette' && !this._ended)
+            dimmed.push(this._source);
+        for (const [actor, opacity] of this._dimmed) {
+            if (!dimmed.includes(actor)) {
+                actor.disconnectObject(this);
+                actor.opacity = opacity;
+                this._dimmed.delete(actor);
+            }
+        }
+        for (const actor of dimmed) {
+            if (!actor || this._dimmed.has(actor))
+                continue;
+            this._dimmed.set(actor, actor.opacity);
+            actor.opacity = SOURCE_OPACITY;
+            actor.connectObject('destroy', () => this._dimmed.delete(actor), this);
+        }
+    }
+
     _move(x, y) {
         this._clone.set_position(Math.round(x - this._offsetX), Math.round(y - this._offsetY));
-        this._target = this._editor.dropTarget(this, x, y);
+        const target = this._editor.dropTarget(this, x, y);
+        if (!sameTarget(target, this._target)) {
+            const shown = this._target;
+            this._target = target;
+            this._editor.preview(this);
+            // Laid out there, the pointer would drop elsewhere: it stays.
+            if (!sameTarget(this._editor.dropTarget(this, x, y), target)) {
+                this._target = shown;
+                this._editor.preview(this);
+            }
+        }
         const reason = this._target?.invalid ?? null;
         this._grabActor.set_cursor_type(reason
             ? Clutter.CursorType.NOT_ALLOWED : Clutter.CursorType.DEFAULT);
@@ -165,13 +249,6 @@ class Drag {
             this._reason.set_position(rx, Math.round(y + 24));
             Main.uiGroup.set_child_above_sibling(this._reason, null);
         }
-        const marker = this._target?.marker;
-        this._marker.visible = !!marker;
-        if (marker) {
-            this._marker.set_position(Math.round(marker.x), Math.round(marker.y));
-            this._marker.set_size(Math.max(2, Math.round(marker.width)), Math.round(marker.height));
-            Main.uiGroup.set_child_above_sibling(this._marker, null);
-        }
     }
 
     _end(drop) {
@@ -182,12 +259,9 @@ class Drag {
         this._grab = null;
         this._grabActor.destroy();
         this._clone.destroy();
-        this._marker.destroy();
         this._reason.destroy();
-        if (this._source && !this._source.is_finalized?.())
-            this._source.opacity = this._sourceOpacity;
-        const target = this._target?.invalid ? null : this._target;
-        this._editor.dragEnded(this, drop ? target : null);
+        this._syncDimmed();
+        this._editor.dragEnded(this, drop);
     }
 
     cancel() {
@@ -380,10 +454,16 @@ export class Editor {
         this._addGesture(Main.panel, press => this._panelPress(press));
         this._addGesture(this._palette, press => this._palettePress(press));
 
-        this._registry.connectObject('changed', () => {
+        // (Not on 'changed': a drag changes the layout as it goes, and may
+        // be dragging a palette item.)
+        const syncPalette = () => {
             if (this._active)
                 this._syncPalette();
-        }, this);
+        };
+        this._registry.connectObject(
+            'control-added', syncPalette,
+            'control-removed', syncPalette,
+            this);
         Main.layoutManager.connectObject('system-modal-opened', () => this.exit(), this);
     }
 
@@ -401,7 +481,7 @@ export class Editor {
 
     /**
      * A control was unregistered: a drag of it ends (the palette follows
-     * the registry's 'changed').
+     * the registry's 'control-removed').
      *
      * @param {TurtleControl} control
      */
@@ -557,9 +637,21 @@ export class Editor {
         this._drag = new Drag(this, params);
     }
 
-    // Where a drop at (x, y) goes: {zone, beforeId, marker} or {remove},
-    // {invalid: why} (a place it can't go) or null (nothing happens).
+    // Where a drop at (x, y) goes: {zone, beforeId} or {remove}, {invalid:
+    // why} (a place it can't go) or null (nothing happens).
     dropTarget(drag, x, y) {
+        // Hit tests need what a preview changed laid out: asking an actor
+        // that is due a relayout for its allocation lays out everything due.
+        // (Not the stage: the UI group doesn't pass relayouts up to it.)
+        Main.panel.get_allocation_box();
+        this._controls.qsLayout.gridActor.get_allocation_box();
+
+        // Over where it would land: it stays there.
+        const {target, placeholder} = drag;
+        if ((target === null || target.zone) && placeholder?.mapped &&
+            contains(rectOf(placeholder), x, y))
+            return target;
+
         const control = this._registry.get(drag.id);
         const supports = zone => drag.id === TRAY_ID
             ? PANEL_ZONES.includes(zone)
@@ -573,7 +665,7 @@ export class Editor {
                 return null;
             if (!PANEL_ZONES.some(supports))
                 return {invalid: _('Can’t be placed in the Top Bar')};
-            return this._panelDrop(drag, x, supports) ?? null;
+            return this._panelDrop(drag, x, supports);
         }
 
         const qsLayout = this._controls.qsLayout;
@@ -583,7 +675,7 @@ export class Editor {
             if (contains(qsRect, x, y)) {
                 if (!this._active && !fromQs)
                     return null;
-                return this._qsDrop(drag, x, y, supports) ?? null;
+                return this._qsDrop(drag, x, y, supports);
             }
         }
 
@@ -593,53 +685,42 @@ export class Editor {
         return {remove: true};
     }
 
+    // The zone nearest the pointer (each zone spans its items, or is a
+    // point where it's empty).
     _panelDrop(drag, x, supports) {
         const layout = this._controls.panelLayout;
         const {statusArea} = Main.panel;
-        const points = [];
-        const addPoints = (zone, endX) => {
-            if (!supports(zone))
-                return;
-            const views = layout.views(zone).filter(v => v.id !== drag.id || drag.from !== zone);
-            for (const view of views) {
-                const r = rectOf(view.actor);
-                points.push({zone, beforeId: view.id, x: r.x, y: r.y, height: r.height});
-            }
-            const last = views.at(-1);
-            const lastRect = last ? rectOf(last.actor) : null;
-            const px = lastRect ? lastRect.x + lastRect.width : endX;
-            if (px !== null)
-                points.push({zone, beforeId: null, x: px, y: rectOf(Main.panel).y, height: Main.panel.height});
+        const shown = actor => actor?.mapped ? rectOf(actor) : null;
+        const clock = shown(statusArea.dateMenu?.container);
+        const indicator = shown(statusArea.workspaceIndicator?.container);
+        const system = shown(statusArea.quickSettings?.container);
+        const empty = {
+            left: clock ? clock.x + clock.width : rectOf(Main.panel).x,
+            centerBefore: indicator?.x,
+            centerAfter: indicator ? indicator.x + indicator.width : undefined,
+            right: system?.x,
         };
-        const clock = statusArea.dateMenu?.container;
-        const indicator = statusArea.workspaceIndicator?.container;
-        const system = statusArea.quickSettings?.container;
-        const clockRect = clock?.mapped ? rectOf(clock) : null;
-        const indicatorRect = indicator?.mapped ? rectOf(indicator) : null;
-        addPoints('left', clockRect ? clockRect.x + clockRect.width : rectOf(Main.panel).x);
-        if (indicatorRect) {
-            addPoints('centerBefore', indicatorRect.x);
-            addPoints('centerAfter', indicatorRect.x + indicatorRect.width);
-            // An empty "before" zone ends at the indicator, not after it.
-            const before = points.filter(p => p.zone === 'centerBefore');
-            if (before.length === 1)
-                before[0].x = indicatorRect.x;
-        }
-        const rightViews = layout.views('right');
-        const rightEnd = system?.mapped ? rectOf(system).x : null;
-        addPoints('right', rightViews.length ? null : rightEnd);
 
-        if (!points.length)
-            return null;
-        let best = points[0];
-        for (const p of points) {
-            if (Math.abs(p.x - x) < Math.abs(best.x - x))
-                best = p;
+        let best = null;
+        for (const zone of PANEL_ZONES) {
+            if (!supports(zone))
+                continue;
+            const views = layout.views(zone);
+            const first = views.length ? rectOf(views[0].actor) : null;
+            const last = views.length ? rectOf(views.at(-1).actor) : null;
+            const start = first?.x ?? empty[zone];
+            const end = last ? last.x + last.width : empty[zone];
+            if (start === undefined)
+                continue;
+            const distance = Math.max(start - x, x - end, 0);
+            if (!best || distance < best.distance)
+                best = {zone, views, distance};
         }
+        if (!best)
+            return null;
         return {
             zone: best.zone,
-            beforeId: best.beforeId,
-            marker: {x: best.x - 1, y: best.y, width: 2, height: best.height},
+            beforeId: beforeIdAt(best.views, drag.id, r => x < r.x + r.width / 2),
         };
     }
 
@@ -656,55 +737,92 @@ export class Editor {
                     : _('Can’t be placed in Quick Settings'),
             };
         }
-        const views = layout.views(zone).filter(v => v.id !== drag.id);
-        if (!views.length) {
-            const r = rectOf(zone === Zone.QS_TOP_ROW ? rowBox : layout.gridActor);
-            return {zone, beforeId: null, marker: {x: r.x, y: r.y, width: 2, height: Math.min(r.height, 48)}};
-        }
-        // Reading order: the first view the pointer is before.
-        let best = null;
-        for (const view of views) {
-            const r = rectOf(view.actor);
-            const before = zone === Zone.QS_TOP_ROW
-                ? x < r.x + r.width / 2
-                : y < r.y || (y < r.y + r.height && x < r.x + r.width / 2);
-            if (before) {
-                best = {view, r};
-                break;
-            }
-        }
-        if (best) {
+        if (zone === Zone.QS_TOP_ROW) {
             return {
                 zone,
-                beforeId: best.view.id,
-                marker: {x: best.r.x - 3, y: best.r.y, width: 2, height: best.r.height},
+                beforeId: beforeIdAt(layout.views(zone), drag.id, r => x < r.x + r.width / 2),
             };
         }
-        const last = rectOf(views.at(-1).actor);
-        return {
-            zone,
-            beforeId: null,
-            marker: {x: last.x + last.width + 1, y: last.y, width: 2, height: last.height},
-        };
+        return this._gridDrop(drag, layout.views(zone), x, y);
     }
 
-    dragEnded(drag, target) {
-        this._drag = null;
-        if (!target)
-            return;
-        const registry = this._registry;
+    // In the grid: the place of the item under the pointer, last past the
+    // last item, and between items, where it is now.
+    _gridDrop(drag, views, x, y) {
+        const zone = Zone.QS_GRID;
+        const rects = views.map(v => rectOf(v.actor));
+        const last = rects.at(-1);
+        if (!last || y >= last.y + last.height ||
+            (y >= last.y && x >= last.x + last.width))
+            return {zone, beforeId: null};
+
+        let k = rects.findIndex(r => contains(r, x, y));
+        if (k < 0) {
+            const {target} = drag;
+            if (target?.zone === zone || (target === null && drag.from === zone))
+                return target;
+            // Coming in between items: the nearest one.
+            const distance = r => Math.hypot(
+                Math.max(r.x - x, x - r.x - r.width, 0),
+                Math.max(r.y - y, y - r.y - r.height, 0));
+            k = rects.reduce((best, r, i) =>
+                distance(r) < distance(rects[best]) ? i : best, 0);
+        }
+        // Taking item k's place: before it coming back (or in), after it
+        // going on (k moves back into its place).
+        const at = views.findIndex(v => v.id === drag.id);
+        const after = at >= 0 && at <= k;
+        return {zone, beforeId: views[after ? k + 1 : k]?.id ?? null};
+    }
+
+    // What dropping on target does to the placements.
+    _drop(placements, drag, target) {
         const kind = zone => PANEL_ZONES.includes(zone) ? 'panel' : 'qs';
         if (target.remove) {
             if (drag.from !== 'palette')
-                registry.remove(drag.id, kind(drag.from));
+                placements.remove(drag.id, kind(drag.from));
             return;
         }
         const fromKind = drag.from === 'palette' ? null : kind(drag.from);
-        const toKind = kind(target.zone);
-        registry.place(drag.id, target.zone, target.beforeId);
+        placements.place(drag.id, target.zone, target.beforeId);
         // Between the top bar and quick settings it moves.
-        if (fromKind && fromKind !== toKind)
-            registry.remove(drag.id, fromKind);
+        if (fromKind && fromKind !== kind(target.zone))
+            placements.remove(drag.id, fromKind);
+    }
+
+    /**
+     * Lays out the top bar and quick settings as if the drag dropped where
+     * it is now.
+     *
+     * @param {Drag} drag
+     */
+    preview(drag) {
+        const {target} = drag;
+        this._registry.preview(isDrop(target)
+            ? placements => this._drop(placements, drag, target) : null);
+        let zone = drag.from;
+        if (target?.remove)
+            zone = null;
+        else if (isDrop(target))
+            zone = target.zone;
+        drag.placeholder = this._viewOf(drag.id, zone);
+    }
+
+    // A control's view in a zone's layout.
+    _viewOf(id, zone) {
+        if (PANEL_ZONES.includes(zone))
+            return this._controls.panelLayout.viewFor(id);
+        if (QS_ZONES.includes(zone))
+            return this._controls.qsLayout.viewFor(id);
+        return null;
+    }
+
+    dragEnded(drag, drop) {
+        this._drag = null;
+        if (drop && isDrop(drag.target))
+            this._registry.commitPreview();
+        else
+            this._registry.preview(null);
     }
 
     // --- Edit Mode ---

@@ -6,7 +6,8 @@
 // (header switch, inline slider, items closing it, closeQuickSettings(),
 // gliding between dropdowns),
 // click actions, the context menu, Edit Mode (palette drags, removal, the
-// held bar, Escape), Super+drag reordering, the lock screen, and Caffeine's
+// held bar, Escape, drags showing their drop as they go without flipping
+// back and forth), Super+drag reordering, the lock screen, and Caffeine's
 // and Touchpad's logic. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_FAKE_TOUCHPAD=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
@@ -129,6 +130,53 @@ function contentWidth(widget) {
 
 // How wide a control menu's contents are in quick settings (testQuickSettings).
 let qsMenuWidth = 0;
+
+// Moves the pointer from one point to another in steps.
+async function glide(from, to, steps = 8) {
+    for (let i = 1; i <= steps; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await input.move([
+            from[0] + (to[0] - from[0]) * i / steps,
+            from[1] + (to[1] - from[1]) * i / steps,
+        ], 30);
+    }
+}
+
+// Drags actor (a control's view) over points, then cancels with Escape.
+// Each step lays the drop out. A drop it changes to must still be the drop
+// under the pointer once laid out, and the pointer staying put must keep it
+// (a layout that flips back and forth would do neither).
+async function sweep(actor, points, what) {
+    const editor = controls.editMode;
+    await input.move(center(actor), 200);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    check(editor.dragging, `${what}: dragging`);
+    let changes = 0;
+    let last = JSON.stringify(editor._drag.target);
+    const unstable = [];
+    for (const point of points) {
+        await input.move(point, 40); // eslint-disable-line no-await-in-loop
+        const drag = editor._drag;
+        const shown = JSON.stringify(drag.target);
+        const changed = shown !== last;
+        if (changed)
+            changes++;
+        last = shown;
+        if (changed && JSON.stringify(editor.dropTarget(drag, ...point)) !== shown)
+            unstable.push(`${point.map(Math.round)}: ${shown} isn't the drop there once laid out`);
+        drag._move(...point); // the pointer again, where it is
+        if (JSON.stringify(drag.target) !== shown)
+            unstable.push(`${point.map(Math.round)}: ${shown} → ${JSON.stringify(drag.target)} under a still pointer`);
+        last = JSON.stringify(drag.target);
+    }
+    await input.tap(Clutter.KEY_Escape);
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(200);
+    check(!editor.dragging, `${what}: Escape ends the drag`);
+    check(changes > 3, `${what}: the drop follows the pointer (${changes} changes)`);
+    check(unstable.length === 0,
+        `${what}: the layout holds still (${unstable.length}: ${unstable.slice(0, 3).join('; ')})`);
+}
 
 function spanOf(actor) {
     const grid = qs().menu._grid;
@@ -726,11 +774,7 @@ async function testEditMode() {
     await input.move(center(tray.container), 200);
     await input.button(Clutter.BUTTON_PRIMARY, true);
     const gridPoint = [gridRect.x + gridRect.width / 2, gridRect.y + gridRect.height / 2];
-    for (let i = 1; i <= 8; i++) {
-        const [fx, fy] = center(tray.container);
-        // eslint-disable-next-line no-await-in-loop
-        await input.move([fx + (gridPoint[0] - fx) * i / 8, fy + (gridPoint[1] - fy) * i / 8], 25);
-    }
+    await glide(center(tray.container), gridPoint);
     await settle(100);
     const reason = editor._drag?.reason ?? null;
     check(reason === 'Can’t be placed in Quick Settings', `over quick settings, a tooltip says why (${reason})`);
@@ -794,6 +838,125 @@ async function testEditMode() {
     check(registry.placement('turtle.touchpad').qs === 'qs-grid', 'it stays in quick settings too');
     await settle(300);
     await screenshot('edit-mode-added');
+
+    // A drag shows its drop as it goes: the layout changes under it, but
+    // nothing is saved until it drops, and Escape puts it back.
+    const savedGrid = registry.settings.get_strv('qs-grid');
+    const largeTiles = controls.qsLayout.views('qs-grid')
+        .filter(v => v.actor === registry.get(v.id)?.largeTile);
+    const [first, second] = largeTiles;
+    check(first && second, `two large tiles to reorder (${largeTiles.map(v => v.id)})`);
+    const secondTile = second.actor;
+    const firstRect = rect(first.actor);
+    const onFirst = [firstRect.x + 8, firstRect.y + firstRect.height / 2];
+    await input.move(center(secondTile), 200);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    await glide(center(secondTile), onFirst);
+    await settle(100);
+    const draftGrid = registry.zoneIds('qs-grid');
+    check(draftGrid.indexOf(second.id) < draftGrid.indexOf(first.id),
+        `mid-drag, quick settings show ${second.id} before ${first.id}`);
+    const [sr, fr] = [rect(secondTile), rect(first.actor)];
+    check(sr.y < fr.y || (sr.y === fr.y && sr.x < fr.x), 'its tile is laid out there');
+    check(secondTile.opacity < 255, 'dimmed');
+    check(registry.settings.get_strv('qs-grid').join() === savedGrid.join(), 'but nothing is saved yet');
+    await screenshot('edit-mode-live-drag');
+    await input.tap(Clutter.KEY_Escape);
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(200);
+    check(registry.zoneIds('qs-grid').join() === savedGrid.join() && secondTile.opacity === 255,
+        'Escape puts it back');
+    await input.drag(center(secondTile), onFirst);
+    await waitFor(() => {
+        const ids = registry.settings.get_strv('qs-grid');
+        return ids.indexOf(second.id) < ids.indexOf(first.id);
+    }, 'dropping it there saves it');
+    check(secondTile.opacity === 255, 'not dimmed once dropped');
+    registry.settings.set_strv('qs-grid', savedGrid);
+    await settle(300);
+
+    // In the grid a tile takes the place of the tile under the pointer, so
+    // over each of the half-row tiles after it and back again, it's laid
+    // out right under the pointer.
+    const gridViews = controls.qsLayout.views('qs-grid');
+    const runIds = [first.id];
+    for (const v of gridViews.slice(gridViews.findIndex(g => g.id === first.id) + 1)) {
+        if (spanOf(v.actor) !== 2)
+            break;
+        runIds.push(v.id);
+    }
+    check(runIds.length >= 4, `half-row tiles in a run to drag over (${runIds})`);
+    // (Left of their middles: inserting before the item past the pointer
+    // would put it a place too early there.)
+    const slots = runIds.map(id => {
+        const r = rect(controls.qsLayout.viewFor(id));
+        return [r.x + r.width / 3, r.y + r.height / 2];
+    });
+    const underPointer = ([px, py]) => {
+        const r = rect(first.actor);
+        return px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height;
+    };
+    const missed = [];
+    await input.move(slots[0], 200);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    let from = slots[0];
+    for (const to of [...slots.slice(1), ...slots.slice(0, -1).reverse()]) {
+        await glide(from, to); // eslint-disable-line no-await-in-loop
+        await settle(100); // eslint-disable-line no-await-in-loop
+        if (!underPointer(to))
+            missed.push(`${to.map(Math.round)}: ${registry.zoneIds('qs-grid')}`);
+        from = to;
+    }
+    await input.tap(Clutter.KEY_Escape);
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(200);
+    check(missed.length === 0,
+        `a tile dragged over the others lands under the pointer (${missed.slice(0, 2).join('; ')})`);
+    check(registry.zoneIds('qs-grid').join() === savedGrid.join(), 'and Escape puts it back');
+
+    // Dragged off the bar, a control leaves it as it goes; its button waits
+    // (the drag draws it) and comes back with it.
+    const savedPanel = registry.settings.get_string('panel-layout');
+    const touchpadButton = button('turtle.touchpad');
+    const touchpadAt = center(touchpadButton.container);
+    const barRect = rect(Main.panel);
+    const offBar = [barRect.x + 40, barRect.y + barRect.height + 120];
+    await input.move(touchpadAt, 200);
+    await input.button(Clutter.BUTTON_PRIMARY, true);
+    await glide(touchpadAt, offBar);
+    await settle(100);
+    check(registry.placement('turtle.touchpad').panel === null, 'off the bar, Touchpad leaves it mid-drag');
+    check(button('turtle.touchpad') === touchpadButton && !touchpadButton.container.mapped,
+        'its button waits, hidden');
+    await glide(offBar, touchpadAt);
+    await settle(100);
+    check(registry.placement('turtle.touchpad').panel === 'right' && touchpadButton.container.mapped,
+        'back on its place, it comes back');
+    await input.button(Clutter.BUTTON_PRIMARY, false);
+    await settle(200);
+    check(registry.settings.get_string('panel-layout') === savedPanel, 'dropped where it was, nothing changes');
+
+    // No flipping back and forth: across the bar, and all over the grid
+    // with a large tile and a slider row.
+    const barY = barRect.y + barRect.height / 2;
+    const barPoints = [];
+    for (let x = barRect.x + 4; x < barRect.x + barRect.width - 4; x += 8)
+        barPoints.push([x, barY]);
+    await sweep(button('turtle.caffeine').container, barPoints, 'the top bar');
+    const gridArea = rect(qs().menu._grid);
+    const gridPoints = [];
+    for (let y = gridArea.y + 6; y < gridArea.y + gridArea.height; y += 22) {
+        for (let x = gridArea.x + 6; x < gridArea.x + gridArea.width; x += 22)
+            gridPoints.push([x, y]);
+    }
+    await sweep(first.actor, gridPoints, 'a large tile');
+    const slider = controls.qsLayout.views('qs-grid')
+        .find(v => v.actor === registry.get(v.id)?.sliderTile);
+    if (slider)
+        await sweep(slider.actor, gridPoints, 'a slider row');
+    check(registry.settings.get_strv('qs-grid').join() === savedGrid.join() &&
+        registry.settings.get_string('panel-layout') === savedPanel,
+    'cancelled drags save nothing');
 
     // Quick settings → palette: removed from quick settings.
     await input.drag(center(dark.largeTile), center(editor.palette));

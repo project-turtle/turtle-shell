@@ -7,6 +7,10 @@
 // and Bluetooth arrive after an async import; or on this machine), so a
 // placement change never forgets them. A control is in at most one top bar
 // zone and one quick settings zone (the top row or the grid).
+//
+// An Edit Mode drag shows where it would drop as it goes: preview() lays out
+// a draft of the placements without saving it, until commitPreview() saves
+// it or preview(null) drops it.
 
 import Gio from 'gi://Gio';
 
@@ -29,11 +33,72 @@ const QS_KEYS = {
     [Zone.QS_GRID]: 'qs-grid',
 };
 
+// Where controls are placed: an ordered id list per zone.
+class Placements {
+    constructor(panel, qs) {
+        this._panel = panel;
+        this._qs = qs;
+    }
+
+    copy() {
+        const copyLists = lists => Object.fromEntries(
+            Object.entries(lists).map(([zone, ids]) => [zone, [...ids]]));
+        return new Placements(copyLists(this._panel), copyLists(this._qs));
+    }
+
+    equals(other) {
+        return JSON.stringify([this._panel, this._qs]) ===
+            JSON.stringify([other._panel, other._qs]);
+    }
+
+    get panel() {
+        return this._panel;
+    }
+
+    get qs() {
+        return this._qs;
+    }
+
+    zoneIds(zone) {
+        return [...(this._panel[zone] ?? this._qs[zone] ?? [])];
+    }
+
+    placement(id) {
+        return {
+            panel: PANEL_ZONES.find(z => this._panel[z].includes(id)) ?? null,
+            qs: QS_ZONES.find(z => this._qs[z].includes(id)) ?? null,
+        };
+    }
+
+    // See ControlRegistry.place().
+    place(id, zone, beforeId = null) {
+        const lists = PANEL_ZONES.includes(zone) ? this._panel : this._qs;
+        for (const z of Object.keys(lists))
+            lists[z] = lists[z].filter(i => i !== id);
+        const list = lists[zone];
+        const index = beforeId ? list.indexOf(beforeId) : -1;
+        if (index < 0)
+            list.push(id);
+        else
+            list.splice(index, 0, id);
+    }
+
+    // kind: 'panel', 'qs' or 'all'
+    remove(id, kind) {
+        const kinds = {panel: [this._panel], qs: [this._qs], all: [this._panel, this._qs]};
+        for (const lists of kinds[kind]) {
+            for (const z of Object.keys(lists))
+                lists[z] = lists[z].filter(i => i !== id);
+        }
+    }
+}
+
 export class ControlRegistry extends Signals.EventEmitter {
     constructor() {
         super();
 
         this._controls = new Map();
+        this._draft = null; // a Placements that preview() lays out
         this._settings = new Gio.Settings({schema_id: SCHEMA_ID});
         this._settings.connectObject('changed', () => this._load(), this);
         this._loading = false;
@@ -80,13 +145,13 @@ export class ControlRegistry extends Signals.EventEmitter {
         } catch {
             panel = null;
         }
-        this._panel = {};
+        const panelLists = {};
         for (const zone of PANEL_ZONES)
-            this._panel[zone] = Array.isArray(panel?.[zone]) ? panel[zone].filter(i => typeof i === 'string') : [];
-
-        this._qs = {};
+            panelLists[zone] = Array.isArray(panel?.[zone]) ? panel[zone].filter(i => typeof i === 'string') : [];
+        const qsLists = {};
         for (const zone of QS_ZONES)
-            this._qs[zone] = this._settings.get_strv(QS_KEYS[zone]);
+            qsLists[zone] = this._settings.get_strv(QS_KEYS[zone]);
+        this._placements = new Placements(panelLists, qsLists);
 
         try {
             this._prefs = JSON.parse(this._settings.get_string('control-prefs')) ?? {};
@@ -101,13 +166,18 @@ export class ControlRegistry extends Signals.EventEmitter {
 
     // --- Placements ---
 
+    // What's laid out: the draft while an Edit Mode drag shows its drop.
+    get _shown() {
+        return this._draft ?? this._placements;
+    }
+
     /**
      * @param {string} zone - a PANEL_ZONES or QS_ZONES name
      * @returns {string[]} the ids in that zone, in order (including ids of
      *   controls that aren't registered)
      */
     zoneIds(zone) {
-        return [...(this._panel[zone] ?? this._qs[zone] ?? [])];
+        return this._shown.zoneIds(zone);
     }
 
     /**
@@ -115,10 +185,7 @@ export class ControlRegistry extends Signals.EventEmitter {
      * @returns {{panel: string|null, qs: string|null}} the zones holding it
      */
     placement(id) {
-        return {
-            panel: PANEL_ZONES.find(z => this._panel[z].includes(id)) ?? null,
-            qs: QS_ZONES.find(z => this._qs[z].includes(id)) ?? null,
-        };
+        return this._shown.placement(id);
     }
 
     isInPanel(id) {
@@ -134,16 +201,7 @@ export class ControlRegistry extends Signals.EventEmitter {
      * @param {string|null} beforeId
      */
     place(id, zone, beforeId = null) {
-        const zones = PANEL_ZONES.includes(zone) ? PANEL_ZONES : QS_ZONES;
-        const lists = PANEL_ZONES.includes(zone) ? this._panel : this._qs;
-        for (const z of zones)
-            lists[z] = lists[z].filter(i => i !== id);
-        const list = lists[zone];
-        const index = beforeId ? list.indexOf(beforeId) : -1;
-        if (index < 0)
-            list.push(id);
-        else
-            list.splice(index, 0, id);
+        this._placements.place(id, zone, beforeId);
         this._save(PANEL_ZONES.includes(zone) ? 'panel' : 'qs');
     }
 
@@ -152,10 +210,7 @@ export class ControlRegistry extends Signals.EventEmitter {
      * @param {string} kind - 'panel' or 'qs'
      */
     remove(id, kind) {
-        const zones = kind === 'panel' ? PANEL_ZONES : QS_ZONES;
-        const lists = kind === 'panel' ? this._panel : this._qs;
-        for (const z of zones)
-            lists[z] = lists[z].filter(i => i !== id);
+        this._placements.remove(id, kind);
         this._save(kind);
     }
 
@@ -167,24 +222,54 @@ export class ControlRegistry extends Signals.EventEmitter {
      * @param {string} id
      */
     forget(id) {
-        for (const z of PANEL_ZONES)
-            this._panel[z] = this._panel[z].filter(i => i !== id);
-        for (const z of QS_ZONES)
-            this._qs[z] = this._qs[z].filter(i => i !== id);
+        this._placements.remove(id, 'all');
         const prefs = {...this._prefs};
         delete prefs[id];
         this._prefs = prefs;
         this._save('all');
     }
 
+    /**
+     * Lays out a change of the placements without saving it, or the saved
+     * placements again (null).
+     *
+     * @param {Function|null} edit - gets a draft to change, with place()
+     *   and remove()
+     */
+    preview(edit) {
+        const shown = this._shown;
+        let draft = null;
+        if (edit) {
+            draft = this._placements.copy();
+            edit(draft);
+        }
+        this._draft = draft;
+        if (!this._shown.equals(shown))
+            this.emit('changed');
+    }
+
+    /** Saves what preview() shows. */
+    commitPreview() {
+        const draft = this._draft;
+        if (!draft)
+            return;
+        this._draft = null;
+        if (draft.equals(this._placements))
+            return;
+        this._placements = draft;
+        this._save('layout');
+    }
+
+    // kind: 'panel', 'qs', 'layout' (both) or 'all' (and the preferences)
     _save(kind) {
+        const {panel, qs} = this._placements;
         this._loading = true;
         try {
-            if (kind === 'panel' || kind === 'all')
-                this._settings.set_string('panel-layout', JSON.stringify(this._panel));
-            if (kind === 'qs' || kind === 'all') {
+            if (kind !== 'qs')
+                this._settings.set_string('panel-layout', JSON.stringify(panel));
+            if (kind !== 'panel') {
                 for (const zone of QS_ZONES)
-                    this._settings.set_strv(QS_KEYS[zone], this._qs[zone]);
+                    this._settings.set_strv(QS_KEYS[zone], qs[zone]);
             }
             if (kind === 'all')
                 this._settings.set_string('control-prefs', JSON.stringify(this._prefs));
