@@ -36,7 +36,7 @@ def _copr_cfg(project_override: Optional[str] = None, package_override: Optional
         if "/" not in project_override:
             raise TurtleError(f"--project must be OWNER/PROJECT (got '{project_override}')", 2)
         owner, project = project_override.split("/", 1)
-    webhook_url = os.environ.get("COPR_WEBHOOK_URL") or cfg.get("webhook_url") or ""
+    webhook_url = (os.environ.get("COPR_WEBHOOK_URL") or cfg.get("webhook_url") or "").strip()
     return {
         "owner": owner,
         "project": project,
