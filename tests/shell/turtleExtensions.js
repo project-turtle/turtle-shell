@@ -31,6 +31,7 @@ import Shell from 'gi://Shell';
 import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
+import * as AnimationUtils from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
@@ -216,6 +217,10 @@ function testSandbox() {
 function testManifests() {
     const ok = Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: 1});
     check(ok.entry === 'extension.js' && ok.compatible, 'a minimal manifest is valid');
+    check(Array.isArray(ok.categories) && ok.categories.length === 0, 'categories are optional');
+    const sorted = Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: 1,
+        categories: ['system', 3, 'network']});
+    check(sorted.categories.join() === 'system,network', `categories keep the strings (${sorted.categories})`);
     for (const id of ['Bad', 'a', 'x..y', '-ab', 'ab-', 'a/b', 'a b', 'x'.repeat(81)]) {
         let threw = false;
         try {
@@ -387,6 +392,23 @@ async function testHardening() {
         check(controls.editMode.palette.extensionsButton.visible, 'Edit Mode offers Manage Extensions…');
         const item = controls.editMode.palette.items.find(i => i.itemId === cid);
         check(item, `round ${round}: the palette lists the probe`);
+        if (round === 1) {
+            // An extension's control: in the Other section (no categories),
+            // and hovering it says which extension it's from.
+            AnimationUtils.ensureActorVisibleInScrollView(controls.editMode.palette._scroll, item);
+            // eslint-disable-next-line no-await-in-loop
+            await settle(400);
+            const section = item.get_parent().get_parent();
+            check(section.get_first_child().text === 'Other',
+                `an extension without categories is under Other (${section.get_first_child().text})`);
+            // eslint-disable-next-line no-await-in-loop
+            await input.move(center(item), 150);
+            const tip = Main.uiGroup.get_children().find(c =>
+                c.has_style_class_name?.('turtle-control-tooltip') && c.visible)?.text;
+            check(tip === `From Test ${id}`, `hovering it names its extension (${tip})`);
+            // eslint-disable-next-line no-await-in-loop
+            await screenshot('palette-extension-tooltip');
+        }
         const [x, y] = center(item);
         controls.editMode._startDrag({id: cid, from: 'palette', actor: item, x, y});
         check(controls.editMode.dragging, `round ${round}: dragging it`);

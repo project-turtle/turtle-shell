@@ -759,6 +759,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         return {
             id,
             name: ext.name,
+            categories: ext.metadata?.categories ?? [],
             isLocal: entry?.source?.type === 'local',
             autoReload: this._watchers.has(id),
         };

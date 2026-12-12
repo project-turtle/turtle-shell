@@ -16,11 +16,12 @@
 // get input), one modal grab covers the whole UI group (bar, quick settings
 // and the palette), the bar is held shown and black (panelLook.holdReveal()),
 // everything else is dimmed, the top bar's controls are highlighted and a
-// floating, blurred Controls Palette lists every control (searchable).
+// floating, blurred Controls Palette lists every control in sections
+// (categories.js), searchable; one an extension adds says which on hover.
 // Placed controls that are hidden right now (no device, nothing
 // recording…) show greyed out where they are. Hovering a top bar control,
-// a top row button or a 1×1 tile shows its name (2×1 tiles show it
-// already; no tooltips while dragging). Dragging from the palette
+// a top row button, a 1×1 tile or a slider row shows its name right away
+// (2×1 tiles show it already; no tooltips while dragging). Dragging from the palette
 // adds a control to the top bar or quick settings (keeping its other place),
 // dragging between them moves it, and dropping it off them (on the palette
 // or the desktop) removes it from where it came from. Over a place it can't
@@ -43,21 +44,25 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from '../../main.js';
 import * as Blur from '../blur.js';
 
+import {CATEGORIES, categoryOf, rankOf} from './categories.js';
 import {Zone} from './control.js';
 import {eventButton, superHeld} from './contextMenu.js';
 import {PANEL_ZONES, QS_ZONES, SPACER_ID, TRAY_ID} from './registry.js';
-import {bindIcon, blockTooltips} from './views.js';
+import {addTextTooltip, bindIcon, blockTooltips, setTooltipsInstant} from './views.js';
 
 const HOLD_TOKEN = 'turtle-edit-mode';
 const DRAG_OPACITY = 220;
 const SOURCE_OPACITY = 90;
-const PALETTE_COLUMNS = 5;
+const PALETTE_COLUMNS = 6;
+// Room left around the palette when it's as tall as the screen allows.
+const PALETTE_MARGIN = 48;
 const DIM_DURATION = 200;
 
 /**
@@ -275,7 +280,14 @@ class Drag {
 
 const PaletteItem = GObject.registerClass(
 class PaletteItem extends St.BoxLayout {
-    constructor(id, name, control) {
+    /**
+     * @param {object} entry
+     * @param {string} entry.id - the control's id (or TRAY_ID)
+     * @param {string} entry.name
+     * @param {TurtleControl|null} entry.control
+     * @param {string|null} entry.extension - its extension's name
+     */
+    constructor({id, name, control, extension}) {
         super({
             style_class: 'turtle-controls-palette-item',
             orientation: Clutter.Orientation.VERTICAL,
@@ -284,17 +296,32 @@ class PaletteItem extends St.BoxLayout {
             accessible_name: name,
         });
         this.itemId = id;
-        const icon = new St.Icon({style_class: 'turtle-controls-palette-icon'});
+        const icon = new St.Icon({
+            style_class: 'turtle-controls-palette-icon',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
         if (control)
             bindIcon(control, icon);
         else
             icon.icon_name = 'view-app-grid-symbolic';
         this.add_child(icon);
-        this.add_child(new St.Label({
+        // Up to two lines: every item is as tall, so the grid stays even.
+        const label = new St.Label({
             style_class: 'turtle-controls-palette-name',
             text: name,
-            x_align: Clutter.ActorAlign.CENTER,
-        }));
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.START,
+        });
+        label.clutter_text.set({
+            line_wrap: true,
+            line_wrap_mode: Pango.WrapMode.WORD_CHAR,
+            ellipsize: Pango.EllipsizeMode.END,
+            line_alignment: Pango.Alignment.CENTER,
+        });
+        this.add_child(label);
+        // Where a control comes from, when an extension adds it.
+        if (extension)
+            addTextTooltip(this, () => _('From %s').format(extension));
     }
 });
 
@@ -329,24 +356,36 @@ class Palette extends St.BoxLayout {
             style_class: 'button turtle-controls-palette-button',
             label: _('Reset'),
             can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
         });
         reset.connect('clicked', () => editor.reset());
         header.add_child(reset);
         const done = new St.Button({
-            style_class: 'button default turtle-controls-palette-button',
+            style_class: 'button turtle-controls-palette-button turtle-controls-palette-done',
             label: _('Done'),
             can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
         });
         done.connect('clicked', () => editor.exit());
         header.add_child(done);
         this.add_child(header);
 
-        this._grid = new St.BoxLayout({
-            style_class: 'turtle-controls-palette-grid',
+        // The sections, scrolled when they don't fit on the screen.
+        this._sections = new St.BoxLayout({
+            style_class: 'turtle-controls-palette-sections',
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
-        this.add_child(this._grid);
+        this._scroll = new St.ScrollView({
+            style_class: 'turtle-controls-palette-scroll vfade',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+            x_expand: true,
+            y_expand: true,
+            child: this._sections,
+        });
+        this.add_child(this._scroll);
         this._empty = new St.Label({
             style_class: 'turtle-controls-palette-empty',
             text: _('No Controls Found'),
@@ -356,7 +395,7 @@ class Palette extends St.BoxLayout {
         this.add_child(this._empty);
 
         this.extensionsButton = new St.Button({
-            style_class: 'button flat turtle-controls-palette-extensions',
+            style_class: 'button turtle-controls-palette-extensions',
             label: _('Manage Extensions…'),
             can_focus: true,
             x_align: Clutter.ActorAlign.CENTER,
@@ -370,7 +409,7 @@ class Palette extends St.BoxLayout {
         this._entries = [];
     }
 
-    /** @param {object[]} entries - {id, name, control} */
+    /** @param {object[]} entries - {id, name, control, category, extension} */
     setItems(entries) {
         this._entries = entries;
         this._rebuild();
@@ -388,20 +427,42 @@ class Palette extends St.BoxLayout {
         const query = this.searchEntry.text.trim().toLocaleLowerCase();
         const entries = this._entries.filter(({name}) =>
             !query || name.toLocaleLowerCase().includes(query));
-        this._grid.destroy_all_children();
+        this._sections.destroy_all_children();
         this._empty.visible = entries.length === 0;
-        let row = null;
-        entries.forEach(({id, name, control}, i) => {
-            if (i % PALETTE_COLUMNS === 0) {
-                row = new St.BoxLayout({style_class: 'turtle-controls-palette-row'});
-                this._grid.add_child(row);
-            }
-            row.add_child(new PaletteItem(id, name, control));
-        });
+        this._scroll.visible = !this._empty.visible;
+        for (const category of CATEGORIES) {
+            const inSection = entries.filter(e => e.category === category.id);
+            if (inSection.length === 0)
+                continue;
+            const section = new St.BoxLayout({
+                style_class: 'turtle-controls-palette-section',
+                orientation: Clutter.Orientation.VERTICAL,
+            });
+            section.add_child(new St.Label({
+                style_class: 'turtle-controls-palette-section-title',
+                text: category.name(),
+            }));
+            let row = null;
+            inSection.forEach((entry, i) => {
+                if (i % PALETTE_COLUMNS === 0) {
+                    row = new St.BoxLayout({style_class: 'turtle-controls-palette-row'});
+                    section.add_child(row);
+                }
+                row.add_child(new PaletteItem(entry));
+            });
+            this._sections.add_child(section);
+        }
     }
 
     get items() {
-        return this._grid.get_children().flatMap(row => row.get_children());
+        return this._sections.get_children().flatMap(section =>
+            section.get_children().flatMap(row =>
+                row instanceof St.Label ? [] : row.get_children()));
+    }
+
+    /** @returns {string[]} the titles of the sections shown */
+    get sectionTitles() {
+        return this._sections.get_children().map(section => section.get_first_child().text);
     }
 
     itemAt(actor) {
@@ -859,6 +920,7 @@ export class Editor {
         }, this);
 
         Main.panelLook?.holdReveal(HOLD_TOKEN, {solid: true});
+        setTooltipsInstant(true);
         this._controls.panelLayout.setEditing(true);
         this._controls.qsLayout.setEditing(true);
 
@@ -934,6 +996,7 @@ export class Editor {
         Main.panel.menuManager.addMenu(qs.menu);
         this._controls.panelLayout.setEditing(false);
         this._controls.qsLayout.setEditing(false);
+        setTooltipsInstant(false);
         Main.panelLook?.releaseReveal(HOLD_TOKEN);
         this._controls.emit('edit-mode-changed', false);
     }
@@ -946,11 +1009,13 @@ export class Editor {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
-        // Sized for every control: searching doesn't change its width.
-        this._palette.set_width(-1);
+        // Sized for every control: searching doesn't change its size. As
+        // tall as they need, up to the screen (they scroll then).
+        this._palette.set_size(-1, -1);
         const [, width] = this._palette.get_preferred_width(-1);
-        const [, height] = this._palette.get_preferred_height(width);
-        this._palette.set_width(width);
+        const [, natural] = this._palette.get_preferred_height(width);
+        const height = Math.min(natural, monitor.height - 2 * PALETTE_MARGIN);
+        this._palette.set_size(width, height);
         // Centered, left of quick settings when they'd overlap.
         let x = monitor.x + Math.round((monitor.width - width) / 2);
         const qsBox = Main.panel.statusArea.quickSettings?.menu?._boxPointer;
@@ -965,9 +1030,26 @@ export class Editor {
     }
 
     _syncPalette() {
-        const entries = [{id: TRAY_ID, name: _('App Indicators'), control: null}];
-        for (const control of this._registry.controls)
-            entries.push({id: control.id, name: control.name, control});
+        const entries = [{
+            id: TRAY_ID,
+            name: _('App Indicators'),
+            control: null,
+            category: categoryOf(TRAY_ID),
+            extension: null,
+        }];
+        const extensions = this._controls.extensions;
+        for (const control of this._registry.controls) {
+            const ext = extensions?.extensionForControl(control) ?? null;
+            entries.push({
+                id: control.id,
+                name: control.name,
+                control,
+                category: categoryOf(control.id, ext?.categories),
+                extension: ext?.name ?? null,
+            });
+        }
+        // (A stable sort: extensions' controls keep their order.)
+        entries.sort((a, b) => rankOf(a.id) - rankOf(b.id));
         this._palette.setItems(entries);
     }
 

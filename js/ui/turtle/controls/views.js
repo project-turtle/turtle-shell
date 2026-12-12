@@ -81,8 +81,15 @@ function eventButton(event) {
 let tooltip = null;
 let tooltipTimeoutId = 0;
 let tooltipsBlocked = false;
+let tooltipsInstant = false;
+let tooltipOwner = null; // the actor the tooltip is (or will be) for
 
-function hideTooltip() {
+// Hides the tooltip, or only if it's owner's: going from one actor to the
+// next, the next can be hovered before the first one isn't.
+function hideTooltip(owner = null) {
+    if (owner && owner !== tooltipOwner)
+        return;
+    tooltipOwner = null;
     if (tooltipTimeoutId) {
         GLib.source_remove(tooltipTimeoutId);
         tooltipTimeoutId = 0;
@@ -101,6 +108,16 @@ export function blockTooltips(blocked) {
 }
 
 /**
+ * Tooltips show as soon as the pointer is on their actor (Edit Mode), or
+ * after a moment.
+ *
+ * @param {boolean} instant
+ */
+export function setTooltipsInstant(instant) {
+    tooltipsInstant = instant;
+}
+
+/**
  * Shows the control's name below (or above) the actor on hover.
  *
  * @param {St.Widget} actor
@@ -109,6 +126,32 @@ export function blockTooltips(blocked) {
 export function addTooltip(actor, control) {
     addTextTooltip(actor, () => control.subtitle && control.subtitle !== control.name
         ? `${control.name} · ${control.subtitle}` : control.name);
+}
+
+function showTooltip(actor, getText) {
+    const text = actor.hover && actor.mapped && !tooltipsBlocked ? getText() : null;
+    if (!text)
+        return;
+    if (!tooltip) {
+        tooltip = new St.Label({style_class: 'dash-label turtle-control-tooltip'});
+        Main.uiGroup.add_child(tooltip);
+    }
+    tooltip.text = text;
+    Main.uiGroup.set_child_above_sibling(tooltip, null);
+    tooltip.show();
+    const [x, y] = actor.get_transformed_position();
+    const [w, h] = actor.get_transformed_size();
+    const [, tipW] = tooltip.get_preferred_width(-1);
+    const [, tipH] = tooltip.get_preferred_height(-1);
+    const monitor = Main.layoutManager.findMonitorForActor(actor);
+    let tipX = Math.round(x + (w - tipW) / 2);
+    let tipY = Math.round(y + h + 6);
+    if (monitor) {
+        tipX = Math.clamp(tipX, monitor.x, monitor.x + monitor.width - tipW);
+        if (tipY + tipH > monitor.y + monitor.height)
+            tipY = Math.round(y - tipH - 6);
+    }
+    tooltip.set_position(tipX, tipY);
 }
 
 /**
@@ -120,38 +163,23 @@ export function addTooltip(actor, control) {
 export function addTextTooltip(actor, getText) {
     actor.track_hover = true;
     actor.connect('notify::hover', () => {
-        hideTooltip();
-        if (!actor.hover)
+        if (!actor.hover) {
+            hideTooltip(actor);
             return;
+        }
+        hideTooltip();
+        tooltipOwner = actor;
+        if (tooltipsInstant) {
+            showTooltip(actor, getText);
+            return;
+        }
         tooltipTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY, () => {
             tooltipTimeoutId = 0;
-            const text = actor.hover && actor.mapped && !tooltipsBlocked ? getText() : null;
-            if (!text)
-                return GLib.SOURCE_REMOVE;
-            if (!tooltip) {
-                tooltip = new St.Label({style_class: 'dash-label turtle-control-tooltip'});
-                Main.uiGroup.add_child(tooltip);
-            }
-            tooltip.text = text;
-            Main.uiGroup.set_child_above_sibling(tooltip, null);
-            tooltip.show();
-            const [x, y] = actor.get_transformed_position();
-            const [w, h] = actor.get_transformed_size();
-            const [, tipW] = tooltip.get_preferred_width(-1);
-            const [, tipH] = tooltip.get_preferred_height(-1);
-            const monitor = Main.layoutManager.findMonitorForActor(actor);
-            let tipX = Math.round(x + (w - tipW) / 2);
-            let tipY = Math.round(y + h + 6);
-            if (monitor) {
-                tipX = Math.clamp(tipX, monitor.x, monitor.x + monitor.width - tipW);
-                if (tipY + tipH > monitor.y + monitor.height)
-                    tipY = Math.round(y - tipH - 6);
-            }
-            tooltip.set_position(tipX, tipY);
+            showTooltip(actor, getText);
             return GLib.SOURCE_REMOVE;
         });
     });
-    actor.connect('destroy', hideTooltip);
+    actor.connect('destroy', () => hideTooltip(actor));
 }
 
 // --- Menu header switch ---

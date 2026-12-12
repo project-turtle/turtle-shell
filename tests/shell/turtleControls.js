@@ -17,6 +17,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
+import * as AnimationUtils from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -601,7 +602,7 @@ async function testContextMenu() {
     registry.place('turtle.caffeine', 'right');
     await settle(300);
     const caffeine = registry.get('turtle.caffeine');
-    const caffeineButton = button('turtle.caffeine');
+    let caffeineButton = button('turtle.caffeine');
     await input.click(center(caffeineButton), Clutter.BUTTON_SECONDARY);
     const menus = controls.contextMenus;
     await waitFor(() => menus.menu?.isOpen, 'a right click to open the context menu');
@@ -611,9 +612,10 @@ async function testContextMenu() {
     let labels = menuLabels(menus.menu);
     check(labels[1] === 'Show Menu',
         `a control whose click toggles offers Show Menu first (${labels})`);
-    for (const label of ['Show Icon', 'Show Text', 'Open Menu', 'Toggle', 'Default Duration'])
+    for (const label of ['Show Text', 'Open Menu', 'Toggle', 'Default Duration'])
         check(labels.includes(label), `outside Edit Mode the context menu has ${label}`);
     check(!labels.includes('Remove from Top Bar'), 'but not Remove');
+    check(!labels.includes('Show Icon'), 'nor Show Icon while the icon is all it shows (it stays on)');
     check(labels.at(-1) === 'Edit Layout…', 'and ends with Edit Layout…');
     await screenshot('context-menu');
     const showMenu = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Menu');
@@ -630,12 +632,40 @@ async function testContextMenu() {
     await waitFor(() => menus.menu?.isOpen, 'a right click on a quick settings tile');
     await settle(300);
     labels = menuLabels(menus.menu);
-    check(labels.includes('Top Bar Status Icon') && labels.includes('Edit Layout…') &&
+    check(labels.includes('Edit Layout…') &&
         !labels.includes('Style') && !labels.includes('Remove from Quick Settings'),
     `a quick settings tile's menu has its settings but no Style or Remove (${labels})`);
+    check(!labels.includes('Top Bar Status Icon'),
+        `no Top Bar Status Icon while it's in the top bar (${labels})`);
+    menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
+    registry.remove('turtle.caffeine', 'panel');
+    await settle(300);
+    await input.click(center(caffeine.largeTile), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on the tile, out of the top bar');
+    await settle(300);
+    labels = menuLabels(menus.menu);
+    check(labels.includes('Top Bar Status Icon'), `out of the top bar, Top Bar Status Icon is back (${labels})`);
     menus.close();
     await waitFor(() => !menus.menu, 'the menu to close');
     await closeQs();
+    registry.place('turtle.caffeine', 'right');
+    await settle(300);
+    caffeineButton = button('turtle.caffeine'); // (a new one)
+
+    // A control without text in the top bar: no Show Icon (it can't go).
+    registry.place('gnome.settings', 'right');
+    await settle(300);
+    await input.click(center(button('gnome.settings')), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on Settings in the top bar');
+    await settle(300);
+    labels = menuLabels(menus.menu);
+    check(!labels.includes('Show Icon') && !labels.includes('Show Text'),
+        `Settings in the top bar offers no Show Icon or Show Text (${labels})`);
+    menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
+    registry.remove('gnome.settings', 'panel');
+    await settle(200);
 
     // Only the text: the icon goes; turning the text off brings it back.
     registry.setPref(caffeine, 'showText', true);
@@ -705,6 +735,31 @@ async function testEditMode() {
     }
     check(!editor.palette.items.some(i => i.get_children().length > 2),
         'palette items have no "where it\'s placed" subtitle');
+    // Sections, in order, each control once; an even grid.
+    const sections = editor.palette.sectionTitles;
+    const order = ['Connectivity', 'Sound & Display', 'System & Hardware', 'Utilities', 'Other'];
+    check(sections.length >= 3 && sections.every((t, i) => i === 0 ||
+        order.indexOf(sections[i - 1]) < order.indexOf(t)),
+    `the palette is in sections, in order (${sections})`);
+    const ids = editor.palette.items.map(i => i.itemId);
+    check(ids[0] === 'gnome.wifi' || !registry.get('gnome.wifi'), `Wi-Fi comes first (${ids[0]})`);
+    check(ids.length === registry.controls.length + 1 && new Set(ids).size === ids.length,
+        `every control is listed once (${ids.length} for ${registry.controls.length} + App Indicators)`);
+    const monitor = Main.layoutManager.primaryMonitor;
+    check(rect(editor.palette).y >= monitor.y && rect(editor.palette).y + rect(editor.palette).height <=
+        monitor.y + monitor.height, 'the palette fits on the screen (it scrolls)');
+    const sizes = new Set(editor.palette.items.map(i => `${i.width}×${i.height}`));
+    check(sizes.size === 1, `palette items are all the same size (${[...sizes]})`);
+    const lines = Math.max(...editor.palette.items.map(i =>
+        i.get_last_child().clutter_text.get_layout().get_line_count()));
+    check(lines === 2, `long names take two lines, no more (${lines})`);
+    check(editor.palette.items.every(i => !i.get_theme_node().get_background_color().alpha),
+        'palette items have no background');
+    // Its buttons are filled like quick settings' (both follow the tint).
+    const toggleFill = registry.get('gnome.dark-mode').largeTile.get_theme_node().get_background_color();
+    const resetFill = editor.palette.resetButton.get_theme_node().get_background_color();
+    check(resetFill.equal(toggleFill),
+        `the palette's buttons are filled like quick settings' (${resetFill.to_string()} vs ${toggleFill.to_string()})`);
     check(Main.panel.turtleTray.box.track_hover, 'the App Indicators box is hovered as a whole');
     await screenshot('edit-mode');
 
@@ -726,9 +781,9 @@ async function testEditMode() {
     // tile (its name is on it) and a drag show none.
     const tooltipText = () => Main.uiGroup.get_children().find(c =>
         c.has_style_class_name?.('turtle-control-tooltip') && c.visible)?.text ?? null;
+    // Right away: no waiting for it.
     const hover = async actor => {
         await input.move(center(actor), 150);
-        await settle(700);
         return tooltipText();
     };
     let tip = await hover(caffeineButton);
@@ -736,6 +791,11 @@ async function testEditMode() {
     await screenshot('edit-mode-tooltip');
     tip = await hover(controls.qsLayout.viewFor('gnome.screenshot'));
     check(tip === 'Take Screenshot', `hovering a stock top row button shows its name (${tip})`);
+    const volume = controls.qsLayout.viewFor('gnome.volume-output');
+    if (volume?.mapped) {
+        tip = await hover(volume);
+        check(tip === 'Volume', `hovering a slider row shows its name (${tip})`);
+    }
     const largeTile = registry.controls.map(c => controls.qsLayout.viewFor(c.id))
         .find(v => v?.mapped && v.get_parent() === qs().menu._grid && spanOf(v) === 2);
     if (largeTile) {
@@ -852,7 +912,7 @@ async function testEditMode() {
     await waitFor(() => menus.menu?.isOpen, 'a right click in Edit Mode to open the context menu');
     await settle(300);
     const labels = menus.menu._getMenuItems().map(i => i.label?.text).filter(t => t);
-    for (const label of ['Show Icon', 'Show Text', 'Open Menu', 'Toggle', 'Remove from Top Bar',
+    for (const label of ['Show Text', 'Open Menu', 'Toggle', 'Remove from Top Bar',
         'Default Duration'])
         check(labels.includes(label), `the Edit Mode context menu has ${label}`);
     check(!labels.includes('Edit Layout…') && !labels.includes('Show Menu'), 'but not Edit Layout… or Show Menu');
@@ -876,6 +936,9 @@ async function testEditMode() {
     // Palette → top bar: added, keeping its quick settings place.
     const touchpadItem = editor.palette.items.find(i => i.itemId === 'turtle.touchpad');
     check(touchpadItem, 'the palette lists Touchpad');
+    // (The palette scrolls when it's taller than the screen allows.)
+    AnimationUtils.ensureActorVisibleInScrollView(editor.palette._scroll, touchpadItem);
+    await settle(400);
     const target = [rect(caffeineButton).x + rect(caffeineButton).width + 2,
         rect(Main.panel).y + rect(Main.panel).height / 2];
     await input.drag(center(touchpadItem), target);
