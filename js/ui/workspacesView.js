@@ -745,10 +745,16 @@ class VirtualWorkspacesView extends WorkspacesView {
     // of the gap between the two workspaces. Each shows the part over its
     // own workspace, below that workspace's other windows (workspace.js
     // syncStacking()), so together they make one window passing behind
-    // the windows of both. The other workspaces' previews are hidden.
+    // the windows of both. The other workspaces' previews are faded out.
     //
-    // Only moves and clips previews unless `full`; returns whether a
-    // preview is left to show, hide or restack.
+    // Faded out (opacity 0, not reactive), not hidden: a preview shown
+    // again here, while laid out, would only be allocated in the next
+    // frame, and one hidden would only go then too, so for a frame a
+    // preview would be missing or drawn unmoved at its own place (a
+    // flicker as the scroll crosses a workspace).
+    //
+    // Only moves, clips and fades previews unless `full`; returns whether
+    // a preview is left to show or restack.
     _syncTagAlong(full) {
         const workspaces = this._workspaces;
         const count = workspaces.length;
@@ -758,11 +764,11 @@ class VirtualWorkspacesView extends WorkspacesView {
         const t = count > 1 ? position - a : 0;
         const touched = new Set();
         let pending = false;
-        const setVisible = (preview, visible) => {
-            if (preview.visible === visible)
+        const show = preview => {
+            if (preview.visible)
                 return;
             if (full)
-                preview.visible = visible;
+                preview.visible = true;
             else
                 pending = true;
         };
@@ -774,7 +780,8 @@ class VirtualWorkspacesView extends WorkspacesView {
                     this._touch(preview);
                     touched.add(preview);
                     const shown = (i === a && t < 1) || (i === b && t > 0);
-                    setVisible(preview, shown);
+                    show(preview);
+                    this._fade(preview, !shown);
                     if (!shown || !this._glide(preview, i, a, b, position, t))
                         this._unglide(preview);
                     else if (t > 0 && t < 1)
@@ -799,11 +806,22 @@ class VirtualWorkspacesView extends WorkspacesView {
             if (touched.has(preview) || preview.inDrag)
                 continue;
             this._unglide(preview);
-            setVisible(preview, true);
+            this._fade(preview, false);
+            show(preview);
             if (preview.visible)
                 this._gliding.delete(preview);
         }
         return pending;
+    }
+
+    _fade(preview, out) {
+        if (!!preview._turtleFaded === out)
+            return;
+        preview._turtleFaded = out;
+        preview.reactive = !out;
+        preview.opacity = out ? 0 : 255;
+        if (!out) // (A minimized window's preview fades with the overview.)
+            preview.get_parent()?.layout_manager?._syncOpacity?.(preview, preview.metaWindow);
     }
 
     // Clips the preview of workspace i (a or b, placed by _glide()) to the

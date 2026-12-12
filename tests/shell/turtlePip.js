@@ -394,6 +394,19 @@ function clipEdge(actor, right) {
     return point.x;
 }
 
+// Whether a tag-along window's preview shows (the others are faded out).
+const shows = p => p.visible && p.opacity > 0 && p.reactive;
+
+// What fn() returns when the next frame has been drawn.
+function afterNextFrame(fn) {
+    return new Promise(resolve => {
+        const id = global.stage.connect('after-paint', () => {
+            global.stage.disconnect(id);
+            resolve(fn());
+        });
+    });
+}
+
 // A tag-along window (O, shown with M on the first workspace; the second
 // has no other window).
 async function testTagAlong(M, O) {
@@ -404,14 +417,14 @@ async function testTagAlong(M, O) {
         const first = view._workspaces[0].previewOf(O);
         const second = view._workspaces[1].previewOf(O);
         check(first && second, 'the tag-along window has a preview on every workspace');
-        check(first.visible && !second.visible,
+        check(shows(first) && !shows(second),
             'only the workspace shown shows it; the next keeps its place free');
         check(first.get_parent().get_first_child() === first,
             'it is below the other windows of its workspace');
 
         const at0 = extents(first);
         await scrollTo(view, 1);
-        check(!first.visible && second.visible, 'scrolled to the next workspace, its preview shows');
+        check(!shows(first) && shows(second), 'scrolled to the next workspace, its preview shows');
         const at1 = extents(second);
         check(!near(at0.x, at1.x, 10) || !near(at0.width, at1.width, 10),
             `alone on the next workspace it has another place (${Math.round(at0.x)} -> ${Math.round(at1.x)})`);
@@ -428,7 +441,7 @@ async function testTagAlong(M, O) {
                 return near(e.x, want.x, 4) && near(e.y, want.y, 4) && near(e.width, want.width, 4);
             };
             const e = extents(first);
-            check(first.visible && second.visible && placed(first) && placed(second),
+            check(shows(first) && shows(second) && placed(first) && placed(second),
                 `at ${t} it glides between its places (${Math.round(e.x)},${Math.round(e.y)} ${Math.round(e.width)} wide, want ${Math.round(want.x)},${Math.round(want.y)} ${Math.round(want.width)})`);
             // Cut in two at the middle of the gap between the workspaces.
             const cutFirst = clipEdge(first, true);
@@ -444,9 +457,25 @@ async function testTagAlong(M, O) {
         }
 
         await scrollTo(view, 0);
-        check(first.visible && !second.visible && !first.has_clip &&
+        check(shows(first) && !shows(second) && !first.has_clip &&
             near(first.translation_x, 0, 0.5) && near(first.scale_x, 1, 0.01),
-            `at rest on the first workspace again (${first.visible} ${second.visible} ${first.translation_x} ${first.scale_x})`);
+            `at rest on the first workspace again (${shows(first)} ${shows(second)} ${first.translation_x} ${first.scale_x})`);
+
+        // A swipe moves the scroll several times a frame, while a relayout
+        // is pending: the frame drawn right after still shows both parts in
+        // place, and then none left behind (no one-frame flicker).
+        view.queue_relayout();
+        view._scrollAdjustment.value = 0.5;
+        const mid = await afterNextFrame(() => [shows(first), shows(second),
+            second.has_clip, Math.round(second.translation_x)]);
+        check(mid[0] && mid[1] && mid[2] && mid[3] !== 0,
+            `the first frame after a jump shows both parts, in place (${mid})`);
+        await settle(150);
+        view.queue_relayout();
+        view._scrollAdjustment.value = 0;
+        const back = await afterNextFrame(() => [shows(first), shows(second)]);
+        check(back[0] && !back[1], `the first frame after jumping back leaves no part behind (${back})`);
+        await settle(150);
     } finally {
         await hideOverview();
     }

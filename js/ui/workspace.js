@@ -1641,7 +1641,8 @@ class VirtualWorkspace extends Workspace {
      * @param {Meta.Window} window
      * @returns {?{x: number, y: number, width: number, height: number}}
      *   where the window's preview is here (container coordinates): where
-     *   it is laid out, or for a hidden one the place kept for it
+     *   it is laid out, or for a hidden one (not allocated) the place kept
+     *   for it
      */
     placeOf(window) {
         const preview = this.previewOf(window);
@@ -1654,10 +1655,10 @@ class VirtualWorkspace extends Workspace {
         return this._container.layout_manager.slotOf(preview);
     }
 
-    // Keyboard navigation skips the hidden previews (tag-along windows
-    // shown by another workspace).
+    // Keyboard navigation skips the faded out previews (tag-along windows
+    // shown by another workspace, workspacesView.js).
     vfunc_get_focus_chain() {
-        return super.vfunc_get_focus_chain().filter(a => a.visible);
+        return super.vfunc_get_focus_chain().filter(a => a.visible && !a._turtleFaded);
     }
 
     // Windows moved between virtual workspaces or monitors.
