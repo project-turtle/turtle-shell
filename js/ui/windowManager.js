@@ -1950,7 +1950,12 @@ export class WindowManager {
             if (!back && !forward)
                 return Clutter.EVENT_PROPAGATE;
             const vws = Main.virtualWorkspaces;
-            vws.switchRelative(vws.pointerMonitor(), back ? -1 : 1);
+            // quick-workspace-scroll: every wheel step counts, the slide
+            // follows along.
+            const quick = vws.quickScroll;
+            vws.switchRelative(vws.pointerMonitor(), back ? -1 : 1, {quick});
+            if (quick)
+                return Clutter.EVENT_STOP;
             this._canScroll = false;
             GLib.timeout_add_once(GLib.PRIORITY_DEFAULT,
                 SCROLL_TIMEOUT_TIME, () => {

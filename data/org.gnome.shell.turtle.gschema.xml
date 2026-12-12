@@ -43,6 +43,59 @@
         'extra' (firm push).
       </description>
     </key>
+    <key name="dock-click-action" type="s">
+      <choices>
+        <choice value="show-previews"/>
+        <choice value="focus-first"/>
+        <choice value="focus-only"/>
+      </choices>
+      <default>'show-previews'</default>
+      <summary>What clicking a running app in the dock does</summary>
+      <description>
+        'show-previews' opens the window picker (a preview of each window)
+        when the app has more than one window, and focuses the only one
+        otherwise (default). 'focus-first' focuses the most recent window and
+        opens the window picker when the focused app is clicked again.
+        'focus-only' always focuses the most recent window; the right-click
+        menu still lists the app's windows.
+      </description>
+    </key>
+    <key name="dock-scroll-workspaces" type="b">
+      <default>true</default>
+      <summary>Scroll over the dock to switch workspaces</summary>
+      <description>
+        Scrolling the mouse wheel over the dock switches the primary
+        monitor's workspace, like scrolling over the workspace indicator.
+      </description>
+    </key>
+    <key name="dock-drop-minimize" type="b">
+      <default>true</default>
+      <summary>Drop a window on the dock to minimize it</summary>
+      <description>
+        Moving a window onto the dock (or the bottom edge of the screen)
+        shrinks it to a copy at the pointer; releasing it there minimizes it
+        into its app's icon.
+      </description>
+    </key>
+    <key name="quick-workspace-scroll" type="b">
+      <default>false</default>
+      <summary>Switch workspaces as fast as the wheel scrolls</summary>
+      <description>
+        Scrolling over the dock, the workspace indicator or a workspace pill
+        normally switches one workspace at a time, each switch waiting a
+        moment for the slide. With this on, every wheel step switches right
+        away and the slide follows to the newest workspace.
+      </description>
+    </key>
+    <key name="dock-show-apps-button" type="b">
+      <default>true</default>
+      <summary>Show the Apps button in the dock</summary>
+      <description>
+        Whether the dock shows its Show Apps button, which opens Spotlight's
+        app grid. Super+A and the 3-finger swipe still open it without the
+        button.
+      </description>
+    </key>
     <key name="dock-icon-size" type="i">
       <range min="24" max="64"/>
       <default>48</default>

@@ -25,11 +25,18 @@
 //  - It lists every running app, wherever its windows are, with a dot per
 //    window (up to 4), dimmed for windows not on screen (on other
 //    workspaces of their monitors, or minimized); the focused app is
-//    tinted, and clicking it again opens its window picker (dockApps.js).
+//    tinted, and clicking an app with several windows opens its window
+//    picker (dockApps.js; dock-click-action picks when).
 //    Windows minimize into their app's icon and unminimize out of it.
 //  - Icons grow in and shrink out as apps are pinned, open or close, and the
 //    dock's width follows (Dash animates outside the overview here). The
 //    icons there at startup don't animate.
+//  - Scrolling over it switches the primary monitor's workspace, like
+//    scrolling over the workspace indicator (dock-scroll-workspaces).
+//  - Its size (dock-icon-size) scales the whole dock, padding, corners and
+//    spacing too (_syncSizeClass()). Right-clicking Show Apps, a separator
+//    or the background opens the dock menu, and dragging a separator
+//    resizes the dock (dockMenu.js). dock-show-apps-button hides Show Apps.
 //  - Pinned folders (dockFolders.js) sit in a section after Show Apps,
 //    followed by mounted drives and the trash (dockPlaces.js).
 
@@ -46,6 +53,7 @@ import * as Layout from '../layout.js';
 import * as Main from '../main.js';
 import * as Blur from './blur.js';
 import * as DockApps from './dockApps.js';
+import * as DockMenu from './dockMenu.js';
 import * as SwitchProgress from './switchProgress.js';
 
 const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
@@ -123,8 +131,16 @@ class Dock extends St.Bin {
         this._sensitivity = 'standard';
         this._pressureThreshold = PRESSURE_THRESHOLDS.standard;
         this._iconSize = DEFAULT_ICON_SIZE;
+        this._clickAction = 'show-previews';
+        this._scrollWorkspaces = true;
+        this._sizeClass = null;
         this._settings = null;
         this._setupSettings();
+        // Scrolling over it switches workspaces, as over the workspace
+        // indicator (dock-scroll-workspaces).
+        this.dash.connect('scroll-event', (_actor, event) => this._scrollWorkspaces
+            ? Main.wm.handleWorkspaceScroll(event)
+            : Clutter.EVENT_PROPAGATE);
 
         this._pressureBarrier = null;
         this._barriers = [];
@@ -137,6 +153,8 @@ class Dock extends St.Bin {
         this._setupIntellihide();
         // Running dots, the focused app's tint and the window picker.
         this.apps = new DockApps.DockApps(this);
+        // The dock menu (right click) and resizing by the separators.
+        this.menu = new DockMenu.DockMenu(this);
 
         // Height changes are notified during allocation; repositioning then
         // would queue a relayout mid-layout, so defer it to before redraw.
@@ -166,6 +184,11 @@ class Dock extends St.Bin {
     // Current edge-push pressure threshold in px (from dock-pressure-sensitivity).
     get pressureThreshold() {
         return this._pressureThreshold;
+    }
+
+    // What clicking a running app does (dock-click-action, see dockApps.js).
+    get clickAction() {
+        return this._clickAction;
     }
 
     _setupSettings() {
@@ -200,6 +223,26 @@ class Dock extends St.Bin {
                 this._pressureThreshold = PRESSURE_THRESHOLDS[this._sensitivity];
                 this._rebuildPressureBarrier();
             }, this);
+        }
+        if (schema.has_key('dock-click-action')) {
+            const read = () => {
+                this._clickAction = this._settings.get_string('dock-click-action');
+            };
+            read();
+            this._settings.connectObject('changed::dock-click-action', read, this);
+        }
+        if (schema.has_key('dock-scroll-workspaces')) {
+            const read = () => {
+                this._scrollWorkspaces = this._settings.get_boolean('dock-scroll-workspaces');
+            };
+            read();
+            this._settings.connectObject('changed::dock-scroll-workspaces', read, this);
+        }
+        if (schema.has_key('dock-show-apps-button')) {
+            const read = () => this.dash.setShowAppsVisible(
+                this._settings.get_boolean('dock-show-apps-button'));
+            read();
+            this._settings.connectObject('changed::dock-show-apps-button', read, this);
         }
         if (schema.has_key('dock-icon-size')) {
             this._iconSize = this._settings.get_int('dock-icon-size');
@@ -672,10 +715,32 @@ class Dock extends St.Bin {
             )
         );
         this.width = monitor.width;
+        this._syncSizeClass();
         this.dash.setMaxSize(monitor.width, maxHeight);
         this.dash.setMaxIconSize(this._iconSize);
         this._updatePosition();
         this._updateBarrier();
+    }
+
+    // The whole dock scales with its icon size: padding, radii and spacing
+    // come from .turtle-dock-size-N (_turtle-dock.scss), N the icon size
+    // setting (not the size icons shrink to when too many to fit, which
+    // would feed back into the spacing they're fitted with).
+    _syncSizeClass() {
+        const size = Math.max(DockMenu.MIN_ICON_SIZE, Math.min(DockMenu.MAX_ICON_SIZE,
+            Math.round(this._iconSize / 2) * 2));
+        const name = `turtle-dock-size-${size}`;
+        if (name === this._sizeClass)
+            return;
+        if (this._sizeClass)
+            this.dash.remove_style_class_name(this._sizeClass);
+        this.dash.add_style_class_name(name);
+        this._sizeClass = name;
+    }
+
+    // The dash's size style class (tests).
+    get sizeClass() {
+        return this._sizeClass;
     }
 
     _removeBarriers() {
@@ -794,6 +859,8 @@ class Dock extends St.Bin {
 
     _onDestroy() {
         this._destroyed = true;
+        this.menu?.destroy();
+        this.menu = null;
         this._syncFullscreen();
         SwitchProgress.overviewAdjustment()?.disconnectObject(this);
         const laters = global.compositor.get_laters();

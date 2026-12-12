@@ -3,13 +3,20 @@
 //
 //  - Dots: one per window of a running app, up to MAX_DOTS. The ones for
 //    windows on screen (on their monitor's current workspace, not
-//    minimized) are opaque and come first; the others are translucent. A
-//    workspace switch fades them 1:1 (switchProgress.js).
+//    minimized) are opaque and come first; the others are translucent.
+//    While any of its windows are elsewhere, at least the last dot is
+//    translucent. A dot stands for a count: a workspace switch fades the
+//    dots between the two counts 1:1 (switchProgress.js), and changes
+//    nothing between workspaces with as many of the app's windows.
 //  - The focused app's icon gets a slight background tint (turtle-focused).
-//  - Clicking an app focuses its most recent window (stock app.activate();
-//    a window on another workspace slides its monitor there,
-//    virtualWorkspaces.js). Clicking the focused app again, when it has
-//    more than one window, opens the window picker.
+//  - Clicking an app depends on dock-click-action. 'show-previews'
+//    (default): an app with more than one window opens the window picker;
+//    otherwise its window is focused. 'focus-first': clicking focuses its
+//    most recent window, and clicking the focused app again, when it has
+//    more than one window, opens the picker. 'focus-only': no picker (the
+//    stock right-click menu still lists the windows). Focusing is stock
+//    app.activate(); a window on another workspace slides its monitor
+//    there (virtualWorkspaces.js).
 //  - Minimizing a window shrinks it into its app's icon (where the icon
 //    rests, even while the dock is slid away), and unminimizing grows it
 //    back out (windowManager.js, via the window's icon geometry). In the
@@ -18,8 +25,15 @@
 //    icon here keep the stock animations.
 //  - Window picker: a popup above the icon with a live preview and the
 //    title of each of the app's windows, on every monitor and workspace,
-//    in the order they were opened (never by recent use or by where they
-//    are). Titles of windows not on screen are dimmed. Click a preview to
+//    grouped by workspace: monitors left to right, each monitor's
+//    workspaces in order, and in a workspace the windows in the order they
+//    were opened (never by recent use). A thin line parts the groups.
+//    Titles of windows on their monitor's current workspace are bold, and
+//    of windows not on screen dimmed. The previews keep their size; past
+//    the monitor's width the list scrolls sideways (the wheel too, and a
+//    touchpad flick glides on, kineticScroll.js), with an overlay
+//    scrollbar that shows only while it scrolls, and opens scrolled to the
+//    windows of the current workspace. Click a preview to
 //    focus its window (sliding to its workspace), or its close button to
 //    close it. Drag a preview onto the desktop to bring the window to that
 //    monitor's current workspace, or onto the top bar's workspace
@@ -31,7 +45,8 @@
 //    itself under the pointer (the real one hides meanwhile), and dropped
 //    there the window is placed where it shows (maximized and fullscreen
 //    windows stay so, on that monitor); back over the dock, the bar or the
-//    strip it shrinks again. Grown, the top bar stops it, as it stops a
+//    strip it shrinks again. Dropped while shrunken anywhere but on a
+//    target (the strip), the drag is cancelled: the window stays put. Grown, the top bar stops it, as it stops a
 //    window moved by its titlebar.
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
@@ -55,6 +70,7 @@ import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as PopupGrow from './popupGrow.js';
 import * as SwitchProgress from './switchProgress.js';
+import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import {topLimit} from './windowDrop.js';
 
 const MAX_DOTS = 4;
@@ -66,6 +82,8 @@ const PREVIEW_WIDTH = 176;
 const PREVIEW_HEIGHT = 110;
 // The picker stays this much narrower than its monitor.
 const PICKER_MARGIN = 48;
+// A wheel click glides the list this long.
+const WHEEL_SCROLL_TIME = 200; // ms
 // The title of a window that isn't on screen.
 const ELSEWHERE_TITLE_OPACITY = 120;
 const CLOSE_FADE_TIME = 100;
@@ -113,9 +131,17 @@ class DesktopDropTarget extends St.Widget {
         Main.layoutManager.uiGroup.insert_child_above(this, global.window_group);
     }
 
+    // A window's copy still shrunken (over the dock, or where the picker
+    // was) isn't a drop here: let go there, the drag is cancelled.
+    _takes(source) {
+        return !(source instanceof PickerItem) || source.grown;
+    }
+
     handleDragOver(source) {
-        if (source.metaWindow)
-            return DND.DragMotionResult.MOVE_DROP;
+        if (source.metaWindow) {
+            return this._takes(source)
+                ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.CONTINUE;
+        }
         if (source.isTurtleAppSource)
             return DND.DragMotionResult.COPY_DROP;
         return DND.DragMotionResult.CONTINUE;
@@ -139,8 +165,11 @@ class DesktopDropTarget extends St.Widget {
         }
         const window = source.metaWindow;
         const actor = window?.get_compositor_private();
-        if (!actor)
+        if (!actor || !this._takes(source)) {
+            if (actor)
+                console.log(`turtle-dock: ${window.get_title()} let go shrunken: the drag is cancelled`);
             return false;
+        }
         // Where the drag's copy shows it, if it grew into the window.
         const frame = source.grownFrame?.() ?? null;
         if (vws)
@@ -259,6 +288,15 @@ class PickerItem extends St.Button {
             (_draggable, _time, dropped) => this._picker.dragEnd(this, dropped));
 
         this.connect('destroy', () => this.metaWindow.disconnectObject(this));
+    }
+
+    // Whether the window is on its monitor's current workspace (bolds the
+    // title).
+    setCurrent(current) {
+        if (current)
+            this.add_style_class_name('turtle-current');
+        else
+            this.remove_style_class_name('turtle-current');
     }
 
     // Whether the window is on screen (dims the title otherwise).
@@ -387,6 +425,12 @@ class PickerItem extends St.Button {
         }
     }
 
+    // Whether the copy is the window itself (over the desktop), not
+    // shrunken.
+    get grown() {
+        return !!this._drag?.grown;
+    }
+
     // Where the copy shows the window's frame, if it grew into it.
     grownFrame() {
         const drag = this._drag;
@@ -487,7 +531,49 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
 
         this.actor.add_style_class_name('turtle-window-picker');
         this._list = new St.BoxLayout({style_class: 'turtle-window-picker-list'});
-        this.box.add_child(this._list);
+        // (Never St.PolicyType.NEVER: sideways, the view would ask for the
+        // list's whole width, going off screen; vertically, St would show
+        // the sideways scrollbar by comparing the list's width with the
+        // view's height. The list never needs a vertical one, but St
+        // counts the sideways one's height against it, so it stays
+        // hidden; with no width, as St still counts it as shown and would
+        // stop the right edge's fade that much short of the edge. Overlay
+        // scrollbars, so St keeps no room for one; the list makes room
+        // once it scrolls.)
+        this._scrollView = new St.ScrollView({
+            style_class: 'turtle-window-picker-scroll',
+            hscrollbar_policy: St.PolicyType.AUTOMATIC,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+            child: this._list,
+        });
+        const vbar = this._scrollView.get_children().find(c => c instanceof St.ScrollBar &&
+            c.orientation === Clutter.Orientation.VERTICAL);
+        vbar?.hide();
+        vbar?.set_width(0);
+        this._scrollView.connect('notify::hscrollbar-visible', () => {
+            if (this._scrollView.hscrollbar_visible)
+                this._list.add_style_class_name('turtle-scrolling');
+            else
+                this._list.remove_style_class_name('turtle-scrolling');
+        });
+        // A wheel scrolls the list sideways; a touchpad flick glides on
+        // (connected first: _onScroll() stops the event).
+        this._kinetic = addKineticScrolling(this._scrollView, {horizontal: true});
+        this._wheel = null; // {to, time}: a wheel click's glide
+        this._scrollView.connect('scroll-event', (_actor, event) => this._onScroll(event));
+        // (a press on the scrollbar ends the opening's aim, see
+        // _scrollToCurrent())
+        this._scrollView.connect('captured-event', (_actor, event) => {
+            const type = event.type();
+            if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN)
+                this._stopScrollToCurrent();
+            return Clutter.EVENT_PROPAGATE;
+        });
+        // (not for the jump to the current workspace on opening)
+        this._jumping = false;
+        autoHideScrollbar(this._scrollView, {horizontal: true, skip: () => this._jumping});
+        this.box.add_child(this._scrollView);
         Main.uiGroup.add_child(this.actor);
         this.actor.hide();
 
@@ -508,12 +594,17 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
     }
 
     get items() {
-        return this._list.get_children();
+        return this._list.get_children().filter(child => child instanceof PickerItem);
+    }
+
+    get scrollView() {
+        return this._scrollView;
     }
 
     popup() {
         if (this.items.length === 0)
             return;
+        this._scrollToCurrent();
         this.open();
         this._icon.emit('sync-tooltip');
         // Keyboard: arrows and Tab move into the previews.
@@ -620,7 +711,138 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         });
     }
 
-    // One item per window, in opening order, sized to fit the monitor.
+    // A vertical wheel or swipe scrolls sideways (St scrolls the other
+    // way). A wheel click glides there, a touchpad follows the fingers
+    // (and glides on, see the constructor).
+    _onScroll(event) {
+        // (mutter follows a touchpad's deltas with emulated wheel clicks,
+        // see kineticScroll.js)
+        if (event.get_flags() & Clutter.EventFlags.FLAG_POINTER_EMULATED)
+            return Clutter.EVENT_STOP;
+        this._stopScrollToCurrent();
+        const adjustment = this._scrollView.hadjustment;
+        const rtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
+        const direction = event.get_scroll_direction();
+        // (any glide was stopped by kineticScroll.js, which started a new
+        // one if the fingers just lifted)
+        if (direction === Clutter.ScrollDirection.SMOOTH) {
+            this._wheel = null;
+            const [dx, dy] = event.get_scroll_delta();
+            const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+            if (delta !== 0)
+                adjustment.adjust_for_scroll_event(rtl ? -delta : delta);
+            return Clutter.EVENT_STOP;
+        }
+        let delta = direction === Clutter.ScrollDirection.UP ||
+            direction === Clutter.ScrollDirection.LEFT ? -1 : 1;
+        if (rtl)
+            delta = -delta;
+        // Clicks in a row add up (st_adjustment_adjust_for_scroll_event()'s
+        // step).
+        const now = GLib.get_monotonic_time() / 1000;
+        const from = this._wheel && now - this._wheel.time < WHEEL_SCROLL_TIME
+            ? this._wheel.to : adjustment.value;
+        const {lower, upper, page_size: page} = adjustment;
+        const to = Math.clamp(from + delta * Math.pow(page, 2 / 3),
+            lower, Math.max(lower, upper - page));
+        this._wheel = {to, time: now};
+        adjustment.ease(to, {
+            duration: WHEEL_SCROLL_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        });
+        return Clutter.EVENT_STOP;
+    }
+
+    // As the list is laid out, scrolls it to the windows on the current
+    // workspace of the icon's monitor (else of any monitor): centered if
+    // they fit, else from the first one. (Layout takes a few passes; it
+    // aims again after each, until something else scrolls it.)
+    _scrollToCurrent() {
+        const adjustment = this._scrollView.hadjustment;
+        this._stopScrollToCurrent();
+        adjustment.connectObject('changed', () => {
+            if (adjustment.page_size <= 0)
+                return;
+            const items = this.items;
+            const monitor = this._monitorIndex();
+            const first = items.find(i => i.current && i.metaWindow.get_monitor() === monitor) ??
+                items.find(i => i.current);
+            if (!first)
+                return;
+            const group = items.filter(i => i.groupKey === first.groupKey);
+            const x1 = group[0].get_allocation_box().x1;
+            const x2 = group.at(-1).get_allocation_box().x2;
+            const {lower, upper, page_size: page} = adjustment;
+            const value = x2 - x1 <= page ? (x1 + x2 - page) / 2 : x1;
+            this._kinetic.stop();
+            this._jumping = true;
+            adjustment.value = Math.clamp(value, lower, Math.max(lower, upper - page));
+            this._jumping = false;
+        }, this._scrollTag ??= {});
+    }
+
+    _stopScrollToCurrent() {
+        this._scrollView.hadjustment.disconnectObject(this._scrollTag ??= {});
+    }
+
+    // Scrolls the item into view (keyboard focus).
+    scrollToItem(item) {
+        this._stopScrollToCurrent();
+        const adjustment = this._scrollView.hadjustment;
+        const {x1, x2} = item.get_allocation_box();
+        const {value, upper, page_size: page} = adjustment;
+        let target;
+        if (x1 < value)
+            target = x1;
+        else if (x2 > value + page)
+            target = x2 - page;
+        else
+            return;
+        adjustment.ease(Math.clamp(target, 0, Math.max(0, upper - page)), {
+            duration: 150,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    _monitorIndex() {
+        return Main.layoutManager.findIndexForActor(this._icon);
+    }
+
+    // The windows grouped by workspace (see the top): [window, group key].
+    _ordered(windows) {
+        const vws = Main.virtualWorkspaces;
+        const monitors = Main.layoutManager.monitors;
+        const placed = windows.map(window => {
+            const monitor = window.get_monitor();
+            const geometry = monitors[monitor];
+            let ws;
+            if (vws)
+                ws = vws.getWorkspaceOf(window) ?? vws.getActive(monitor);
+            else
+                ws = window.get_workspace()?.index() ?? -1;
+            return {
+                window, monitor, ws,
+                x: geometry?.x ?? 0,
+                y: geometry?.y ?? 0,
+                seq: window.get_stable_sequence(),
+            };
+        });
+        placed.sort((a, b) => a.x - b.x || a.y - b.y || a.monitor - b.monitor ||
+            a.ws - b.ws || a.seq - b.seq);
+        return placed.map(p => [p.window, `${p.monitor}:${p.ws}`]);
+    }
+
+    // Whether the window is on its monitor's current workspace.
+    _isCurrent(window) {
+        const vws = Main.virtualWorkspaces;
+        if (!vws)
+            return window.located_on_workspace(global.workspace_manager.get_active_workspace());
+        const ws = vws.getWorkspaceOf(window);
+        return ws === undefined || ws === vws.getActive(window.get_monitor());
+    }
+
+    // One item per window, grouped by workspace, at most as wide as the
+    // monitor (scrolling past it).
     _sync() {
         if (this._destroyed || this._dragging)
             return;
@@ -629,25 +851,39 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             this.close();
             return;
         }
-        const current = new Map(this.items.map(item => [item.metaWindow, item]));
+        const ordered = this._ordered(windows);
         const monitor = Main.layoutManager.findMonitorForActor(this._icon) ??
             Main.layoutManager.primaryMonitor;
         const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        // Item padding and spacing, roughly (see the stylesheet).
-        const itemWidth = (PREVIEW_WIDTH + 24) * themeScale;
-        const room = (monitor?.width ?? 1920) - 2 * PICKER_MARGIN * themeScale;
-        const scale = themeScale * Math.min(1, Math.max(0.35, room / (windows.length * itemWidth)));
-        const unchanged = windows.length === current.size &&
-            windows.every((w, i) => this.items[i]?.metaWindow === w) &&
-            this._scale === scale;
-        if (!unchanged) {
+        // (in the stylesheet's px)
+        const room = (monitor?.width ?? 1920) / themeScale - 2 * PICKER_MARGIN;
+        const scale = themeScale;
+        this._scrollView.style = `max-width: ${Math.floor(room)}px;`;
+        const layout = ordered.map(([w, key]) => `${w.get_stable_sequence()}@${key}`).join();
+        if (layout !== this._layout || this._scale !== scale) {
             this._list.destroy_all_children();
-            for (const window of windows)
-                this._list.add_child(new PickerItem(this, window, scale));
+            let lastKey = null;
+            for (const [window, key] of ordered) {
+                if (lastKey !== null && key !== lastKey) {
+                    this._list.add_child(new St.Widget({
+                        style_class: 'turtle-window-picker-separator',
+                        y_expand: true,
+                    }));
+                }
+                lastKey = key;
+                const item = new PickerItem(this, window, scale);
+                item.groupKey = key;
+                item.connect('key-focus-in', () => this.scrollToItem(item));
+                this._list.add_child(item);
+            }
+            this._layout = layout;
             this._scale = scale;
         }
-        for (const item of this.items)
+        for (const item of this.items) {
+            item.current = this._isCurrent(item.metaWindow);
+            item.setCurrent(item.current);
             item.setOnScreen(this._dockApps.isOnScreen(item.metaWindow));
+        }
     }
 
     _maybeDestroy() {
@@ -663,6 +899,7 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         if (this._syncId)
             GLib.source_remove(this._syncId);
         this._syncId = 0;
+        this._stopScrollToCurrent();
         this.app.disconnectObject(this);
         this._manager.removeMenu(this);
         this._dockApps.pickerDestroyed(this);
@@ -785,9 +1022,7 @@ export class DockApps {
 
         // Still starting (no window yet): one dot, it was just launched here.
         const windows = appWindows(app);
-        const amounts = windows.length > 0
-            ? windows.map(w => this._shownAmount(w)).sort((a, b) => b - a).slice(0, MAX_DOTS)
-            : [1];
+        const amounts = windows.length > 0 ? this._dotAmounts(windows) : [1];
         const children = dots.get_children();
         while (children.length < amounts.length) {
             const dot = new St.Widget({style_class: 'app-grid-running-dot'});
@@ -802,10 +1037,75 @@ export class DockApps {
         });
     }
 
-    // Plain clicks on the focused app with more than one window open the
-    // picker; everything else is stock (see the top).
+    // How opaque each dot is (0..1): one dot per window, up to MAX_DOTS,
+    // the ones for windows on screen first. While any windows are elsewhere,
+    // the last dot stays dimmed for them. A dot stands for a count, not a
+    // window: switching between workspaces with as many of the app's
+    // windows changes nothing, and otherwise the dots between the two
+    // counts fade 1:1 with the switch.
+    _dotAmounts(windows) {
+        const total = windows.length;
+        const count = Math.min(total, MAX_DOTS);
+        // Opaque dots when bright windows are on screen.
+        const opaque = bright => total > bright
+            ? Math.min(bright, count - 1) : Math.min(bright, count);
+        const amounts = new Array(count).fill(0);
+        for (const [bright, weight] of this._onScreenCounts(windows)) {
+            const n = opaque(bright);
+            for (let i = 0; i < n; i++)
+                amounts[i] += weight;
+        }
+        return amounts.map(a => Math.clamp(a, 0, 1));
+    }
+
+    // How many of the windows are on screen: [count, weight] pairs, the
+    // weights adding up to 1. One pair at rest; while monitors switch
+    // workspaces, the counts at both ends of each switch, weighted by how
+    // far it got.
+    _onScreenCounts(windows) {
+        const vws = this._vws;
+        let counts = new Map([[0, 1]]);
+        // (in pairs: [count, weight])
+        const add = pairs => {
+            const next = new Map();
+            for (const [c, w] of counts) {
+                for (const [n, v] of pairs)
+                    next.set(c + n, (next.get(c + n) ?? 0) + w * v);
+            }
+            counts = next;
+        };
+        const shown = windows.filter(w => !w.minimized);
+        if (!vws) {
+            const active = global.workspace_manager.get_active_workspace();
+            add([[shown.filter(w => w.located_on_workspace(active)).length, 1]]);
+            return counts;
+        }
+        const byMonitor = new Map();
+        for (const window of shown) {
+            const monitor = window.get_monitor();
+            if (!byMonitor.has(monitor))
+                byMonitor.set(monitor, []);
+            byMonitor.get(monitor).push(window);
+        }
+        for (const [monitor, list] of byMonitor) {
+            if (monitor < 0 || !vws.isSwitching(monitor)) {
+                add([[list.filter(w => vws.isWindowShown(w)).length, 1]]);
+                continue;
+            }
+            const progress = vws.getProgress(monitor);
+            const from = Math.floor(progress);
+            const t = progress - from;
+            const on = ws => list.filter(w => SwitchProgress.isWindowOn(w, monitor, ws)).length;
+            add(t > 0 ? [[on(from), 1 - t], [on(from + 1), t]] : [[on(from), 1]]);
+        }
+        return counts;
+    }
+
+    // Plain clicks on an app with more than one window open the picker
+    // (in 'focus-first', only when the app is focused already); everything
+    // else is stock (see the top).
     _onActivate(icon, button) {
-        if (Main.overview.visible)
+        if (Main.overview.visible || this.dock.clickAction === 'focus-only')
             return false;
         const event = Clutter.get_current_event();
         const modifiers = event ? event.get_state() : 0;
@@ -813,8 +1113,9 @@ export class DockApps {
             (modifiers & Clutter.ModifierType.CONTROL_MASK) !== 0)
             return false;
         const app = icon.app;
-        if (app.state !== Shell.AppState.RUNNING || this._tracker.focus_app !== app ||
-            appWindows(app).length < 2)
+        if (app.state !== Shell.AppState.RUNNING || appWindows(app).length < 2)
+            return false;
+        if (this.dock.clickAction === 'focus-first' && this._tracker.focus_app !== app)
             return false;
         this.openPicker(icon);
         return true;

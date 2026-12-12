@@ -4,6 +4,7 @@
 // shell and saves screenshots to $TURTLE_SCREENSHOT_DIR (if set).
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -20,6 +21,7 @@ const {check, waitFor, screenshot} = createTestHelpers('dock test', {waitLeisure
 
 let pointer = null;
 let pointerAt = [0, 0];
+let turtleSettings = null;
 
 async function moveTo(x, y, steps = 10) {
     const [fx, fy] = pointerAt;
@@ -202,6 +204,13 @@ export async function run() {
 
     const {dock} = Main;
     const monitor = Main.layoutManager.primaryMonitor;
+    turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    check(turtleSettings.get_string('dock-click-action') === 'show-previews',
+        'dock-click-action defaults to show-previews');
+    check(turtleSettings.get_boolean('dock-scroll-workspaces'),
+        'dock-scroll-workspaces defaults to on');
+    check(!turtleSettings.get_boolean('quick-workspace-scroll'),
+        'quick-workspace-scroll defaults to off');
     check(dock !== null, 'Main.dock exists');
     check(dock.visible && dock.dash.visible, 'dock is visible on the desktop');
 
@@ -436,6 +445,7 @@ export async function run() {
         'clicking the dimmed app shows its window');
     check(dotOpaque(app), 'and its dot is opaque');
 
+    await testSingleWindowClick(app, win);
     await testSeveralWindows(app, win);
 
     // Closing it shrinks the icon out.
@@ -576,6 +586,65 @@ async function testMinimizeIntoIcon(win, app) {
     check(minScale < 0.5, `a screen-sized window shrinks into the icon too (to ${minScale.toFixed(2)})`);
 }
 
+// Show Previews (the default): clicking an app with only one window just
+// focuses it, no picker.
+async function testSingleWindowClick(app, win) {
+    const dock = Main.dock;
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const m = Main.layoutManager.primaryMonitor;
+    pointerAt = [m.x + m.width / 2, m.y + m.height / 3];
+    await moveTo(...pointerAt, 1);
+    check(appWindows(app).length === 1, 'the app has one window');
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await clickAt(actorCenter(itemFor(app).child._delegate));
+    await waitFor(() => global.display.focus_window === win,
+        'clicking an app with one window to focus it');
+    await Scripting.sleep(300);
+    check(!dock.apps.picker && global.display.focus_window === win,
+        'Show Previews: an app with one window is focused, no picker');
+    await moveTo(m.x + m.width / 2, m.y + m.height / 3, 4);
+}
+
+// Scrolling the wheel over the dock switches the primary monitor's
+// workspace (dock-scroll-workspaces), and does nothing while it is off.
+async function testScrollWorkspaces(icon) {
+    const dock = Main.dock;
+    const vws = Main.virtualWorkspaces;
+    const primary = Main.layoutManager.primaryIndex;
+    const scroll = direction => pointer.notify_discrete_scroll(now(), direction,
+        Clutter.ScrollSource.WHEEL);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await moveTo(...actorCenter(icon()), 8);
+    await Scripting.sleep(200);
+    const before = vws.getActive(primary);
+    const back = before > 0;
+    const target = before + (back ? -1 : 1);
+    check(target < vws.getCount(primary), `a workspace to scroll to (${before} -> ${target})`);
+    scroll(back ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN);
+    await waitFor(() => vws.getActive(primary) === target, 'scrolling over the dock to switch workspaces');
+    check(vws.getActive(primary) === target,
+        `scrolling over the dock switches the workspace (${before} -> ${vws.getActive(primary)})`);
+    await waitFor(() => !vws.isSwitching(primary), 'the switch to end', 5000);
+    await Scripting.sleep(300);
+
+    turtleSettings.set_boolean('dock-scroll-workspaces', false);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await moveTo(...actorCenter(icon()), 4);
+    await Scripting.sleep(200);
+    scroll(back ? Clutter.ScrollDirection.DOWN : Clutter.ScrollDirection.UP);
+    await Scripting.sleep(600);
+    check(vws.getActive(primary) === target && !vws.isSwitching(primary),
+        'with dock-scroll-workspaces off, scrolling over the dock does nothing');
+    turtleSettings.reset('dock-scroll-workspaces');
+    await Scripting.sleep(200);
+}
+
 async function testSeveralWindows(app, first) {
     const dock = Main.dock;
     const vws = Main.virtualWorkspaces;
@@ -589,6 +658,9 @@ async function testSeveralWindows(app, first) {
     pointerAt = [m.x + m.width / 2, m.y + m.height / 3];
     await moveTo(...pointerAt, 1);
 
+    // The picker checks below are for Focus First (focus, then the picker);
+    // the other click actions are checked at the end.
+    turtleSettings.set_string('dock-click-action', 'focus-first');
     first.activate(global.display.get_current_time_roundtrip());
     await Scripting.sleep(300);
     check(tracker.focus_app === app && icon().has_style_class_name('turtle-focused'),
@@ -639,11 +711,24 @@ async function testSeveralWindows(app, first) {
     await Scripting.sleep(400);
     const picker = dock.apps.picker;
     const items = picker.items;
-    check(items.length === 5 && items.every((item, i) => item.metaWindow === windows[i]),
-        'the picker lists all five windows in opening order');
+    // Grouped by workspace (this one's first, here), in opening order in
+    // each: 0, 2 (minimized), 3, 4 | 1.
+    const order = [0, 2, 3, 4, 1];
+    check(items.length === 5 && items.every((item, i) => item.metaWindow === windows[order[i]]),
+        `the picker lists all five windows by workspace, in opening order in each (${
+            items.map(item => windows.indexOf(item.metaWindow))})`);
+    const separators = picker._list.get_children()
+        .filter(c => c.has_style_class_name('turtle-window-picker-separator'));
+    check(separators.length === 1 && picker._list.get_child_at_index(4) === separators[0],
+        'a line parts the two workspaces\' windows');
     const elsewhere = items.map(item => item.has_style_class_name('turtle-elsewhere'));
-    check(elsewhere.join() === 'false,true,true,false,false',
-        `the windows not on screen (other workspace, minimized) are marked (${elsewhere})`);
+    check(elsewhere.join() === 'false,true,false,false,true',
+        `the windows not on screen (minimized, other workspace) are marked (${elsewhere})`);
+    const current = items.map(item => item.has_style_class_name('turtle-current'));
+    check(current.join() === 'true,true,true,true,false',
+        `the titles of this workspace's windows are bold (${current})`);
+    check(!picker.scrollView.hscrollbar_visible,
+        'five windows fit: no scrollbar');
     check(dock.isShown, 'the dock stays shown under the picker');
     const [, iconY] = icon().get_transformed_position();
     const [, pickerY] = picker.actor.get_transformed_position();
@@ -652,7 +737,7 @@ async function testSeveralWindows(app, first) {
 
     // Clicking a window on another workspace slides there.
     settings.slow_down_factor = 4;
-    await moveTo(...actorCenter(items[1]), 6);
+    await moveTo(...actorCenter(items[order.indexOf(1)]), 6);
     await Scripting.sleep(60);
     button(true);
     await Scripting.sleep(40);
@@ -686,6 +771,274 @@ async function testSeveralWindows(app, first) {
     check(!dock.apps._picker, 'the picker is gone after the drag');
     await screenshot('11-dropped-on-desktop');
 
+    // Show Previews: the first click on an unfocused app opens the picker.
+    turtleSettings.set_string('dock-click-action', 'show-previews');
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await clickAt(actorCenter(icon()));
+    await waitFor(() => dock.apps.picker?.actor.visible,
+        'Show Previews: clicking an unfocused app with several windows to open the picker');
+    check(dock.apps.picker?.items.length === 5 && tracker.focus_app !== app,
+        'Show Previews: the picker opens on the first click, nothing focused');
+    await screenshot('12-show-previews');
+    dock.apps.picker.close();
+    await waitFor(() => !dock.apps.picker, 'the picker to close');
+    await Scripting.sleep(300);
+
+    // Focus Only: never a picker, even on the focused app.
+    turtleSettings.set_string('dock-click-action', 'focus-only');
+    target.activate(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    for (let i = 0; i < 2; i++)
+        await clickAt(actorCenter(icon()));
+    await Scripting.sleep(400);
+    check(!dock.apps._picker && tracker.focus_app === app,
+        'Focus Only: clicking the focused app keeps it focused, no picker');
+    turtleSettings.reset('dock-click-action');
+
+    await testScrollWorkspaces(icon);
+
     windows[2].unminimize();
     await Scripting.waitLeisure();
+    await testDotCounts(app, windows, icon);
+    await testPickerScroll(app, windows, icon);
+}
+
+// Wait until the app's dots are these opacities (255 or dimmed).
+async function waitDots(app, expected, what) {
+    const shape = dots => dots.map(o => o === 255 ? 'on' : o < 255 ? 'off' : '?').join();
+    await waitFor(() => shape(dotOpacities(app)) === expected.join(), what);
+    check(shape(dotOpacities(app)) === expected.join(),
+        `${what} (${dotOpacities(app)})`);
+}
+
+// Dots stand for counts (dockApps.js): a switch between workspaces with as
+// many of the app's windows changes nothing; with windows elsewhere the
+// last dot stays dimmed. And quick-workspace-scroll.
+async function testDotCounts(app, windows, icon) {
+    const dock = Main.dock;
+    const vws = Main.virtualWorkspaces;
+    const primary = Main.layoutManager.primaryIndex;
+    const settings = St.Settings.get();
+    const [w0, w1, w2, w3, w4] = windows;
+    // (one at a time: emptied workspaces go away, renumbering the others)
+    const place = (w, delta) => vws.moveWindowTo(w, primary, vws.getActive(primary) + delta);
+    [[w0, 0], [w1, 0], [w2, 1], [w3, 1], [w4, 2]].forEach(([w, d]) => place(w, d));
+    await Scripting.sleep(300);
+    const c = vws.getActive(primary);
+    check([w0, w1, w2, w3, w4].map(w => vws.getWorkspaceOf(w) - c).join() === '0,0,1,1,2',
+        'two windows here, two on the next workspace, one past it');
+    await waitDots(app, ['on', 'on', 'off', 'off'], 'two of five on screen: two opaque dots');
+
+    // 2 -> 2: the dots hold still through the switch.
+    settings.slow_down_factor = 4;
+    vws.switchMonitor(primary, c + 1);
+    const seen = new Set();
+    const start = Date.now();
+    while (Date.now() - start < 3000) {
+        if (vws.isSwitching(primary))
+            seen.add(dotOpacities(app).join());
+        else if (seen.size > 0)
+            break;
+        await Scripting.sleep(10);
+    }
+    settings.slow_down_factor = 1;
+    await waitFor(() => !vws.isSwitching(primary), 'the switch to end', 5000);
+    check(seen.size === 1 && [...seen][0] === '255,255,90,90',
+        `switching between two workspaces with two windows each, the dots stay (${[...seen].join(' | ')})`);
+
+    // Four on screen, one elsewhere: the last dot stays dimmed.
+    const here = vws.getActive(primary);
+    vws.moveWindowTo(w0, primary, here);
+    vws.moveWindowTo(w1, primary, here);
+    await waitDots(app, ['on', 'on', 'on', 'off'],
+        'four of five on screen: three opaque dots and a dimmed one for the other');
+    vws.moveWindowTo(w4, primary, vws.getActive(primary));
+    await waitDots(app, ['on', 'on', 'on', 'on'], 'all five on screen: four opaque dots');
+
+    // Wheel switching over the dock: two steps 40 ms apart take one
+    // workspace by default (the second waits for the first), two with
+    // quick-workspace-scroll (the slide turns toward the second).
+    [[w1, 1], [w2, 2], [w3, 3]].forEach(([w, d]) => place(w, d));
+    await Scripting.sleep(300);
+    const base = vws.getActive(primary);
+    check(vws.getCount(primary) >= base + 3, `workspaces to scroll through (${base} of ${vws.getCount(primary)})`);
+    const scrollTwice = async () => {
+        dock.revealForDrag();
+        await waitFor(() => isShown(), 'the dock to show');
+        await moveTo(...actorCenter(icon()), 4);
+        await Scripting.sleep(200);
+        for (let i = 0; i < 2; i++) {
+            pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN,
+                Clutter.ScrollSource.WHEEL);
+            await Scripting.sleep(40);
+        }
+    };
+    settings.slow_down_factor = 3;
+    await scrollTwice();
+    await waitFor(() => !vws.isSwitching(primary), 'the switch to end', 5000);
+    check(vws.getActive(primary) === base + 1,
+        `default: two quick wheel steps switch one workspace (${base} -> ${vws.getActive(primary)})`);
+    vws.switchMonitor(primary, base, {animate: false});
+    await Scripting.sleep(300);
+
+    turtleSettings.set_boolean('quick-workspace-scroll', true);
+    await scrollTwice();
+    check(vws.isSwitching(primary) && vws.getActive(primary) === base,
+        'quick: the slide is still running after both steps (no commit in between)');
+    await waitFor(() => !vws.isSwitching(primary), 'the switch to end', 5000);
+    check(vws.getActive(primary) === base + 2,
+        `quick: two quick wheel steps switch two workspaces (${base} -> ${vws.getActive(primary)})`);
+    settings.slow_down_factor = 1;
+    turtleSettings.reset('quick-workspace-scroll');
+    vws.switchMonitor(primary, base, {animate: false});
+    await Scripting.sleep(300);
+}
+
+// Too many windows to fit: the picker stays on the monitor, its list
+// scrolls (the wheel too) and opens scrolled to this workspace's windows.
+async function testPickerScroll(app, windows, icon) {
+    const dock = Main.dock;
+    const vws = Main.virtualWorkspaces;
+    const primary = Main.layoutManager.primaryIndex;
+    const m = Main.layoutManager.primaryMonitor;
+    const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+    const room = m.width / themeScale - 96;
+    // (more than fit at full size: a preview, its padding and the
+    // spacing, see the stylesheet)
+    const count = Math.ceil(room / (176 + 24)) + 3;
+    for (let i = appWindows(app).length; i < count; i++)
+        await Scripting.createTestWindow({width: 320, height: 200});
+    await Scripting.waitTestWindows();
+    await Scripting.sleep(800);
+    const all = appWindows(app);
+    check(all.length === count, `${count} windows of the app (${all.length})`);
+    const ws = vws.getActive(primary);
+    for (const w of all)
+        vws.moveWindowTo(w, primary, ws);
+    // The current workspace's windows: the last group.
+    const mine = [all[0], all[1]];
+    for (const w of mine)
+        vws.moveWindowTo(w, primary, ws + 1);
+    await Scripting.sleep(200);
+    vws.switchMonitor(primary, ws + 1, {animate: false});
+    await Scripting.sleep(500);
+
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    dock.apps.openPicker(icon());
+    await waitFor(() => dock.apps.picker?.actor.visible, 'the crowded picker to open');
+    await Scripting.sleep(500);
+    const picker = dock.apps.picker;
+    const items = picker.items;
+    const adjustment = picker.scrollView.hadjustment;
+    const [px] = picker.actor.get_transformed_position();
+    const [pw] = picker.actor.get_transformed_size();
+    check(px >= m.x && px + pw <= m.x + m.width,
+        `the picker stays on the monitor (${Math.round(px)}..${Math.round(px + pw)} of ${m.width})`);
+    const [itemWidth] = items[0].get_transformed_size();
+    check(itemWidth >= 176 * themeScale,
+        `the previews keep their size (an item ${Math.round(itemWidth)} wide)`);
+    // The list reaches the popup's sides (its fade goes to the edges).
+    const content = picker.box.get_allocation_box();
+    const view = picker.scrollView.get_allocation_box();
+    check(view.x1 <= 2 * themeScale && content.get_width() - view.x2 <= 2 * themeScale,
+        `the list reaches the popup's sides (${view.x1.toFixed(1)}, ` +
+        `${(content.get_width() - view.x2).toFixed(1)} px in)`);
+    const hbar = picker.scrollView.get_children().find(c => c instanceof St.ScrollBar &&
+        c.orientation === Clutter.Orientation.HORIZONTAL);
+    check(hbar?.opacity === 0, `the scrollbar is hidden until it scrolls (${hbar?.opacity})`);
+    const vbar = picker.scrollView.get_children().find(c => c instanceof St.ScrollBar &&
+        c.orientation === Clutter.Orientation.VERTICAL);
+    check(vbar && !vbar.visible, 'no vertical scrollbar');
+    // (St counts it as shown, and keeps the right edge's fade its width
+    // short of the edge, st_scroll_view_get_bar_offsets())
+    check(vbar.get_width() === 0,
+        `the hidden vertical scrollbar takes nothing off the right fade (${vbar.get_width()} wide)`);
+    check(adjustment.upper > adjustment.page_size + 1 && picker.scrollView.hscrollbar_visible,
+    `the list scrolls (${Math.round(adjustment.page_size)} of ${Math.round(adjustment.upper)})`);
+    check(items.length === count && items.at(-2).metaWindow === mine[0] && items.at(-1).metaWindow === mine[1],
+        'this workspace\'s windows come last here (the other workspace comes first)');
+    check(items.slice(0, -2).every((item, i, list) => i === 0 ||
+        item.metaWindow.get_stable_sequence() > list[i - 1].metaWindow.get_stable_sequence()),
+    'the other workspace\'s windows are in opening order');
+    const shown = item => {
+        const box = item.get_allocation_box();
+        return box.x1 >= adjustment.value - 1 &&
+            box.x2 <= adjustment.value + adjustment.page_size + 1;
+    };
+    check(adjustment.value > 0 && shown(items.at(-1)) && shown(items.at(-2)),
+        `it opens scrolled to this workspace's windows (at ${Math.round(adjustment.value)} ` +
+        `of ${Math.round(adjustment.upper)}, page ${Math.round(adjustment.page_size)}; ` +
+        `theirs ${[items.at(-2), items.at(-1)].map(i => {
+            const b = i.get_allocation_box();
+            return `${Math.round(b.x1)}..${Math.round(b.x2)}`;
+        })})`);
+    check(items.at(-1).has_style_class_name('turtle-current') &&
+        !items[0].has_style_class_name('turtle-current'),
+    'only this workspace\'s titles are bold');
+    await screenshot('13-picker-scrolled');
+
+    const before = adjustment.value;
+    await moveTo(...actorCenter(items.at(-1)), 6);
+    await Scripting.sleep(100);
+    pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.UP, Clutter.ScrollSource.WHEEL);
+    await Scripting.sleep(50);
+    const midWheel = adjustment.value;
+    await Scripting.sleep(300);
+    check(adjustment.value < before && midWheel > adjustment.value,
+        `the wheel glides the list sideways (${Math.round(before)} -> ` +
+        `${Math.round(midWheel)} -> ${Math.round(adjustment.value)})`);
+    check(hbar.opacity > 0, `the scrollbar shows while it scrolls (${hbar.opacity})`);
+    // (both edges fade, right to the popup's sides)
+    await screenshot('13b-picker-mid-scroll');
+    await waitFor(() => hbar.opacity === 0, 'the scrollbar to hide again', 3000);
+
+    // A two-finger touchpad flick, up or down, scrolls it sideways and
+    // glides on after the fingers lift.
+    adjustment.value = 0;
+    await Scripting.sleep(100);
+    for (let i = 0; i < 4; i++) {
+        pointer.notify_scroll_continuous(now(), 0, 3, Clutter.ScrollSource.FINGER,
+            Clutter.ScrollFinishFlags.NONE);
+        await Scripting.sleep(16);
+    }
+    pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+        Clutter.ScrollFinishFlags.VERTICAL);
+    await Scripting.sleep(30);
+    const lifted = adjustment.value;
+    const max = adjustment.upper - adjustment.page_size;
+    check(lifted > 0 && lifted < max - 20,
+        `the fingers scroll the list sideways (${Math.round(lifted)} of ${Math.round(max)})`);
+    await waitFor(() => adjustment.value > lifted + 20 || adjustment.value >= max - 0.5,
+        'the list to glide on after a flick');
+    await Scripting.sleep(1200);
+    const rest = adjustment.value;
+    await Scripting.sleep(200);
+    check(adjustment.value === rest && !adjustment.get_transition('value'),
+        `then it slows to a stop (${Math.round(lifted)} -> ${Math.round(rest)})`);
+
+    // Scrolling steadily, the scrollbar shows right away (not easing in
+    // again on every step).
+    await waitFor(() => hbar.opacity === 0, 'the scrollbar to hide after the glide', 3000);
+    adjustment.value = 0;
+    await Scripting.sleep(100);
+    const fadeIn = [];
+    for (let i = 0; i < 25; i++) {
+        pointer.notify_scroll_continuous(now(), 0, 0.5, Clutter.ScrollSource.FINGER,
+            Clutter.ScrollFinishFlags.NONE);
+        await Scripting.sleep(8);
+        fadeIn.push(hbar.opacity);
+    }
+    pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+        Clutter.ScrollFinishFlags.VERTICAL);
+    check(fadeIn.at(-1) === 255 && fadeIn.slice(Math.floor(fadeIn.length / 2)).every(o => o === 255),
+        `scrolling steadily, the scrollbar shows at once (opacity ${fadeIn.join(',')})`);
+    picker.close();
+    await waitFor(() => !dock.apps.picker, 'the picker to close');
+    await Scripting.sleep(300);
 }

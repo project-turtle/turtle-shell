@@ -32,6 +32,18 @@ static const char *const DOCK_HIDE_SUBTITLES[] = {
     N_("Only show in the Overview"),
 };
 
+static const char *const DOCK_CLICK_ACTIONS[] = {
+    "show-previews",
+    "focus-first",
+    "focus-only",
+};
+
+static const char *const DOCK_CLICK_SUBTITLES[] = {
+    N_("Show window previews when an app has more than one window"),
+    N_("Focus the last used window; click again for previews"),
+    N_("Focus the last used window; right-click lists all windows"),
+};
+
 /* Dock edge reveal slider notches, left to right (firmest -> instant touch). */
 static const char *const DOCK_REVEAL_MODES[] = {
     "extra",
@@ -94,6 +106,11 @@ struct _CcTurtlePanel {
     AdwComboRow *dock_hide_mode_row;
     AdwActionRow *dock_reveal_row;
     GtkAdjustment *dock_reveal_adjustment;
+    AdwComboRow *dock_click_action_row;
+    AdwSwitchRow *dock_scroll_workspaces_row;
+    AdwSwitchRow *dock_show_apps_button_row;
+    AdwSwitchRow *quick_workspace_scroll_row;
+    AdwSwitchRow *dock_drop_minimize_row;
     GtkScale *dock_icon_size_scale;
     GtkLabel *dock_icon_size_label;
     GtkAdjustment *dock_icon_size_adjustment;
@@ -211,6 +228,40 @@ on_dock_reveal_changed (CcTurtlePanel *self)
     current = g_settings_get_string (self->settings, "dock-pressure-sensitivity");
     if (g_strcmp0 (current, DOCK_REVEAL_MODES[idx]) != 0)
         g_settings_set_string (self->settings, "dock-pressure-sensitivity", DOCK_REVEAL_MODES[idx]);
+}
+
+static void
+sync_dock_click_action (CcTurtlePanel *self)
+{
+    g_autofree char *val = NULL;
+    guint idx = 0;
+
+    if (has_key (self->settings, "dock-click-action")) {
+        val = g_settings_get_string (self->settings, "dock-click-action");
+        idx = find_choice_index (DOCK_CLICK_ACTIONS, G_N_ELEMENTS (DOCK_CLICK_ACTIONS), val, 0);
+    }
+
+    self->updating = TRUE;
+    adw_combo_row_set_selected (self->dock_click_action_row, idx);
+    self->updating = FALSE;
+
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->dock_click_action_row),
+                                 _(DOCK_CLICK_SUBTITLES[idx]));
+}
+
+static void
+on_dock_click_action_changed (CcTurtlePanel *self)
+{
+    guint idx;
+
+    if (self->updating || !has_key (self->settings, "dock-click-action"))
+        return;
+
+    idx = adw_combo_row_get_selected (self->dock_click_action_row);
+    if (idx < G_N_ELEMENTS (DOCK_CLICK_ACTIONS)) {
+        g_settings_set_string (self->settings, "dock-click-action", DOCK_CLICK_ACTIONS[idx]);
+        sync_dock_click_action (self);
+    }
 }
 
 static void
@@ -543,6 +594,8 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
         sync_dock_hide_mode (self);
     else if (g_strcmp0 (key, "dock-pressure-sensitivity") == 0)
         sync_dock_reveal (self);
+    else if (g_strcmp0 (key, "dock-click-action") == 0)
+        sync_dock_click_action (self);
     else if (g_strcmp0 (key, "dock-icon-size") == 0)
         sync_icon_size (self);
     else if (g_strcmp0 (key, "panel-hide-mode") == 0 ||
@@ -645,6 +698,11 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_hide_mode_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_adjustment);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_click_action_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_scroll_workspaces_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_show_apps_button_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, quick_workspace_scroll_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_scale);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_adjustment);
@@ -668,6 +726,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
 
     gtk_widget_class_bind_template_callback (widget_class, on_dock_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_dock_reveal_changed);
+    gtk_widget_class_bind_template_callback (widget_class, on_dock_click_action_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_dock_icon_size_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_fullscreen_reveal_changed);
@@ -724,10 +783,41 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     sync_dock_hide_mode (self);
     sync_dock_reveal (self);
+    sync_dock_click_action (self);
     sync_icon_size (self);
     sync_panel_controls (self);
     sync_spotlight_swipe (self);
     sync_shortcut (self, self->spotlight_shortcut_label, "toggle-spotlight");
+
+    gtk_widget_set_visible (GTK_WIDGET (self->dock_click_action_row),
+                            has_key (self->settings, "dock-click-action"));
+    if (has_key (self->settings, "dock-scroll-workspaces"))
+        g_settings_bind (self->settings, "dock-scroll-workspaces",
+                         self->dock_scroll_workspaces_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->dock_scroll_workspaces_row), FALSE);
+
+    if (has_key (self->settings, "dock-show-apps-button"))
+        g_settings_bind (self->settings, "dock-show-apps-button",
+                         self->dock_show_apps_button_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->dock_show_apps_button_row), FALSE);
+
+    if (has_key (self->settings, "dock-drop-minimize"))
+        g_settings_bind (self->settings, "dock-drop-minimize",
+                         self->dock_drop_minimize_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->dock_drop_minimize_row), FALSE);
+
+    if (has_key (self->settings, "quick-workspace-scroll"))
+        g_settings_bind (self->settings, "quick-workspace-scroll",
+                         self->quick_workspace_scroll_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->quick_workspace_scroll_row), FALSE);
 
     g_settings_bind (self->settings, "panel-transparent",
                      self->panel_transparent_row, "active",

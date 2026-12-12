@@ -52,6 +52,38 @@ template $CcTurtlePanel: $CcPanel {
           }
         }
 
+        Adw.ComboRow dock_click_action_row {
+          title: _("_Click Action");
+          use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Show Previews"),
+              _("Focus First"),
+              _("Focus Only"),
+            ]
+          };
+
+          notify::selected => $on_dock_click_action_changed(template);
+        }
+
+        Adw.SwitchRow dock_scroll_workspaces_row {
+          title: _("_Scroll to Switch Workspaces");
+          use-underline: true;
+        }
+
+        Adw.SwitchRow dock_drop_minimize_row {
+          title: _("Drag to _Minimize");
+          subtitle: _("Drop a window on the dock to minimize it");
+          use-underline: true;
+        }
+
+        Adw.SwitchRow dock_show_apps_button_row {
+          title: _("_Apps Button");
+          subtitle: _("Show the app grid button in the dock");
+          use-underline: true;
+        }
+
         Adw.ActionRow dock_icon_size_row {
           title: _("_Icon Size");
           use-underline: true;
@@ -154,6 +186,12 @@ template $CcTurtlePanel: $CcPanel {
           };
 
           notify::selected => $on_app_switcher_changed(template);
+        }
+
+        Adw.SwitchRow quick_workspace_scroll_row {
+          title: _("_Quick Workspace Scroll");
+          subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
+          use-underline: true;
         }
 
         Adw.SwitchRow save_restore_row {

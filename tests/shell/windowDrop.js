@@ -563,8 +563,9 @@ function sampleActor(getActor, [px, py], label) {
 }
 
 // The window picker grows out of its icon and shrinks back into it; a
-// window dragged out of it onto the desktop grows into the window, shrinks
-// again back over the dock, and is placed where it was dropped.
+// window dragged out of it and let go still shrunken stays put; dragged
+// onto the desktop it grows into the window, shrinks again back over the
+// dock, and is placed where it was dropped.
 async function testPickerDesktopDrop(window) {
     const primary = Main.layoutManager.primaryIndex;
     const m0 = Main.layoutManager.primaryMonitor;
@@ -609,21 +610,43 @@ async function testPickerDesktopDrop(window) {
     settings.slow_down_factor = 1;
     await settle(300);
 
+    // Its window dragged a little way out of the picker.
+    const dragOut = async () => {
+        dock.revealForDrag();
+        await waitFor(() => dock.isShown, 'the dock to show');
+        picker = dock.apps.openPicker(icon);
+        await waitFor(() => picker.actor.visible && picker.actor.opacity === 255, 'the picker');
+        await settle(300);
+        const dragged = picker.items.find(i => i.metaWindow === window);
+        const [x, y] = center(dragged._clone);
+        await moveTo(x, y, 6);
+        await Scripting.sleep(150);
+        button(Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(100);
+        await moveTo(x + 10, y - 20, 6);
+        await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
+        await settle(300);
+        return dragged;
+    };
+
+    // Let go while still shrunken, where the picker was: the drag is
+    // cancelled, the window stays in its place on its workspace.
+    const placeBefore = window.get_frame_rect();
+    const wsBefore = vws.getWorkspaceOf(window);
+    let item = await dragOut();
+    check(!item.grown, 'where the picker was, the copy is shrunken');
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => !drop.dragging && !dock.apps._picker, 'the let-go drag to end', 3000);
+    await settle(500);
+    const placeAfter = window.get_frame_rect();
+    check(vws.getWorkspaceOf(window) === wsBefore && !vws.isWindowShown(window) &&
+        vws.getActive(primary) === active && placeAfter.equal(placeBefore) && !window.minimized,
+    `let go shrunken, the drag is cancelled: the window stays on ws ${wsBefore} ` +
+        `(on ${vws.getWorkspaceOf(window)}, shown ${vws.isWindowShown(window)}), in its place ` +
+        `(${placeAfter.x},${placeAfter.y} vs ${placeBefore.x},${placeBefore.y})`);
+
     // Dragged out onto the desktop: the copy grows into the window.
-    dock.revealForDrag();
-    await waitFor(() => dock.isShown, 'the dock to show');
-    picker = dock.apps.openPicker(icon);
-    await waitFor(() => picker.actor.visible && picker.actor.opacity === 255, 'the picker');
-    await settle(300);
-    const item = picker.items.find(i => i.metaWindow === window);
-    const [x, y] = center(item._clone);
-    await moveTo(x, y, 6);
-    await Scripting.sleep(150);
-    button(Clutter.ButtonState.PRESSED);
-    await Scripting.sleep(100);
-    await moveTo(x + 10, y - 20, 6);
-    await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
-    await settle(300);
+    item = await dragOut();
     const copy = () => item._drag?.clone;
     const copySize = () => copy()?.get_transformed_size() ?? [0, 0];
     check(item._drag && !item._drag.grown && Math.max(...copySize()) <= 260,
@@ -706,12 +729,23 @@ async function testDockDrop(window) {
     await moveTo(...dashCenter(), 20);
     await waitFor(() => drop._dockDrop, 'the dock to take the window', 2000);
     await settle(300);
-    check(actor.opacity < 255 && dock.isShown && icon.checked,
-        `over the dock the window turns translucent (${actor.opacity}), the dock shows ` +
-        'and the app\'s icon is highlighted');
+    let ghost = drop.ghost;
+    const [px, py] = global.get_pointer();
+    const ghostBox = () => {
+        const [gx, gy] = ghost.get_transformed_position();
+        const [gw, gh] = ghost.get_transformed_size();
+        return {gx, gy, gw, gh};
+    };
+    let {gx, gy, gw, gh} = ghost ? ghostBox() : {};
+    check(ghost && actor.opacity === 0 && Math.max(gw, gh) <= 260 && ghost.opacity < 255 &&
+        px >= gx && px <= gx + gw && py >= gy && py <= gy + gh,
+    `over the dock the window shrinks into a translucent copy at the pointer ` +
+        `(${Math.round(gw)}x${Math.round(gh)}, opacity ${ghost?.opacity})`);
+    check(dock.isShown && icon.checked, 'the dock shows and the app\'s icon is highlighted');
     await screenshot('over-dock');
     await moveTo(m0.x + m0.width / 2, m0.y + m0.height / 2, 15);
     await waitFor(() => !drop._dockDrop, 'the dock to let go', 2000);
+    await waitFor(() => !drop.ghost && actor.opacity === 255, 'the copy to grow back into the window', 2000);
     button(Clutter.ButtonState.RELEASED);
     await settle(500);
     check(!window.minimized && actor.opacity === 255 && !icon.checked,
@@ -724,7 +758,31 @@ async function testDockDrop(window) {
     await moveTo(...dashCenter(), 20);
     await waitFor(() => drop._dockDrop, 'the dock to take the window', 2000);
     await settle(300);
+    ghost = drop.ghost;
+    check(ghost !== null, 'the copy is at the pointer');
+    const [rx, ry] = global.get_pointer();
+    // The copy shrinks into the icon: its last frame, before it goes.
+    let gone = false;
+    let last = null;
+    ghost?.connect('destroy', () => (gone = true));
+    const sampler = global.stage.connect('after-paint', () => {
+        if (!gone && ghost)
+            last = ghostBox();
+    });
     button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => gone, 'the copy to finish', 3000);
+    global.stage.disconnect(sampler);
+    const iconCenter = center(icon.icon?.icon ?? icon);
+    if (last) {
+        const [cx, cy] = [last.gx + last.gw / 2, last.gy + last.gh / 2];
+        check(Math.hypot(cx - iconCenter[0], cy - iconCenter[1]) <
+            Math.hypot(rx - iconCenter[0], ry - iconCenter[1]) / 2 && last.gw < 120,
+        `released, the copy shrinks into the icon (last ${Math.round(last.gw)}px wide at ` +
+            `${Math.round(cx)},${Math.round(cy)}; icon at ${iconCenter.map(Math.round)}; ` +
+            `released at ${Math.round(rx)},${Math.round(ry)})`);
+    } else {
+        check(false, 'released, the copy shrinks into the icon (no frame seen)');
+    }
     await waitFor(() => window.minimized, 'the window to minimize', 2000);
     await settle(700);
     let frame = window.get_frame_rect();
@@ -758,6 +816,21 @@ async function testDockDrop(window) {
         await waitFor(() => vws.isWindowShown(window), 'the window to unminimize');
         await settle(400);
     }
+
+    // With dock-drop-minimize off, the dock doesn't take it.
+    const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    settings.set_boolean('dock-drop-minimize', false);
+    await startDrag(window);
+    await moveTo(...dashCenter(), 20);
+    await settle(500);
+    check(!drop._dockDrop && !drop.ghost && actor.opacity === 255,
+        'with dock-drop-minimize off, the window stays itself over the dock');
+    button(Clutter.ButtonState.RELEASED);
+    await settle(500);
+    check(!window.minimized, 'and released there it isn\'t minimized');
+    settings.reset('dock-drop-minimize');
+    window.move_frame(true, before.x, before.y);
+    await settle(300);
 }
 
 // A window moved with Super+drag stops at the top bar, as one moved by its

@@ -339,11 +339,29 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     // Switches the monitor by delta (-1 / +1) within its workspace count.
+    // With quick, a slide running on the monitor turns to the workspace
+    // past the one it was going to, instead of ending first (fast wheel
+    // scrolling, quick-workspace-scroll).
     switchRelative(monitor, delta, params = {}) {
+        const {quick = false, time = global.get_current_time()} = params;
+        const data = this._switchAnimation;
+        if (quick && data?.monitor === monitor && data.target !== undefined) {
+            const target = data.target + delta;
+            if (target >= 0 && target < data.count)
+                this._animateTo(data, target, SWITCH_DURATION, time);
+            return;
+        }
         const target = this.getActive(monitor) + delta;
         if (target < 0 || target >= this.getCount(monitor))
             return;
         this.switchMonitor(monitor, target, params);
+    }
+
+    // Whether wheel scrolling switches workspaces without waiting
+    // (quick-workspace-scroll).
+    get quickScroll() {
+        this._turtleSettings ??= new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+        return this._turtleSettings.get_boolean('quick-workspace-scroll');
     }
 
     // The monitor under the pointer.

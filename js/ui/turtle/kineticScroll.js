@@ -1,4 +1,5 @@
-// turtle-shell: kinetic (inertial) touchpad scrolling for an St.ScrollView.
+// turtle-shell: kinetic (inertial) touchpad scrolling for an St.ScrollView,
+// and overlay scrollbars that hide while the view doesn't scroll.
 //
 // St scrolls a view by exactly the deltas it gets and stops dead when the
 // fingers lift; it has no kinetic scrolling (GTK has its own). Libinput
@@ -10,8 +11,13 @@
 //
 // St's own scroll handling is untouched: we only watch its events and
 // move the same adjustment afterwards. Wheels and other sources don't glide.
+// A sideways view (the dock's window picker) takes the fingers' main
+// direction, up and down too, as its own does; connect this before its
+// own scroll handler, which may stop the event.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import St from 'gi://St';
 
 // Velocity is taken from the deltas of the last VELOCITY_WINDOW ms.
 const VELOCITY_WINDOW = 100; // ms
@@ -22,6 +28,8 @@ const MAX_VELOCITY = 8;
 // v * DECAY_TIME px). EASE_OUT_CUBIC starts at 3 × distance / duration,
 // so a duration of 3 × DECAY_TIME starts at the fingers' speed.
 const DECAY_TIME = 325; // ms
+// An auto-hidden scrollbar fades out this long after the view stops.
+const SCROLLBAR_HIDE_TIME = 800; // ms
 
 // Same scroll step as st_adjustment_adjust_for_scroll_event().
 function scrollUnit(adjustment) {
@@ -29,14 +37,17 @@ function scrollUnit(adjustment) {
 }
 
 /**
- * Adds kinetic touchpad scrolling to a scroll view's vertical adjustment.
+ * Adds kinetic touchpad scrolling to a scroll view.
  *
  * @param {St.ScrollView} scrollView
+ * @param {object} [params]
+ * @param {boolean} [params.horizontal] glide its sideways adjustment, by
+ *   the fingers' main direction (see the top)
  * @returns {{stop: () => void}} stops a running glide (call it before
  *   setting the adjustment's value directly)
  */
-export function addKineticScrolling(scrollView) {
-    const adjustment = scrollView.vadjustment;
+export function addKineticScrolling(scrollView, {horizontal = false} = {}) {
+    const adjustment = horizontal ? scrollView.hadjustment : scrollView.vadjustment;
     let samples = []; // [time ms, px]
 
     const stop = () => adjustment.remove_transition('value');
@@ -89,15 +100,23 @@ export function addKineticScrolling(scrollView) {
             samples = [];
             return Clutter.EVENT_PROPAGATE;
         }
-        const [, dy] = event.get_scroll_delta();
-        const finished = event.get_scroll_finish_flags() &
-            Clutter.ScrollFinishFlags.VERTICAL;
+        const [dx, dy] = event.get_scroll_delta();
+        const flags = event.get_scroll_finish_flags();
+        const finished = horizontal
+            ? flags !== Clutter.ScrollFinishFlags.NONE
+            : flags & Clutter.ScrollFinishFlags.VERTICAL;
         if (finished) {
             if (samples.length > 0)
                 glide(event.get_time());
             return Clutter.EVENT_PROPAGATE;
         }
-        samples.push([event.get_time(), dy * scrollUnit(adjustment)]);
+        let delta = dy;
+        if (horizontal) {
+            delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+            if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL)
+                delta = -delta;
+        }
+        samples.push([event.get_time(), delta * scrollUnit(adjustment)]);
         if (samples.length > 32)
             samples.shift();
         return Clutter.EVENT_PROPAGATE;
@@ -123,4 +142,58 @@ export function addKineticScrolling(scrollView) {
     });
 
     return {stop};
+}
+
+/**
+ * Makes a scroll view's overlay scrollbar show only while the view
+ * scrolls, or while the pointer is on it, fading out SCROLLBAR_HIDE_TIME
+ * after.
+ *
+ * @param {St.ScrollView} scrollView
+ * @param {object} [params]
+ * @param {boolean} [params.horizontal] the sideways scrollbar
+ * @param {() => boolean} [params.skip] whether a scroll shows nothing
+ *   (the view's own jumps, e.g. back to the start)
+ */
+export function autoHideScrollbar(scrollView, {horizontal = false, skip = () => false} = {}) {
+    const orientation = horizontal
+        ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL;
+    const bar = scrollView.get_children().find(child =>
+        child instanceof St.ScrollBar && child.orientation === orientation);
+    if (!bar)
+        return;
+    bar.opacity = 0;
+    bar.track_hover = true;
+    let hideId = 0;
+    let shown = false;
+    const show = () => {
+        if (hideId)
+            GLib.source_remove(hideId);
+        hideId = 0;
+        // Faded in once: easing again on every scroll step would restart
+        // the fade each time, so it would barely creep in while scrolling.
+        if (!shown) {
+            shown = true;
+            bar.ease({opacity: 255, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        }
+        if (bar.hover)
+            return;
+        hideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SCROLLBAR_HIDE_TIME, () => {
+            hideId = 0;
+            shown = false;
+            bar.ease({opacity: 0, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            return GLib.SOURCE_REMOVE;
+        });
+    };
+    const adjustment = horizontal ? scrollView.hadjustment : scrollView.vadjustment;
+    adjustment.connect('notify::value', () => {
+        if (!skip())
+            show();
+    });
+    bar.connect('notify::hover', () => show());
+    bar.connect('destroy', () => {
+        if (hideId)
+            GLib.source_remove(hideId);
+        hideId = 0;
+    });
 }
