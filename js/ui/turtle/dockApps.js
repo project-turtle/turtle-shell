@@ -536,8 +536,10 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         // the sideways scrollbar by comparing the list's width with the
         // view's height. The list never needs a vertical one, but St
         // counts the sideways one's height against it, so it stays
-        // hidden. Overlay scrollbars, so St keeps no room for one; the list
-        // makes room once it scrolls.)
+        // hidden; with no width, as St still counts it as shown and would
+        // stop the right edge's fade that much short of the edge. Overlay
+        // scrollbars, so St keeps no room for one; the list makes room
+        // once it scrolls.)
         this._scrollView = new St.ScrollView({
             style_class: 'turtle-window-picker-scroll',
             hscrollbar_policy: St.PolicyType.AUTOMATIC,
@@ -545,8 +547,10 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             overlay_scrollbars: true,
             child: this._list,
         });
-        this._scrollView.get_children().find(c => c instanceof St.ScrollBar &&
-            c.orientation === Clutter.Orientation.VERTICAL)?.hide();
+        const vbar = this._scrollView.get_children().find(c => c instanceof St.ScrollBar &&
+            c.orientation === Clutter.Orientation.VERTICAL);
+        vbar?.hide();
+        vbar?.set_width(0);
         this._scrollView.connect('notify::hscrollbar-visible', () => {
             if (this._scrollView.hscrollbar_visible)
                 this._list.add_style_class_name('turtle-scrolling');

@@ -165,15 +165,22 @@ export function autoHideScrollbar(scrollView, {horizontal = false, skip = () => 
     bar.opacity = 0;
     bar.track_hover = true;
     let hideId = 0;
+    let shown = false;
     const show = () => {
         if (hideId)
             GLib.source_remove(hideId);
         hideId = 0;
-        bar.ease({opacity: 255, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        // Faded in once: easing again on every scroll step would restart
+        // the fade each time, so it would barely creep in while scrolling.
+        if (!shown) {
+            shown = true;
+            bar.ease({opacity: 255, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        }
         if (bar.hover)
             return;
         hideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SCROLLBAR_HIDE_TIME, () => {
             hideId = 0;
+            shown = false;
             bar.ease({opacity: 0, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
             return GLib.SOURCE_REMOVE;
         });

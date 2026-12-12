@@ -955,6 +955,10 @@ async function testPickerScroll(app, windows, icon) {
     const vbar = picker.scrollView.get_children().find(c => c instanceof St.ScrollBar &&
         c.orientation === Clutter.Orientation.VERTICAL);
     check(vbar && !vbar.visible, 'no vertical scrollbar');
+    // (St counts it as shown, and keeps the right edge's fade its width
+    // short of the edge, st_scroll_view_get_bar_offsets())
+    check(vbar.get_width() === 0,
+        `the hidden vertical scrollbar takes nothing off the right fade (${vbar.get_width()} wide)`);
     check(adjustment.upper > adjustment.page_size + 1 && picker.scrollView.hscrollbar_visible,
     `the list scrolls (${Math.round(adjustment.page_size)} of ${Math.round(adjustment.upper)})`);
     check(items.length === count && items.at(-2).metaWindow === mine[0] && items.at(-1).metaWindow === mine[1],
@@ -990,6 +994,8 @@ async function testPickerScroll(app, windows, icon) {
         `the wheel glides the list sideways (${Math.round(before)} -> ` +
         `${Math.round(midWheel)} -> ${Math.round(adjustment.value)})`);
     check(hbar.opacity > 0, `the scrollbar shows while it scrolls (${hbar.opacity})`);
+    // (both edges fade, right to the popup's sides)
+    await screenshot('13b-picker-mid-scroll');
     await waitFor(() => hbar.opacity === 0, 'the scrollbar to hide again', 3000);
 
     // A two-finger touchpad flick, up or down, scrolls it sideways and
@@ -1015,6 +1021,23 @@ async function testPickerScroll(app, windows, icon) {
     await Scripting.sleep(200);
     check(adjustment.value === rest && !adjustment.get_transition('value'),
         `then it slows to a stop (${Math.round(lifted)} -> ${Math.round(rest)})`);
+
+    // Scrolling steadily, the scrollbar shows right away (not easing in
+    // again on every step).
+    await waitFor(() => hbar.opacity === 0, 'the scrollbar to hide after the glide', 3000);
+    adjustment.value = 0;
+    await Scripting.sleep(100);
+    const fadeIn = [];
+    for (let i = 0; i < 25; i++) {
+        pointer.notify_scroll_continuous(now(), 0, 0.5, Clutter.ScrollSource.FINGER,
+            Clutter.ScrollFinishFlags.NONE);
+        await Scripting.sleep(8);
+        fadeIn.push(hbar.opacity);
+    }
+    pointer.notify_scroll_continuous(now(), 0, 0, Clutter.ScrollSource.FINGER,
+        Clutter.ScrollFinishFlags.VERTICAL);
+    check(fadeIn.at(-1) === 255 && fadeIn.slice(Math.floor(fadeIn.length / 2)).every(o => o === 255),
+        `scrolling steadily, the scrollbar shows at once (opacity ${fadeIn.join(',')})`);
     picker.close();
     await waitFor(() => !dock.apps.picker, 'the picker to close');
     await Scripting.sleep(300);
