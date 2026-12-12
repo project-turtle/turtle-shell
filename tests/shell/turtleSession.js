@@ -1015,6 +1015,57 @@ export async function run() {
     if (Main.dockFolders.isOpen)
         Main.dockFolders.close();
 
+    // 9a. A folder opened from the popup while Files waits on another
+    // workspace: Files comes up with it, with no dock mark or "is ready".
+    // The popup's click reaches the shell as a helper message, not an
+    // event, so the launch needs the click's time (userTime() in
+    // dockPlaces.js); launched with 0, mutter refuses Files. The click rule
+    // (windowAttentionHandler.js) is off here: it would raise Files anyway.
+    {
+        const sub = GLib.build_filenamev([pinned, 'turtle-sub']);
+        GLib.mkdir_with_parents(sub, 0o755);
+        const filesApp = Shell.AppSystem.get_default().lookup_app(`${FILES}.desktop`);
+        const filesList = () => display.list_all_windows().filter(w =>
+            w.get_wm_class() === FILES && w.get_window_type() === 0);
+        const filesBefore = new Set(filesList());
+        const handler = Main.windowAttentionHandler;
+        const clickWindow = handler.clickActivationWindow;
+        handler.clickActivationWindow = 0;
+        try {
+            vws.switchMonitor(0, vws.getCount(0) - 1, {animate: false});
+            await waitFor(() => !vws.isWindowShown(files) && !files.has_focus(),
+                'Files hidden on another workspace');
+            await settle(500);
+            await click(...folderAt());
+            await waitFor(() => Main.dockFolders._shown, 'the folder popup');
+            await settle(1000);
+            await screenshot('folder-popup-sub');
+            const frame = Main.dockFolders.window.get_frame_rect();
+            // The newest item first: the new folder.
+            await click(frame.x + 12 + 52, frame.y + 12 + 40 + 56);
+            await waitFor(() => {
+                const focus = display.focus_window;
+                return focus?.get_wm_class() === FILES && painted(focus);
+            }, 'Files to come up with the folder', 15000);
+            await settle(1000);
+            await screenshot('folder-from-popup');
+            const shown = display.focus_window;
+            check(!filesList().some(w => w.demands_attention) &&
+                !Main.dock.apps.hasAttention(filesApp) &&
+                !Main.messageTray.getSources().some(src => src._window?.get_wm_class() === FILES),
+            `a folder opened from the popup brings Files up ("${shown.get_title()}"; ` +
+                'no dock mark, no "is ready")');
+        } finally {
+            handler.clickActivationWindow = clickWindow;
+        }
+        for (const w of filesList().filter(w => !filesBefore.has(w)))
+            w.delete(global.display.get_current_time_roundtrip());
+        await waitFor(() => filesList().length === filesBefore.size, 'the new Files window to close');
+        files.activate(global.display.get_current_time_roundtrip());
+        await waitFor(() => files.has_focus() && painted(files), 'Files back');
+        await settle(500);
+    }
+
     // 9b. The trash with real Files: it shows when it is full; a click opens
     // it in a Files window, a click again (after another window took the
     // focus) raises that window instead of opening another.

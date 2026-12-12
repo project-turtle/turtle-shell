@@ -244,8 +244,15 @@ export async function run() {
     const raised = [];
     let filesWindows = [];
     places._findFilesWindows = () => Promise.resolve(filesWindows);
-    places._openFolder = uri => opened.push(uri);
-    places._activateWindow = window => raised.push(window);
+    const times = [];
+    places._openFolder = (uri, time) => {
+        opened.push(uri);
+        times.push(time);
+    };
+    places._activateWindow = (window, time) => {
+        raised.push(window);
+        times.push(time);
+    };
     const newWindows = [];
     section._openFolder = uri => newWindows.push(uri);
 
@@ -303,6 +310,10 @@ export async function run() {
     await waitFor(() => raised.length === 1, 'a window to be raised');
     check(raised[0] === source.window && opened.length === 2 && !popup.isOpen,
         'a click raises the Files window showing the place (no popup)');
+    // Opened or raised after a D-Bus round trip, with the click's time
+    // (with 0, an app still starting would post "is ready").
+    check(times.length === 3 && times.every(t => t > 0),
+        `they open and raise with the click's time (${times.join()})`);
     filesWindows = [];
 
     // 4. Middle click on a folder: a new Files window, no popup.

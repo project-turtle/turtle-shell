@@ -23,6 +23,14 @@
     &:hover .overview-icon { background-color: transparentize($system_fg_color, .84); }
     &:active .overview-icon { background-color: transparentize($system_fg_color, .78); }
   }
+
+  // An app with a window asking for attention (instead of an "is ready"
+  // notification): the accent color, over the focused tint.
+  .overview-tile.turtle-attention {
+    .overview-icon { background-color: -st-accent-color; }
+    &:hover .overview-icon { background-color: st-lighten(-st-accent-color, 5%); }
+    &:active .overview-icon { background-color: st-darken(-st-accent-color, 5%); }
+  }
 }
 
 // The dock scaled to its icon size (dock-icon-size, set as

@@ -35,6 +35,7 @@ import Meta from 'gi://Meta';
 
 import * as Signals from '../../misc/signals.js';
 import * as Main from '../main.js';
+import {userTime} from './dockPlaces.js';
 
 const HELPER_NAME = 'turtle-dock-drop-helper.js';
 const DROP_TITLE = 'turtle-dock-drop';
@@ -502,7 +503,10 @@ export class DockDrop extends Signals.EventEmitter {
     // Tests replace this.
     _launchApp(app, uris) {
         try {
-            const context = global.create_app_launch_context(0, -1);
+            // A helper message, not an event: launched with 0, an app
+            // already running behind a window posts "is ready" instead of
+            // coming up (userTime()).
+            const context = global.create_app_launch_context(userTime(), -1);
             app.app_info.launch_uris(uris, context);
             if (Main.overview.visible)
                 Main.overview.hide();
