@@ -6,6 +6,19 @@
 - **Work in your own worktree on your own branch**, never in the main checkout. Several agents often run at once; edits in a shared checkout end up in each other's tests, commits and laptop builds. `./turtle` works from any worktree (the VM pool lives in the main checkout's `_work/`).
 - Run `git status` before editing and before committing. Never revert, stash, or commit changes you didn't make.
 
+## Started in the main checkout?
+
+Threads are sometimes started without a worktree. Check before your first edit: `git rev-parse --show-toplevel` is the main checkout, or in T3 Code `t3_worktree_status` says `attached: false`. Reading and investigating there is fine; move before you change anything.
+
+- **T3 Code:** move this thread with `t3_worktree_handoff`:
+  - `branch: "turtle-<topic>"`, `baseRef: "main"`, `startFromOrigin: false`.
+  - First run `git fetch origin` and check that `main` and `origin/main` are the same commit. If they aren't, use `baseRef: "origin/main"` (still with `startFromOrigin: false`).
+  - Always set `startFromOrigin: false`. With `true`, T3 Code fetches every repo in the project's folders, including the nested old repo `_work/old-turtle-settings-submodule`, whose remote is unreachable, and the handoff fails (2026-12-11).
+  - Call it last in your turn. The live session ends, and the next turn starts in the worktree with the conversation kept. Put the whole task in `continuationPrompt` (what to do, findings so far, which tests to run), or the thread just waits.
+  - The worktree lands in `~/.t3/worktrees/turtle-shell/<branch>-<hash>/`. `./turtle` works there. `AGENTS.local.md` stays in the main checkout.
+- **Claude Code without T3:** use the `EnterWorktree` tool, or `git worktree add .claude/worktrees/<topic> -b turtle-<topic> main` and work from that directory.
+- Never "move" edits by stashing: the stash stack is shared by every worktree and agent. If you already edited the main checkout, tell the user before you do anything with those changes.
+
 ## Scope
 
 - Do what was asked. Before anything bigger than the request (a refactor, a repo or history change, a new dependency, a new tool), describe it and wait for a yes.

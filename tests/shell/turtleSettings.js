@@ -9,6 +9,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -464,6 +465,11 @@ export async function run() {
         await settle();
 
         const sourcesBefore = Main.messageTray.getSources().length;
+        // Only the shortcut here, not the pointer moves (the click rule,
+        // dockAttention.js).
+        const attention = Main.windowAttentionHandler;
+        const clickWindow = attention.clickActivationWindow;
+        attention.clickActivationWindow = 0;
         Main.windowAttentionHandler.noteAcceleratorActivated('<Super>e');
         Main.windowAttentionHandler._onWindowDemandsAttention(global.display, win);
         await waitFor(() => win.has_focus(),
@@ -482,13 +488,14 @@ export async function run() {
         await settle();
         Main.windowAttentionHandler.noteAcceleratorActivated('XF86AudioRaiseVolume');
         Main.windowAttentionHandler._onWindowDemandsAttention(global.display, win);
-        await waitFor(() => Main.messageTray.getSources().length > sourcesBefore,
-            'non-launcher media key keeps normal "is ready" notification');
+        const winApp = Shell.WindowTracker.get_default().get_window_app(win);
+        await waitFor(() => Main.dock.apps.hasAttention(winApp),
+            'non-launcher media key: the window\'s dock icon is marked');
+        check(Main.messageTray.getSources().length === sourcesBefore,
+            'and no "is ready" notification is posted');
         check(vws.getActive(primary) === emptyWs && !win.has_focus(),
             'unrelated demands-attention does not steal focus');
-        // Clean up the notification source.
-        for (const src of Main.messageTray.getSources())
-            src.destroy();
+        attention.clickActivationWindow = clickWindow;
         vws.switchMonitor(primary, winWs, {animate: false});
         await settle();
     } finally {

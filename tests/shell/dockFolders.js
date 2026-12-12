@@ -251,7 +251,11 @@ export async function run() {
     dockDrop.connect('helper-message', (_d, message) => messages.push(message));
     const lastSize = () => messages.filter(m => m.event === 'popup-size').at(-1);
     const launched = [];
-    popup._launchUri = uri => launched.push(uri);
+    const launchTimes = [];
+    popup._launchUri = (uri, time) => {
+        launched.push(uri);
+        launchTimes.push(time);
+    };
 
     await waitFor(() => dockDrop.window && dockDrop.ready && popup.available,
         'the helper and its popup window', 15000);
@@ -360,6 +364,11 @@ export async function run() {
     await input.click(...cell(0, 0));
     await waitFor(() => launched.length === 1, 'a file to open');
     check(launched[0] === uriOf(`${DIR_A}/new.txt`), `a click opens the file (${launched[0]})`);
+    // The launch carries the click's time, not 0 (older than any click:
+    // mutter would refuse the app's activation, "is ready").
+    check(launchTimes[0] > 0 && launchTimes[0] === global.display.get_last_user_time(),
+        `the launch has the click's time (${launchTimes[0]}, last user time ` +
+        `${global.display.get_last_user_time()})`);
     await waitClosed('file opened');
     check(source.window.has_focus(), 'the focus goes back to the window that had it');
 

@@ -19,7 +19,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `data/turtle-dock-drop-helper.js` | GTK4 subprocess (`Meta.WaylandClient`): invisible dock file-drop target and the folder popup grid (thumbnails, Wayland DnD both ways) |
 | `data/turtle-ext.js` | `turtle-ext` CLI for Turtle Extensions (`$PREFIX/session-bin/`) |
 | `js/ui/turtle/dock.js` | Native bottom dock wrapping stock `Dash.Dash`: no strut, intellihide, edge-pressure reveal, running apps, monitor-clipped slide |
-| `js/ui/turtle/dockApps.js` | Dock app icons: a dot per window, focused-app tint, the **window picker** (drags via `windowDrop.beginShellDrag()`) |
+| `js/ui/turtle/dockApps.js` | Dock app icons: a dot per window, focused-app tint, the attention mark (accent background + one bounce, instead of "is ready"; called from `windowAttentionHandler.js`), the **window picker** (drags via `windowDrop.beginShellDrag()`) |
 | `js/ui/turtle/dockDrop.js` | Shell side of dock file drops with the drop helper |
 | `js/ui/turtle/dockFolders.js` | Pinned folders on the dock: pin slot, reorder, menu, Nautilus `FileOperations2` copy/move, popup placement |
 | `js/ui/turtle/dockPlaces.js` | Mounted drives and the trash after the pinned folders: open/raise in Files, eject, trash full/empty, drag-to-trash unpins |

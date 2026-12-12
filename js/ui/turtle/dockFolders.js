@@ -40,7 +40,7 @@ import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as Blur from './blur.js';
 import * as PopupGrow from './popupGrow.js';
-import {launchUri, openFolder, PlacesSection} from './dockPlaces.js';
+import {launchUri, openFolder, PlacesSection, userTime} from './dockPlaces.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY = 'dock-folders';
@@ -764,11 +764,17 @@ export class FolderPopup {
             if (this.openIcon && message.uri === this.openIcon.uri)
                 this._place(message.width, message.height);
             break;
-        case 'popup-open':
+        case 'popup-open': {
+            // A helper message, not an event: the click in the popup is
+            // the last user time. Launched with 0, the app showing it
+            // (Files, already running behind a window) would post "is
+            // ready" instead of coming up (userTime()).
+            const time = userTime();
             console.log(`turtle-dock-folders: opening ${message.uri}`);
             this.close();
-            this._launchUri(message.uri);
+            this._launchUri(message.uri, time);
             break;
+        }
         case 'popup-close':
             if (message.reason === 'focus')
                 this._onFocusLost();
@@ -863,8 +869,8 @@ export class FolderPopup {
     }
 
     // Tests replace this.
-    _launchUri(uri) {
-        launchUri(uri);
+    _launchUri(uri, time) {
+        launchUri(uri, time);
     }
 
     _place(width, height) {
@@ -987,7 +993,7 @@ export class FolderPopup {
             return;
 
         // Give the focus back, unless a click already moved it.
-        const time = global.get_current_time();
+        const time = userTime();
         const prev = this._prevFocus;
         this._prevFocus = null;
         if (global.display.focus_window === window) {

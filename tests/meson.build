@@ -120,6 +120,10 @@ shell_tests = [
     'timeout': 120,
   },
   {
+    'name': 'dockAttention',
+    'env': {'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+  },
+  {
     'name': 'dockMenu',
     'env': {'TURTLE_BLUR': '1'},
   },

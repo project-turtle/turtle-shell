@@ -39,12 +39,27 @@ const FILE_MANAGER_TIMEOUT = 1000; // ms
 const TRASH_UPDATE_DELAY = 200; // ms after the trash changes
 
 /**
+ * The time of the user's last click or key press, for launches and
+ * activations: the event's own time during an event, else mutter's last
+ * user time. Outside an event (a drop helper message, after a D-Bus round
+ * trip) global.get_current_time() is 0, and a launch with 0 is older than
+ * any click, so mutter refuses the app's activation: "is ready" instead of
+ * the window (mutter-and-shell-pitfalls #15).
+ *
+ * @returns {number}
+ */
+export function userTime() {
+    return global.get_current_time() || global.display.get_last_user_time();
+}
+
+/**
  * Opens a file or folder with its default app.
  *
  * @param {string} uri
+ * @param {number} [time] - the click's time (see userTime())
  */
-export function launchUri(uri) {
-    const context = global.create_app_launch_context(0, -1);
+export function launchUri(uri, time = userTime()) {
+    const context = global.create_app_launch_context(time, -1);
     Gio.AppInfo.launch_default_for_uri_async(uri, context, null, (_o, res) => {
         try {
             Gio.AppInfo.launch_default_for_uri_finish(res);
@@ -56,12 +71,6 @@ export function launchUri(uri) {
 
 const FILES_APP_ID = 'org.gnome.Nautilus.desktop';
 
-/**
- * Opens a folder (or the trash, or a drive) in a new Files window. (Opening
- * it with the default handler would show it in the current Files window.)
- *
- * @param {string} uri
- */
 // Empties the trash; Files asks first. (Also Spotlight's Empty Trash.)
 export function emptyTrash() {
     Gio.DBus.session.call('org.gnome.Nautilus', '/org/gnome/Nautilus/FileOperations2',
@@ -76,7 +85,14 @@ export function emptyTrash() {
         });
 }
 
-export function openFolder(uri) {
+/**
+ * Opens a folder (or the trash, or a drive) in a new Files window. (Opening
+ * it with the default handler would show it in the current Files window.)
+ *
+ * @param {string} uri
+ * @param {number} [time] - the click's time (see userTime())
+ */
+export function openFolder(uri, time = userTime()) {
     let app = null;
     if (Gio.DesktopAppInfo.new(FILES_APP_ID)) {
         app = Gio.AppInfo.create_from_commandline('nautilus --new-window', 'Files',
@@ -86,11 +102,11 @@ export function openFolder(uri) {
         app = Gio.AppInfo.get_default_for_type('inode/directory', false);
     }
     if (!app) {
-        launchUri(uri);
+        launchUri(uri, time);
         return;
     }
     try {
-        app.launch_uris([uri], global.create_app_launch_context(0, -1));
+        app.launch_uris([uri], global.create_app_launch_context(time, -1));
     } catch (e) {
         console.warn(`turtle-dock: could not open ${uri} in a new window: ${e.message}`);
     }
@@ -587,14 +603,16 @@ class PlacesSection extends St.BoxLayout {
      * @param {string} uri
      */
     async openInFiles(uri) {
+        // The click's time: after the D-Bus round trip there's no event.
+        const time = userTime();
         try {
             const [window] = await this._findFilesWindows(uri);
             if (window) {
                 console.log(`turtle-dock: raising the Files window of ${uri}`);
-                this._activateWindow(window);
+                this._activateWindow(window, time);
             } else {
                 console.log(`turtle-dock: opening ${uri} in Files`);
-                this._openFolder(uri);
+                this._openFolder(uri, time);
             }
         } catch (e) {
             logError(e, `turtle-dock: could not open ${uri}`);
@@ -606,12 +624,12 @@ class PlacesSection extends St.BoxLayout {
         return findFilesWindows(uri);
     }
 
-    _activateWindow(window) {
-        Main.activateWindow(window);
+    _activateWindow(window, time) {
+        Main.activateWindow(window, time);
     }
 
-    _openFolder(uri) {
-        openFolder(uri);
+    _openFolder(uri, time) {
+        openFolder(uri, time);
     }
 
     eject(mount) {

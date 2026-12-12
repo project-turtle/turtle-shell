@@ -50,6 +50,15 @@
 //    window moved by its titlebar.
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
+//  - Attention: a window that asked for the focus and didn't get it
+//    (windowAttentionHandler.js) marks its app's icon instead of posting an
+//    "is ready" notification. The icon gets an accent background
+//    (turtle-attention) until the window is focused, stops asking or
+//    closes, and bounces up once, like on macOS: a copy of the icon jumps
+//    from where it is to above where it rests and falls back, so it bounces
+//    into view even while the dock is slid away (the real icon is hidden
+//    meanwhile). Not over a fullscreen window, where the dock stays away;
+//    with reduced motion, the dock comes up for a moment instead.
 //
 // An app's windows here are its top-level windows that show in the
 // taskbar (appWindows()); dialogs on top of them don't count.
@@ -87,6 +96,12 @@ const WHEEL_SCROLL_TIME = 200; // ms
 // The title of a window that isn't on screen.
 const ELSEWHERE_TITLE_OPACITY = 120;
 const CLOSE_FADE_TIME = 100;
+
+// An icon asking for attention jumps this much of its height above where
+// it rests, and falls back.
+const BOUNCE_HEIGHT = 0.6;
+const BOUNCE_UP_TIME = 220; // ms
+const BOUNCE_DOWN_TIME = 260; // ms
 
 // A dragged window, as when it is dragged onto a workspace indicator
 // (windowDrop.js) or out of an overview thumbnail.
@@ -915,6 +930,9 @@ export class DockApps {
         this._vws = null;
         this._picker = null;
         this._tracker = Shell.WindowTracker.get_default();
+        this._attention = new Set(); // windows asking for attention (see the top)
+        this._attentionTag = {};
+        this._bounces = new Map(); // icon -> {clone, stop}
         this._tracker.connectObject('notify::focus-app',
             () => dock.dash.refreshRunningStyle(), this);
         dock.dash.setRunningStyle(icon => this._style(icon));
@@ -993,6 +1011,134 @@ export class DockApps {
         }));
     }
 
+    // Marks the app icon of a window that asked for the focus and didn't
+    // get it, and bounces it once (see the top). False if the app has no
+    // icon here.
+    markAttention(window) {
+        const target = this.itemFor(window);
+        if (!target)
+            return false;
+        if (this._attention.has(window))
+            return true;
+        const marked = this.hasAttention(target.app);
+        this._attention.add(window);
+        const clear = () => this._clearAttention(window);
+        window.connectObject(
+            'notify::demands-attention', () => {
+                if (!window.demands_attention && !window.urgent)
+                    clear();
+            },
+            'notify::urgent', () => {
+                if (!window.demands_attention && !window.urgent)
+                    clear();
+            },
+            'focus', clear,
+            'unmanaged', clear,
+            this._attentionTag);
+        this.dock.dash.refreshRunningStyle();
+        if (!marked)
+            this._bounce(target.icon);
+        return true;
+    }
+
+    // Whether a window of the app asks for attention (its icon is marked).
+    hasAttention(app) {
+        for (const window of this._attention) {
+            if (this._tracker.get_window_app(window) === app)
+                return true;
+        }
+        return false;
+    }
+
+    // The jumping copy of the app's icon while it bounces, or null (tests).
+    bouncingClone(app) {
+        for (const [icon, {clone}] of this._bounces) {
+            if (icon.app === app)
+                return clone;
+        }
+        return null;
+    }
+
+    _clearAttention(window) {
+        if (!this._attention.delete(window))
+            return;
+        window.disconnectObject(this._attentionTag);
+        this.dock.dash.refreshRunningStyle();
+    }
+
+    // A copy of the icon jumps from where it is drawn (below the screen
+    // while the dock is slid away) to above where it rests, and falls back.
+    _bounce(icon) {
+        if (this._bounces.has(icon) || !this.dock.canBounce)
+            return;
+        if (!St.Settings.get().enable_animations) {
+            // The dock comes up for a moment, as for an edge push.
+            this.dock.revealForDrag();
+            return;
+        }
+        const monitor = Main.layoutManager.primaryMonitor;
+        const [x, y] = icon.get_transformed_position();
+        const [width, height] = icon.get_transformed_size();
+        const rest = this.dock.itemRect(icon);
+        if (!monitor || width <= 0 || height <= 0)
+            return;
+
+        // Clipped to the monitor, so it doesn't show on one below.
+        const box = new Clutter.Actor({
+            x: monitor.x,
+            y: monitor.y,
+            width: monitor.width,
+            height: monitor.height,
+            clip_to_allocation: true,
+        });
+        const clone = new Clutter.Clone({
+            source: icon,
+            x: x - monitor.x,
+            y: y - monitor.y,
+            width,
+            height,
+        });
+        box.add_child(clone);
+        Main.layoutManager.uiGroup.insert_child_above(box, this.dock);
+        icon.opacity = 0;
+        // Drawn over a window that fills the monitor too.
+        global.compositor.disable_unredirect();
+
+        const stop = (iconDestroyed = false) => {
+            if (this._bounces.get(icon)?.stop !== stop)
+                return;
+            this._bounces.delete(icon);
+            if (!iconDestroyed) {
+                icon.disconnectObject(box);
+                icon.opacity = 255;
+            }
+            box.destroy();
+            global.compositor.enable_unredirect();
+        };
+        this._bounces.set(icon, {clone, stop});
+        // (The app closed meanwhile.)
+        icon.connectObject('destroy', () => stop(true), box);
+        console.log(`turtle-dock: bouncing ${icon.app.get_id()} (from ${Math.round(y)}, rest ${Math.round(rest.y)})`);
+
+        clone.ease({
+            translation_y: rest.y - height * BOUNCE_HEIGHT - y,
+            duration: BOUNCE_UP_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onStopped: finished => {
+                if (!finished) {
+                    stop();
+                    return;
+                }
+                clone.ease({
+                    translation_y: 0,
+                    duration: BOUNCE_DOWN_TIME,
+                    mode: Clutter.AnimationMode.EASE_IN_QUAD,
+                    onStopped: () => stop(),
+                });
+            },
+        });
+    }
+
     // Restyles an icon after the stock running style (see the top).
     _style(icon) {
         const app = icon.app;
@@ -1001,6 +1147,10 @@ export class DockApps {
             icon.add_style_class_name('turtle-focused');
         else
             icon.remove_style_class_name('turtle-focused');
+        if (running && this.hasAttention(app))
+            icon.add_style_class_name('turtle-attention');
+        else
+            icon.remove_style_class_name('turtle-attention');
 
         icon._dot.hide();
         let dots = icon._turtleDots;
@@ -1143,6 +1293,11 @@ export class DockApps {
     destroy() {
         this._tracker.disconnectObject(this);
         Main.overview.disconnectObject(this);
+        for (const window of this._attention)
+            window.disconnectObject(this._attentionTag);
+        this._attention.clear();
+        for (const {stop} of [...this._bounces.values()])
+            stop();
         this._picker?.destroy();
         this._picker = null;
     }

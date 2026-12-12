@@ -360,6 +360,13 @@ class Dock extends St.Bin {
             this._reveal();
     }
 
+    // Whether an icon asking for attention may bounce into view
+    // (dockApps.js): not over a fullscreen window, where the dock stays
+    // away.
+    get canBounce() {
+        return this.dash.visible && this._fullscreen === 0;
+    }
+
     // Dims the dots of windows not on screen (see the header). While a
     // monitor switches workspaces, its windows' dots follow the switch 1:1
     // (switchProgress.js), dimming and lighting with it.

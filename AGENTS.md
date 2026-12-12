@@ -13,7 +13,7 @@ If the main checkout has an `AGENTS.local.md` (gitignored; from a worktree it is
 4. **Never touch the user's desktop session or settings.** No `gsettings`/`dconf` writes, nothing in `~/.config`, `~/.local` or `~/.cache` outside this repo, no edits to the user's systemd units, and never log out, lock, suspend, or reboot.
 5. **No system changes.** No `dnf`, `rpm -i`, `flatpak install`, or `sudo` on the host or the test device.
 6. **Stay inside the repo.** Scratch files, logs and screenshots go in `_work/`.
-7. **Work in your own git worktree and branch**, never in the main checkout: other agents are often working at the same time. `./turtle` works from any worktree.
+7. **Work in your own git worktree and branch**, never in the main checkout: other agents are often working at the same time. `./turtle` works from any worktree. If the thread started in the main checkout, move it before editing ([process: started in the main checkout?](.agents/skills/turtle-engineering/guides/workflow/process.md#started-in-the-main-checkout)).
 8. **Do what was asked.** Describe anything bigger (refactors, new tools, repo or history changes) and wait for a yes. Never rewrite history, force-push, rename remotes, delete branches, commit to `main`, or push unless asked.
 9. **Pass `./turtle vm session` before deploying to the test device.** Headless tests alone miss real-app, activation and drawing regressions.
 
