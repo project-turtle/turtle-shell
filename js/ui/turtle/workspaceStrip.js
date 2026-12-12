@@ -34,7 +34,6 @@ import St from 'gi://St';
 
 import * as DND from '../dnd.js';
 import * as Main from '../main.js';
-import * as VirtualWorkspaces from './virtualWorkspaces.js';
 
 // Upper bound of the strip's height, as a fraction of the height it is
 // laid out in (see ControlsManagerLayout).
@@ -188,19 +187,16 @@ class StripThumbnail extends St.Widget {
                 continue;
             if (!WINDOW_TYPES.includes(window.get_window_type()))
                 continue;
-            // Tag-along windows are on every workspace; picture-in-picture
-            // windows that tag along on none (they float above the
-            // overview, pip.js), like the shell's own helpers.
-            const sticky = window.is_on_all_workspaces();
-            if (Main.pip?.floatsAbove(window) ||
-                (sticky && !VirtualWorkspaces.isTagAlongWindow(window)))
-                continue;
-            if (!sticky && vws.getWorkspaceOf(window) !== this.index)
+            // Not windows on every workspace: tag-along windows (left out,
+            // the user, 2026-12-11), picture-in-picture windows that tag
+            // along (they float above the overview, pip.js), the shell's
+            // own helpers.
+            if (window.is_on_all_workspaces() || vws.getWorkspaceOf(window) !== this.index)
                 continue;
             if (held && (window === held || held.is_ancestor_of_transient(window)))
                 continue;
             this._windows.add_child(new StripWindow(actor,
-                actor.x - monitor.x, actor.y - monitor.y, draggable && !sticky));
+                actor.x - monitor.x, actor.y - monitor.y, draggable));
         }
         this.empty = this._windows.get_n_children() === 0;
     }

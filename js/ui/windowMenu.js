@@ -40,11 +40,14 @@ export class WindowMenu extends PopupMenu.PopupMenu {
         this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         // turtle-shell: Hide, Maximize, Full Screen, Pin to Top, Tag Along.
-        item = this.addAction(_('Hide'), () => {
-            window.minimize();
-        });
-        if (!window.can_minimize())
-            item.setSensitive(false);
+        // (A picture-in-picture window can't be hidden, pip.js.)
+        if (!isPip) {
+            item = this.addAction(_('Hide'), () => {
+                window.minimize();
+            });
+            if (!window.can_minimize())
+                item.setSensitive(false);
+        }
 
         if (window.is_maximized()) {
             item = this.addAction(_('Restore'), () => {
@@ -74,8 +77,9 @@ export class WindowMenu extends PopupMenu.PopupMenu {
         this.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         // (A picture-in-picture window is always on top, pip.js. Neither
-        // while full screen: going full screen turns both off,
-        // virtualWorkspaces.js _onFullscreen().)
+        // while full screen or maximized: going so turns both off,
+        // virtualWorkspaces.js _onFillsScreen().)
+        const fillsScreen = isFullscreen || window.is_maximized();
         if (!isPip) {
             const isAbove = window.is_above();
             item = this.addAction(_('Pin to Top'), () => {
@@ -86,7 +90,7 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             });
             if (isAbove)
                 item.setOrnament(PopupMenu.Ornament.CHECK);
-            if (window.is_maximized() || isFullscreen ||
+            if (fillsScreen ||
                 type === Meta.WindowType.DOCK ||
                 type === Meta.WindowType.DESKTOP ||
                 type === Meta.WindowType.SPLASHSCREEN)
@@ -110,7 +114,7 @@ export class WindowMenu extends PopupMenu.PopupMenu {
             });
             if (isSticky)
                 item.setOrnament(PopupMenu.Ornament.CHECK);
-            if (window.is_always_on_all_workspaces() || isFullscreen)
+            if (window.is_always_on_all_workspaces() || fillsScreen)
                 item.setSensitive(false);
         }
 

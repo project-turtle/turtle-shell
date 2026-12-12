@@ -553,6 +553,14 @@ export class WindowManager {
         this.allowKeybinding('switch-to-session-11', Shell.ActionMode.ALL);
         this.allowKeybinding('switch-to-session-12', Shell.ActionMode.ALL);
 
+        // turtle-shell: Super+H doesn't hide a picture-in-picture window
+        // (pip.js: it couldn't be brought back).
+        this.setCustomKeybindingHandler('minimize', Shell.ActionMode.NORMAL,
+            (display, window) => {
+                if (window && !Main.pip?.isPip(window) && window.can_minimize())
+                    window.minimize();
+            });
+
         this.setCustomKeybindingHandler('switch-to-workspace-left',
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
             this._showWorkspaceSwitcher.bind(this));

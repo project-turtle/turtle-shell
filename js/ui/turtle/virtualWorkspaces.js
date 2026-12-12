@@ -122,7 +122,7 @@ const TAG_ALONG_TYPES = [
  * shows. The engine leaves it alone (it is on screen whatever workspace is
  * shown); the overview keeps a place for it on every workspace of its
  * monitor and glides it between them (workspace.js, workspacesView.js),
- * the workspace strip shows it on every workspace, and the desktop's
+ * the workspace strip leaves it out, and the desktop's
  * switch animation keeps it in place, behind the windows above it
  * (_buildAnimation()). Not the shell's own helper surfaces (stuck too), not
  * picture-in-picture windows (pip.js, which float over the overview).
@@ -966,17 +966,20 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             // Put on every workspace or taken off: the overview and the
             // strips show it elsewhere.
             window.connect('notify::on-all-workspaces', () => this._queueChanged()),
-            window.connect('notify::fullscreen', () => this._onFullscreen(window)),
+            window.connect('notify::fullscreen', () => this._onFillsScreen(window)),
+            window.connect('notify::maximized-horizontally', () => this._onFillsScreen(window)),
+            window.connect('notify::maximized-vertically', () => this._onFillsScreen(window)),
             window.connect('unmanaged', () => this._forget(window)),
         ];
         this._windowSignals.set(window, ids);
     }
 
-    // Full screen and pinned to top or tagging along make a weird window
-    // (the user, 2026-12-11): going full screen (window menu, Super+F)
-    // turns both off. (A PiP gets them back as it leaves, pip.js.)
-    _onFullscreen(window) {
-        if (!window.is_fullscreen() || !window.mapped)
+    // Full screen or maximized and pinned to top or tagging along make a
+    // weird window (the user, 2026-12-11): going full screen (window menu,
+    // Super+F) or maximized turns both off. (A PiP gets them back as it
+    // leaves, pip.js.)
+    _onFillsScreen(window) {
+        if (!(window.is_fullscreen() || window.is_maximized()) || !window.mapped)
             return;
         if (window.is_above())
             window.unmake_above();

@@ -156,8 +156,8 @@ const choose = (win, label) => withMenu(win, items =>
 async function testWindowMenu(M, P) {
     const want = 'Take Screenshot,Hide,Maximize,Full Screen,Pin to Top,Tag Along,Close';
     check(menuOf(M).join() === want, `the window menu: ${want} (${menuOf(M).join()})`);
-    check(menuOf(P).join() === 'Take Screenshot,Hide,Maximize,Full Screen,Close',
-        `a PiP's menu has no Pin to Top, nor Tag Along while its setting decides (${menuOf(P).join()})`);
+    check(menuOf(P).join() === 'Take Screenshot,Maximize,Full Screen,Close',
+        `a PiP's menu has no Hide, no Pin to Top, nor Tag Along while its setting decides (${menuOf(P).join()})`);
 
     // Full Screen works as Super+F.
     choose(M, 'Full Screen');
@@ -186,6 +186,18 @@ async function testWindowMenu(M, P) {
     await waitFor(() => !M.is_fullscreen(), 'M to leave full screen');
     check(sensitive('Pin to Top') && sensitive('Tag Along') && !M.is_above(),
         'out of full screen they are available again (and stay off)');
+    // Maximized too.
+    M.make_above();
+    M.stick();
+    await waitFor(() => M.is_above() && M.is_on_all_workspaces(), 'M pinned and tagging along');
+    M.maximize();
+    await waitFor(() => M.is_maximized() && !M.is_above() && !M.is_on_all_workspaces(),
+        'maximizing to turn off Pin to Top and Tag Along');
+    check(!sensitive('Pin to Top') && !sensitive('Tag Along'),
+        'maximizing turns off Pin to Top and Tag Along, greyed out while maximized');
+    M.unmaximize();
+    await waitFor(() => !M.is_maximized(), 'M to unmaximize');
+    await settle();
     // A PiP gets them back as it leaves full screen.
     P.make_fullscreen();
     await waitFor(() => P.is_fullscreen() && !P.is_above() && !P.is_on_all_workspaces(),
@@ -195,8 +207,43 @@ async function testWindowMenu(M, P) {
     await waitFor(() => !P.is_fullscreen() && P.is_above() && P.is_on_all_workspaces(),
         'the PiP back on top and tagging along');
     check(true, 'out of full screen the PiP is on top and tags along again');
+    P.maximize();
+    await waitFor(() => P.is_maximized() && !P.is_above(), 'a maximized PiP not on top');
+    P.unmaximize();
+    await waitFor(() => !P.is_maximized() && P.is_above() && P.is_on_all_workspaces(),
+        'the PiP back on top and tagging along after maximized');
+    check(true, 'a maximized PiP is not on top; unmaximized it is again');
+
+    // A PiP can't be hidden: Super+H does nothing, and hidden anyway it
+    // shows again.
+    const keyboard = global.stage.context.get_backend().get_default_seat()
+        .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const superH = async () => {
+        const now = () => GLib.get_monotonic_time();
+        keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
+        keyboard.notify_keyval(now(), Clutter.KEY_h, Clutter.KeyState.PRESSED);
+        keyboard.notify_keyval(now(), Clutter.KEY_h, Clutter.KeyState.RELEASED);
+        keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
+        await settle(300);
+    };
+    let pipHidden = 0;
+    const hiddenId = P.connect('notify::minimized', () => (pipHidden += P.minimized ? 1 : 0));
+    Main.activateWindow(P, rt());
+    await waitFor(() => display.focus_window === P, 'the PiP to have the focus');
+    await superH();
+    check(pipHidden === 0 && !P.minimized, `Super+H doesn't hide a PiP (${pipHidden})`);
+    P.minimize();
+    await waitFor(() => !P.minimized, 'a hidden PiP to show again');
+    check(true, 'a PiP hidden anyway shows again');
+    P.disconnect(hiddenId);
     M.activate(rt());
-    await settle();
+    await waitFor(() => display.focus_window === M, 'the main window to have the focus');
+    await superH();
+    await waitFor(() => M.minimized, 'Super+H to hide the main window');
+    check(true, 'Super+H still hides other windows');
+    M.unminimize();
+    M.activate(rt());
+    await settle(500);
 
     choose(M, 'Pin to Top');
     await waitFor(() => M.is_above(), 'Pin to Top to keep the window on top');
@@ -463,6 +510,11 @@ async function testTagAlong(M, O) {
         await showOverview();
         const view = primaryView();
         check(view && view._workspaces.length >= 2, 'the overview shows two workspaces or more');
+        const strip = Main.overview._overview._controls._thumbnailsBox;
+        const stripHas = w => strip._thumbnails.map(t =>
+            t._windows.get_children().some(c => c.metaWindow === w));
+        check(stripHas(M)[0] && !stripHas(O).some(Boolean),
+            `the workspace strip leaves the tag-along window out (${stripHas(O)})`);
         const first = view._workspaces[0].previewOf(O);
         const second = view._workspaces[1].previewOf(O);
         check(first && second, 'the tag-along window has a preview on every workspace');

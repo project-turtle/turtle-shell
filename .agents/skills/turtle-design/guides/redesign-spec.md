@@ -130,6 +130,7 @@ Plugins that add Controls (not GNOME Shell extensions, which stay off in the tur
 
 PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", matched by exact title) are a floating layer, not ordinary windows (`js/ui/turtle/pip.js`). Settled by the user after trying the development toggles (2026-12-11); settings left in `org.gnome.shell.turtle.pip` (Turtle Settings → Desktop & Dock → Picture-in-Picture): on/off, Tag Along (`all-workspaces`), the window titles, and one development setting, the overview size limit.
 - Always on top, as the core of a PiP (no toggle; also above fullscreen windows: mutter's TOP layer). Tags along (on every workspace of its monitor) by the Tag Along setting (default on).
+- Can't be hidden (it would have no way back: no dock icon, not in Super+Tab): no Hide in the window menu, Super+H does nothing, and hidden anyway (the app) it shows again.
 - Window menu: no Pin to Top item; no Tag Along item while the setting decides it (setting on).
 - Not in the dock (no dot, not in the window picker), not in Super+Tab / Alt+Tab (with the focus on the PiP, the first press goes back to the window before it). Activating the app (dock, Spotlight) never picks the PiP.
 - Focus: only taken while clicked, handed back to the previous window when the click is released.
@@ -142,12 +143,12 @@ PiP video windows (Firefox "Picture-in-Picture", Chrome "Picture in picture", ma
 
 A **tag-along window** is one the user put on every workspace (window menu "Tag Along"; `isTagAlongWindow()` in `virtualWorkspaces.js`): it follows to whichever workspace its monitor shows. Apart from that it is an ordinary window (dock, Super+Tab, focus as usual; user's choice). PiP windows are not tag-along windows here (they float above the overview).
 - Desktop: it stays put while the workspaces slide, at its place in each workspace's stack (behind the windows above it, as it will be when the switch ends).
-- Every workspace strip thumbnail shows it (not draggable from there).
+- The workspace strip leaves it out (changed by the user 2026-12-11; it used to show on every thumbnail).
 - Overview (settled by the user 2026-12-11; the `copies` alternative was dropped): every workspace keeps its place free, and it glides from its place on one workspace to its place on the next, 1:1 with the scroll, behind the other windows (less distracting): cut at the middle of the gap between the two workspaces, each workspace draws its part below its own windows. Below them only while it glides (changed by the user 2026-12-11: always at the bottom made it jump behind and above windows); at rest it is in the stack as on the desktop, and raised when hovered like any preview.
 
 ## Window menu (changed by the user on 2026-12-11)
 
-Top to bottom (`js/ui/windowMenu.js`), plain text items: Take Screenshot, separator, Hide, Maximize/Restore, Full Screen (check; as Super+F), separator, Pin to Top (check; mutter's always on top), Tag Along (check), separator, Close. Going full screen (menu or Super+F) turns Pin to Top and Tag Along off (full screen with either is weird), and both are greyed out while full screen; they stay off afterwards, except a PiP gets them back as it leaves full screen (`virtualWorkspaces.js` `_onFullscreen()`). (A row of icon buttons for Hide/Maximize/Pin was tried the same day and dropped: it looked bad and was awkward to use.) Removed: Move, Resize, Move to Workspace Left/Right, Move to Monitor Up/Down/Left/Right. The titlebar's close button belongs to the app (client-side decorations), so the shell can't turn it into an "unpin first" button.
+Top to bottom (`js/ui/windowMenu.js`), plain text items: Take Screenshot, separator, Hide, Maximize/Restore, Full Screen (check; as Super+F), separator, Pin to Top (check; mutter's always on top), Tag Along (check), separator, Close. Going full screen (menu or Super+F) or maximized turns Pin to Top and Tag Along off (either with them is weird), and both are greyed out while full screen or maximized; they stay off afterwards, except a PiP gets them back as it leaves (`virtualWorkspaces.js` `_onFillsScreen()`). A PiP's menu has no Hide. (A row of icon buttons for Hide/Maximize/Pin was tried the same day and dropped: it looked bad and was awkward to use.) Removed: Move, Resize, Move to Workspace Left/Right, Move to Monitor Up/Down/Left/Right. The titlebar's close button belongs to the app (client-side decorations), so the shell can't turn it into an "unpin first" button.
 
 ## Deferred (not built yet — do not sneak in unasked)
 

@@ -362,8 +362,10 @@ export class PipManager {
         window.connectObject(
             'notify::title', () => this._classify(window),
             'notify::fullscreen', () => this._classify(window),
+            'notify::maximized-horizontally', () => this._classify(window),
+            'notify::maximized-vertically', () => this._classify(window),
             'notify::on-all-workspaces', () => this._syncOverview(),
-            'notify::minimized', () => this._syncOverview(),
+            'notify::minimized', () => this._onMinimized(window),
             'notify::mapped', () => this._onMapped(window),
             'unmanaging', () => this._gone.add(window),
             'unmanaged', () => this._untrack(window),
@@ -429,9 +431,9 @@ export class PipManager {
     }
 
     _apply(window, state) {
-        // Not while full screen (virtualWorkspaces.js _onFullscreen() turns
-        // both off); again once it leaves.
-        if (window.is_fullscreen())
+        // Not while full screen or maximized (virtualWorkspaces.js
+        // _onFillsScreen() turns both off); again once it leaves.
+        if (window.is_fullscreen() || window.is_maximized())
             return;
         if (!window.is_above()) {
             window.make_above();
@@ -445,6 +447,16 @@ export class PipManager {
             window.unstick();
             state.stick = false;
         }
+    }
+
+    // A PiP can't be hidden: with no dock icon or Super+Tab entry it
+    // couldn't be brought back (window menu: no Hide; Super+H: nothing,
+    // windowManager.js). Hidden anyway (the app, a titlebar button): shown
+    // again.
+    _onMinimized(window) {
+        if (window.minimized && this.isPip(window))
+            window.unminimize();
+        this._syncOverview();
     }
 
     _revert(window, state) {
