@@ -1,6 +1,6 @@
 /* cc-turtle-windows-panel.c
  *
- * Windows panel: hot corner, edge tiling, the app switcher and workspace
+ * Window Management panel (id "windows"): hot corner, edge tiling, the app switcher and workspace
  * scrolling (merged from Multitasking), Background Windows (First Click
  * Brings Forward), and Picture-in-Picture.
  *

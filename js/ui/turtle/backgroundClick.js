@@ -1,5 +1,5 @@
-// turtle-shell: First Click Brings Forward (macOS style). Settings → Windows
-// → Background Windows; three keys in org.gnome.shell.turtle:
+// turtle-shell: First Click Brings Forward (macOS style). Settings → Window
+// Management → Background Windows; three keys in org.gnome.shell.turtle:
 //
 // - `first-click-brings-forward` (off by default): the first left click on
 //   a window that isn't focused only brings it to the front; the next one

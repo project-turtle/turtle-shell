@@ -1,7 +1,7 @@
 /* cc-turtle-panel.c
  *
  * Desktop & Dock panel: Dock, Top Bar, Spotlight, and Clipboard History.
- * Window settings and Picture-in-Picture are in the Windows panel
+ * Window settings and Picture-in-Picture are in the Window Management panel
  * (cc-turtle-windows-panel.c).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later

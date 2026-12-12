@@ -1,7 +1,7 @@
 /* cc-turtle-pip-page.c
  *
  * Picture-in-Picture settings (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js
- * in Turtle Shell) on the Windows page, plus a development setting for trying
+ * in Turtle Shell) on the Window Management page, plus a development setting for trying
  * out how large a PiP may be in the overview. Every row applies live.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later

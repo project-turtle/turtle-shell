@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Windows
+Name=Window Management
 Comment=Configure window behavior, background window clicks, and picture-in-picture
 Exec=gnome-control-center windows
 Icon=org.gnome.Settings-windows-symbolic

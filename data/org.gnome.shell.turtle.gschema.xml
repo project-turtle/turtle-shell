@@ -608,7 +608,7 @@
     </key>
   </schema>
   <!-- turtle-shell: picture-in-picture windows (js/ui/turtle/pip.js).
-       Development settings (Turtle Settings → Windows → Picture-in-Picture) for
+       Development settings (Turtle Settings → Window Management → Picture-in-Picture) for
        trying out how PiP windows should behave; the chosen values become
        the defaults later. -->
   <schema id="org.gnome.shell.turtle.pip" path="/org/gnome/shell/turtle/pip/">
