@@ -15,6 +15,7 @@ Use the helpers in `tests/shell/turtleHelpers.js`, and avoid the headless traps 
 - Keep any `MetaTest.TestMonitor` on `globalThis` so GC doesn't unplug it.
 - Check what is drawn (`actor.visible`, geometry, screenshots to `$TURTLE_SCREENSHOT_DIR`), not only `metaWindow.is_hidden()`.
 - Name screenshots in order (`<prefix>-01-step.png`), and close spawned GTK4 processes in `finally`.
+- To check how something looks (colors, dimming, blur), read pixels with `Shell.Screenshot.pick_color()` and compare them with a reading taken before; `turtleBackgroundClick.js` has a `pickColor()` helper. A plain one-color test window can't show blur or other changes that only move edges: give it something with contrast.
 - Something that only moves on the next frame (pointer-following actors, `BEFORE_REDRAW` laters) needs a frame's wait before you compare.
 
 For a quick experiment, use `./turtle vm probe <scenario> --eval ...` first ([scenarios](../turtle-engineering/guides/testing/scenarios.md)).
