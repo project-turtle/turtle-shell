@@ -2,7 +2,8 @@
 
 /*
  * turtle-shell: clicking a background window only brings it to the front
- * (macOS style; js/ui/turtle/backgroundClick.js decides when).
+ * (Bring Forward), and dragging out of one leaves it where it is (Drag From
+ * Behind). macOS style; js/ui/turtle/backgroundClick.js decides when.
  *
  * Clicks on app windows never reach the shell: Mutter's own Clutter event
  * filter (meta_display_init_events(), src/core/events.c) is the first one
@@ -19,15 +20,34 @@
  *
  * Our filter only acts while JS has set a handler and a primary button
  * press lands on a window with no compositor modifier (Super) held, no other
- * button down, no stage grab, and not from a pen or an emulated pointer. JS
- * says whether to hold that click back; if so we activate the window (focus,
- * raise per raise-on-click, user time: what Mutter does on a click) and keep
- * the press from Mutter, so the app never sees it. Motions stay with us
- * until the pointer moves past the drag threshold, then the press is
- * replayed into Mutter's filter and the drag goes on in the app as usual
- * (moving the window by its title bar, selecting text, dragging a file out).
- * A release with no replay is swallowed too. Everything else (scrolling,
- * hover, keys, other buttons, drops onto the window) passes straight on.
+ * button down, no stage grab, and not from a pen or an emulated pointer.
+ *
+ * Bring Forward (the click handler): JS says whether to hold that click
+ * back; if so we activate the window (focus, raise, user time: what Mutter
+ * does on a click) and keep the press from Mutter, so the app never sees
+ * it. Motions stay with us until the pointer moves past the drag threshold,
+ * then the press is replayed into Mutter's filter and the drag goes on in
+ * the app as usual (moving the window by its title bar, selecting text,
+ * dragging a file out). A release with no replay is swallowed too.
+ *
+ * Drag From Behind (the drag handler): JS says whether the window should
+ * come forward only once it is clear the press doesn't start a file drag.
+ * Mutter focuses and raises a window only for a press it can tie to that
+ * window (get_window_for_event() looks at the event's actor), so we hand it
+ * the press with the stage as the actor: the app gets it as usual (its
+ * Wayland pointer focus doesn't depend on the actor) and nothing is focused
+ * or raised. Then the window is activated when the button is released, or
+ * NOT_A_FILE_DRAG_MS after the pointer moved past the drag threshold with no
+ * file drag started (selecting text, rubber-band selection), or right away
+ * when Mutter starts moving or resizing it. If the app starts a Wayland file
+ * drag (MetaDnd's dnd-enter, which Mutter 51 emits for every drag despite
+ * the "modal" in its handler names) the window stays where it is. With both
+ * handlers saying yes, the click is held as for Bring Forward but nothing is
+ * activated until the release, and a replayed press goes to the app the same
+ * unfocused way.
+ *
+ * Everything else (scrolling, hover, keys, other buttons, drops onto the
+ * window) passes straight on.
  *
  * TURTLE_DISABLE_BACKGROUND_CLICK_HOOK=1 leaves Mutter's filter alone.
  */
@@ -40,11 +60,19 @@
 
 #include <clutter/clutter.h>
 #include <meta/display.h>
+#include <meta/meta-backend.h>
+#include <meta/meta-context.h>
+#include <meta/meta-dnd.h>
 #include <meta/meta-window-actor.h>
 #include <meta/window.h>
 #include <st/st.h>
 
 #include "shell-background-click-private.h"
+
+/* How long after the drag threshold a press that hasn't started a file drag
+ * brings its window forward (apps start a drag on their own threshold, a
+ * frame or two after ours). */
+#define NOT_A_FILE_DRAG_MS 250
 
 typedef guint (* AddFilterFunc) (ClutterStage           *stage,
                                  ClutterEventFilterFunc  func,
@@ -62,15 +90,21 @@ typedef enum
   CLICK_DROPPED,
 } ClickState;
 
+typedef struct
+{
+  ShellBackgroundClickFunc func;
+  gpointer data;
+  GDestroyNotify notify;
+} Handler;
+
 static struct {
   ShellBackgroundClickState state;
 
   ClutterEventFilterFunc mutter_func;
   gpointer mutter_data;
 
-  ShellBackgroundClickFunc handler;
-  gpointer handler_data;
-  GDestroyNotify handler_notify;
+  Handler click_handler;
+  Handler drag_handler;
 
   ClickState click;
   ClutterEvent *press;
@@ -78,9 +112,46 @@ static struct {
   ClutterInputDevice *device; /* compared only, not dereferenced */
   guint button;
   float x, y;
+  gboolean past_threshold;
+
+  /* Drag From Behind: the window waiting to be activated. */
+  MetaWindow *deferred; /* weak */
+  guint32 last_time;
+  guint not_a_drag_id;
+  MetaDnd *dnd;
+  MetaDisplay *display;
+
+  /* The type of the last event other than a crossing that went through our
+   * filter. While a Wayland drag holds its input grab, Mutter's filter lets
+   * events propagate and the grab gets them right after we return; ending
+   * the drag drops the grab, which sends crossing events through the
+   * filters before MetaDnd's dnd-leave. */
+  ClutterEventType last_type;
 } hook = {
   .state = SHELL_BACKGROUND_CLICK_UNINITIALIZED,
+  .last_type = CLUTTER_NOTHING,
 };
+
+static void
+clear_deferred (void)
+{
+  g_clear_handle_id (&hook.not_a_drag_id, g_source_remove);
+  if (hook.deferred)
+    g_object_remove_weak_pointer (G_OBJECT (hook.deferred),
+                                  (gpointer *) &hook.deferred);
+  hook.deferred = NULL;
+}
+
+/* Brings the deferred window forward after all. */
+static void
+activate_deferred (guint32 time_ms)
+{
+  MetaWindow *window = hook.deferred;
+
+  clear_deferred ();
+  if (window && !meta_window_is_override_redirect (window))
+    meta_window_activate (window, time_ms);
+}
 
 static void
 clear_click (void)
@@ -91,7 +162,9 @@ clear_click (void)
                                   (gpointer *) &hook.press_actor);
   hook.press_actor = NULL;
   hook.device = NULL;
+  hook.past_threshold = FALSE;
   hook.click = CLICK_IDLE;
+  clear_deferred ();
 }
 
 static gboolean
@@ -101,6 +174,17 @@ forward (const ClutterEvent *event,
   return hook.mutter_func (event, event_actor, hook.mutter_data);
 }
 
+/* Hands an event to Mutter without tying it to a window: the app under the
+ * pointer still gets it, but Mutter doesn't focus or raise anything. */
+static gboolean
+forward_unfocused (const ClutterEvent *event,
+                   ClutterActor       *event_actor)
+{
+  ClutterActor *stage = event_actor ? clutter_actor_get_stage (event_actor) : NULL;
+
+  return forward (event, stage ? stage : event_actor);
+}
+
 /* Hand the held press to Mutter after all, where it was pressed. */
 static void
 replay_press (void)
@@ -108,10 +192,14 @@ replay_press (void)
   if (!hook.press_actor)
     {
       hook.click = CLICK_DROPPED;
+      clear_deferred ();
       return;
     }
 
-  forward (hook.press, hook.press_actor);
+  if (hook.deferred)
+    forward_unfocused (hook.press, hook.press_actor);
+  else
+    forward (hook.press, hook.press_actor);
   hook.click = CLICK_REPLAYED;
 }
 
@@ -181,21 +269,109 @@ past_drag_threshold (const ClutterEvent *event)
 }
 
 static gboolean
-maybe_hold_press (const ClutterEvent *event,
-                  ClutterActor       *event_actor)
+not_a_file_drag_cb (gpointer data)
+{
+  hook.not_a_drag_id = 0;
+  activate_deferred (hook.last_time);
+
+  return G_SOURCE_REMOVE;
+}
+
+/* The pointer moved past the drag threshold with the button down. */
+static void
+start_dragging (void)
+{
+  if (hook.past_threshold)
+    return;
+
+  hook.past_threshold = TRUE;
+  if (hook.deferred && !hook.not_a_drag_id)
+    {
+      hook.not_a_drag_id = g_timeout_add (NOT_A_FILE_DRAG_MS, not_a_file_drag_cb, NULL);
+      g_source_set_name_by_id (hook.not_a_drag_id, "[gnome-shell] turtle not a file drag");
+    }
+}
+
+/* The app started a file drag: its window stays where it is. */
+static void
+on_dnd_enter (MetaDnd  *dnd,
+              gpointer  user_data)
+{
+  clear_deferred ();
+}
+
+/* Mutter moves or resizes the window (title bar drag, resize edge): it
+ * comes forward at once. */
+static void
+on_grab_op_begin (MetaDisplay *display,
+                  MetaWindow  *window,
+                  MetaGrabOp   op,
+                  gpointer     sprite,
+                  gpointer     user_data)
+{
+  if (hook.deferred && window == hook.deferred)
+    activate_deferred (hook.last_time);
+}
+
+static void
+watch_display (MetaWindow *window)
+{
+  MetaDisplay *display = meta_window_get_display (window);
+  MetaBackend *backend;
+
+  if (hook.display)
+    return;
+
+  hook.display = display;
+  g_signal_connect (display, "grab-op-begin", G_CALLBACK (on_grab_op_begin), NULL);
+
+  backend = meta_context_get_backend (meta_display_get_context (display));
+  hook.dnd = meta_backend_get_dnd (backend);
+  if (hook.dnd)
+    g_signal_connect (hook.dnd, "dnd-enter", G_CALLBACK (on_dnd_enter), NULL);
+}
+
+static void
+defer_activation (MetaWindow *window,
+                  guint32     time_ms)
+{
+  watch_display (window);
+  clear_deferred ();
+  hook.deferred = window;
+  g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &hook.deferred);
+  hook.last_time = time_ms;
+}
+
+static gboolean
+ask (Handler    *handler,
+     MetaWindow *window)
+{
+  return handler->func && handler->func (window, handler->data);
+}
+
+/* Returns whether the press was dealt with; then *retval is the result. */
+static gboolean
+maybe_take_press (const ClutterEvent *event,
+                  ClutterActor       *event_actor,
+                  gboolean           *retval)
 {
   MetaWindow *window;
+  gboolean hold, defer;
+  guint32 time_ms;
 
-  if (!hook.handler || !event_actor)
+  if ((!hook.click_handler.func && !hook.drag_handler.func) || !event_actor)
     return FALSE;
 
   window = window_for_actor (event_actor);
   if (!window || !is_plain_primary_press (event, event_actor, window))
     return FALSE;
 
-  if (!hook.handler (window, hook.handler_data))
+  hold = ask (&hook.click_handler, window);
+  defer = ask (&hook.drag_handler, window);
+  if (!hold && !defer)
     return FALSE;
 
+  time_ms = clutter_event_get_time (event);
   hook.press = clutter_event_copy (event);
   hook.press_actor = event_actor;
   g_object_add_weak_pointer (G_OBJECT (event_actor),
@@ -203,9 +379,23 @@ maybe_hold_press (const ClutterEvent *event,
   hook.device = clutter_event_get_source_device (event);
   hook.button = clutter_event_get_button (event);
   clutter_event_get_coords (event, &hook.x, &hook.y);
-  hook.click = CLICK_HELD;
+  hook.past_threshold = FALSE;
 
-  meta_window_activate (window, clutter_event_get_time (event));
+  if (defer)
+    defer_activation (window, time_ms);
+
+  if (hold)
+    {
+      hook.click = CLICK_HELD;
+      if (!defer)
+        meta_window_activate (window, time_ms);
+      *retval = CLUTTER_EVENT_STOP;
+    }
+  else
+    {
+      hook.click = CLICK_REPLAYED;
+      *retval = forward_unfocused (event, event_actor);
+    }
 
   return TRUE;
 }
@@ -216,17 +406,22 @@ background_click_filter (const ClutterEvent *event,
                          gpointer            user_data)
 {
   ClutterEventType type = clutter_event_type (event);
-  gboolean same_device;
+  gboolean same_device, retval;
+
+  if (type != CLUTTER_ENTER && type != CLUTTER_LEAVE)
+    hook.last_type = type;
 
   if (hook.click == CLICK_IDLE)
     {
-      if (type == CLUTTER_BUTTON_PRESS && maybe_hold_press (event, event_actor))
-        return CLUTTER_EVENT_STOP;
+      if (type == CLUTTER_BUTTON_PRESS && maybe_take_press (event, event_actor, &retval))
+        return retval;
 
       return forward (event, event_actor);
     }
 
   same_device = clutter_event_get_source_device (event) == hook.device;
+  if (same_device && clutter_event_get_time (event) != CLUTTER_CURRENT_TIME)
+    hook.last_time = clutter_event_get_time (event);
 
   switch (type)
     {
@@ -245,10 +440,12 @@ background_click_filter (const ClutterEvent *event,
        * the app after all. */
       if (hook.click == CLICK_HELD)
         replay_press ();
+      /* Mutter focuses the window for this press as usual. */
+      clear_deferred ();
       break;
 
     case CLUTTER_MOTION:
-      if (!same_device || hook.click != CLICK_HELD)
+      if (!same_device || hook.click == CLICK_DROPPED)
         break;
 
       if (!(clutter_event_get_state (event) & CLUTTER_BUTTON1_MASK))
@@ -258,10 +455,16 @@ background_click_filter (const ClutterEvent *event,
           break;
         }
 
-      if (!past_drag_threshold (event))
-        return CLUTTER_EVENT_STOP;
+      if (hook.past_threshold || !past_drag_threshold (event))
+        {
+          if (hook.click == CLICK_HELD)
+            return CLUTTER_EVENT_STOP;
+          break;
+        }
 
-      replay_press ();
+      if (hook.click == CLICK_HELD)
+        replay_press ();
+      start_dragging ();
       break;
 
     case CLUTTER_BUTTON_RELEASE:
@@ -270,10 +473,18 @@ background_click_filter (const ClutterEvent *event,
 
       if (hook.click == CLICK_REPLAYED)
         {
+          /* The app (or a drop) gets the release first, then the window
+           * comes forward unless the press started a file drag. */
+          retval = forward (event, event_actor);
+          if (hook.deferred)
+            activate_deferred (clutter_event_get_time (event));
           clear_click ();
-          break;
+          return retval;
         }
 
+      /* A held click: it only brings the window forward. */
+      if (hook.deferred)
+        activate_deferred (clutter_event_get_time (event));
       clear_click ();
       return CLUTTER_EVENT_STOP;
 
@@ -356,18 +567,43 @@ _shell_background_click_get_state (void)
   return hook.state;
 }
 
+static void
+set_handler (Handler                  *handler,
+             ShellBackgroundClickFunc  func,
+             gpointer                  user_data,
+             GDestroyNotify            notify)
+{
+  GDestroyNotify old_notify = handler->notify;
+  gpointer old_data = handler->data;
+
+  handler->func = func;
+  handler->data = user_data;
+  handler->notify = notify;
+
+  if (old_notify)
+    old_notify (old_data);
+}
+
 void
 _shell_background_click_set_handler (ShellBackgroundClickFunc handler,
                                      gpointer                 user_data,
                                      GDestroyNotify           notify)
 {
-  GDestroyNotify old_notify = hook.handler_notify;
-  gpointer old_data = hook.handler_data;
+  set_handler (&hook.click_handler, handler, user_data, notify);
+}
 
-  hook.handler = handler;
-  hook.handler_data = user_data;
-  hook.handler_notify = notify;
+void
+_shell_background_click_set_drag_handler (ShellBackgroundClickFunc handler,
+                                          gpointer                 user_data,
+                                          GDestroyNotify           notify)
+{
+  set_handler (&hook.drag_handler, handler, user_data, notify);
+  if (!handler)
+    clear_deferred ();
+}
 
-  if (old_notify)
-    old_notify (old_data);
+ClutterEventType
+_shell_background_click_get_last_event_type (void)
+{
+  return hook.last_type;
 }

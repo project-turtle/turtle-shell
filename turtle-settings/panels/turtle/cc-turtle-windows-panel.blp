@@ -59,6 +59,23 @@ template $CcTurtleWindowsPanel: $CcPanel {
           }
         }
 
+        Adw.PreferencesGroup dragging_group {
+          visible: false;
+          title: _("Dragging Files");
+
+          Adw.SwitchRow drag_without_forward_row {
+            title: _("Drag _Without Bringing Forward");
+            subtitle: _("Dragging a file out of a window behind others leaves it there");
+            use-underline: true;
+          }
+
+          Adw.SwitchRow bring_forward_dragging_row {
+            title: _("Bring Forward _While Dragging");
+            subtitle: _("Hold a dragged file over a window to bring it to the front");
+            use-underline: true;
+          }
+        }
+
         Adw.PreferencesGroup {
           title: _("Windows");
 

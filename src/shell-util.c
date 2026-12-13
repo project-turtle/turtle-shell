@@ -568,6 +568,43 @@ shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
 }
 
 /**
+ * shell_util_set_background_drag_handler:
+ * @handler: (scope notified) (closure user_data) (destroy notify) (nullable):
+ *   asked about each plain primary press on a window, or %NULL to let Mutter
+ *   focus and raise windows on the press as usual
+ * @user_data: data for @handler
+ * @notify: (nullable): frees @user_data
+ *
+ * turtle-shell: when @handler returns %TRUE for a press, the app gets it but
+ * the window is neither focused nor raised yet: that waits for the release
+ * (or until it is clear the press doesn't start a file drag), and never
+ * comes if it starts one. See shell-background-click.c.
+ */
+void
+shell_util_set_background_drag_handler (ShellBackgroundClickFunc handler,
+                                        gpointer                 user_data,
+                                        GDestroyNotify           notify)
+{
+  _shell_background_click_set_drag_handler (handler, user_data, notify);
+}
+
+/**
+ * shell_util_get_hooked_event_type:
+ *
+ * turtle-shell: the type of the last input event (leaving out crossing
+ * events) that went through Mutter's event filter, when the background click hook is active (see
+ * shell-background-click.c). While Mutter handles an event (for example
+ * while it emits #MetaDnd::dnd-leave), that is the event it handles.
+ *
+ * Returns: the event type, or %CLUTTER_NOTHING before the first event
+ */
+ClutterEventType
+shell_util_get_hooked_event_type (void)
+{
+  return _shell_background_click_get_last_event_type ();
+}
+
+/**
  * shell_util_get_background_click_hook_state:
  *
  * turtle-shell: whether the shell can hold back clicks on background

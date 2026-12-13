@@ -24,6 +24,7 @@ import * as PanelLook from './turtle/panelLook.js';
 import * as PopupLayer from './turtle/popupLayer.js';
 import * as ShakeToLocate from './turtle/shakeToLocate.js';
 import * as BackgroundClick from './turtle/backgroundClick.js';
+import * as DragHover from './turtle/dragHover.js';
 import * as Pip from './turtle/pip.js';
 import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import * as WindowDrop from './turtle/windowDrop.js';
@@ -86,6 +87,7 @@ export let appIndicators = null;
 export let turtleControls = null;
 export let shakeToLocate = null;
 export let backgroundClick = null;
+export let dragHover = null;
 export let pip = null;
 export let runDialog = null;
 export let lookingGlass = null;
@@ -443,9 +445,10 @@ async function _initializeUI() {
         }
     }
 
-    // turtle-shell: First Click Brings Forward: clicking a background window
-    // only brings it to the front (off by default). TURTLE_BACKGROUND_CLICK=1
-    // turns it on in other modes (tests). Never fatal.
+    // turtle-shell: Bring Forward (clicking a background window only brings
+    // it to the front), Drag Without Bringing Forward and Bring Forward While
+    // Dragging (all off by default). TURTLE_BACKGROUND_CLICK=1 turns them on
+    // in other modes (tests). Never fatal.
     if (BackgroundClick.isEnabled()) {
         try {
             if (!BackgroundClick.isAvailable())
@@ -453,6 +456,14 @@ async function _initializeUI() {
             backgroundClick = new BackgroundClick.BackgroundClick();
         } catch (e) {
             logError(e, 'turtle-background-click: disabled');
+        }
+        // Bring Forward While Dragging (js/ui/turtle/dragHover.js).
+        try {
+            if (!DragHover.isAvailable())
+                throw new Error('the org.gnome.shell.turtle schema lacks the bring-forward-while-dragging keys');
+            dragHover = new DragHover.DragHover();
+        } catch (e) {
+            logError(e, 'turtle-drag-hover: disabled');
         }
     }
 
