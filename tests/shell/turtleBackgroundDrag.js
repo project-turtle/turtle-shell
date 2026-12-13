@@ -128,8 +128,8 @@ export async function run() {
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
     const KEYS = ['drag-without-bringing-forward', 'bring-forward-while-dragging',
         'bring-forward-while-dragging-delay', 'background-click'];
-    check(!settings.get_boolean(KEYS[0]) && !settings.get_boolean(KEYS[1]),
-        'both are off by default');
+    check(settings.get_boolean(KEYS[0]) && settings.get_boolean(KEYS[1]),
+        'both are on by default');
     check(settings.get_int(KEYS[2]) === 600, 'the hover delay is 600 ms by default');
     const DELAY = 600;
 
@@ -254,6 +254,10 @@ export async function run() {
         };
 
         // 1. Off (stock): a press on a background window raises it at once.
+        // Both settings default to on, so turn them off first.
+        await setKey(KEYS[0], false);
+        await setKey(KEYS[1], false);
+        await waitFor(() => !Main.backgroundClick.dragWithoutBringingForward, 'the settings are off');
         await focus(f);
         check(isAbove(f, a), `F is above A (${state()})`);
         await moveTo(...A_PLAIN, 150);

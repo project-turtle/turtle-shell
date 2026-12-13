@@ -262,7 +262,7 @@
       </description>
     </key>
     <key name="drag-without-bringing-forward" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Drag without bringing forward</summary>
       <description>
         A left press on a window that isn't focused no longer focuses and
@@ -274,7 +274,7 @@
       </description>
     </key>
     <key name="bring-forward-while-dragging" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Bring forward while dragging</summary>
       <description>
         While a file is dragged, holding it over a window for a moment

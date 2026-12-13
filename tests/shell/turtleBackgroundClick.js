@@ -113,7 +113,8 @@ export async function run() {
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
     const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency',
-        'dim-tint', 'dim-tint-color', 'dim-blur', 'dim-background-blur'];
+        'dim-tint', 'dim-tint-color', 'dim-blur', 'dim-background-blur',
+        'drag-without-bringing-forward'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -130,6 +131,11 @@ export async function run() {
     check(settings.get_double('dim-tint') === 0 && settings.get_string('dim-tint-color') === 'wallpaper' &&
         settings.get_int('dim-blur') === 0 && settings.get_int('dim-background-blur') === 0,
     'dimming: no tint (wallpaper color) and no blur by default');
+
+    // This test checks a press that focuses at once; Drag Without Bringing
+    // Forward (on by default, covered by turtleBackgroundDrag) defers that.
+    settings.set_boolean('drag-without-bringing-forward', false);
+    await waitFor(() => !bc().dragWithoutBringingForward, 'Drag Without Bringing Forward is off');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);

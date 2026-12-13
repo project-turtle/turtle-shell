@@ -1,7 +1,7 @@
 // turtle-shell: Bring Forward While Dragging. Settings → Window Management
 // → Dragging Files; keys in org.gnome.shell.turtle:
 //
-// - `bring-forward-while-dragging` (off by default): while a file is dragged
+// - `bring-forward-while-dragging` (on by default): while a file is dragged
 //   (any Wayland drag-and-drop), holding it over a window for a moment
 //   brings that window to the front for now: it is **lifted**. Holding it
 //   over another window puts the lifted one back exactly where it was in
