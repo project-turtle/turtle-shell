@@ -8,5 +8,5 @@
   "license": "GPL-2.0-or-later",
   "entry": "extension.js",
   "icon": "icons/vitals-symbolic.svg",
-  "categories": ["utilities"]
+  "categories": ["system"]
 }

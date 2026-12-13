@@ -7,15 +7,16 @@
 //  - Sound & Display: volume, microphone, playback, brightness, night light,
 //    style (themes, wallpapers), screen rotation.
 //  - System & Hardware: the computer itself: battery and power, keyboard,
-//    touchpad and mouse, accessibility, updates, settings, lock, power off.
+//    touchpad and mouse, accessibility, updates, system monitors, settings,
+//    lock, power off.
 //  - Utilities: tools and live info: timers, clipboard, screenshots, keeping
-//    awake, Do Not Disturb, system monitors, weather.
+//    awake, Do Not Disturb, weather.
 //  - Fun: just for fun: games, pets, jokes.
 //  - Other: the rest, such as the shell's own bits.
 //
 // When more than one seems to fit:
-//  - only showing readings (CPU, temperatures, network speed): Utilities,
-//    whatever it measures;
+//  - only showing readings: where what it measures is (CPU, temperatures:
+//    System & Hardware; network speed: Connectivity);
 //  - something you connect (and its battery): Connectivity; the computer's
 //    own parts: System & Hardware;
 //  - an online service (cloud sync, mail, chat): Utilities; Connectivity is
