@@ -36,6 +36,10 @@ export var METRICS = {};
 
 const SOURCE_SCRIPT = GLib.filename_from_uri(
     GLib.Uri.resolve_relative(import.meta.url, 'dockDropSource.js', GLib.UriFlags.NONE))[0];
+// The tree's own helper rather than the build's copy (made at configure
+// time): a negative test's copied build would still run the original.
+const HELPER_SCRIPT = GLib.filename_from_uri(GLib.Uri.resolve_relative(import.meta.url,
+    '../../data/turtle-dock-drop-helper.js', GLib.UriFlags.NONE))[0];
 const APP_ID = 'turtle-folders-app.desktop';
 const ROOT = '/tmp/turtle-dock-folders-test';
 const DIR_A = `${ROOT}/Alpha`;
@@ -250,7 +254,7 @@ export async function run() {
     // Turn it on as the turtle mode would (main.js).
     const {dock} = Main;
     Main.sessionMode.dockFileDrop = true;
-    const dockDrop = new DockDrop.DockDrop(dock);
+    const dockDrop = new DockDrop.DockDrop(dock, {helperPath: HELPER_SCRIPT});
     const section = new DockFolders.FolderSection(dock);
     dock.useFolders(section);
     const popup = new DockFolders.FolderPopup(dock, section, dockDrop);
@@ -284,6 +288,15 @@ export async function run() {
     // requested folder, at its size.
     const firstShown = [];
     let wasInvisible = true;
+    // Whether the helper had drawn the request when the popup started
+    // showing (it then grows in from opacity 0).
+    const shows = [];
+    const show = popup._show.bind(popup);
+    popup._show = () => {
+        if (popup.openIcon && !popup._shown)
+            shows.push(popup.lastPainted?.serial === popup._serial);
+        show();
+    };
     popupActor.connect('notify::opacity', () => {
         const visible = popupActor.visible && popupActor.opacity > 0 && !!popup.openIcon;
         if (visible && wasInvisible) {
@@ -300,6 +313,7 @@ export async function run() {
     });
     const checkFirstShown = what => {
         const shown = firstShown.at(-1);
+        check(shows.at(-1) === true, `${what}: shown only once the helper drew it`);
         check(shown && shown.painted && shown.actor.join() === shown.frame.join() &&
             shown.frame.join() === shown.size.join(),
         `${what}: first shown once the helper drew it, at its size (${JSON.stringify(shown)})`);
