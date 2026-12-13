@@ -394,6 +394,7 @@ static const gchar *const panel_order[] = {
     "separator",
 
     "applications",
+    "spotlight",
     "extensions",
     "notifications",
     "online-accounts",

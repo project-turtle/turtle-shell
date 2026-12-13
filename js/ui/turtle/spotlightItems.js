@@ -146,8 +146,10 @@ const SETTINGS_PANELS = [
     'applications', 'extensions', 'privacy', 'online-accounts', 'sharing',
     'sound', 'power', 'display', 'mouse', 'keyboard', 'printers',
     'universal-access', 'system', 'color', 'wacom', 'wellbeing', 'windows',
+    'spotlight',
 ];
 export const TURTLE_PANEL = 'gnome-turtle-panel.desktop';
+export const SPOTLIGHT_PANEL = 'gnome-spotlight-panel.desktop';
 export const EXTENSIONS_PANEL = 'gnome-extensions-panel.desktop';
 
 function launchDesktopFile(id) {
@@ -170,9 +172,9 @@ function launchDesktopFile(id) {
     }
 }
 
-// Turtle Shell's Settings page; section: 'clipboard' (scrolls to clipboard
-// history in Desktop & Dock) or 'extensions' (opens the top-level Extensions
-// panel).
+// Turtle Shell's Settings page (Desktop & Dock); section: 'clipboard' (the
+// clipboard history on the Spotlight page) or 'extensions' (the top-level
+// Extensions page).
 export function openTurtleSettings(section = null) {
     if (section === 'extensions') {
         launchDesktopFile(EXTENSIONS_PANEL);
@@ -182,13 +184,18 @@ export function openTurtleSettings(section = null) {
         launchDesktopFile(TURTLE_PANEL);
         return;
     }
+    // The Spotlight page, or Desktop & Dock in an older Settings without it
+    // (it redirects 'clipboard' itself when it has one).
+    const appSystem = Shell.AppSystem.get_default();
+    const spotlightApp = appSystem.lookup_app(SPOTLIGHT_PANEL);
+    const panel = spotlightApp ? 'spotlight' : 'turtle';
     // The Settings binary the page's desktop file runs (Turtle's own).
-    const app = Shell.AppSystem.get_default().lookup_app(TURTLE_PANEL);
+    const app = spotlightApp ?? appSystem.lookup_app(TURTLE_PANEL);
     const exe = app?.app_info?.get_executable() || settingsExecutable();
-    if (showRunningSettingsPage('turtle', [section], {exe}))
+    if (showRunningSettingsPage(panel, [section], {exe}))
         return;
     try {
-        GLib.spawn_async(null, [exe, 'turtle', section], null,
+        GLib.spawn_async(null, [exe, panel, section], null,
             GLib.SpawnFlags.SEARCH_PATH, null);
     } catch (e) {
         console.warn(`turtle-spotlight: can't open Settings: ${e.message}`);
@@ -331,7 +338,7 @@ export class Items {
         const base = tokenize(
             'turtle shell settings preferences desktop dock top bar panel ' +
             'transparent autohide intellihide edge reveal icon size fullscreen ' +
-            'maximized tiled swipe gesture clipboard history');
+            'maximized tiled');
         const desktop = this._appSystem.lookup_app(TURTLE_PANEL)?.app_info;
         const fromDesktop = (desktop?.get_keywords() ?? [])
             .flatMap(k => tokenize(k))

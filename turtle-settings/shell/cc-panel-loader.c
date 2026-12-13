@@ -55,6 +55,7 @@ extern GType cc_sound_panel_get_type (void);
 extern GType cc_system_panel_get_type (void);
 extern GType cc_turtle_extensions_panel_get_type (void);
 extern GType cc_turtle_panel_get_type (void);
+extern GType cc_turtle_spotlight_panel_get_type (void);
 extern GType cc_turtle_windows_panel_get_type (void);
 extern GType cc_ua_panel_get_type (void);
 #ifdef BUILD_WACOM
@@ -107,6 +108,7 @@ static CcPanelLoaderVtable default_panels[] = {
     PANEL_TYPE ("privacy", cc_privacy_panel_get_type, NULL),
     PANEL_TYPE ("sharing", cc_sharing_panel_get_type, cc_sharing_panel_static_init_func),
     PANEL_TYPE ("sound", cc_sound_panel_get_type, NULL),
+    PANEL_TYPE ("spotlight", cc_turtle_spotlight_panel_get_type, NULL),
     PANEL_TYPE ("system", cc_system_panel_get_type, NULL),
     PANEL_TYPE ("turtle", cc_turtle_panel_get_type, NULL),
     PANEL_TYPE ("universal-access", cc_ua_panel_get_type, NULL),

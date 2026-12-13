@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Spotlight
+Comment=Configure Spotlight and clipboard history
+Exec=gnome-control-center spotlight
+Icon=system-search-symbolic
+Terminal=false
+Type=Application
+NoDisplay=true
+StartupNotify=true
+Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
+OnlyShowIn=Turtle;GNOME;
+Keywords=Spotlight;Launcher;Search;Apps;Clipboard;History;Copy;Paste;Images;Limit;Logout;Keep;Persist;Shortcut;Shortcuts;Turtle;Shell;
