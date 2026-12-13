@@ -2,74 +2,134 @@ using Gtk 4.0;
 using Adw 1;
 
 template $CcTurtleWindowsPanel: $CcPanel {
-  child: Adw.ToolbarView {
-    [top]
-    Adw.HeaderBar {}
+  child: Adw.BreakpointBin {
+    width-request: 300;
+    height-request: 200;
 
-    content: Adw.PreferencesPage page {
-      Adw.PreferencesGroup {
-        Adw.SwitchRow hot_corner_row {
-          title: _("_Hot Corner");
-          subtitle: _("Open the Overview from the top-left corner");
-          use-underline: true;
-        }
+    Adw.Breakpoint {
+      condition ("max-width: 500sp")
 
-        Adw.SwitchRow edge_tiling_row {
-          title: _("Edge _Tiling");
-          subtitle: _("Drag windows to screen edges to tile or maximize");
-          use-underline: true;
-        }
+      setters {
+        background_click_row.compact: true;
+        app_switcher_row.compact: true;
+      }
+    }
 
-        Adw.ComboRow app_switcher_row {
-          title: _("App _Switcher");
-          use-underline: true;
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
 
-          model: StringList {
-            strings [
-              _("All Workspaces"),
-              _("Current Workspace"),
-            ]
-          };
-
-          notify::selected => $on_app_switcher_changed(template);
-        }
-
-        Adw.SwitchRow quick_workspace_scroll_row {
-          title: _("_Quick Workspace Scroll");
-          subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow save_restore_row {
+      content: Adw.PreferencesPage page {
+        Adw.PreferencesGroup background_group {
           visible: false;
-          title: _("Reopen _Windows");
-          subtitle: _("Restore open windows after logging in");
-          use-underline: true;
-        }
-      }
+          title: _("Clicking Background Windows");
 
-      Adw.PreferencesGroup background_group {
-        visible: false;
-        title: _("Background Windows");
+          // The three options are added in code (cc-turtle-windows-panel.c).
+          $CcTurtleChoiceRow background_click_row {
+            notify::selected => $on_background_click_changed(template);
+          }
 
-        Adw.SwitchRow first_click_row {
-          title: _("_First Click Brings Forward");
-          subtitle: _("Clicking a background window only brings it to the front. Scrolling still works.");
-          use-underline: true;
+          $CcIllustratedRow dim_row {
+            title: _("_Dim Background Windows");
+            use-underline: true;
+            subtitle: _("Darken windows that need an extra click");
+            resource: "/org/gnome/control-center/turtle/assets/dim-background.svg";
+            activatable-widget: "dim_switch";
+
+            Switch dim_switch {
+              valign: center;
+            }
+          }
+
+          Adw.SwitchRow pause_hover_row {
+            title: _("_Pause Hover Effects");
+            subtitle: _("Background windows ignore the pointer until you scroll or click them");
+            use-underline: true;
+          }
         }
 
-        Adw.SwitchRow covered_only_row {
-          title: _("Only When _Covered");
-          subtitle: _("Windows nothing overlaps take clicks right away, so tiled windows need one click");
-          use-underline: true;
+        Adw.PreferencesGroup {
+          title: _("Windows");
+
+          $CcIllustratedRow edge_tiling_row {
+            title: _("Edge _Tiling");
+            use-underline: true;
+            subtitle: _("Drag windows to screen edges to tile or maximize");
+            resource: "/org/gnome/control-center/turtle/assets/edge-tiling.svg";
+            activatable-widget: "edge_tiling_switch";
+
+            Switch edge_tiling_switch {
+              valign: center;
+            }
+          }
+
+          Adw.SwitchRow save_restore_row {
+            visible: false;
+            title: _("Reopen _Windows");
+            subtitle: _("Restore open windows after logging in");
+            use-underline: true;
+          }
         }
 
-        Adw.SwitchRow dim_row {
-          title: _("_Dim Until Clicked");
-          subtitle: _("Slightly darken windows whose next click only brings them forward");
-          use-underline: true;
+        Adw.PreferencesGroup app_switcher_group {
+          title: _("App Switcher");
+
+          $CcSplitRow app_switcher_row {
+            default-option-title: _("_All Workspaces");
+            default-option-subtitle: _("Every open app");
+            default-illustration-resource: "/org/gnome/control-center/turtle/assets/switcher-all.svg";
+            alternative-option-title: _("_Current Workspace");
+            alternative-option-subtitle: _("Only apps on this workspace");
+            alternative-illustration-resource: "/org/gnome/control-center/turtle/assets/switcher-current.svg";
+          }
+
+          Adw.SwitchRow quick_workspace_scroll_row {
+            title: _("_Quick Workspace Scroll");
+            subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
+            use-underline: true;
+          }
         }
-      }
+
+        Adw.PreferencesGroup pip_group {
+          visible: false;
+          title: _("Picture-in-Picture");
+
+          $CcIllustratedRow pip_enabled_row {
+            title: _("_Floating Video Windows");
+            use-underline: true;
+            subtitle: _("Popped-out videos stay above other windows");
+            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
+            activatable-widget: "pip_enabled_switch";
+
+            Switch pip_enabled_switch {
+              valign: center;
+            }
+          }
+
+          Adw.SwitchRow pip_tag_along_row {
+            title: _("Tag _Along");
+            subtitle: _("Follows you to every workspace");
+            use-underline: true;
+          }
+
+          Adw.ActionRow pip_advanced_row {
+            title: _("Ad_vanced");
+            subtitle: _("Window titles, development settings");
+            use-underline: true;
+            activatable: true;
+            activated => $on_pip_advanced_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+        }
+      };
     };
   };
 }

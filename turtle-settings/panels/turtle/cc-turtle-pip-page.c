@@ -1,8 +1,10 @@
 /* cc-turtle-pip-page.c
  *
- * Picture-in-Picture settings (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js
- * in Turtle Shell) on the Window Management page, plus a development setting for trying
- * out how large a PiP may be in the overview. Every row applies live.
+ * Picture-in-Picture's Advanced subpage on the Window Management page
+ * (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js in Turtle Shell): the
+ * window titles, plus a development setting for trying out how large a PiP
+ * may be in the overview. The main switches are in
+ * cc-turtle-windows-panel.blp. Every row applies live.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -14,21 +16,6 @@
 #define PIP_SCHEMA "org.gnome.shell.turtle.pip"
 
 /* ---- rows ---------------------------------------------------------------- */
-
-static GtkWidget *
-add_switch (GSettings *settings, AdwPreferencesGroup *group,
-            const char *key, const char *title, const char *subtitle)
-{
-    GtkWidget *row = adw_switch_row_new ();
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    adw_preferences_row_set_use_underline (ADW_PREFERENCES_ROW (row), TRUE);
-    if (subtitle != NULL)
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    g_settings_bind (settings, key, row, "active", G_SETTINGS_BIND_DEFAULT);
-    adw_preferences_group_add (group, row);
-    return row;
-}
 
 static GtkWidget *
 add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
@@ -105,28 +92,38 @@ new_group (AdwPreferencesPage *page, const char *title, const char *description)
 }
 
 gboolean
-cc_turtle_pip_add_groups (AdwPreferencesPage *page)
+cc_turtle_pip_schema_exists (void)
 {
     GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
     g_autoptr(GSettingsSchema) schema = NULL;
-    g_autoptr(GSettings) settings = NULL;
-    AdwPreferencesGroup *group;
-    GtkWidget *titles;
 
     if (source != NULL)
         schema = g_settings_schema_source_lookup (source, PIP_SCHEMA, TRUE);
-    if (schema == NULL)
-        return FALSE;
+    return schema != NULL;
+}
+
+void
+cc_turtle_pip_push_advanced_page (CcPanel *panel)
+{
+    g_autoptr(GSettings) settings = NULL;
+    AdwToolbarView *toolbar;
+    AdwPreferencesPage *page;
+    AdwNavigationPage *nav_page;
+    AdwPreferencesGroup *group;
+    GtkWidget *titles;
+
+    if (!cc_turtle_pip_schema_exists ())
+        return;
 
     settings = g_settings_new (PIP_SCHEMA);
+    toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
+    page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+    adw_toolbar_view_add_top_bar (toolbar, adw_header_bar_new ());
+    adw_toolbar_view_set_content (toolbar, GTK_WIDGET (page));
+    nav_page = adw_navigation_page_new (GTK_WIDGET (toolbar), _("Picture-in-Picture"));
 
-    group = new_group (page, _("Picture-in-Picture"),
-                       _("Video popouts from Firefox and Chrome stay above other windows, "
-                         "out of the dock and Super+Tab, and only take the keyboard while clicked."));
-    add_switch (settings, group, "enabled", _("_Picture-in-Picture Windows"),
-                _("Off: they are ordinary windows"));
-    add_switch (settings, group, "all-workspaces", _("Tag _Along"),
-                _("Follows to whichever workspace its monitor shows, and floats above the overview"));
+    group = new_group (page, NULL,
+                       _("Video popouts from Firefox and Chrome are recognized by their window titles."));
     titles = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (titles), _("Window Titles (comma separated)"));
     adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (titles), TRUE);
@@ -136,10 +133,11 @@ cc_turtle_pip_add_groups (AdwPreferencesPage *page)
     g_signal_connect_object (settings, "changed::titles", G_CALLBACK (on_titles_setting_changed), titles, 0);
     adw_preferences_group_add (group, titles);
 
-    group = new_group (page, _("Picture-in-Picture Development"),
+    group = new_group (page, _("Development"),
                        _("For trying out what feels right; these may change or go away."));
     add_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
                _("Share of the screen's width and height a PiP may take in the overview's corner"),
                0.05, 1.0, 0.01, 2);
-    return TRUE;
+
+    cc_panel_push_subpage (panel, nav_page);
 }

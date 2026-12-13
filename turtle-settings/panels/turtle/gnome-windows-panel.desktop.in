@@ -9,4 +9,4 @@ NoDisplay=true
 StartupNotify=true
 Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
 OnlyShowIn=Turtle;GNOME;
-Keywords=Windows;Window;Multitasking;Hot;Corner;Edge;Tiling;Tile;Tiled;Snap;Maximize;App;Switcher;Alt;Tab;Workspaces;Workspace;Scroll;Quick;Reopen;Restore;Background;Click;Clicks;First;Bring;Forward;Front;Focus;Raise;Covered;Overlap;Dim;Darken;macOS;Picture;PiP;Video;Popout;Float;Floating;Tag;Along;
+Keywords=Windows;Window;Multitasking;Edge;Tiling;Tile;Tiled;Snap;Maximize;App;Switcher;Alt;Tab;Workspaces;Workspace;Scroll;Quick;Reopen;Restore;Background;Click;Clicks;First;Bring;Forward;Front;Focus;Raise;Covered;Overlap;Dim;Darken;Hover;Pause;Through;macOS;Picture;PiP;Video;Popout;Float;Floating;Tag;Along;

@@ -6,11 +6,14 @@
 #pragma once
 
 #include <adwaita.h>
+#include <shell/cc-panel.h>
 
 G_BEGIN_DECLS
 
-/* Adds the Picture-in-Picture groups (org.gnome.shell.turtle.pip) to `page`;
- * FALSE (nothing added) when the running shell doesn't have that schema. */
-gboolean cc_turtle_pip_add_groups (AdwPreferencesPage *page);
+/* Whether the running shell has org.gnome.shell.turtle.pip. */
+gboolean cc_turtle_pip_schema_exists (void);
+
+/* Opens Picture-in-Picture's Advanced subpage (window titles, development). */
+void cc_turtle_pip_push_advanced_page (CcPanel *panel);
 
 G_END_DECLS
