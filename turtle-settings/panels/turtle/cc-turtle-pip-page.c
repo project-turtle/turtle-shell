@@ -2,8 +2,8 @@
  *
  * Picture-in-Picture's Advanced subpage on the Window Management page
  * (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js in Turtle Shell): the
- * window titles, plus a development setting for trying out how large a PiP
- * may be in the overview. The main switches are in
+ * window titles, plus development settings for trying out how large a PiP
+ * is in the overview. The main switches are in
  * cc-turtle-windows-panel.blp. Every row applies live.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -17,10 +17,18 @@
 
 /* ---- rows ---------------------------------------------------------------- */
 
-static GtkWidget *
-add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
-           const char *title, const char *subtitle,
-           double lower, double upper, double step, int digits)
+static char *
+format_percent (GtkScale *scale, double value, gpointer data)
+{
+    return g_strdup_printf ("%.0f%%", value * 100);
+}
+
+/* A 0..1 setting as a slider row showing a percentage (also used by the
+ * Window Management page's dimming subpage). */
+GtkWidget *
+cc_turtle_add_percent_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
+                             const char *title, const char *subtitle,
+                             double lower, double upper, double step)
 {
     GtkWidget *row = adw_action_row_new ();
     GtkAdjustment *adjustment = gtk_adjustment_new (lower, lower, upper, step, step * 10, 0);
@@ -29,10 +37,11 @@ add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
     if (subtitle != NULL)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    gtk_scale_set_digits (GTK_SCALE (scale), digits);
+    gtk_scale_set_digits (GTK_SCALE (scale), 2);
     gtk_scale_set_draw_value (GTK_SCALE (scale), TRUE);
     gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
-    gtk_range_set_round_digits (GTK_RANGE (scale), digits);
+    gtk_scale_set_format_value_func (GTK_SCALE (scale), format_percent, NULL, NULL);
+    gtk_range_set_round_digits (GTK_RANGE (scale), 2);
     gtk_widget_set_size_request (scale, 220, -1);
     gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
@@ -135,9 +144,12 @@ cc_turtle_pip_push_advanced_page (CcPanel *panel)
 
     group = new_group (page, _("Development"),
                        _("For trying out what feels right; these may change or go away."));
-    add_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
+    cc_turtle_add_percent_scale (settings, group, "overview-scale", _("Size in the Overview"),
+               _("How large a PiP is in the overview's corner, compared to on the desktop"),
+               0.1, 1.0, 0.05);
+    cc_turtle_add_percent_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
                _("Share of the screen's width and height a PiP may take in the overview's corner"),
-               0.05, 1.0, 0.01, 2);
+               0.05, 1.0, 0.01);
 
     cc_panel_push_subpage (panel, nav_page);
 }

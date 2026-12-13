@@ -2,9 +2,11 @@
  *
  * Like CcSplitRow (panels/common/cc-split-row.c, Mouse & Touchpad's Scroll
  * Direction), but with any number of options: pictures side by side, each
- * with a radio, a title and a subtitle. It builds the same widget tree with
- * the same style classes ("split-row", "illustrated", box.activatable,
- * radio), so it looks and behaves the same.
+ * with a title and a subtitle. It builds the same widget tree with the same
+ * style classes ("split-row", "illustrated", box.activatable), but has no
+ * radios (there is little room): the selected option gets an accent
+ * background instead. With no title the row's empty header is hidden, so
+ * the pictures start at the top of the row.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -15,9 +17,23 @@
 
 typedef struct {
     GtkWidget *box;
-    GtkWidget *radio;
     CcMaskPaintable *mask;
 } Option;
+
+static const char CSS[] =
+    "row.turtle-choice-row box.activatable.selected {"
+    "  background-color: var(--accent-bg-color);"
+    "  color: var(--accent-fg-color);"
+    "}"
+    "row.turtle-choice-row box.activatable.selected:hover {"
+    "  background-color: color-mix(in srgb, var(--accent-bg-color) 88%, var(--accent-fg-color));"
+    "}"
+    "row.turtle-choice-row box.activatable.selected .subtitle {"
+    "  opacity: 0.85;"
+    "}"
+    "row.turtle-choice-row.content box.contents {"
+    "  margin-top: 3px;"
+    "}";
 
 struct _CcTurtleChoiceRow {
     CcContentRow parent;
@@ -46,16 +62,16 @@ option_at (CcTurtleChoiceRow *self, guint i)
 }
 
 static void
-sync_radios (CcTurtleChoiceRow *self)
+sync_selected (CcTurtleChoiceRow *self)
 {
     for (guint i = 0; i < self->options->len; i++) {
         Option *option = option_at (self, i);
         gboolean on = i == self->selected;
 
         if (on)
-            gtk_widget_set_state_flags (option->radio, GTK_STATE_FLAG_CHECKED, FALSE);
+            gtk_widget_add_css_class (option->box, "selected");
         else
-            gtk_widget_unset_state_flags (option->radio, GTK_STATE_FLAG_CHECKED);
+            gtk_widget_remove_css_class (option->box, "selected");
         gtk_accessible_update_state (GTK_ACCESSIBLE (option->box), GTK_ACCESSIBLE_STATE_CHECKED, on, -1);
     }
 }
@@ -164,19 +180,11 @@ cc_turtle_choice_row_add_option (CcTurtleChoiceRow *self, const char *title, con
     gtk_widget_add_css_class (frame, "frame");
     gtk_box_append (GTK_BOX (option.box), frame);
 
-    /* Radio, title and subtitle. */
-    labels = g_object_new (GTK_TYPE_BOX, "margin-start", 15, "margin-bottom", 9, NULL);
-    option.radio = g_object_new (ADW_TYPE_BIN,
-                                 "css-name", "radio",
-                                 "can-target", FALSE,
-                                 "valign", GTK_ALIGN_CENTER,
-                                 "halign", GTK_ALIGN_CENTER,
-                                 NULL);
-    gtk_box_append (GTK_BOX (labels), option.radio);
+    /* Title and subtitle. */
+    labels = g_object_new (GTK_TYPE_BOX, "margin-start", 12, "margin-end", 12, "margin-bottom", 9, NULL);
     texts = g_object_new (GTK_TYPE_BOX,
                           "orientation", GTK_ORIENTATION_VERTICAL,
                           "valign", GTK_ALIGN_CENTER,
-                          "margin-start", 6,
                           NULL);
     gtk_widget_add_css_class (texts, "title");
     title_label = new_label (title, "title", TRUE);
@@ -203,7 +211,7 @@ cc_turtle_choice_row_add_option (CcTurtleChoiceRow *self, const char *title, con
 
     gtk_box_append (self->options_box, option.box);
     g_array_append_val (self->options, option);
-    sync_radios (self);
+    sync_selected (self);
 
     return self->options->len - 1;
 }
@@ -225,7 +233,7 @@ cc_turtle_choice_row_set_selected (CcTurtleChoiceRow *self, guint selected)
         return;
 
     self->selected = selected;
-    sync_radios (self);
+    sync_selected (self);
     g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SELECTED]);
 }
 
@@ -363,6 +371,34 @@ cc_turtle_choice_row_class_init (CcTurtleChoiceRowClass *klass)
 }
 
 static void
+ensure_css (void)
+{
+    static gboolean loaded;
+    GdkDisplay *display = gdk_display_get_default ();
+    g_autoptr(GtkCssProvider) provider = NULL;
+
+    if (loaded || display == NULL)
+        return;
+    loaded = TRUE;
+
+    provider = gtk_css_provider_new ();
+    gtk_css_provider_load_from_string (provider, CSS);
+    gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (provider),
+                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
+/* The header (title, subtitle) only shows with a title. */
+static void
+sync_header (CcTurtleChoiceRow *self)
+{
+    GtkWidget *title_label = cc_content_row_get_title_label (CC_CONTENT_ROW (self));
+    GtkWidget *header = gtk_widget_get_parent (gtk_widget_get_parent (title_label));
+    const char *title = adw_preferences_row_get_title (ADW_PREFERENCES_ROW (self));
+
+    gtk_widget_set_visible (header, title != NULL && title[0] != '\0');
+}
+
+static void
 cc_turtle_choice_row_init (CcTurtleChoiceRow *self)
 {
     GtkWidget *title_label;
@@ -379,6 +415,11 @@ cc_turtle_choice_row_init (CcTurtleChoiceRow *self)
 
     gtk_widget_add_css_class (GTK_WIDGET (self), "split-row");
     gtk_widget_add_css_class (GTK_WIDGET (self), "illustrated");
+    gtk_widget_add_css_class (GTK_WIDGET (self), "turtle-choice-row");
+    ensure_css ();
+
+    g_signal_connect (self, "notify::title", G_CALLBACK (sync_header), NULL);
+    sync_header (self);
 
     title_label = cc_content_row_get_title_label (CC_CONTENT_ROW (self));
     gtk_accessible_update_relation (GTK_ACCESSIBLE (self->options_box),

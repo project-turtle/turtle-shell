@@ -568,21 +568,6 @@ shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
 }
 
 /**
- * shell_util_set_background_hover_paused_windows:
- * @windows: (element-type Meta.Window) (transfer none) (nullable): the
- *   windows that get no pointer movement, or %NULL for none
- *
- * turtle-shell: Pause Hover Effects. Plain pointer movement over these
- * windows is kept from them (no hover highlights or tooltips) until the
- * pointer scrolls or clicks there. See shell-background-click.c.
- */
-void
-shell_util_set_background_hover_paused_windows (GList *windows)
-{
-  _shell_background_click_set_paused_windows (windows);
-}
-
-/**
  * shell_util_get_background_click_hook_state:
  *
  * turtle-shell: whether the shell can hold back clicks on background

@@ -429,7 +429,11 @@ async function testOverview(M, P, pointer) {
     const f = P.get_frame_rect();
     const frameRight = clone.x + (f.x - actor.x + f.width) * clone.scale_x;
     const frameBottom = clone.y + (f.y - actor.y + f.height) * clone.scale_y;
-    check(near(clone.scale_x, 0.6, 0.01), `pushed away it is smaller (${clone.scale_x})`);
+    // Default overview-scale 1: as large as on the desktop, unless that's
+    // over overview-max-size (0.25) of the monitor.
+    const expected = Math.min(1, mon.width * 0.25 / f.width, mon.height * 0.25 / f.height);
+    check(near(clone.scale_x, expected, 0.01),
+        `pushed away it keeps its size, up to the limit (${clone.scale_x}, expected ${expected.toFixed(2)})`);
     check(near(frameRight, mon.x + mon.width - 24) && near(frameBottom, mon.y + mon.height - 24),
         `pushed into the bottom right corner (${Math.round(frameRight)},${Math.round(frameBottom)})`);
     await screenshot('overview-corner');
@@ -466,6 +470,12 @@ async function testOverview(M, P, pointer) {
     check(width <= mon.width * 0.1 + 1 && f.height * clone.scale_y <= mon.height * 0.1 + 1,
         `overview-max-size caps its size (${Math.round(width)} px wide)`);
     settings.reset('overview-max-size');
+    await settle();
+    settings.set_double('overview-scale', 0.5);
+    await settle();
+    check(near(clone.scale_x, Math.min(0.5, expected), 0.01),
+        `overview-scale shrinks it (${clone.scale_x})`);
+    settings.reset('overview-scale');
     await settle();
 
     await hideOverview();

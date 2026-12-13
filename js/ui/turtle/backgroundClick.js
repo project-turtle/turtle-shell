@@ -8,10 +8,8 @@
 //   so side-by-side/tiled windows take clicks right away).
 // - `dim-background-windows` (Dim Background Windows): slightly darken the
 //   windows whose next click would only bring them forward ("waiting"
-//   windows).
-// - `pause-background-hover` (Pause Hover Effects): waiting windows get no
-//   pointer movement (no hover highlights or tooltips) until scrolled or
-//   clicked.
+//   windows). How much: `dim-darkness` and `dim-transparency` (development
+//   settings).
 //
 // The mechanics live in src/shell-background-click.c: clicks on app windows
 // never reach shell event filters, so libshell wraps Mutter's own filter.
@@ -19,13 +17,15 @@
 // no shell grab, no pen) it asks wantsFirstClick() below; on yes it
 // activates the window and keeps the click from the app. Press-and-drag
 // still reaches the app (the press is replayed once the pointer moves past
-// the drag threshold), and scrolling, right/middle clicks and drops are
-// never touched. For Pause Hover Effects JS hands it the waiting windows.
-// With Click Through no handler is set, so the hook only forwards events.
+// the drag threshold), and scrolling, hovering, right/middle clicks and
+// drops are never touched. With Click Through no handler is set, so the hook
+// only forwards events.
 
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
@@ -35,8 +35,9 @@ import {adjustAnimationTime} from '../../misc/animationUtils.js';
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY_MODE = 'background-click';
 const KEY_DIM = 'dim-background-windows';
-const KEY_HOVER = 'pause-background-hover';
-const KEYS = [KEY_MODE, KEY_DIM, KEY_HOVER];
+const KEY_DARKNESS = 'dim-darkness';
+const KEY_TRANSPARENCY = 'dim-transparency';
+const KEYS = [KEY_MODE, KEY_DIM, KEY_DARKNESS, KEY_TRANSPARENCY];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
 export const Mode = {
@@ -45,9 +46,9 @@ export const Mode = {
     WHEN_COVERED: 'when-covered',
 };
 
-// Dim Background Windows: how dark (the stock dimming of a parent of an attached
-// modal dialog is -0.3) and how fast.
-export const DIM_BRIGHTNESS = -0.15;
+// Dim Background Windows: how fast. How dark and how see-through are
+// settings (the stock dimming of a parent of an attached modal dialog is a
+// darkness of 0.3).
 const DIM_TIME = 200;
 const UNDIM_TIME = 150;
 const DIM_EFFECT_NAME = 'turtle-background-dim';
@@ -90,6 +91,27 @@ export function isAvailable() {
     return KEYS.every(k => !!schema?.has_key(k));
 }
 
+// Darkens and fades what it paints, by `darkness` and `fade` (0..1) times
+// `level` (0: normal, 1: dimmed). One shader for both, so a dimmed window
+// costs one offscreen pass. Window actors with an effect are left out of
+// Mutter's culling, so what is behind a see-through window is drawn.
+const DimEffect = GObject.registerClass(
+class DimEffect extends Clutter.ShaderEffect {
+    vfunc_get_static_snippet() {
+        return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
+            'uniform float turtle_darkness;\nuniform float turtle_fade;\n',
+            // Premultiplied: scaling all four channels fades.
+            'cogl_color_out.rgb *= 1.0 - turtle_darkness;\n' +
+            'cogl_color_out *= 1.0 - turtle_fade;\n');
+    }
+
+    setDim(darkness, fade) {
+        this.set_uniform_float('turtle_darkness', 1, [darkness]);
+        this.set_uniform_float('turtle_fade', 1, [fade]);
+        this.queue_repaint();
+    }
+});
+
 const isShown = w => !w.minimized && !!w.get_compositor_private()?.visible &&
     w.located_on_workspace(global.workspace_manager.get_active_workspace());
 
@@ -104,12 +126,10 @@ export class BackgroundClick {
         this._wmSettings = new Gio.Settings({schema_id: WM_SCHEMA});
         this._mode = Mode.CLICK_THROUGH;
         this._dim = false;
-        this._pauseHover = false;
         this._handlerSet = false;
         this._tracking = false;
         this._dimLaterId = 0;
         this._dimmed = new Set();
-        this._paused = new Set();
         // actor -> {effect, level (0 = normal, 1 = dimmed), timeline}
         this._dimStates = new Map();
 
@@ -119,7 +139,9 @@ export class BackgroundClick {
             console.log(`turtle-background-click: hook ${state}; clicks always go through`);
 
         this._settings.connectObject('changed', (_s, key) => {
-            if (KEYS.includes(key))
+            if (key === KEY_DARKNESS || key === KEY_TRANSPARENCY)
+                this._applyDimLook();
+            else if (KEYS.includes(key))
                 this._sync();
         }, this);
         this._wmSettings.connectObject('changed::focus-mode', () => this._queueDimUpdate(), this);
@@ -140,17 +162,18 @@ export class BackgroundClick {
         return this._dim;
     }
 
-    /** @returns {boolean} whether Pause Hover Effects is in effect */
-    get pausingHover() {
-        return this._pauseHover;
+    /** @returns {{darkness: number, transparency: number}} how dimmed windows look */
+    get dimLook() {
+        return {
+            darkness: this._settings.get_double(KEY_DARKNESS),
+            transparency: this._settings.get_double(KEY_TRANSPARENCY),
+        };
     }
 
     _sync() {
         this._mode = this._settings.get_string(KEY_MODE);
         this._dim = this._enabled && this._hookActive &&
             this._settings.get_boolean(KEY_DIM);
-        this._pauseHover = this._enabled && this._hookActive &&
-            this._settings.get_boolean(KEY_HOVER);
 
         if (this._enabled !== this._handlerSet) {
             this._handlerSet = this._enabled;
@@ -230,10 +253,10 @@ export class BackgroundClick {
             overlaps(rect, w.get_frame_rect()));
     }
 
-    // ---- Dim Background Windows, Pause Hover Effects -----------------------
+    // ---- Dim Background Windows --------------------------------------------
 
     _syncTracking() {
-        const want = this._dim || this._pauseHover;
+        const want = this._dim;
         if (want === this._tracking)
             return;
         this._tracking = want;
@@ -298,25 +321,10 @@ export class BackgroundClick {
         return [...this._dimmed].map(a => a.meta_window).filter(w => !!w);
     }
 
-    /** @returns {Meta.Window[]} the windows Pause Hover Effects holds movement from */
-    pausedWindows() {
-        return [...this._paused];
-    }
-
     _updateWaiting() {
-        const shown = (this._dim || this._pauseHover) && !Main.overview.visible
+        const shown = this._dim && !Main.overview.visible
             ? global.display.list_all_windows().filter(isShown) : [];
-        const waiting = shown.filter(w => this._isWaiting(w, shown));
-
-        // An open menu takes the pointer itself; leave hovering alone.
-        const menuOpen = shown.some(w => MENU_TYPES.includes(w.get_window_type()));
-        const paused = new Set(this._pauseHover && !menuOpen ? waiting : []);
-        if (paused.size !== this._paused.size || [...paused].some(w => !this._paused.has(w))) {
-            this._paused = paused;
-            Shell.util_set_background_hover_paused_windows([...paused]);
-        }
-
-        this._updateDim(this._dim ? waiting : []);
+        this._updateDim(shown.filter(w => this._isWaiting(w, shown)));
     }
 
     _updateDim(waiting) {
@@ -341,17 +349,28 @@ export class BackgroundClick {
         }
     }
 
-    // The brightness is animated by hand: GJS crashes setting the effect's
-    // `brightness` property (a Cogl.Color whose setter takes a float), which
-    // is what ease_property() does when it doesn't animate.
+    // The development settings changed: dimmed windows take the new look.
+    _applyDimLook() {
+        for (const state of this._dimStates.values())
+            state.apply(state.level);
+    }
+
+    // The level is animated by hand with a timeline (the effect's uniforms
+    // aren't properties; see also mutter-and-shell-pitfalls.md on
+    // BrightnessContrastEffect).
     _setDimmed(actor, dimmed) {
         let state = this._dimStates.get(actor);
         if (!state) {
             if (!dimmed)
                 return;
-            const effect = new Clutter.BrightnessContrastEffect({name: DIM_EFFECT_NAME});
+            const effect = new DimEffect({name: DIM_EFFECT_NAME});
             actor.add_effect(effect);
             state = {effect, level: 0, timeline: null};
+            state.apply = level => {
+                const {darkness, transparency} = this.dimLook;
+                state.level = level;
+                state.effect.setDim(level * darkness, level * transparency);
+            };
             this._dimStates.set(actor, state);
             actor.connectObject('destroy', () => {
                 state.timeline?.stop();
@@ -368,10 +387,7 @@ export class BackgroundClick {
         state.timeline?.stop();
         state.timeline = null;
 
-        const apply = level => {
-            state.level = level;
-            state.effect.set_brightness(level * DIM_BRIGHTNESS);
-        };
+        const apply = state.apply;
         const finish = () => {
             state.timeline = null;
             apply(dimmed ? 1 : 0);
@@ -416,11 +432,7 @@ export class BackgroundClick {
             global.compositor.get_laters().remove(this._dimLaterId);
         this._dimLaterId = 0;
         this._dim = false;
-        this._pauseHover = false;
         this._syncTracking();
-        if (this._paused.size)
-            Shell.util_set_background_hover_paused_windows([]);
-        this._paused.clear();
         for (const [actor, state] of this._dimStates) {
             state.timeline?.stop();
             actor.disconnectObject(this);

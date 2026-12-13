@@ -100,8 +100,6 @@ void shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
                                               gpointer                 user_data,
                                               GDestroyNotify           notify);
 
-void shell_util_set_background_hover_paused_windows (GList *windows);
-
 const char *shell_util_get_background_click_hook_state (void);
 
 GPid shell_util_spawn_async_with_pipes_and_fds (const char          *working_directory,

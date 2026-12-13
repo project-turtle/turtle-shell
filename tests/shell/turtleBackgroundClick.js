@@ -8,8 +8,8 @@
 // `background-click` mode, that a left click on the unfocused window only
 // activates it (the app sees nothing) or goes in, and that scrolling, right
 // clicks and press-and-drag always reach the app. It also checks which
-// windows Dim Background Windows darkens, and that Pause Hover Effects keeps
-// pointer movement from a waiting window until it is scrolled.
+// windows Dim Background Windows darkens, and how (dim-darkness,
+// dim-transparency).
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -23,6 +23,15 @@ import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {createTestHelpers} from './turtleHelpers.js';
 
 export var METRICS = {};
+
+Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
+
+async function pickColor(x, y) {
+    const [color] = await new Shell.Screenshot().pick_color(Math.round(x), Math.round(y));
+    return color;
+}
+
+const colorStr = c => `rgb(${c.red}, ${c.green}, ${c.blue})`;
 
 const TITLES = ['BgClick-A', 'BgClick-B'];
 const WIDTH = 400;
@@ -96,7 +105,7 @@ export async function run() {
     check(!!Main.backgroundClick, 'the feature runs');
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
-    const KEYS = ['background-click', 'dim-background-windows', 'pause-background-hover'];
+    const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -106,13 +115,10 @@ export async function run() {
         settings.set_boolean(KEYS[1], on);
         await waitFor(() => bc().dimming === on, `dim ${on ? 'on' : 'off'}`);
     };
-    const setHover = async on => {
-        settings.set_boolean(KEYS[2], on);
-        await waitFor(() => bc().pausingHover === on, `pause hover ${on ? 'on' : 'off'}`);
-    };
-    check(settings.get_string(KEYS[0]) === 'click-through' &&
-        !settings.get_boolean(KEYS[1]) && !settings.get_boolean(KEYS[2]),
-    'Click Through, no dimming, no hover pause by default');
+    check(settings.get_string(KEYS[0]) === 'click-through' && !settings.get_boolean(KEYS[1]),
+        'Click Through, no dimming by default');
+    check(settings.get_double(KEYS[2]) === 0.15 && settings.get_double(KEYS[3]) === 0,
+        'dimming: 15 % darker, not see-through, by default');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
@@ -250,8 +256,37 @@ export async function run() {
         await setDim(false);
         await waitFor(() => bc().dimmedWindows().length === 0 && !hasDimEffect(a),
             `dim off: nothing is dimmed (${dimState()})`);
+        const [acx, acy] = center(a);
+        const undimmedColor = await pickColor(acx, acy);
         await setDim(true);
         await waitFor(() => dimmed(a), `dim on again: A is dimmed (${dimState()})`);
+
+        // How it looks: darker by dim-darkness, see-through by
+        // dim-transparency (the desktop beside A stands in for what is
+        // behind it).
+        const ratio = (c, base) => (c.red + c.green + c.blue) / Math.max(1, base.red + base.green + base.blue);
+        await settle(400);
+        let color = await pickColor(acx, acy);
+        check(Math.abs(ratio(color, undimmedColor) - 0.85) < 0.04,
+            `dim look: A is 15 % darker (${colorStr(color)} vs ${colorStr(undimmedColor)})`);
+        settings.set_double('dim-darkness', 0.5);
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(Math.abs(ratio(color, undimmedColor) - 0.5) < 0.04,
+            `dim look: dim-darkness 0.5 makes it half as bright (${colorStr(color)})`);
+        settings.set_double('dim-darkness', 0);
+        settings.set_double('dim-transparency', 0.5);
+        await settle(150);
+        const behind = await pickColor(left - 60, top + HEIGHT / 2);
+        color = await pickColor(acx, acy);
+        const mixed = ['red', 'green', 'blue'].every(k =>
+            Math.abs(color[k] - (undimmedColor[k] + behind[k]) / 2) <= 4);
+        check(mixed, `dim look: dim-transparency 0.5 lets what is behind through ` +
+            `(${colorStr(color)}; window ${colorStr(undimmedColor)}, behind ${colorStr(behind)})`);
+        await screenshot('dim-see-through');
+        settings.reset('dim-darkness');
+        settings.reset('dim-transparency');
+        await settle(150);
 
         mark = await click(b);
         await waitFor(() => pressesSince(mark, b).length === 1,
@@ -305,65 +340,6 @@ export async function run() {
         await waitFor(() => releasesSince(mark, b).length === 1, 'drag: B gets the release');
         moveTo(bx, by);
         await settle();
-
-        // Pause Hover Effects: the waiting B gets no movement until scrolled.
-        const hoverSince = (mark, w) => eventsSince(mark)
-            .filter(l => l.startsWith(`motion ${name(w)} `) || l === `enter ${name(w)}`);
-        const glide = async (from, to) => {
-            for (let i = 1; i <= 8; i++) {
-                moveTo(from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8);
-                // eslint-disable-next-line no-await-in-loop
-                await Scripting.sleep(15);
-            }
-            await settle(150);
-        };
-        await setHover(true);
-        await focus(a);
-        const [ax, ay] = center(a);
-        moveTo(ax, ay);
-        await settle(150);
-        await waitFor(() => bc().pausedWindows().includes(b) && !bc().pausedWindows().includes(a),
-            `hover: B (waiting) is paused, A isn't (${bc().pausedWindows().map(name).join(', ')})`);
-        mark = lines.length;
-        await glide([ax, ay], [bx, by]);
-        check(hoverSince(mark, b).length === 0,
-            `hover: B gets no movement while paused (${eventsSince(mark).join('; ')})`);
-        mark = lines.length;
-        pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN,
-            Clutter.ScrollSource.WHEEL);
-        await waitFor(() => eventsSince(mark).includes(`scroll ${name(b)}`),
-            'hover: B gets the scroll while paused');
-        const scrollAt = eventsSince(mark).indexOf(`scroll ${name(b)}`);
-        check(hoverSince(mark, b).length > 0 &&
-            eventsSince(mark).findIndex(l => l === `enter ${name(b)}` || l.startsWith(`motion ${name(b)} `)) < scrollAt,
-        `hover: B learns where the pointer is before the scroll (${eventsSince(mark).join('; ')})`);
-        check(global.display.focus_window === a, 'hover: scrolling leaves the focus alone');
-        mark = lines.length;
-        await glide([bx, by], [bx + 30, by + 20]);
-        check(hoverSince(mark, b).length > 0, 'hover: after the scroll, B gets movement');
-        // Back over A and onto B again: paused again.
-        await glide([bx + 30, by + 20], [ax, ay]);
-        mark = lines.length;
-        await glide([ax, ay], [bx, by]);
-        check(hoverSince(mark, b).length === 0,
-            `hover: paused again after the pointer left (${eventsSince(mark).join('; ')})`);
-        // A click brings B forward, still not into it, but B knows where the
-        // pointer is.
-        mark = lines.length;
-        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
-        await Scripting.sleep(30);
-        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-        await settle(250);
-        check(global.display.focus_window === b, 'hover: the click focuses B');
-        check(pressesSince(mark, b).length === 0, 'hover: the click still only brings B forward');
-        check(hoverSince(mark, b).length > 0, 'hover: B gets the pointer with the click');
-        await waitFor(() => bc().pausedWindows().includes(a) && !bc().pausedWindows().includes(b),
-            'hover: now A is paused');
-        await setHover(false);
-        await waitFor(() => bc().pausedWindows().length === 0, 'hover off: nothing is paused');
-        mark = lines.length;
-        await glide([bx, by], [ax, ay]);
-        check(hoverSince(mark, a).length > 0, 'hover off: A gets movement while waiting');
 
         // 3. Only when covered.
         await setMode('when-covered');

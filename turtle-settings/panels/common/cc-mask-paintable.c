@@ -44,6 +44,10 @@ struct _CcMaskPaintable {
     gboolean reloading_resource;
     char *resource_path;
     GtkWidget *parent_widget;
+
+    /* turtle-settings: a "…@2x.webm" video is drawn at half its pixel size
+     * (sharp on HiDPI screens). */
+    int intrinsic_divisor;
 };
 
 static void cc_mask_paintable_iface_init (GdkPaintableInterface *iface);
@@ -242,7 +246,7 @@ cc_mask_paintable_get_intrinsic_width (GdkPaintable *paintable)
     CcMaskPaintable *self = CC_MASK_PAINTABLE (paintable);
 
     if (self->paintable)
-        return gdk_paintable_get_intrinsic_width (self->paintable);
+        return gdk_paintable_get_intrinsic_width (self->paintable) / MAX (self->intrinsic_divisor, 1);
 
     return 0;
 }
@@ -253,7 +257,7 @@ cc_mask_paintable_get_intrinsic_height (GdkPaintable *paintable)
     CcMaskPaintable *self = CC_MASK_PAINTABLE (paintable);
 
     if (self->paintable)
-        return gdk_paintable_get_intrinsic_height (self->paintable);
+        return gdk_paintable_get_intrinsic_height (self->paintable) / MAX (self->intrinsic_divisor, 1);
 
     return 0;
 }
@@ -402,6 +406,7 @@ cc_mask_paintable_set_resource_scaled (CcMaskPaintable *self, const char *resour
         self->mask_mode = GSK_MASK_MODE_ALPHA;
 
     resource_is_scalable = g_str_has_suffix (self->resource_path, ".svg");
+    self->intrinsic_divisor = g_str_has_suffix (self->resource_path, "@2x.webm") ? 2 : 1;
 
     if (!resource_is_scalable) {
         g_autoptr(GtkMediaStream) media_stream = NULL;

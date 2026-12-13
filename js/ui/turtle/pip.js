@@ -29,8 +29,10 @@
 //    of it floats above the overview, pushed into the nearest corner of its
 //    monitor and smaller, following the overview 1:1. Clicks go through it
 //    to what is underneath, and it turns see-through while the pointer is
-//    over it (by as much as the overview is open). `overview-max-size` (a
-//    development setting) caps its size there. A PiP that doesn't tag
+//    over it (by as much as the overview is open). Its size there:
+//    `overview-scale` of its own (default 1, as large as on the desktop),
+//    capped at `overview-max-size` of the monitor (both development
+//    settings). A PiP that doesn't tag
 //    along is an ordinary window preview on its workspace.
 //
 // Log lines are prefixed with "turtle-pip:".
@@ -60,9 +62,7 @@ const BUTTONS_MASK = Clutter.ModifierType.BUTTON1_MASK |
 const RELEASE_POLL_MS = 30;
 // Gives up waiting for the release after this long.
 const RELEASE_TIMEOUT_MS = 60000;
-// In the overview's corner: size (of the PiP's own, at most
-// overview-max-size of the monitor) and gap to the screen's edges.
-const CORNER_SCALE = 0.6;
+// In the overview's corner: gap to the screen's edges.
 const CORNER_MARGIN = 24;
 // Room left for the workspace strip at the top of a monitor in the overview
 // (workspaceStrip.js MAX_THUMBNAIL_SCALE, plus its padding).
@@ -162,13 +162,14 @@ class OverviewLayer {
     // Where the window's actor goes when pushed into the nearest corner of
     // its monitor: {x, y, scale}.
     _cornerOf(window, actor) {
+        const cornerScale = this._manager.settings.get_double('overview-scale');
         const maxSize = this._manager.settings.get_double('overview-max-size');
         const index = window.get_monitor();
         const monitor = Main.layoutManager.monitors[index];
         const frame = window.get_frame_rect();
         if (!monitor || frame.width <= 0 || frame.height <= 0)
             return {x: actor.x, y: actor.y, scale: 1};
-        const scale = Math.min(CORNER_SCALE,
+        const scale = Math.min(cornerScale,
             monitor.width * maxSize / frame.width,
             monitor.height * maxSize / frame.height);
         let top = monitor.y + monitor.height * STRIP_SCALE;

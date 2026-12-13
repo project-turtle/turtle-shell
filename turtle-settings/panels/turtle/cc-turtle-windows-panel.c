@@ -2,8 +2,8 @@
  *
  * Window Management panel (id "windows"), in the Mouse & Touchpad picture
  * style: Clicking Background Windows (Click Through / Bring Forward / When
- * Covered, Dim Background Windows, Pause Hover Effects), Edge Tiling and
- * Reopen Windows, the App Switcher (merged from Multitasking) and Quick
+ * Covered, Dim Background Windows and its development subpage), Edge Tiling
+ * and Reopen Windows, the App Switcher (merged from Multitasking) and Quick
  * Workspace Scroll, and Picture-in-Picture. Turtle Shell has no hot corner.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -15,7 +15,6 @@
 #include "cc-turtle-resources.h"
 
 #include "cc-illustrated-row.h"
-#include "cc-split-row.h"
 
 #include <glib/gi18n.h>
 
@@ -47,13 +46,13 @@ struct _CcTurtleWindowsPanel {
     CcTurtleChoiceRow *background_click_row;
     CcIllustratedRow *dim_row;
     GtkSwitch *dim_switch;
-    AdwSwitchRow *pause_hover_row;
+    AdwActionRow *dim_advanced_row;
 
     GtkSwitch *edge_tiling_switch;
     AdwSwitchRow *save_restore_row;
 
     AdwPreferencesGroup *app_switcher_group;
-    CcSplitRow *app_switcher_row;
+    CcTurtleChoiceRow *app_switcher_row;
     AdwSwitchRow *quick_workspace_scroll_row;
 
     AdwPreferencesGroup *pip_group;
@@ -91,9 +90,9 @@ sync_background_click (CcTurtleWindowsPanel *self)
     cc_turtle_choice_row_set_selected (self->background_click_row, selected);
     self->updating = FALSE;
 
-    /* Dimming and pausing hover only matter while clicks are held back. */
+    /* Dimming only matters while clicks are held back. */
     gtk_widget_set_sensitive (GTK_WIDGET (self->dim_row), selected != 0);
-    gtk_widget_set_sensitive (GTK_WIDGET (self->pause_hover_row), selected != 0);
+    gtk_widget_set_sensitive (GTK_WIDGET (self->dim_advanced_row), selected != 0);
 }
 
 static void
@@ -113,19 +112,21 @@ static void
 setup_background_windows (CcTurtleWindowsPanel *self)
 {
     if (!has_key (self->settings, "background-click") ||
-        !has_key (self->settings, "dim-background-windows") ||
-        !has_key (self->settings, "pause-background-hover"))
+        !has_key (self->settings, "dim-background-windows"))
         return;
+    gtk_widget_set_visible (GTK_WIDGET (self->dim_advanced_row),
+                            has_key (self->settings, "dim-darkness") &&
+                            has_key (self->settings, "dim-transparency"));
 
     cc_turtle_choice_row_add_option (self->background_click_row, _("Click _Through"),
                                      _("Clicks go straight into any window"),
-                                     ASSETS "click-through.svg");
+                                     ASSETS "click-through@2x.webm");
     cc_turtle_choice_row_add_option (self->background_click_row, _("_Bring Forward"),
                                      _("The first click only brings a window to the front"),
-                                     ASSETS "bring-forward.svg");
+                                     ASSETS "bring-forward@2x.webm");
     cc_turtle_choice_row_add_option (self->background_click_row, _("When C_overed"),
                                      _("Only windows behind others need an extra click"),
-                                     ASSETS "when-covered.svg");
+                                     ASSETS "when-covered@2x.webm");
 
     g_signal_connect_object (self->settings, "changed::background-click",
                              G_CALLBACK (sync_background_click), self, G_CONNECT_SWAPPED);
@@ -133,13 +134,49 @@ setup_background_windows (CcTurtleWindowsPanel *self)
 
     g_settings_bind (self->settings, "dim-background-windows",
                      self->dim_switch, "active", G_SETTINGS_BIND_DEFAULT);
-    g_settings_bind (self->settings, "pause-background-hover",
-                     self->pause_hover_row, "active", G_SETTINGS_BIND_DEFAULT);
 
     gtk_widget_set_visible (GTK_WIDGET (self->background_group), TRUE);
 }
 
+static void
+on_dim_advanced_activated (CcTurtleWindowsPanel *self)
+{
+    AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
+    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+
+    adw_toolbar_view_add_top_bar (toolbar, adw_header_bar_new ());
+    adw_toolbar_view_set_content (toolbar, GTK_WIDGET (page));
+
+    adw_preferences_group_set_title (group, _("Development"));
+    adw_preferences_group_set_description (group,
+        _("How background windows look while dimmed. For trying out what feels right; "
+          "these may change or go away."));
+    adw_preferences_page_add (page, group);
+    cc_turtle_add_percent_scale (self->settings, group, "dim-darkness", _("Darkness"),
+                                 _("How much darker they get"), 0.0, 0.8, 0.01);
+    cc_turtle_add_percent_scale (self->settings, group, "dim-transparency", _("Transparency"),
+                                 _("How much of what is behind them shows through"), 0.0, 0.8, 0.01);
+
+    cc_panel_push_subpage (CC_PANEL (self),
+                           adw_navigation_page_new (GTK_WIDGET (toolbar), _("Dim Background Windows")));
+}
+
 /* ---- App switcher ------------------------------------------------------- */
+
+/* current-workspace-only <-> the selected picture (0: All Workspaces). */
+static gboolean
+app_switcher_get_mapping (GValue *value, GVariant *variant, gpointer data)
+{
+    g_value_set_uint (value, g_variant_get_boolean (variant) ? 1 : 0);
+    return TRUE;
+}
+
+static GVariant *
+app_switcher_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
+{
+    return g_variant_new_boolean (g_value_get_uint (value) == 1);
+}
 
 static void
 sync_app_switcher_description (CcTurtleWindowsPanel *self)
@@ -251,7 +288,6 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
 
     g_type_ensure (CC_TYPE_TURTLE_CHOICE_ROW);
     g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);
-    g_type_ensure (CC_TYPE_SPLIT_ROW);
 
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-windows-panel.ui");
@@ -261,7 +297,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, background_click_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_switch);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pause_hover_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_advanced_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, edge_tiling_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, save_restore_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_group);
@@ -273,6 +309,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
 
     gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_pip_advanced_activated);
+    gtk_widget_class_bind_template_callback (widget_class, on_dim_advanced_activated);
 }
 
 static void
@@ -290,11 +327,14 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
                      self->edge_tiling_switch, "active",
                      G_SETTINGS_BIND_DEFAULT);
 
-    /* All Workspaces is the split row's default option. */
+    cc_turtle_choice_row_add_option (self->app_switcher_row, _("_All Workspaces"),
+                                     _("Every open app"), ASSETS "switcher-all@2x.webm");
+    cc_turtle_choice_row_add_option (self->app_switcher_row, _("_Current Workspace"),
+                                     _("Only apps on this workspace"), ASSETS "switcher-current@2x.webm");
     self->app_switcher_settings = g_settings_new ("org.gnome.shell.app-switcher");
-    g_settings_bind (self->app_switcher_settings, "current-workspace-only",
-                     self->app_switcher_row, "use-default",
-                     G_SETTINGS_BIND_DEFAULT | G_SETTINGS_BIND_INVERT_BOOLEAN);
+    g_settings_bind_with_mapping (self->app_switcher_settings, "current-workspace-only",
+                                  self->app_switcher_row, "selected", G_SETTINGS_BIND_DEFAULT,
+                                  app_switcher_get_mapping, app_switcher_set_mapping, NULL, NULL);
     self->wm_keybindings_settings = g_settings_new ("org.gnome.desktop.wm.keybindings");
     g_signal_connect_object (self->wm_keybindings_settings, "changed::switch-applications",
                              G_CALLBACK (sync_app_switcher_description), self, G_CONNECT_SWAPPED);

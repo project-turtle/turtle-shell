@@ -33,7 +33,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
             title: _("_Dim Background Windows");
             use-underline: true;
             subtitle: _("Darken windows that need an extra click");
-            resource: "/org/gnome/control-center/turtle/assets/dim-background.svg";
+            resource: "/org/gnome/control-center/turtle/assets/dim-background@2x.webm";
             activatable-widget: "dim_switch";
 
             Switch dim_switch {
@@ -41,10 +41,21 @@ template $CcTurtleWindowsPanel: $CcPanel {
             }
           }
 
-          Adw.SwitchRow pause_hover_row {
-            title: _("_Pause Hover Effects");
-            subtitle: _("Background windows ignore the pointer until you scroll or click them");
+          Adw.ActionRow dim_advanced_row {
+            title: _("Dimming _Look");
+            subtitle: _("Development settings: darkness, transparency");
             use-underline: true;
+            activatable: true;
+            activated => $on_dim_advanced_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
           }
         }
 
@@ -55,7 +66,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
             title: _("Edge _Tiling");
             use-underline: true;
             subtitle: _("Drag windows to screen edges to tile or maximize");
-            resource: "/org/gnome/control-center/turtle/assets/edge-tiling.svg";
+            resource: "/org/gnome/control-center/turtle/assets/edge-tiling@2x.webm";
             activatable-widget: "edge_tiling_switch";
 
             Switch edge_tiling_switch {
@@ -74,14 +85,8 @@ template $CcTurtleWindowsPanel: $CcPanel {
         Adw.PreferencesGroup app_switcher_group {
           title: _("App Switcher");
 
-          $CcSplitRow app_switcher_row {
-            default-option-title: _("_All Workspaces");
-            default-option-subtitle: _("Every open app");
-            default-illustration-resource: "/org/gnome/control-center/turtle/assets/switcher-all.svg";
-            alternative-option-title: _("_Current Workspace");
-            alternative-option-subtitle: _("Only apps on this workspace");
-            alternative-illustration-resource: "/org/gnome/control-center/turtle/assets/switcher-current.svg";
-          }
+          // The two options are added in code (cc-turtle-windows-panel.c).
+          $CcTurtleChoiceRow app_switcher_row {}
 
           Adw.SwitchRow quick_workspace_scroll_row {
             title: _("_Quick Workspace Scroll");
@@ -98,7 +103,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
             title: _("_Floating Video Windows");
             use-underline: true;
             subtitle: _("Popped-out videos stay above other windows");
-            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
+            resource: "/org/gnome/control-center/turtle/assets/pip@2x.webm";
             activatable-widget: "pip_enabled_switch";
 
             Switch pip_enabled_switch {

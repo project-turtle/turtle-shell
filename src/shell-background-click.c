@@ -29,16 +29,6 @@
  * A release with no replay is swallowed too. Everything else (scrolling,
  * hover, keys, other buttons, drops onto the window) passes straight on.
  *
- * Pause Hover Effects: JS also hands us the windows whose next click would
- * only bring them forward. Plain pointer movement (no button down, no grab,
- * no pen or touch) over one of them is kept from Mutter, so Mutter's
- * Wayland pointer stays where it was: the app gets no enter or motion and
- * shows no hover highlights or tooltips. The pointer's look stays whatever
- * it last was. Apps need to know where the pointer is to scroll the right
- * thing, so the next scroll, click or touchpad gesture first replays the
- * last held-back movement (Mutter repicks, the app gets enter + motion);
- * from then on that window gets movement until the pointer leaves it.
- *
  * TURTLE_DISABLE_BACKGROUND_CLICK_HOOK=1 leaves Mutter's filter alone.
  */
 
@@ -82,12 +72,6 @@ static struct {
   gpointer handler_data;
   GDestroyNotify handler_notify;
 
-  /* Pause Hover Effects. */
-  GHashTable *paused; /* MetaWindow * set, holding a ref */
-  MetaWindow *hovered; /* weak: the window of the last movement Mutter got */
-  ClutterEvent *held_hover; /* the last movement kept from Mutter */
-  ClutterActor *held_hover_actor; /* weak */
-
   ClickState click;
   ClutterEvent *press;
   ClutterActor *press_actor; /* weak */
@@ -110,156 +94,11 @@ clear_click (void)
   hook.click = CLICK_IDLE;
 }
 
-static MetaWindow *window_for_actor (ClutterActor *actor);
-
-static gboolean
-is_hover_event (const ClutterEvent *event)
-{
-  switch (clutter_event_type (event))
-    {
-    case CLUTTER_MOTION:
-    case CLUTTER_ENTER:
-    case CLUTTER_LEAVE:
-      return TRUE;
-    default:
-      return FALSE;
-    }
-}
-
-/* The actor a hover event puts the pointer over. */
-static ClutterActor *
-hover_target (const ClutterEvent *event,
-              ClutterActor       *event_actor)
-{
-  if (clutter_event_type (event) == CLUTTER_LEAVE)
-    return clutter_event_get_related (event);
-  return event_actor;
-}
-
-static void
-set_hovered (MetaWindow *window)
-{
-  if (hook.hovered == window)
-    return;
-  if (hook.hovered)
-    g_object_remove_weak_pointer (G_OBJECT (hook.hovered),
-                                  (gpointer *) &hook.hovered);
-  hook.hovered = window;
-  if (window)
-    g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &hook.hovered);
-}
-
-static void
-clear_held_hover (void)
-{
-  g_clear_pointer (&hook.held_hover, clutter_event_free);
-  if (hook.held_hover_actor)
-    g_object_remove_weak_pointer (G_OBJECT (hook.held_hover_actor),
-                                  (gpointer *) &hook.held_hover_actor);
-  hook.held_hover_actor = NULL;
-}
-
 static gboolean
 forward (const ClutterEvent *event,
          ClutterActor       *event_actor)
 {
-  if (is_hover_event (event))
-    {
-      ClutterActor *target = hover_target (event, event_actor);
-
-      /* Mutter repicks on this: whatever we held back is stale now. */
-      clear_held_hover ();
-      set_hovered (target ? window_for_actor (target) : NULL);
-    }
-
   return hook.mutter_func (event, event_actor, hook.mutter_data);
-}
-
-/* Give Mutter the movement we kept from it, so the app knows where the
- * pointer is (before a scroll or click lands). */
-static void
-release_held_hover (void)
-{
-  ClutterEvent *event = g_steal_pointer (&hook.held_hover);
-  ClutterActor *actor = hook.held_hover_actor;
-
-  if (!event)
-    return;
-
-  if (actor)
-    forward (event, actor);
-  clear_held_hover ();
-  clutter_event_free (event);
-}
-
-static gboolean
-is_plain_hover (const ClutterEvent *event,
-                ClutterActor       *target)
-{
-  ClutterStage *stage;
-
-  if (clutter_event_get_flags (event) & (CLUTTER_EVENT_FLAG_POINTER_EMULATED |
-                                         CLUTTER_EVENT_FLAG_SYNTHETIC))
-    return FALSE;
-
-  if (clutter_event_get_device_tool (event) ||
-      clutter_event_get_event_sequence (event))
-    return FALSE;
-
-  if (clutter_event_get_state (event) & (CLUTTER_BUTTON1_MASK | CLUTTER_BUTTON2_MASK |
-                                         CLUTTER_BUTTON3_MASK | CLUTTER_BUTTON4_MASK |
-                                         CLUTTER_BUTTON5_MASK))
-    return FALSE;
-
-  stage = CLUTTER_STAGE (clutter_actor_get_stage (target));
-  return stage && !clutter_stage_get_grab_actor (stage);
-}
-
-/* Whether to keep a hover event from Mutter (Pause Hover Effects). */
-static gboolean
-maybe_hold_hover (const ClutterEvent *event,
-                  ClutterActor       *event_actor)
-{
-  ClutterActor *target;
-  MetaWindow *window;
-
-  if (!hook.paused || g_hash_table_size (hook.paused) == 0 || !event_actor)
-    return FALSE;
-
-  target = hover_target (event, event_actor);
-  if (!target || !is_plain_hover (event, target))
-    return FALSE;
-
-  window = window_for_actor (target);
-  if (!window || window == hook.hovered ||
-      !g_hash_table_contains (hook.paused, window))
-    return FALSE;
-
-  clear_held_hover ();
-  hook.held_hover = clutter_event_copy (event);
-  hook.held_hover_actor = event_actor;
-  g_object_add_weak_pointer (G_OBJECT (event_actor),
-                             (gpointer *) &hook.held_hover_actor);
-  return TRUE;
-}
-
-/* Scrolls, clicks and gestures: anything the app acts on where the pointer
- * is. */
-static gboolean
-needs_pointer_position (const ClutterEvent *event)
-{
-  switch (clutter_event_type (event))
-    {
-    case CLUTTER_BUTTON_PRESS:
-    case CLUTTER_BUTTON_RELEASE:
-    case CLUTTER_SCROLL:
-    case CLUTTER_TOUCHPAD_PINCH:
-    case CLUTTER_TOUCHPAD_SWIPE:
-    case CLUTTER_TOUCHPAD_HOLD:
-      return TRUE;
-    default:
-      return FALSE;
-    }
 }
 
 /* Hand the held press to Mutter after all, where it was pressed. */
@@ -379,14 +218,8 @@ background_click_filter (const ClutterEvent *event,
   ClutterEventType type = clutter_event_type (event);
   gboolean same_device;
 
-  if (hook.held_hover && needs_pointer_position (event))
-    release_held_hover ();
-
   if (hook.click == CLICK_IDLE)
     {
-      if (is_hover_event (event) && maybe_hold_hover (event, event_actor))
-        return CLUTTER_EVENT_STOP;
-
       if (type == CLUTTER_BUTTON_PRESS && maybe_hold_press (event, event_actor))
         return CLUTTER_EVENT_STOP;
 
@@ -537,32 +370,4 @@ _shell_background_click_set_handler (ShellBackgroundClickFunc handler,
 
   if (old_notify)
     old_notify (old_data);
-}
-
-void
-_shell_background_click_set_paused_windows (GList *windows)
-{
-  GHashTable *paused = NULL;
-
-  for (GList *l = windows; l; l = l->next)
-    {
-      if (!paused)
-        paused = g_hash_table_new_full (NULL, NULL, g_object_unref, NULL);
-      g_hash_table_add (paused, g_object_ref (META_WINDOW (l->data)));
-    }
-
-  g_clear_pointer (&hook.paused, g_hash_table_unref);
-  hook.paused = paused;
-
-  /* The window we held movement back from isn't paused anymore: let it
-   * know where the pointer is. */
-  if (hook.held_hover)
-    {
-      MetaWindow *window = hook.held_hover_actor
-        ? window_for_actor (hover_target (hook.held_hover, hook.held_hover_actor))
-        : NULL;
-
-      if (!window || !paused || !g_hash_table_contains (paused, window))
-        release_held_hover ();
-    }
 }
