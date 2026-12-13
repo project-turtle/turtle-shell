@@ -14,6 +14,11 @@
 }
 .quick-settings .quick-toggle.turtle-quick-toggle-small.button { padding: 0; }
 
+// Every view of a control asks for its symbolic icon, as stock quick
+// settings buttons do (.icon-button): an app icon (Settings) would be drawn
+// in full color in the top bar and the palette otherwise.
+.turtle-control-icon { -st-icon-style: symbolic; }
+
 // A control's button in the quick settings top row.
 .turtle-control-top-row {
   &:checked { @extend %default_button; }
@@ -88,25 +93,33 @@
 
 .turtle-controls-dim { background-color: transparentize(black, 0.5); }
 
-// Edit Mode: the Controls Palette.
+// Edit Mode: the Controls Palette. Its buttons, search box and hovered
+// items are translucent, like quick settings' (their fills follow the tint:
+// js/ui/turtle/blurPopupStyle.js).
 .turtle-controls-palette {
   background-color: $bg_color;
   color: $fg_color;
   border: 1px solid $outer_borders_color;
   border-radius: $modal_radius * 2;
-  padding: $base_padding * 3;
+  padding: $base_padding * 2.5;
   spacing: $base_padding * 2;
 }
 
-.turtle-controls-palette-header { spacing: $base_padding * 1.5; }
-.turtle-controls-palette-button { padding: $base_padding $base_padding * 3; }
+.turtle-controls-palette-header { spacing: $base_padding; }
+// Filled like quick settings' buttons (.button, as .quick-toggle is).
+.turtle-controls-palette-button,
+.turtle-controls-palette-extensions {
+  @extend %heading;
+  padding: $base_padding * 1.5 $base_padding * 3;
+  border-radius: $forced_circular_radius;
+}
 
 // A search box like Spotlight's.
 .turtle-controls-palette-search,
 .turtle-controls-palette-search:hover,
 .turtle-controls-palette-search:focus {
   color: $fg_color;
-  background-color: transparentize($fg_color, 0.92);
+  background-color: transparentize($fg_color, 0.9);
   border: none;
   box-shadow: none;
   border-radius: $forced_circular_radius;
@@ -132,32 +145,34 @@
 
 .turtle-controls-palette-empty {
   color: transparentize($fg_color, 0.45);
-  padding: $base_padding * 3;
+  padding: $base_padding * 6 $base_padding * 3;
 }
 
-// Manage Extensions… (opens Turtle Settings → Extensions).
-.turtle-controls-palette-extensions {
-  padding: $base_padding $base_padding * 3;
-  border-radius: $forced_circular_radius;
-  color: transparentize($fg_color, 0.2);
-}
-
-.turtle-controls-palette-grid { spacing: $base_padding; }
-.turtle-controls-palette-row { spacing: $base_padding; }
-
-.turtle-controls-palette-item {
-  width: 7.5em;
-  padding: $base_padding * 1.5 $base_padding;
-  spacing: $base_padding * 0.5;
-  border-radius: $base_border_radius * 2;
-  background-color: transparentize($fg_color, 0.92);
-  &:hover { background-color: transparentize($fg_color, 0.84); }
-}
-
-.turtle-controls-palette-icon { icon-size: $scalable_icon_size * 1.5; }
-.turtle-controls-palette-name {
+.turtle-controls-palette-sections { spacing: $base_padding * 2.5; }
+.turtle-controls-palette-section { spacing: $base_padding * 0.5; }
+.turtle-controls-palette-section-title {
   @extend %caption_heading;
+  color: transparentize($fg_color, 0.4);
+  padding: 0 $base_padding * 1.5 $base_padding * 0.5;
+}
+.turtle-controls-palette-row { spacing: $base_padding * 0.5; }
+
+// No background until hovered. Every item is as big (names wrap to two
+// lines at most), so the grid stays even.
+.turtle-controls-palette-item {
+  width: 6.5em;
+  padding: $base_padding * 1.5 $base_padding * 0.5 $base_padding;
+  spacing: $base_padding;
+  border-radius: $base_border_radius * 2.5;
+  transition-duration: 100ms;
+  &:hover { background-color: transparentize($fg_color, 0.88); }
+}
+
+.turtle-controls-palette-icon { icon-size: $scalable_icon_size * 2; }
+.turtle-controls-palette-name {
+  @extend %caption;
   text-align: center;
+  height: 2.5em;
 }
 
 // Dragged over a place it can't go: why.
