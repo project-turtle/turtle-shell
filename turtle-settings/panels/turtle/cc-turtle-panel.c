@@ -1,8 +1,9 @@
 /* cc-turtle-panel.c
  *
- * Desktop & Dock panel: Dock, Top Bar, Spotlight, and Clipboard History.
+ * Desktop & Dock panel: Dock and Top Bar.
  * Window settings and Picture-in-Picture are in the Window Management panel
- * (cc-turtle-windows-panel.c).
+ * (cc-turtle-windows-panel.c); Spotlight and Clipboard History are in the
+ * Spotlight panel (cc-turtle-spotlight-panel.c).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -14,7 +15,6 @@
 #include <glib/gi18n.h>
 
 #define TURTLE_SCHEMA "org.gnome.shell.turtle"
-#define TURTLE_CLIPBOARD_SCHEMA "org.gnome.shell.turtle.clipboard"
 
 enum {
     PROP_0,
@@ -84,17 +84,10 @@ static const char *const PANEL_REVEAL_SUBTITLES[] = {
     N_("Push the top edge, including in fullscreen"),
 };
 
-static const char *const SPOTLIGHT_SWIPE_ACTIONS[] = {
-    "none",
-    "apps",
-    "search",
-};
-
 struct _CcTurtlePanel {
     CcPanel parent_instance;
 
     GSettings *settings;
-    GSettings *clipboard_settings;
     gboolean updating;
 
     AdwPreferencesPage *page;
@@ -114,17 +107,6 @@ struct _CcTurtlePanel {
     AdwSwitchRow *panel_fullscreen_reveal_row;
     AdwComboRow *panel_edge_reveal_row;
     AdwSwitchRow *panel_transparent_row;
-
-    AdwComboRow *spotlight_swipe_row;
-    GtkShortcutLabel *spotlight_shortcut_label;
-
-    AdwPreferencesGroup *clipboard_group;
-    AdwSwitchRow *clipboard_enabled_row;
-    AdwSwitchRow *clipboard_images_row;
-    AdwSpinRow *clipboard_max_items_row;
-    AdwSwitchRow *clipboard_persist_row;
-    AdwActionRow *clipboard_shortcut_row;
-    GtkShortcutLabel *clipboard_shortcut_label;
 };
 
 CC_PANEL_REGISTER (CcTurtlePanel, cc_turtle_panel)
@@ -376,125 +358,6 @@ on_panel_edge_reveal_changed (CcTurtlePanel *self)
     }
 }
 
-/* ---- Spotlight & Shortcuts ---------------------------------------------- */
-
-static void
-sync_spotlight_swipe (CcTurtlePanel *self)
-{
-    guint idx = 1; /* apps */
-
-    if (has_key (self->settings, "spotlight-swipe-action")) {
-        g_autofree char *val = g_settings_get_string (self->settings, "spotlight-swipe-action");
-        idx = find_choice_index (SPOTLIGHT_SWIPE_ACTIONS, G_N_ELEMENTS (SPOTLIGHT_SWIPE_ACTIONS),
-                                 val, 1);
-    } else if (has_key (self->settings, "spotlight-swipe-enabled")) {
-        idx = g_settings_get_boolean (self->settings, "spotlight-swipe-enabled") ? 1 : 0;
-    }
-
-    self->updating = TRUE;
-    adw_combo_row_set_selected (self->spotlight_swipe_row, idx);
-    self->updating = FALSE;
-}
-
-static void
-on_spotlight_swipe_changed (CcTurtlePanel *self)
-{
-    guint idx;
-
-    if (self->updating || !self->settings)
-        return;
-
-    idx = adw_combo_row_get_selected (self->spotlight_swipe_row);
-    if (idx >= G_N_ELEMENTS (SPOTLIGHT_SWIPE_ACTIONS))
-        return;
-
-    if (has_key (self->settings, "spotlight-swipe-action"))
-        g_settings_set_string (self->settings, "spotlight-swipe-action",
-                               SPOTLIGHT_SWIPE_ACTIONS[idx]);
-    if (has_key (self->settings, "spotlight-swipe-enabled"))
-        g_settings_set_boolean (self->settings, "spotlight-swipe-enabled", idx != 0);
-}
-
-static void
-sync_shortcut (CcTurtlePanel *self, GtkShortcutLabel *label, const char *key)
-{
-    g_auto(GStrv) bindings = NULL;
-    const char *accel;
-
-    if (!has_key (self->settings, key)) {
-        gtk_widget_set_visible (GTK_WIDGET (label), FALSE);
-        return;
-    }
-    bindings = g_settings_get_strv (self->settings, key);
-    accel = (bindings != NULL && bindings[0] != NULL) ? bindings[0] : "";
-    gtk_shortcut_label_set_accelerator (label, accel);
-}
-
-static void
-on_shortcut_row_activated (CcTurtlePanel *self)
-{
-    CcWindow *window = CC_WINDOW (gtk_widget_get_root (GTK_WIDGET (self)));
-    g_autoptr(GError) error = NULL;
-    GVariantBuilder builder;
-
-    g_variant_builder_init (&builder, G_VARIANT_TYPE ("av"));
-    g_variant_builder_add (&builder, "v", g_variant_new_string ("shortcuts"));
-
-    if (!cc_window_set_active_panel_from_id (window, "keyboard",
-                                             g_variant_builder_end (&builder),
-                                             &error)) {
-        g_warning ("Failed to open keyboard shortcuts: %s", error->message);
-    }
-}
-
-/* ---- Clipboard History -------------------------------------------------- */
-
-static void
-sync_clipboard_visibility (CcTurtlePanel *self)
-{
-    gboolean on = self->clipboard_settings != NULL &&
-                  g_settings_get_boolean (self->clipboard_settings, "enabled");
-
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_images_row), on);
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_max_items_row), on);
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_persist_row), on);
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_shortcut_row), on);
-}
-
-static void
-setup_clipboard (CcTurtlePanel *self)
-{
-    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
-    g_autoptr(GSettingsSchema) schema = NULL;
-
-    if (source != NULL)
-        schema = g_settings_schema_source_lookup (source, TURTLE_CLIPBOARD_SCHEMA, TRUE);
-    if (schema == NULL) {
-        gtk_widget_set_visible (GTK_WIDGET (self->clipboard_group), FALSE);
-        return;
-    }
-
-    self->clipboard_settings = g_settings_new (TURTLE_CLIPBOARD_SCHEMA);
-    g_settings_bind (self->clipboard_settings, "enabled",
-                     self->clipboard_enabled_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-    g_settings_bind (self->clipboard_settings, "save-images",
-                     self->clipboard_images_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-    g_settings_bind (self->clipboard_settings, "max-items",
-                     self->clipboard_max_items_row, "value",
-                     G_SETTINGS_BIND_DEFAULT);
-    g_settings_bind (self->clipboard_settings, "persist",
-                     self->clipboard_persist_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
-
-    g_signal_connect_object (self->clipboard_settings, "changed::enabled",
-                             G_CALLBACK (sync_clipboard_visibility), self,
-                             G_CONNECT_SWAPPED);
-    sync_clipboard_visibility (self);
-    sync_shortcut (self, self->clipboard_shortcut_label, "toggle-clipboard");
-}
-
 static void
 on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
 {
@@ -510,24 +373,24 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
              g_strcmp0 (key, "panel-edge-reveal-mode") == 0 ||
              g_strcmp0 (key, "panel-edge-reveal") == 0)
         sync_panel_controls (self);
-    else if (g_strcmp0 (key, "spotlight-swipe-action") == 0 ||
-             g_strcmp0 (key, "spotlight-swipe-enabled") == 0)
-        sync_spotlight_swipe (self);
-    else if (g_strcmp0 (key, "toggle-spotlight") == 0)
-        sync_shortcut (self, self->spotlight_shortcut_label, "toggle-spotlight");
-    else if (g_strcmp0 (key, "toggle-clipboard") == 0)
-        sync_shortcut (self, self->clipboard_shortcut_label, "toggle-clipboard");
 }
 
-/* "gnome-control-center turtle clipboard" (Spotlight's Clipboard Settings…)
- * scrolls to the clipboard history. */
+/* Legacy "gnome-control-center turtle clipboard" redirect: Clipboard History
+ * moved to the Spotlight panel. */
 static gboolean
 show_clipboard_idle (gpointer data)
 {
     CcTurtlePanel *self = CC_TURTLE_PANEL (data);
+    GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
+    GVariantBuilder builder;
 
-    if (gtk_widget_get_visible (GTK_WIDGET (self->clipboard_group)))
-        gtk_widget_grab_focus (GTK_WIDGET (self->clipboard_enabled_row));
+    if (!CC_IS_WINDOW (root))
+        return G_SOURCE_REMOVE;
+
+    g_variant_builder_init (&builder, G_VARIANT_TYPE ("av"));
+    g_variant_builder_add (&builder, "v", g_variant_new_string ("clipboard"));
+    cc_window_set_active_panel_from_id (CC_WINDOW (root), "spotlight",
+                                        g_variant_builder_end (&builder), NULL);
     return G_SOURCE_REMOVE;
 }
 
@@ -578,7 +441,6 @@ cc_turtle_panel_finalize (GObject *object)
     CcTurtlePanel *self = CC_TURTLE_PANEL (object);
 
     g_clear_object (&self->settings);
-    g_clear_object (&self->clipboard_settings);
 
     G_OBJECT_CLASS (cc_turtle_panel_parent_class)->finalize (object);
 }
@@ -612,15 +474,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_fullscreen_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_edge_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_transparent_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_swipe_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, spotlight_shortcut_label);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_group);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_enabled_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_images_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_max_items_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_persist_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_shortcut_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, clipboard_shortcut_label);
+
 
     gtk_widget_class_bind_template_callback (widget_class, on_dock_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_dock_reveal_changed);
@@ -629,8 +483,6 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_panel_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_fullscreen_reveal_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_edge_reveal_changed);
-    gtk_widget_class_bind_template_callback (widget_class, on_spotlight_swipe_changed);
-    gtk_widget_class_bind_template_callback (widget_class, on_shortcut_row_activated);
 }
 
 static void
@@ -658,8 +510,6 @@ cc_turtle_panel_init (CcTurtlePanel *self)
     sync_dock_click_action (self);
     sync_icon_size (self);
     sync_panel_controls (self);
-    sync_spotlight_swipe (self);
-    sync_shortcut (self, self->spotlight_shortcut_label, "toggle-spotlight");
 
     gtk_widget_set_visible (GTK_WIDGET (self->dock_click_action_row),
                             has_key (self->settings, "dock-click-action"));
@@ -690,6 +540,4 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     g_signal_connect_object (self->settings, "changed",
                              G_CALLBACK (on_setting_changed), self, 0);
-
-    setup_clipboard (self);
 }
