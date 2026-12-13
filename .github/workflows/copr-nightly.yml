@@ -3,7 +3,7 @@ name: COPR Nightly Build
 on:
   schedule:
     # Once a day at 06:00 UTC (skips if main has no new commits since last build).
-    - cron: '0 6 * * *'
+    - cron: '37 6 * * *'
   workflow_dispatch:
     inputs:
       force:
