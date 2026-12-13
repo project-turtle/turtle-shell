@@ -82,6 +82,7 @@ const WorkspaceDot = GObject.registerClass({
         // first (setGap(), from WorkspaceIndicators; _getGap()).
         this._gap = 0;
         this._widthMultiplierTo = null;
+        this._following = false;
 
         this.connect('notify::width-multiplier', () => this.queue_relayout());
         this.connect('notify::expansion', () => {
@@ -178,7 +179,23 @@ const WorkspaceDot = GObject.registerClass({
         this._dot.allocate(box);
     }
 
+    // turtle-shell: sets the presence as a switch away from the dot's
+    // workspace moves (it goes once left), or brings it back to 1. Leaves
+    // a dot coming in (scaleIn()) alone.
+    followPresence(value) {
+        if (value >= 1 && !this._following)
+            return;
+        this._following = value < 1;
+        this.remove_transition('presence');
+        this.presence = value;
+    }
+
+    get following() {
+        return this._following;
+    }
+
     scaleIn() {
+        this._following = false;
         this.presence = 0;
         this.ease_property('presence', 1.0, {
             duration: WORKSPACE_DOT_ANIMATION_TIME,
@@ -260,25 +277,35 @@ class WorkspaceIndicators extends St.BoxLayout {
         // turtle-shell: see renumber().
         if (this._renumbering)
             return;
-        const nIndicators = this._getActiveIndicators().length;
+        const indicators = this._getActiveIndicators();
         const activeWorkspace = this._workspacesAdjustment.value;
 
-        let widthMultiplier;
-        if (nIndicators <= 2)
-            widthMultiplier = 3.625;
-        else if (nIndicators <= 5)
-            widthMultiplier = 3.25;
-        else
-            widthMultiplier = 2.75;
+        const multiplierFor = nIndicators => {
+            if (nIndicators <= 2)
+                return 3.625;
+            else if (nIndicators <= 5)
+                return 3.25;
+            else
+                return 2.75;
+        };
+        // turtle-shell: dots following a switch away (followPresences())
+        // count by their presence, so the width moves along with them.
+        const following = indicators.filter(i => i.following);
+        const n = indicators.length -
+            following.reduce((sum, i) => sum + 1 - i.presence, 0);
+        const fewer = Math.floor(n);
+        const widthMultiplier = Util.lerp(multiplierFor(fewer),
+            multiplierFor(fewer + 1), n - fewer);
 
         // turtle-shell: dots going away (anywhere, renumber()) keep their
         // look and take no index.
-        this._getActiveIndicators().forEach((indicator, index) => {
+        indicators.forEach((indicator, index) => {
             const distance = Math.abs(index - activeWorkspace);
             indicator.expansion = Math.clamp(1 - distance, 0, 1);
-            // turtle-shell: eased, except for dots just coming in.
+            // turtle-shell: eased, except for dots just coming in and while
+            // dots follow a switch.
             indicator.setWidthMultiplier(widthMultiplier,
-                !indicator.get_transition('presence'));
+                following.length === 0 && !indicator.get_transition('presence'));
         });
         for (const indicator of this)
             indicator.setGap(this._dotGap);
@@ -322,6 +349,14 @@ class WorkspaceIndicators extends St.BoxLayout {
         }
         this._updateExpansion();
         return true;
+    }
+
+    // turtle-shell: presenceOf(index) for each dot staying
+    // (WorkspaceDot.followPresence()).
+    followPresences(presenceOf) {
+        this._getActiveIndicators().forEach((dot, index) =>
+            dot.followPresence(presenceOf(index)));
+        this._updateExpansion();
     }
 });
 
@@ -374,8 +409,21 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
             const indicators = new WorkspaceIndicators(adjustment);
             indicators.name = `turtleWorkspaceDots${monitor}`;
             this.add_child(indicators);
-            return {monitor, adjustment, indicators};
+            const group = {monitor, adjustment, indicators};
+            adjustment.connect('notify::value', () => this._followSwitch(group));
+            return group;
         });
+    }
+
+    // The dot of an empty workspace that goes once left (not the one at the
+    // end) shrinks as the shown workspace moves away from it, 1:1 with a
+    // swipe or switch animation, so it is already gone when the workspace
+    // is removed (_renumber()) and the dots beside it have slid over.
+    _followSwitch({monitor, adjustment, indicators}) {
+        const value = Math.clamp(adjustment.value, 0, adjustment.upper - 1);
+        indicators.followPresences(ws => this._vws.isDroppedWhenLeft(monitor, ws)
+            ? Math.clamp(1 - Math.abs(value - ws), 0, 1)
+            : 1);
     }
 
     _sync(animate) {
@@ -394,7 +442,8 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
             () => this._syncGroup(group, false, count));
     }
 
-    _syncGroup({monitor, adjustment}, animate, upper = this._vws.getCount(monitor)) {
+    _syncGroup(group, animate, upper = this._vws.getCount(group.monitor)) {
+        const {monitor, adjustment} = group;
         // Grow first: the value is clamped to the range.
         if (upper > adjustment.upper)
             adjustment.upper = upper;
@@ -412,6 +461,7 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
         }
         if (upper < adjustment.upper)
             adjustment.upper = upper;
+        this._followSwitch(group);
     }
 
     _syncProgress(monitor) {

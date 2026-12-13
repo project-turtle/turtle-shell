@@ -183,10 +183,11 @@ function watchIndicator(indicator) {
 
 // A dot coming or going grows or shrinks (and the gap before it), so the
 // indicator resizes in small steps instead of jumping, staying centered.
-function checkResize(watch, what) {
+// Following a switch, the steps are as big as the switch's (maxPart).
+function checkResize(watch, what, maxPart = 1 / 3) {
     watch.stop();
     const total = Math.abs(watch.widths.at(-1) - watch.widths[0]);
-    check(total > 0 && watch.widths.length >= 5 && watch.maxStep <= Math.max(2, total / 3),
+    check(total > 0 && watch.widths.length >= 5 && watch.maxStep <= Math.max(2, total * maxPart),
         `${what}: the indicator resizes smoothly (${watch.widths.join(' → ')})`);
     check(watch.offCenter < 2,
         `${what}: it stays centered (up to ${watch.offCenter.toFixed(1)} px off)`);
@@ -290,7 +291,9 @@ async function testIndicator(window) {
     // The shown workspace left empty at the start, and a switch to the one
     // after it: the empty one goes, and its dim dot with it, where it is.
     // The shown workspace's dot stays the bright one (not the last dot
-    // going and the brightness moving back onto the dot before it).
+    // going and the brightness moving back onto the dot before it). The
+    // empty one's dot shrinks 1:1 with the switch, so it is already gone
+    // when the workspace goes.
     check(vws.moveWindowTo(window, primary, 1), 'the window moves on, leaving the shown workspace empty');
     await waitFor(() => vws.getCount(primary) === nBefore + 1, 'a new trailing workspace');
     await settle(800);
@@ -303,11 +306,30 @@ async function testIndicator(window) {
         else if (bright)
             low = Math.min(low, windowDot.expansion);
     });
+    const {adjustment: dotsAdjustment} = indicator._workspaceIndicators._groups[0];
+    let midway = 0, worst = 0, atRemoval = null, widthAtRemoval = null;
+    const followId = dotsAdjustment.connect('notify::value', () => {
+        const {value} = dotsAdjustment;
+        if (!vws.isSwitching(primary) || value < 0.05 || value > 0.95 || emptyDot.destroying)
+            return;
+        midway++;
+        worst = Math.max(worst, Math.abs(emptyDot.presence - (1 - value)));
+    });
+    const removedId = vws.connect('renumbered', () => {
+        atRemoval ??= emptyDot.presence;
+        widthAtRemoval ??= indicator.width;
+    });
     watch = watchIndicator(indicator);
     vws.switchMonitor(primary, 1);
     await waitFor(() => !vws.isSwitching(primary) && vws.getCount(primary) === nBefore,
         'the switch, and the empty workspace to go', 3000);
     await settle(800);
+    dotsAdjustment.disconnect(followId);
+    vws.disconnect(removedId);
+    check(midway >= 3 && worst < 0.02,
+        `the empty workspace's dot shrinks along with the switch (${midway} frames, off by up to ${worst.toFixed(2)})`);
+    check(atRemoval !== null && atRemoval < 0.01,
+        `it is gone when the workspace goes (${atRemoval?.toFixed(2)})`);
     const after = box._getActiveIndicators();
     check(emptyDot.destroying || !emptyDot.get_parent(),
         'the empty workspace\'s dot goes');
@@ -315,7 +337,9 @@ async function testIndicator(window) {
         'the other dots stay, the shown workspace\'s now the first');
     check(bright && low >= 0.99 && windowDot.expansion === 1,
         `the shown workspace's dot stays the bright one (down to ${low.toFixed(2)})`);
-    checkResize(watch, 'the first dot going');
+    checkResize(watch, 'the first dot going', 0.6);
+    check(Math.abs(indicator.width - widthAtRemoval) <= 1,
+        `the indicator keeps its width when the workspace goes (${widthAtRemoval} → ${indicator.width})`);
     checkDotSpacing(indicator);
     await screenshot('first-dot-gone');
 }
