@@ -1185,8 +1185,14 @@ def cmd_suite(
         skip_note = f" (skipped {'; '.join(skip_parts)})" if skip_parts else ""
         step(f"preparing {', '.join(acquired)} for suite ({len(selected)} tests, {total_workers} slots){skip_note}")
 
+        # Settings builds before any test runs (on every VM: any may pick
+        # the test), so its compile never slows a running test down.
+        want_settings = do_build and any(needs_settings(spec) for spec in selected)
+
         def _prep(v: str) -> None:
             _prepare(v, src, do_sync=do_sync, do_build=do_build)
+            if want_settings:
+                build_settings_vm(v, src)
             _sweep_vm_tests(v)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(acquired)) as pool:
@@ -1197,17 +1203,6 @@ def cmd_suite(
         work_q: "queue.Queue[TestSpec]" = queue.Queue()
         for spec in sorted(selected, key=lambda x: (-_TEST_WEIGHTS.get(x.name, 30), -x.timeout, x.name)):
             work_q.put(spec)
-
-        # Settings is built on a VM the first time it picks a test that
-        # starts it (one build per VM, others wait for it).
-        settings_locks = {v: threading.Lock() for v in acquired}
-        settings_built: Dict[str, bool] = {}
-
-        def _ensure_settings(v: str) -> None:
-            with settings_locks[v]:
-                if not settings_built.get(v):
-                    build_settings_vm(v, src)
-                    settings_built[v] = True
 
         vm_sems = {v: threading.Semaphore(slots_per_vm[v]) for v in acquired}
         vm_excl = {v: threading.Lock() for v in acquired}
@@ -1234,14 +1229,6 @@ def cmd_suite(
                         for _ in range(cap):
                             sem.acquire()
                 try:
-                    if do_build and needs_settings(spec):
-                        try:
-                            _ensure_settings(v)
-                        except (TurtleError, subprocess.CalledProcessError) as e:
-                            with print_lock:
-                                print(f"{fail('FAIL')} {spec.name:<24} [{v}] Turtle Settings didn't build: {e}", flush=True)
-                                failed.append(spec.name)
-                            continue
                     t_item = time.monotonic()
                     passed, log_path, shots, summary = run_one_test(
                         v, spec.name, spec=spec, bg=bg, run_id=rid,

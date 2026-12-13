@@ -24,7 +24,7 @@ Builds and tests run in throwaway Fedora KVM VMs (`vm1..vmN`, in the main checko
 
 The VMs build `turtle-settings/` too (since 2026-12-13; the `clean` snapshot has `gnome-control-center`'s build dependencies and `blueprint-compiler`), into `~/settings-prefix`, only when needed:
 
-- A test with `TURTLE_SETTINGS_APP=1` in `tests.list` gets Settings built before it runs (`./turtle vm test`, and in `./turtle vm suite` once per VM) and finds it at `$TURTLE_SETTINGS_PREFIX`. `./turtle vm build --settings` builds it by hand. A first build takes about a minute.
+- A test with `TURTLE_SETTINGS_APP=1` in `tests.list` gets Settings built before it runs (`./turtle vm test`; `./turtle vm suite` builds it on every VM before any test runs, so the compile never slows a test) and finds it at `$TURTLE_SETTINGS_PREFIX`. `./turtle vm build --settings` builds it by hand. A first build takes about a minute.
 - `settingsLaunchers.js` is the example: it starts `$TURTLE_SETTINGS_PREFIX/bin/gnome-control-center` from the test shell, with the prefix's data and schemas first, and shares settings with the shell through `GSETTINGS_BACKEND=keyfile` (in `tests.list`; the default is `memory`, which Settings can't see). See [settings-pages](../code/settings-pages.md#seeing-a-page-for-real) for driving it.
 - `negative-test` doesn't rebuild Settings: prove a Settings test catches a bug by hand (revert, run, restore).
 
