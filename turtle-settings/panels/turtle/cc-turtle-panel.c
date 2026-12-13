@@ -23,12 +23,14 @@ enum {
 
 static const char *const DOCK_HIDE_MODES[] = {
     "dodge-windows",
+    "dodge-active",
     "always-hide",
     "overview-only",
 };
 
 static const char *const DOCK_HIDE_SUBTITLES[] = {
     N_("Hide when covered by a window"),
+    N_("Hide only when covered by the focused window"),
     N_("Stay hidden until revealed"),
     N_("Only show in the Overview"),
 };

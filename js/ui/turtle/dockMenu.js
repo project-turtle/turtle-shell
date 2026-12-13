@@ -3,8 +3,8 @@
 //
 //  - Right-clicking Show Apps, a separator or the dock's background (not
 //    an icon) opens the dock menu above the dock: a "Dock" title, its
-//    visibility (dock-hide-mode: Dodge Windows / Always Hide / Overview
-//    Only), the Apps Button switch (dock-show-apps-button; with it off the
+//    visibility (dock-hide-mode: Dodge Windows / Dodge Active Window /
+//    Always Hide / Overview Only), the Apps Button switch (dock-show-apps-button; with it off the
 //    menu is still on the separators and the background) and Dock
 //    Settings… (Turtle Settings' Desktop & Dock).
 //  - Dragging a separator (the one between pinned and running apps, and
@@ -25,6 +25,7 @@ const SCHEMA = 'org.gnome.shell.turtle';
 
 const HIDE_MODES = [
     ['dodge-windows', () => _('Dodge Windows')],
+    ['dodge-active', () => _('Dodge Active Window')],
     ['always-hide', () => _('Always Hide')],
     ['overview-only', () => _('Overview Only')],
 ];

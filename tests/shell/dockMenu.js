@@ -118,7 +118,7 @@ async function testMenu(settings) {
         'right-clicking Show Apps doesn\'t open the app grid');
     const labels = menu._getMenuItems().map(item => item.label?.text ?? '-');
     console.log(`dockMenu test: menu: ${labels.join(' | ')}`);
-    for (const label of ['Dock', 'Dodge Windows', 'Always Hide', 'Overview Only', 'Apps Button', 'Dock Settings…'])
+    for (const label of ['Dock', 'Dodge Windows', 'Dodge Active Window', 'Always Hide', 'Overview Only', 'Apps Button', 'Dock Settings…'])
         check(menuItem(menu, label), `the menu has ${label}`);
     check(menuItem(menu, 'Dodge Windows')._ornament === PopupMenu.Ornament.DOT,
         'the current visibility is marked');

@@ -16,6 +16,7 @@
     <key name="dock-hide-mode" type="s">
       <choices>
         <choice value="dodge-windows"/>
+        <choice value="dodge-active"/>
         <choice value="always-hide"/>
         <choice value="overview-only"/>
       </choices>
@@ -23,7 +24,8 @@
       <summary>Dock visibility</summary>
       <description>
         When the bottom dock hides: 'dodge-windows' hides only when covered by
-        a window (default), 'always-hide' hides on the desktop until revealed,
+        a window (default), 'dodge-active' hides only when covered by the
+        focused window, 'always-hide' hides on the desktop until revealed,
         or 'overview-only' shows the dock only in the overview.
       </description>
     </key>
@@ -335,6 +337,15 @@
       <default>['&lt;Super&gt;v']</default>
       <summary>Clipboard history</summary>
       <description>Opens Spotlight's clipboard history.</description>
+    </key>
+    <key name="app-shortcuts" type="a{ss}">
+      <default>{}</default>
+      <summary>App keyboard shortcuts</summary>
+      <description>
+        Keyboard shortcuts that open (or focus) apps, set from Spotlight's
+        "Set Shortcut…": app ids (e.g. org.gnome.Nautilus.desktop) mapped to
+        an accelerator (e.g. &lt;Super&gt;e).
+      </description>
     </key>
     <!-- Super+V opens the clipboard history, so the notification list
          opens with Super+N (and Super+M), and focusing the active

@@ -28,8 +28,9 @@
 //    grouped by workspace: monitors left to right, each monitor's
 //    workspaces in order, and in a workspace the windows in the order they
 //    were opened (never by recent use). A thin line parts the groups.
-//    Titles of windows on their monitor's current workspace are bold, and
-//    of windows not on screen dimmed. The previews keep their size; past
+//    Titles: windows on their monitor's current workspace bold, others
+//    regular; minimized windows' titles regular and dimmed, wherever they
+//    are (2026-12-13). The previews keep their size; past
 //    the monitor's width the list scrolls sideways (the wheel too, and a
 //    touchpad flick glides on, kineticScroll.js), with an overlay
 //    scrollbar that shows only while it scrolls, and opens scrolled to the
@@ -50,6 +51,9 @@
 //    window moved by its titlebar.
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
+//  - Double click ('show-previews'): the second click closes the picker
+//    that the first one opened and focuses (and raises) the app's most
+//    recently used window instead (2026-12-13).
 //  - Attention: a window that asked for the focus and didn't get it
 //    (windowAttentionHandler.js) marks its app's icon instead of posting an
 //    "is ready" notification. The icon gets an accent background
@@ -93,8 +97,8 @@ const PREVIEW_HEIGHT = 110;
 const PICKER_MARGIN = 48;
 // A wheel click glides the list this long.
 const WHEEL_SCROLL_TIME = 200; // ms
-// The title of a window that isn't on screen.
-const ELSEWHERE_TITLE_OPACITY = 120;
+// The title of a minimized window.
+const MINIMIZED_TITLE_OPACITY = 120;
 const CLOSE_FADE_TIME = 100;
 
 // An icon asking for attention jumps this much of its height above where
@@ -307,8 +311,8 @@ class PickerItem extends St.Button {
         this.connect('destroy', () => this.metaWindow.disconnectObject(this));
     }
 
-    // Whether the window is on its monitor's current workspace (bolds the
-    // title).
+    // Whether the window is open on its monitor's current workspace (bolds
+    // the title).
     setCurrent(current) {
         if (current)
             this.add_style_class_name('turtle-current');
@@ -316,13 +320,13 @@ class PickerItem extends St.Button {
             this.remove_style_class_name('turtle-current');
     }
 
-    // Whether the window is on screen (dims the title otherwise).
-    setOnScreen(onScreen) {
-        this._title.opacity = onScreen ? 255 : ELSEWHERE_TITLE_OPACITY;
-        if (onScreen)
-            this.remove_style_class_name('turtle-elsewhere');
+    // Whether the window is minimized (dims the title).
+    setMinimized(minimized) {
+        this._title.opacity = minimized ? MINIMIZED_TITLE_OPACITY : 255;
+        if (minimized)
+            this.add_style_class_name('turtle-minimized');
         else
-            this.add_style_class_name('turtle-elsewhere');
+            this.remove_style_class_name('turtle-minimized');
     }
 
     _syncTitle() {
@@ -598,10 +602,13 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         this._manager.addMenu(this);
 
         this.app.connectObject('windows-changed', () => this._queueSync(), this);
+        this.openTime = 0; // the time of the click that opened it (see the top)
         this.connect('open-state-changed', (_menu, open) => {
             // Highlighted while open (not by forcing hover: that would
             // show the icon's label over the picker).
             icon.checked = open;
+            if (!open)
+                this._maybeDoubleClick();
             this._dockApps.dock.hold('window-picker', open);
             if (!open)
                 this._maybeDestroy();
@@ -612,6 +619,28 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
 
     get items() {
         return this._list.get_children().filter(child => child instanceof PickerItem);
+    }
+
+    // Closed by a press on its icon right after the click that opened it:
+    // a double click, which focuses the app's most recent window.
+    _maybeDoubleClick() {
+        const event = Clutter.get_current_event();
+        if (!this.openTime || event?.type() !== Clutter.EventType.BUTTON_PRESS ||
+            event.get_button() !== Clutter.BUTTON_PRIMARY)
+            return;
+        const interval = global.stage.context.get_settings().double_click_time;
+        if (event.get_time() - this.openTime > interval)
+            return;
+        const [x, y] = event.get_coords();
+        const [ix, iy] = this._icon.get_transformed_position();
+        const [width, height] = this._icon.get_transformed_size();
+        if (x < ix || x >= ix + width || y < iy || y >= iy + height)
+            return;
+        this.openTime = 0;
+        // The release that follows doesn't click the icon (it missed the
+        // press), so nothing opens the picker again.
+        console.log(`turtle-dock: double click on ${this.app.get_id()}: its last window`);
+        this._dockApps.activateRecent(this.app);
     }
 
     get scrollView() {
@@ -897,9 +926,10 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             this._scale = scale;
         }
         for (const item of this.items) {
+            const {minimized} = item.metaWindow;
             item.current = this._isCurrent(item.metaWindow);
-            item.setCurrent(item.current);
-            item.setOnScreen(this._dockApps.isOnScreen(item.metaWindow));
+            item.setCurrent(item.current && !minimized);
+            item.setMinimized(minimized);
         }
     }
 
@@ -1269,8 +1299,21 @@ export class DockApps {
             return false;
         if (this.dock.clickAction === 'focus-first' && this._tracker.focus_app !== app)
             return false;
-        this.openPicker(icon);
+        const picker = this.openPicker(icon);
+        // (a second click soon after is a double click, in 'show-previews')
+        if (this.dock.clickAction === 'show-previews')
+            picker.openTime = event?.get_time() ?? 0;
         return true;
+    }
+
+    // Focuses and raises the app's most recently used window (a double
+    // click), sliding to its workspace if it's elsewhere.
+    activateRecent(app) {
+        const window = app.get_windows().find(w => appWindows(app).includes(w));
+        if (window)
+            Main.activateWindow(window);
+        else
+            app.activate();
     }
 
     // Opens the window picker for an app icon (closing another one).

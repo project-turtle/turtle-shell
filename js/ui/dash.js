@@ -39,6 +39,17 @@ class DashIcon extends AppDisplay.AppIcon {
         this._dash?._runningStyle?.(this);
     }
 
+    // turtle-shell: the dock's own app menu (dash.appMenuClass).
+    _createMenu() {
+        const MenuClass = this._dash?.appMenuClass;
+        if (!MenuClass)
+            return super._createMenu();
+        return new MenuClass(this, this._popupMenuSide, {
+            favoritesSection: true,
+            showSingleWindows: true,
+        });
+    }
+
     // turtle-shell: the dock may handle clicks itself (see
     // setActivateHandler()).
     activate(button) {
@@ -390,6 +401,8 @@ export const Dash = GObject.registerClass({
         this.animateOutsideOverview = false;
         // turtle-shell: called with each new DashSeparator (dockMenu.js).
         this.separatorHook = null;
+        // turtle-shell: the class of the app icons' menus (turtle/appMenu.js).
+        this.appMenuClass = null;
 
         super._init({
             name: 'dash',
