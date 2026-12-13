@@ -1,7 +1,8 @@
 // turtle-shell: checks the turtle panel layout headless, with two monitors
 // and a real GTK4 client window: the clock on the left, the primary
 // monitor's workspace indicator in the center (dots that come and go slide
-// over while it resizes, staying centered), no Activities button, and
+// over while it resizes, staying centered; the dot of a removed workspace
+// goes where it is), no Activities button, and
 // notification banners that slide in from the left edge. Then the look
 // (panelLook.js): clear with shadowed text, solid black behind maximized or
 // screen-filling tiled windows, and slid away for fullscreen windows, coming
@@ -285,6 +286,38 @@ async function testIndicator(window) {
         .get_n_children() === nBefore, `its dot goes (${dots})`);
     checkResize(watch, 'a dot going');
     checkDotSpacing(indicator);
+
+    // The shown workspace left empty at the start, and a switch to the one
+    // after it: the empty one goes, and its dim dot with it, where it is.
+    // The shown workspace's dot stays the bright one (not the last dot
+    // going and the brightness moving back onto the dot before it).
+    check(vws.moveWindowTo(window, primary, 1), 'the window moves on, leaving the shown workspace empty');
+    await waitFor(() => vws.getCount(primary) === nBefore + 1, 'a new trailing workspace');
+    await settle(800);
+    const box = indicator._workspaceIndicators._groups[0].indicators;
+    const [emptyDot, windowDot, lastDot] = box._getActiveIndicators();
+    let bright = false, low = 1;
+    windowDot.connect('notify::expansion', () => {
+        if (windowDot.expansion >= 0.99)
+            bright = true;
+        else if (bright)
+            low = Math.min(low, windowDot.expansion);
+    });
+    watch = watchIndicator(indicator);
+    vws.switchMonitor(primary, 1);
+    await waitFor(() => !vws.isSwitching(primary) && vws.getCount(primary) === nBefore,
+        'the switch, and the empty workspace to go', 3000);
+    await settle(800);
+    const after = box._getActiveIndicators();
+    check(emptyDot.destroying || !emptyDot.get_parent(),
+        'the empty workspace\'s dot goes');
+    check(after[0] === windowDot && after[1] === lastDot && !windowDot.destroying,
+        'the other dots stay, the shown workspace\'s now the first');
+    check(bright && low >= 0.99 && windowDot.expansion === 1,
+        `the shown workspace's dot stays the bright one (down to ${low.toFixed(2)})`);
+    checkResize(watch, 'the first dot going');
+    checkDotSpacing(indicator);
+    await screenshot('first-dot-gone');
 }
 
 async function testClock() {

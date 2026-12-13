@@ -79,9 +79,8 @@ const WorkspaceDot = GObject.registerClass({
         this.add_child(this._dot);
 
         // turtle-shell: the box's spacing, kept before every dot but the
-        // first (setGap(), from WorkspaceIndicators).
+        // first (setGap(), from WorkspaceIndicators; _getGap()).
         this._gap = 0;
-        this._leading = false;
         this._widthMultiplierTo = null;
 
         this.connect('notify::width-multiplier', () => this.queue_relayout());
@@ -92,6 +91,9 @@ const WorkspaceDot = GObject.registerClass({
         this.connect('notify::presence', () => {
             this._updateVisuals();
             this.queue_relayout();
+            // Their gaps follow this dot's presence (_getGap()).
+            for (let next = this.get_next_sibling(); next; next = next.get_next_sibling())
+                next.queue_relayout();
         });
         this._updateVisuals();
 
@@ -99,12 +101,22 @@ const WorkspaceDot = GObject.registerClass({
     }
 
     // turtle-shell
-    setGap(gap, leading) {
-        if (this._gap === gap && this._leading === leading)
+    setGap(gap) {
+        if (this._gap === gap)
             return;
         this._gap = gap;
-        this._leading = leading;
         this.queue_relayout();
+    }
+
+    // turtle-shell: the gap before this dot, if any dot is before it. It
+    // comes and goes with the dots before it too: the gap after a first dot
+    // that comes or goes (it has none before it) comes and goes with that
+    // dot.
+    _getGap() {
+        let before = 0;
+        for (let prev = this.get_previous_sibling(); prev; prev = prev.get_previous_sibling())
+            before = Math.max(before, prev.presence);
+        return this._gap * before;
     }
 
     // turtle-shell: eases when the number of dots changes the active dot's
@@ -144,7 +156,7 @@ const WorkspaceDot = GObject.registerClass({
     // turtle-shell: the gap before the dot and the dot itself come and go
     // with its presence.
     vfunc_get_preferred_width(forHeight) {
-        const gap = this._leading ? this._gap : 0;
+        const gap = this._getGap();
         return this._getDotWidths(forHeight).map(v =>
             Math.round((v + gap) * this.presence));
     }
@@ -159,7 +171,7 @@ const WorkspaceDot = GObject.registerClass({
         this.set_allocation(box);
 
         const [width, height] = box.get_size();
-        const gap = this._leading ? this._gap * this.presence : 0;
+        const gap = this._getGap() * this.presence;
         const [, dotWidth] = this._getDotWidths(height);
         box.set_origin(gap + (width - gap - dotWidth) / 2, 0);
         box.set_size(dotWidth, height);
@@ -196,6 +208,7 @@ class WorkspaceIndicators extends St.BoxLayout {
         super();
 
         this._dotGap = 0;
+        this._renumbering = false;
         this._workspacesAdjustment = adjustment ?? Main.createWorkspacesAdjustment(this);
         this._workspacesAdjustment.connectObject(
             'notify::value', () => this._updateExpansion(),
@@ -228,11 +241,11 @@ class WorkspaceIndicators extends St.BoxLayout {
         let remaining = Math.abs(nIndicators - targetIndicators);
         while (remaining--) {
             if (nIndicators < targetIndicators) {
-                // turtle-shell: before the dots still going away, so each
-                // dot's index stays its workspace's.
+                // turtle-shell: after the last dot staying (not after dots
+                // going away there).
                 const indicator = new WorkspaceDot();
-                this.insert_child_at_index(indicator,
-                    this._getActiveIndicators().length);
+                this.insert_child_above(indicator,
+                    this._getActiveIndicators().at(-1) ?? null);
                 indicator.scaleIn();
             } else {
                 const indicator = activeIndicators[nIndicators - remaining - 1];
@@ -244,6 +257,9 @@ class WorkspaceIndicators extends St.BoxLayout {
     }
 
     _updateExpansion() {
+        // turtle-shell: see renumber().
+        if (this._renumbering)
+            return;
         const nIndicators = this._getActiveIndicators().length;
         const activeWorkspace = this._workspacesAdjustment.value;
 
@@ -255,14 +271,57 @@ class WorkspaceIndicators extends St.BoxLayout {
         else
             widthMultiplier = 2.75;
 
-        this.get_children().forEach((indicator, index) => {
+        // turtle-shell: dots going away (anywhere, renumber()) keep their
+        // look and take no index.
+        this._getActiveIndicators().forEach((indicator, index) => {
             const distance = Math.abs(index - activeWorkspace);
             indicator.expansion = Math.clamp(1 - distance, 0, 1);
             // turtle-shell: eased, except for dots just coming in.
             indicator.setWidthMultiplier(widthMultiplier,
-                !indicator.get_transition('presence') || indicator.destroying);
-            indicator.setGap(this._dotGap, index > 0);
+                !indicator.get_transition('presence'));
         });
+        for (const indicator of this)
+            indicator.setGap(this._dotGap);
+    }
+
+    // turtle-shell: workspaces were removed or inserted (the 'renumbered'
+    // signal of virtualWorkspaces.js; map[old index] is the new index or
+    // -1): the dots of removed workspaces go where they are, and new ones
+    // come in where theirs were inserted, instead of dots going or coming
+    // at the end. syncAdjustment then moves the adjustment along (count and
+    // shown workspace), the dots updating once for both. Returns false if
+    // the dots don't match the map.
+    renumber(map, count, syncAdjustment) {
+        const dots = this._getActiveIndicators();
+        if (dots.length !== map.length)
+            return false;
+        const kept = new Array(count).fill(null);
+        map.forEach((to, from) => {
+            if (to < 0 || to >= count || kept[to])
+                dots[from].scaleOutAndDestroy();
+            else
+                kept[to] = dots[from];
+        });
+        let prev = null;
+        for (let i = 0; i < count; i++) {
+            if (!kept[i]) {
+                kept[i] = new WorkspaceDot();
+                if (prev)
+                    this.insert_child_above(kept[i], prev);
+                else
+                    this.insert_child_at_index(kept[i], 0);
+                kept[i].scaleIn();
+            }
+            prev = kept[i];
+        }
+        this._renumbering = true;
+        try {
+            syncAdjustment();
+        } finally {
+            this._renumbering = false;
+        }
+        this._updateExpansion();
+        return true;
     }
 });
 
@@ -284,6 +343,7 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
         vws.connectObject(
             'changed', () => this._sync(true),
             'progress', (_vws, monitor) => this._syncProgress(monitor),
+            'renumbered', (_vws, monitor, map) => this._renumber(monitor, map),
             this);
         Main.layoutManager.connectObject('monitors-changed',
             () => this._rebuild(), this);
@@ -319,26 +379,39 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
     }
 
     _sync(animate) {
-        for (const {monitor, adjustment} of this._groups) {
-            // Grow first: the value is clamped to the range.
-            const upper = this._vws.getCount(monitor);
-            if (upper > adjustment.upper)
-                adjustment.upper = upper;
-            const value = this._vws.getProgress(monitor);
-            if (Math.abs(adjustment.value - value) > 0.001) {
-                adjustment.remove_transition('value');
-                if (animate && St.Settings.get().enable_animations) {
-                    adjustment.ease(value, {
-                        duration: 250,
-                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-                    });
-                } else {
-                    adjustment.value = value;
-                }
+        for (const group of this._groups)
+            this._syncGroup(group, animate);
+    }
+
+    // Workspaces removed or inserted: the dots of those go or come where
+    // they are (WorkspaceIndicators.renumber()), and the dot of the shown
+    // workspace stays the bright one (no easing over).
+    _renumber(monitor, map) {
+        const group = this._groups.find(g => g.monitor === monitor);
+        // An inserted workspace counts before a window moves into it.
+        const count = Math.max(this._vws.getCount(monitor), ...map.map(i => i + 1));
+        group?.indicators.renumber(map, count,
+            () => this._syncGroup(group, false, count));
+    }
+
+    _syncGroup({monitor, adjustment}, animate, upper = this._vws.getCount(monitor)) {
+        // Grow first: the value is clamped to the range.
+        if (upper > adjustment.upper)
+            adjustment.upper = upper;
+        const value = this._vws.getProgress(monitor);
+        if (Math.abs(adjustment.value - value) > 0.001) {
+            adjustment.remove_transition('value');
+            if (animate && St.Settings.get().enable_animations) {
+                adjustment.ease(value, {
+                    duration: 250,
+                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                });
+            } else {
+                adjustment.value = value;
             }
-            if (upper < adjustment.upper)
-                adjustment.upper = upper;
         }
+        if (upper < adjustment.upper)
+            adjustment.upper = upper;
     }
 
     _syncProgress(monitor) {
