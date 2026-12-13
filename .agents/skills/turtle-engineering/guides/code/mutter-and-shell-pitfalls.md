@@ -68,6 +68,9 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
     - DnD emits `drag-begin` *before* it calls the source's `getDragActor()`; look the drag actor up lazily.
     - Never give an St actor a negative CSS `margin` (Clutter margins are unsigned): inside a `BoxPointer` popup it ends in a NaN allocation (`StDrawingArea tried to allocate a size of -2147483648`), fatal in tests.
     - In tests, emitting `clicked` (or calling `activate()`) without a real event activates with a stale timestamp that mutter's focus-stealing prevention rejects (demands attention, no reveal). Click with the virtual pointer instead.
+20. **Resizing a helper window: its minimum size lags one commit, and a hidden window doesn't draw** (2026-12-13).
+    - GTK sends its minimum size (`xdg_toplevel.set_min_size`, from its widgets' minimums) with its next commit, and mutter clamps `move_resize_frame()` to the last one it got. A content-dependent minimum (e.g. `GridView.min_columns` = the folder's columns) leaves the window at the previous, larger size. Keep a helper window's minimum independent of its content.
+    - While `inhibit_mapped()`, mutter sends the client no frame callbacks (only one flushed after each configure), so GTK stops drawing; a same-size reuse shows the previous content. Map it at opacity 0 and show it only when the client says it drew (the folder popup's `popup-painted` handshake; the helper reports after the next frame callback, when mutter has the frame).
 
 ## Headless test & build traps
 
