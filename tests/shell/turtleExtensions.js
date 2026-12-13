@@ -485,6 +485,9 @@ async function testPomodoro() {
     check(timer(), 'Pomodoro\'s control is registered');
     check(registry.placement(cid).qs === 'qs-grid', 'the first time, it\'s placed in quick settings');
     check(/^\d+:\d\d$/.test(timer().shortText), `it shows the time left (${timer().shortText})`);
+    const where = manager.extensionForControl(timer());
+    check(Categories.categoryOf(cid, [timer().category, ...where.categories]) === 'utilities',
+        `its manifest's category reaches the shell (${where.categories})`);
     const ext = manager._extensions.get(id);
     const rev1 = ext.dir.get_path();
     check(rev1.startsWith(Manifest.paths.dev.get_path()) && /rev-1$/.test(rev1),
