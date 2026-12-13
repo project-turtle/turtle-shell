@@ -9,7 +9,8 @@
 // - `dim-background-windows` (Dim Background Windows): slightly darken the
 //   windows whose next click would only bring them forward ("waiting"
 //   windows). How: `dim-darkness`, `dim-transparency`, `dim-tint`,
-//   `dim-tint-color` and `dim-blur` (development settings).
+//   `dim-tint-color`, `dim-blur` (the window) and `dim-background-blur`
+//   (what shows through it) (development settings).
 //
 // The mechanics live in src/shell-background-click.c: clicks on app windows
 // never reach shell event filters, so libshell wraps Mutter's own filter.
@@ -42,7 +43,8 @@ const KEY_TRANSPARENCY = 'dim-transparency';
 const KEY_TINT = 'dim-tint';
 const KEY_TINT_COLOR = 'dim-tint-color';
 const KEY_BLUR = 'dim-blur';
-const LOOK_KEYS = [KEY_DARKNESS, KEY_TRANSPARENCY, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR];
+const KEY_BACKGROUND_BLUR = 'dim-background-blur';
+const LOOK_KEYS = [KEY_DARKNESS, KEY_TRANSPARENCY, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR, KEY_BACKGROUND_BLUR];
 const KEYS = [KEY_MODE, KEY_DIM, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
@@ -59,6 +61,10 @@ const DIM_TIME = 200;
 const UNDIM_TIME = 150;
 const DIM_EFFECT_NAME = 'turtle-background-dim';
 const BLUR_EFFECT_NAME = 'turtle-background-dim-blur';
+// The actor under a see-through dimmed window that blurs what is behind it.
+export const BACKGROUND_BLUR_NAME = 'turtle-background-dim-behind';
+// libadwaita's window corner radius (logical px), for that blur's corners.
+const WINDOW_CORNER_RADIUS = 12;
 // windowManager.js's dimmer for parents of attached modal dialogs.
 const STOCK_DIMMER_NAME = 'gnome-shell-window-dimmer';
 
@@ -186,8 +192,8 @@ export class BackgroundClick {
 
     /**
      * @returns {{darkness: number, transparency: number, tint: number,
-     *   tintColor: number[], blur: number}} how dimmed windows look (blur in
-     *   logical pixels, tintColor [r, g, b] 0..1)
+     *   tintColor: number[], blur: number, backgroundBlur: number}} how
+     *   dimmed windows look (blurs in logical pixels, tintColor [r, g, b] 0..1)
      */
     get dimLook() {
         this._dimLook ??= {
@@ -196,6 +202,7 @@ export class BackgroundClick {
             tint: this._settings.get_double(KEY_TINT),
             tintColor: this._tintColor(),
             blur: this._settings.get_int(KEY_BLUR),
+            backgroundBlur: this._settings.get_int(KEY_BACKGROUND_BLUR),
         };
         return this._dimLook;
     }
@@ -417,8 +424,7 @@ export class BackgroundClick {
 
     // Blur, on its own effect (Shell.BlurEffect) only while dim-blur is set.
     _setBlur(actor, state, level) {
-        const radius = Math.round(level * this.dimLook.blur *
-            St.ThemeContext.get_for_stage(global.stage).scale_factor);
+        const radius = Math.round(level * this.dimLook.blur * this._scale);
         if (this.dimLook.blur > 0 && !state.blur) {
             state.blur = new Shell.BlurEffect({
                 name: BLUR_EFFECT_NAME,
@@ -437,11 +443,58 @@ export class BackgroundClick {
         }
     }
 
+    // Blur behind: Shell.BlurEffect can't blur what is behind an actor
+    // from inside the dim effect's offscreen, so an empty actor right under
+    // the window, the size of its frame, blurs it (BACKGROUND mode). Only
+    // while the window is see-through; it fades in and out with the level.
+    _setBackgroundBlur(actor, state, level) {
+        const {transparency, backgroundBlur} = this.dimLook;
+        const want = backgroundBlur > 0 && transparency > 0 && !!actor.get_parent();
+        if (want && !state.behind) {
+            const window = actor.meta_window;
+            const effect = new Shell.BlurEffect({mode: Shell.BlurMode.BACKGROUND});
+            const behind = new Clutter.Actor({name: BACKGROUND_BLUR_NAME, reactive: false});
+            behind.add_effect(effect);
+            const place = () => {
+                const r = window.get_frame_rect();
+                behind.set_position(r.x, r.y);
+                behind.set_size(r.width, r.height);
+                const square = window.is_fullscreen() || window.get_maximize_flags() !== 0;
+                effect.corner_radius = square ? 0 : WINDOW_CORNER_RADIUS * this._scale;
+            };
+            const restack = () => {
+                if (behind.get_parent() === actor.get_parent())
+                    actor.get_parent().set_child_below_sibling(behind, actor);
+            };
+            actor.get_parent().insert_child_below(behind, actor);
+            actor.bind_property('visible', behind, 'visible', GObject.BindingFlags.SYNC_CREATE);
+            window.connectObject(
+                'position-changed', place,
+                'size-changed', place, behind);
+            global.display.connectObject('restacked', restack, behind);
+            place();
+            state.behind = behind;
+        } else if (!want && state.behind) {
+            state.behind.destroy();
+            state.behind = null;
+        }
+        if (state.behind) {
+            state.behind.get_effects()[0].radius = Math.round(backgroundBlur * this._scale);
+            state.behind.opacity = Math.round(255 * level);
+        }
+    }
+
+    get _scale() {
+        return St.ThemeContext.get_for_stage(global.stage).scale_factor;
+    }
+
     _removeDimEffects(actor, state) {
         actor.remove_effect(state.effect);
         if (state.blur)
             actor.remove_effect(state.blur);
         state.blur = null;
+        state.behind?.destroy();
+        state.behind = null;
     }
 
     // The level is animated by hand with a timeline (the effect's uniforms
@@ -454,7 +507,7 @@ export class BackgroundClick {
                 return;
             const effect = new DimEffect({name: DIM_EFFECT_NAME});
             actor.add_effect(effect);
-            state = {effect, blur: null, level: 0, timeline: null};
+            state = {effect, blur: null, behind: null, level: 0, timeline: null};
             state.apply = level => {
                 const {darkness, transparency, tint, tintColor} = this.dimLook;
                 state.level = level;
@@ -465,10 +518,13 @@ export class BackgroundClick {
                     tintColor,
                 });
                 this._setBlur(actor, state, level);
+                this._setBackgroundBlur(actor, state, level);
             };
             this._dimStates.set(actor, state);
             actor.connectObject('destroy', () => {
                 state.timeline?.stop();
+                state.behind?.destroy();
+                state.behind = null;
                 this._dimStates.delete(actor);
                 this._dimmed.delete(actor);
             }, this);

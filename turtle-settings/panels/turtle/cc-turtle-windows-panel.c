@@ -257,16 +257,17 @@ format_pixels (GtkScale *scale, double value, gpointer data)
     return g_strdup_printf (_("%.0f px"), value);
 }
 
-/* dim-blur: a blur radius in logical pixels, 0..50. */
+/* dim-blur, dim-background-blur: a blur radius in logical pixels, 0..50. */
 static void
-add_blur_row (GSettings *settings, AdwPreferencesGroup *group)
+add_blur_row (GSettings *settings, AdwPreferencesGroup *group, const char *key,
+              const char *title, const char *subtitle)
 {
     GtkWidget *row = adw_action_row_new ();
     GtkAdjustment *adjustment = gtk_adjustment_new (0, 0, 50, 1, 5, 0);
     GtkWidget *scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, adjustment);
 
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Strength"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), _("How blurry they get, as a blur radius"));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
     gtk_scale_set_digits (GTK_SCALE (scale), 0);
     gtk_scale_set_draw_value (GTK_SCALE (scale), TRUE);
     gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
@@ -276,7 +277,7 @@ add_blur_row (GSettings *settings, AdwPreferencesGroup *group)
     gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
 
-    g_settings_bind (settings, "dim-blur", adjustment, "value", G_SETTINGS_BIND_DEFAULT);
+    g_settings_bind (settings, key, adjustment, "value", G_SETTINGS_BIND_DEFAULT);
     adw_preferences_group_add (group, row);
 }
 
@@ -320,7 +321,11 @@ on_dim_advanced_activated (CcTurtleWindowsPanel *self)
 
     if (has_key (self->settings, "dim-blur")) {
         group = add_dim_group (page, _("Blur"), NULL);
-        add_blur_row (self->settings, group);
+        add_blur_row (self->settings, group, "dim-blur", _("Window"),
+                      _("How blurry the windows themselves get"));
+        if (has_key (self->settings, "dim-background-blur"))
+            add_blur_row (self->settings, group, "dim-background-blur", _("Behind Window"),
+                          _("How blurry what shows through them gets, with Transparency above 0%"));
     }
 
     cc_panel_push_subpage (CC_PANEL (self),

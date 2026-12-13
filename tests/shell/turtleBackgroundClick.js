@@ -9,7 +9,7 @@
 // activates it (the app sees nothing) or goes in, and that scrolling, right
 // clicks and press-and-drag always reach the app. It also checks which
 // windows Dim Background Windows darkens, and how (dim-darkness,
-// dim-transparency, dim-tint, dim-tint-color, dim-blur).
+// dim-transparency, dim-tint, dim-tint-color, dim-blur, dim-background-blur).
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -113,7 +113,7 @@ export async function run() {
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
     const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency',
-        'dim-tint', 'dim-tint-color', 'dim-blur'];
+        'dim-tint', 'dim-tint-color', 'dim-blur', 'dim-background-blur'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -128,7 +128,8 @@ export async function run() {
     check(settings.get_double(KEYS[2]) === 0.15 && settings.get_double(KEYS[3]) === 0,
         'dimming: 15 % darker, not see-through, by default');
     check(settings.get_double('dim-tint') === 0 && settings.get_string('dim-tint-color') === 'wallpaper' &&
-        settings.get_int('dim-blur') === 0, 'dimming: no tint (wallpaper color) and no blur by default');
+        settings.get_int('dim-blur') === 0 && settings.get_int('dim-background-blur') === 0,
+    'dimming: no tint (wallpaper color) and no blur by default');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
@@ -349,6 +350,45 @@ export async function run() {
         settings.reset('dim-blur');
         await settle(150);
         check(!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur 0 removes the blur effect');
+
+        // Blur behind: a white square right behind A's middle shows through
+        // see-through A, sharp, then blurred.
+        const aActor = a.get_compositor_private();
+        const behindA = () => aActor.get_parent().get_children()
+            .filter(c => c.name === 'turtle-background-dim-behind');
+        const square = new St.Widget({style: 'background-color: white;', width: 40, height: 40,
+            x: acx - 20, y: acy - 20});
+        aActor.get_parent().insert_child_below(square, aActor);
+        try {
+            settings.set_double('dim-transparency', 0.5);
+            await settle(150);
+            const beside = [acx + 23, acy];
+            check(behindA().length === 0, 'dim look: no blur behind without dim-background-blur');
+            const sharpBehind = await pickColor(...beside);
+            settings.set_int('dim-background-blur', 20);
+            await settle(300);
+            const blurActors = behindA();
+            const kids = aActor.get_parent().get_children();
+            check(blurActors.length === 1 && kids.indexOf(blurActors[0]) === kids.indexOf(aActor) - 1,
+                'dim look: dim-background-blur puts one blur actor right under A');
+            const r = a.get_frame_rect();
+            check(blurActors[0]?.x === r.x && blurActors[0]?.width === r.width,
+                `dim look: the blur behind covers A's frame (${blurActors[0]?.x},${blurActors[0]?.width} ` +
+                `vs ${r.x},${r.width})`);
+            const blurredBehind = await pickColor(...beside);
+            const sum = c => c.red + c.green + c.blue;
+            check(sum(blurredBehind) > sum(sharpBehind) + 30,
+                `dim look: dim-background-blur blurs what shows through A (beside the square ` +
+                `${colorStr(sharpBehind)} -> ${colorStr(blurredBehind)})`);
+            await screenshot('dim-blurred-behind');
+            settings.set_double('dim-transparency', 0);
+            await settle(150);
+            check(behindA().length === 0, 'dim look: no blur behind while A is opaque');
+        } finally {
+            square.destroy();
+            settings.reset('dim-background-blur');
+            settings.reset('dim-transparency');
+        }
         settings.reset('dim-darkness');
         await settle(150);
 

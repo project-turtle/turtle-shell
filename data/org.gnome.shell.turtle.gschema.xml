@@ -251,6 +251,16 @@
         window, as a blur radius in logical pixels: 0 not at all.
       </description>
     </key>
+    <key name="dim-background-blur" type="i">
+      <range min="0" max="50"/>
+      <default>0</default>
+      <summary>Blur behind dimmed background windows</summary>
+      <description>
+        Development setting. How strongly what shows through a dimmed window
+        is blurred (only seen with dim-transparency above 0), as a blur
+        radius in logical pixels: 0 not at all.
+      </description>
+    </key>
     <key name="touchpad-gesture-speed" type="d">
       <range min="0.05" max="10"/>
       <default>1.0</default>
