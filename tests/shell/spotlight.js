@@ -991,9 +991,15 @@ async function testMenus(spotlight, input) {
     await clickMenuItem(input, command.menu, saved ? 'Change Shortcut…' : 'Set Shortcut…');
     await waitFor(() => spotlight.capturing, 'Set Shortcut… for Show Overview');
     await screenshot('command-recording');
+    // (the layout makes Ctrl+Alt+F9 a console switch; it's F9, mutter's
+    // switch-to-session-9)
     await input.tap(Clutter.KEY_F9, [Clutter.KEY_Control_L, Clutter.KEY_Alt_L]);
+    check(spotlight.capturing && spotlight._captureKeys.text === 'Ctrl+Alt+F9' &&
+        spotlight._captureHint.text.startsWith('Already used by'),
+    `Ctrl+Alt+F9 is recorded as F9, and is in use (${spotlight._captureKeys.text}: ${spotlight._captureHint.text})`);
+    await input.tap(Clutter.KEY_o, [Clutter.KEY_Super_L, Clutter.KEY_Alt_L]);
     await waitFor(() => !spotlight.capturing, 'Show Overview\'s shortcut to be recorded');
-    check(command.item.binding.get() === '<Control><Alt>F9',
+    check(command.item.binding.get() === '<Super><Alt>o',
         `Show Overview's shortcut is set in its own key (${command.item.binding.get()})`);
     command.item.binding.set(saved);
     await input.tap(Clutter.KEY_Escape);

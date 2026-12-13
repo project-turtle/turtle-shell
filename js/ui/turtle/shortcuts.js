@@ -119,6 +119,18 @@ export function shortcutModifiers(state) {
 }
 
 /**
+ * The key a shortcut is recorded with: the layout turns Ctrl+Alt+F1..F12
+ * into console switches (Switch_VT_N), which are those F keys.
+ *
+ * @param {number} keyval
+ * @returns {number}
+ */
+export function baseKeyval(keyval) {
+    const vt = /^(?:XF86)?Switch_VT_(\d+)$/.exec(Clutter.keyval_name(keyval) ?? '');
+    return vt ? Clutter[`KEY_F${vt[1]}`] ?? keyval : keyval;
+}
+
+/**
  * The accelerator for a key press: '<Super><Shift>t'.
  *
  * @param {number} keyval
@@ -126,6 +138,7 @@ export function shortcutModifiers(state) {
  * @returns {string|null}
  */
 export function acceleratorFor(keyval, mods) {
+    keyval = baseKeyval(keyval);
     const name = Clutter.keyval_name(Clutter.keyval_to_lower(keyval));
     if (!name)
         return null;
@@ -164,6 +177,7 @@ export function heldLabel(keyval, mods) {
 export function isValidShortcut(keyval, mods) {
     if (isModifierKey(keyval))
         return false;
+    keyval = baseKeyval(keyval);
     const {CONTROL_MASK, MOD1_MASK, SUPER_MASK} = Clutter.ModifierType;
     if (mods & (CONTROL_MASK | MOD1_MASK | SUPER_MASK))
         return true;
