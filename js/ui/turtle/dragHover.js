@@ -72,6 +72,7 @@ export class DragHover {
         this._enabled = false;
         this._drag = null;
         this._finishId = 0;
+        this._pendingFinish = null;
 
         this._settings.connectObject('changed', (_s, key) => {
             if (KEYS.includes(key))
@@ -272,12 +273,26 @@ export class DragHover {
             ? this._targetAt(x, y) : null;
 
         this._stop(drag, false);
+        this._flushFinish();
+        const finish = () => this._finish(drag, target instanceof Meta.Window ? target : null, time);
+        this._pendingFinish = finish;
         this._finishId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
             this._finishId = 0;
-            this._finish(drag, target instanceof Meta.Window ? target : null, time);
+            this._pendingFinish = null;
+            finish();
             return GLib.SOURCE_REMOVE;
         });
         GLib.Source.set_name_by_id(this._finishId, '[gnome-shell] turtle drag hover drop');
+    }
+
+    // Runs a drop's pending finish now (another drag ended before it ran).
+    _flushFinish() {
+        const finish = this._pendingFinish;
+        if (this._finishId)
+            GLib.source_remove(this._finishId);
+        this._finishId = 0;
+        this._pendingFinish = null;
+        finish?.();
     }
 
     _wasDrop() {
@@ -316,6 +331,7 @@ export class DragHover {
         if (this._finishId)
             GLib.source_remove(this._finishId);
         this._finishId = 0;
+        this._pendingFinish = null;
         if (this._drag)
             this._stop(this._drag);
         global.backend.get_dnd().disconnectObject(this);
