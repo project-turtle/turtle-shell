@@ -473,8 +473,7 @@ export const Spotlight = GObject.registerClass({
         this._progress.connect('notify::value', () => this._syncProgress());
         this._reveal = null; // {scroll, height}: the results growing
 
-        this._menuManager = new PopupMenu.PopupMenuManager(this,
-            {actionMode: Shell.ActionMode.POPUP});
+        this._openMenu = null; // (_makeMenu())
 
         this._buildHeader();
 
@@ -746,13 +745,19 @@ export const Spotlight = GObject.registerClass({
             this._search();
     }
 
-    // A menu that fills itself (fill(menu)) each time it opens.
-    _makeMenu(sourceActor, fill) {
+    // A menu that fills itself (fill(menu)) each time it opens. Each has
+    // its own manager, like the dock's: an open menu stays put instead of
+    // jumping to the next result the pointer passes (as the top bar's
+    // menus do). While it is open, highlight (the result it is for) keeps
+    // its hover background.
+    _makeMenu(sourceActor, fill, highlight = sourceActor) {
         const menu = new PopupMenu.PopupMenu(sourceActor, 0.5, St.Side.TOP);
         menu.actor.add_style_class_name('turtle-spotlight-menu');
         Main.uiGroup.add_child(menu.actor);
         menu.actor.hide();
-        this._menuManager.addMenu(menu);
+        const manager = new PopupMenu.PopupMenuManager(this,
+            {actionMode: Shell.ActionMode.POPUP});
+        manager.addMenu(menu);
         const open = menu.open.bind(menu);
         menu.open = animate => {
             menu.removeAll();
@@ -760,6 +765,24 @@ export const Spotlight = GObject.registerClass({
             open(animate);
         };
         menu.connect('open-state-changed', (_menu, isOpen) => {
+            if (isOpen) {
+                if (this._openMenu !== menu)
+                    this._openMenu?.close(false);
+                this._openMenu = menu;
+            } else if (this._openMenu === menu) {
+                this._openMenu = null;
+            }
+            if (isOpen) {
+                highlight._turtleTrackHover ??= highlight.track_hover;
+                highlight.set({track_hover: false, hover: true});
+            } else {
+                highlight.track_hover = highlight._turtleTrackHover ?? false;
+                delete highlight._turtleTrackHover;
+                if (highlight.track_hover)
+                    highlight.sync_hover();
+                else
+                    highlight.hover = false;
+            }
             if (!isOpen && this.isOpen)
                 this._entry.grab_key_focus();
         });
@@ -772,7 +795,7 @@ export const Spotlight = GObject.registerClass({
     // A hovered result's description, after a moment, below it (or above,
     // at the monitor's bottom) where the pointer is.
     _syncTooltip(row) {
-        if (row.hover && row.tooltip && !this._drag) {
+        if (row.hover && row.tooltip && !this._drag && !row.menu?.isOpen) {
             this._hideTooltip();
             this._tooltipTarget = row;
             this._tooltipId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_TIME, () => {
@@ -937,7 +960,7 @@ export const Spotlight = GObject.registerClass({
         if (!this.isOpen)
             return;
         this._endCapture();
-        this._menuManager.activeMenu?.close(false);
+        this._openMenu?.close(false);
         Main.popModal(this._grab);
         this._grab = null;
         if (animate && St.Settings.get().enable_animations)
@@ -1717,7 +1740,7 @@ export const Spotlight = GObject.registerClass({
             menu.addAction(item.pinned ? 'Unpin' : 'Pin',
                 () => this.clipboard.setPinned(item, !item.pinned));
             menu.addAction('Delete', () => this.clipboard.remove(item));
-        });
+        }, row);
         row.menu.connect('open-state-changed', () => row._syncMore());
         row.moreButton.connect('clicked', () => row.menu.toggle());
         const rightClick = new Clutter.ClickGesture();
@@ -1901,7 +1924,7 @@ export const Spotlight = GObject.registerClass({
         console.log(`turtle-spotlight: dragging ${source.app.get_id()}`);
         this._drag = {source};
         this._hideTooltip();
-        this._menuManager.activeMenu?.close(false);
+        this._openMenu?.close(false);
         if (this._grab) {
             Main.popModal(this._grab);
             this._grab = null;

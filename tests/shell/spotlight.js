@@ -893,7 +893,27 @@ async function testMenus(spotlight, input) {
     const row = () => spotlight._results.find(r => r.app?.get_id() === id);
 
     await openWith(input, spotlight, Clutter.KEY_space, 'search');
-    await input.type('turtle spotlight test');
+    // An open menu stays put (no jumping to the next result the pointer
+    // passes, as the top bar's menus do), and its result stays highlighted.
+    await input.type('turtle spotlight');
+    const otherRow = () => spotlight._results.find(r => r.app?.get_id() === otherId);
+    await waitFor(() => row() && otherRow(), 'both test apps to be found');
+    await rightClick(row());
+    // (its left end: the menu opens over the middle)
+    const [ox, oy] = otherRow().get_transformed_position();
+    input.pointer.notify_absolute_motion(now(), ox + 20, oy + otherRow().height / 2);
+    await Scripting.sleep(300);
+    check(!row().menu.actor.contains(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ox + 20, oy + otherRow().height / 2)),
+        'the pointer is on the other result, not the menu');
+    check(row().menu.isOpen && !otherRow().menu.isOpen,
+        'the menu stays on its result when the pointer moves to another');
+    check(row().has_style_pseudo_class('hover') && !otherRow().has_style_pseudo_class('hover'),
+        'its result keeps the hover background, the other doesn\'t take it');
+    await screenshot('menu-stays');
+    await input.tap(Clutter.KEY_Escape);
+    await waitFor(() => !row().menu.isOpen && spotlight.isOpen, 'Esc to close only the menu');
+    check(!row().has_style_pseudo_class('hover'), 'the highlight goes with the menu');
+    await input.type(' test');
     await rightClick(row());
     const menu = row().menu;
     check(['Pin to Dock', 'Set Shortcut…', 'Show Desktop File'].every(l => labels(menu).includes(l)),
