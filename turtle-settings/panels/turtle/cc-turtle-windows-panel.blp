@@ -43,7 +43,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
 
           Adw.ActionRow dim_advanced_row {
             title: _("Dimming _Look");
-            subtitle: _("Development settings: darkness, transparency");
+            subtitle: _("Development settings: darkness, tint, blur");
             use-underline: true;
             activatable: true;
             activated => $on_dim_advanced_activated(template);
@@ -100,10 +100,10 @@ template $CcTurtleWindowsPanel: $CcPanel {
           title: _("Picture-in-Picture");
 
           $CcIllustratedRow pip_enabled_row {
-            title: _("_Floating Video Windows");
+            title: _("Picture-in-Picture _Support");
             use-underline: true;
-            subtitle: _("Popped-out videos stay above other windows");
-            resource: "/org/gnome/control-center/turtle/assets/pip@2x.webm";
+            subtitle: _("Floating video players popped out of a browser stay on top and out of the way");
+            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
             activatable-widget: "pip_enabled_switch";
 
             Switch pip_enabled_switch {
@@ -113,7 +113,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
 
           Adw.SwitchRow pip_tag_along_row {
             title: _("Tag _Along");
-            subtitle: _("Follows you to every workspace");
+            subtitle: _("Show them on every workspace and above the overview");
             use-underline: true;
           }
 

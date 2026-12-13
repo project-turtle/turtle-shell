@@ -17,6 +17,7 @@
 #include "cc-illustrated-row.h"
 
 #include <glib/gi18n.h>
+#include <math.h>
 
 #define TURTLE_SCHEMA "org.gnome.shell.turtle"
 #define PIP_SCHEMA "org.gnome.shell.turtle.pip"
@@ -138,25 +139,189 @@ setup_background_windows (CcTurtleWindowsPanel *self)
     gtk_widget_set_visible (GTK_WIDGET (self->background_group), TRUE);
 }
 
+/* dim-tint-color: Wallpaper Color, Accent Color or Custom (a CSS color,
+ * picked with the color button beside the list). */
+enum {
+    TINT_WALLPAPER,
+    TINT_ACCENT,
+    TINT_CUSTOM,
+};
+
+typedef struct {
+    GSettings *settings;
+    AdwComboRow *combo;
+    GtkColorDialogButton *button;
+    gboolean syncing;
+} TintColorRow;
+
+static void
+tint_color_row_free (gpointer data)
+{
+    TintColorRow *t = data;
+
+    g_signal_handlers_disconnect_by_data (t->settings, t);
+    g_object_unref (t->settings);
+    g_free (t);
+}
+
+static void
+sync_tint_color (TintColorRow *t)
+{
+    g_autofree char *value = g_settings_get_string (t->settings, "dim-tint-color");
+    guint selected = TINT_CUSTOM;
+    GdkRGBA rgba;
+
+    if (g_strcmp0 (value, "wallpaper") == 0)
+        selected = TINT_WALLPAPER;
+    else if (g_strcmp0 (value, "accent") == 0)
+        selected = TINT_ACCENT;
+
+    t->syncing = TRUE;
+    adw_combo_row_set_selected (t->combo, selected);
+    if (selected == TINT_CUSTOM && gdk_rgba_parse (&rgba, value))
+        gtk_color_dialog_button_set_rgba (t->button, &rgba);
+    gtk_widget_set_visible (GTK_WIDGET (t->button), selected == TINT_CUSTOM);
+    t->syncing = FALSE;
+}
+
+static void
+write_custom_tint_color (TintColorRow *t)
+{
+    const GdkRGBA *rgba = gtk_color_dialog_button_get_rgba (t->button);
+    g_autofree char *hex = g_strdup_printf ("#%02x%02x%02x",
+                                            (int) round (CLAMP (rgba->red, 0, 1) * 255),
+                                            (int) round (CLAMP (rgba->green, 0, 1) * 255),
+                                            (int) round (CLAMP (rgba->blue, 0, 1) * 255));
+
+    g_settings_set_string (t->settings, "dim-tint-color", hex);
+}
+
+static void
+on_tint_color_selected (TintColorRow *t)
+{
+    if (t->syncing)
+        return;
+
+    switch (adw_combo_row_get_selected (t->combo)) {
+    case TINT_WALLPAPER:
+        g_settings_set_string (t->settings, "dim-tint-color", "wallpaper");
+        break;
+    case TINT_ACCENT:
+        g_settings_set_string (t->settings, "dim-tint-color", "accent");
+        break;
+    default:
+        write_custom_tint_color (t);
+    }
+}
+
+static void
+on_tint_custom_color (TintColorRow *t)
+{
+    if (!t->syncing && adw_combo_row_get_selected (t->combo) == TINT_CUSTOM)
+        write_custom_tint_color (t);
+}
+
+static void
+add_tint_color_row (AdwPreferencesGroup *group)
+{
+    const char *const choices[] = { _("Wallpaper Color"), _("Accent Color"), _("Custom"), NULL };
+    TintColorRow *t = g_new0 (TintColorRow, 1);
+    GdkRGBA blue;
+
+    t->settings = g_settings_new (TURTLE_SCHEMA);
+    t->combo = ADW_COMBO_ROW (adw_combo_row_new ());
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (t->combo), _("Tint Color"));
+    adw_combo_row_set_model (t->combo, G_LIST_MODEL (gtk_string_list_new (choices)));
+
+    t->button = GTK_COLOR_DIALOG_BUTTON (gtk_color_dialog_button_new (gtk_color_dialog_new ()));
+    gtk_color_dialog_set_with_alpha (gtk_color_dialog_button_get_dialog (t->button), FALSE);
+    gtk_widget_set_valign (GTK_WIDGET (t->button), GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text (GTK_WIDGET (t->button), _("Custom Tint Color"));
+    gdk_rgba_parse (&blue, "#3584e4");
+    gtk_color_dialog_button_set_rgba (t->button, &blue);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (t->combo), GTK_WIDGET (t->button));
+
+    g_object_set_data_full (G_OBJECT (t->combo), "tint-color-row", t, tint_color_row_free);
+    sync_tint_color (t);
+    g_signal_connect_swapped (t->combo, "notify::selected", G_CALLBACK (on_tint_color_selected), t);
+    g_signal_connect_swapped (t->button, "notify::rgba", G_CALLBACK (on_tint_custom_color), t);
+    g_signal_connect_swapped (t->settings, "changed::dim-tint-color", G_CALLBACK (sync_tint_color), t);
+
+    adw_preferences_group_add (group, GTK_WIDGET (t->combo));
+}
+
+static char *
+format_pixels (GtkScale *scale, double value, gpointer data)
+{
+    /* Translators: a blur radius in pixels. */
+    return g_strdup_printf (_("%.0f px"), value);
+}
+
+/* dim-blur: a blur radius in logical pixels, 0..50. */
+static void
+add_blur_row (GSettings *settings, AdwPreferencesGroup *group)
+{
+    GtkWidget *row = adw_action_row_new ();
+    GtkAdjustment *adjustment = gtk_adjustment_new (0, 0, 50, 1, 5, 0);
+    GtkWidget *scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, adjustment);
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Strength"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), _("How blurry they get, as a blur radius"));
+    gtk_scale_set_digits (GTK_SCALE (scale), 0);
+    gtk_scale_set_draw_value (GTK_SCALE (scale), TRUE);
+    gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
+    gtk_scale_set_format_value_func (GTK_SCALE (scale), format_pixels, NULL, NULL);
+    gtk_range_set_round_digits (GTK_RANGE (scale), 0);
+    gtk_widget_set_size_request (scale, 220, -1);
+    gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
+
+    g_settings_bind (settings, "dim-blur", adjustment, "value", G_SETTINGS_BIND_DEFAULT);
+    adw_preferences_group_add (group, row);
+}
+
+static AdwPreferencesGroup *
+add_dim_group (AdwPreferencesPage *page, const char *title, const char *description)
+{
+    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+
+    adw_preferences_group_set_title (group, title);
+    if (description != NULL)
+        adw_preferences_group_set_description (group, description);
+    adw_preferences_page_add (page, group);
+    return group;
+}
+
 static void
 on_dim_advanced_activated (CcTurtleWindowsPanel *self)
 {
     AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
-    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    AdwPreferencesGroup *group;
 
     adw_toolbar_view_add_top_bar (toolbar, adw_header_bar_new ());
     adw_toolbar_view_set_content (toolbar, GTK_WIDGET (page));
+    adw_preferences_page_set_description (page,
+        _("Development settings for how background windows look while dimmed. "
+          "For trying out what feels right; these may change or go away."));
 
-    adw_preferences_group_set_title (group, _("Development"));
-    adw_preferences_group_set_description (group,
-        _("How background windows look while dimmed. For trying out what feels right; "
-          "these may change or go away."));
-    adw_preferences_page_add (page, group);
+    group = add_dim_group (page, _("Shade"), NULL);
     cc_turtle_add_percent_scale (self->settings, group, "dim-darkness", _("Darkness"),
                                  _("How much darker they get"), 0.0, 0.8, 0.01);
     cc_turtle_add_percent_scale (self->settings, group, "dim-transparency", _("Transparency"),
                                  _("How much of what is behind them shows through"), 0.0, 0.8, 0.01);
+
+    if (has_key (self->settings, "dim-tint") && has_key (self->settings, "dim-tint-color")) {
+        group = add_dim_group (page, _("Tint"), NULL);
+        cc_turtle_add_percent_scale (self->settings, group, "dim-tint", _("Strength"),
+                                     _("How much of the tint color they take on"), 0.0, 1.0, 0.01);
+        add_tint_color_row (group);
+    }
+
+    if (has_key (self->settings, "dim-blur")) {
+        group = add_dim_group (page, _("Blur"), NULL);
+        add_blur_row (self->settings, group);
+    }
 
     cc_panel_push_subpage (CC_PANEL (self),
                            adw_navigation_page_new (GTK_WIDGET (toolbar), _("Dim Background Windows")));

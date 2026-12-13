@@ -8,8 +8,8 @@
 //   so side-by-side/tiled windows take clicks right away).
 // - `dim-background-windows` (Dim Background Windows): slightly darken the
 //   windows whose next click would only bring them forward ("waiting"
-//   windows). How much: `dim-darkness` and `dim-transparency` (development
-//   settings).
+//   windows). How: `dim-darkness`, `dim-transparency`, `dim-tint`,
+//   `dim-tint-color` and `dim-blur` (development settings).
 //
 // The mechanics live in src/shell-background-click.c: clicks on app windows
 // never reach shell event filters, so libshell wraps Mutter's own filter.
@@ -28,16 +28,22 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from '../main.js';
 import {adjustAnimationTime} from '../../misc/animationUtils.js';
+import * as DynamicColors from './dynamicColors.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY_MODE = 'background-click';
 const KEY_DIM = 'dim-background-windows';
 const KEY_DARKNESS = 'dim-darkness';
 const KEY_TRANSPARENCY = 'dim-transparency';
-const KEYS = [KEY_MODE, KEY_DIM, KEY_DARKNESS, KEY_TRANSPARENCY];
+const KEY_TINT = 'dim-tint';
+const KEY_TINT_COLOR = 'dim-tint-color';
+const KEY_BLUR = 'dim-blur';
+const LOOK_KEYS = [KEY_DARKNESS, KEY_TRANSPARENCY, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR];
+const KEYS = [KEY_MODE, KEY_DIM, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
 export const Mode = {
@@ -52,6 +58,7 @@ export const Mode = {
 const DIM_TIME = 200;
 const UNDIM_TIME = 150;
 const DIM_EFFECT_NAME = 'turtle-background-dim';
+const BLUR_EFFECT_NAME = 'turtle-background-dim-blur';
 // windowManager.js's dimmer for parents of attached modal dialogs.
 const STOCK_DIMMER_NAME = 'gnome-shell-window-dimmer';
 
@@ -91,26 +98,41 @@ export function isAvailable() {
     return KEYS.every(k => !!schema?.has_key(k));
 }
 
-// Darkens and fades what it paints, by `darkness` and `fade` (0..1) times
-// `level` (0: normal, 1: dimmed). One shader for both, so a dimmed window
-// costs one offscreen pass. Window actors with an effect are left out of
-// Mutter's culling, so what is behind a see-through window is drawn.
+// Tints, darkens and fades what it paints (each 0..1, already times the
+// dim level). One shader for all three, so a dimmed window costs one
+// offscreen pass (two with blur). Window actors with an effect are left out
+// of Mutter's culling, so what is behind a see-through window is drawn.
 const DimEffect = GObject.registerClass(
 class DimEffect extends Clutter.ShaderEffect {
     vfunc_get_static_snippet() {
         return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
-            'uniform float turtle_darkness;\nuniform float turtle_fade;\n',
-            // Premultiplied: scaling all four channels fades.
+            'uniform float turtle_darkness;\nuniform float turtle_fade;\n' +
+            'uniform float turtle_tint;\nuniform vec3 turtle_tint_color;\n',
+            // Premultiplied: the tint color is scaled by alpha, and scaling
+            // all four channels fades.
+            'cogl_color_out.rgb = mix(cogl_color_out.rgb,\n' +
+            '    turtle_tint_color * cogl_color_out.a, turtle_tint);\n' +
             'cogl_color_out.rgb *= 1.0 - turtle_darkness;\n' +
             'cogl_color_out *= 1.0 - turtle_fade;\n');
     }
 
-    setDim(darkness, fade) {
+    /**
+     * @param {object} look
+     * @param {number} look.darkness
+     * @param {number} look.fade
+     * @param {number} look.tint
+     * @param {number[]} look.tintColor - [r, g, b], 0..1
+     */
+    setDim({darkness, fade, tint, tintColor}) {
         this.set_uniform_float('turtle_darkness', 1, [darkness]);
         this.set_uniform_float('turtle_fade', 1, [fade]);
+        this.set_uniform_float('turtle_tint', 1, [tint]);
+        this.set_uniform_float('turtle_tint_color', 3, tintColor);
         this.queue_repaint();
     }
 });
+
+const coglRgb = c => [c.red / 255, c.green / 255, c.blue / 255];
 
 const isShown = w => !w.minimized && !!w.get_compositor_private()?.visible &&
     w.located_on_workspace(global.workspace_manager.get_active_workspace());
@@ -139,7 +161,7 @@ export class BackgroundClick {
             console.log(`turtle-background-click: hook ${state}; clicks always go through`);
 
         this._settings.connectObject('changed', (_s, key) => {
-            if (key === KEY_DARKNESS || key === KEY_TRANSPARENCY)
+            if (LOOK_KEYS.includes(key))
                 this._applyDimLook();
             else if (KEYS.includes(key))
                 this._sync();
@@ -162,12 +184,46 @@ export class BackgroundClick {
         return this._dim;
     }
 
-    /** @returns {{darkness: number, transparency: number}} how dimmed windows look */
+    /**
+     * @returns {{darkness: number, transparency: number, tint: number,
+     *   tintColor: number[], blur: number}} how dimmed windows look (blur in
+     *   logical pixels, tintColor [r, g, b] 0..1)
+     */
     get dimLook() {
-        return {
+        this._dimLook ??= {
             darkness: this._settings.get_double(KEY_DARKNESS),
             transparency: this._settings.get_double(KEY_TRANSPARENCY),
+            tint: this._settings.get_double(KEY_TINT),
+            tintColor: this._tintColor(),
+            blur: this._settings.get_int(KEY_BLUR),
         };
+        return this._dimLook;
+    }
+
+    // dim-tint-color: 'wallpaper', 'accent' or a CSS color.
+    _tintColor() {
+        const value = this._settings.get_string(KEY_TINT_COLOR).trim();
+        const themeContext = St.ThemeContext.get_for_stage(global.stage);
+        if (!this._watchingAccent) {
+            this._watchingAccent = true;
+            themeContext.connectObject('changed', () => this._applyDimLook(true), this);
+        }
+        if (value === 'wallpaper' && this._settings.get_double(KEY_TINT) > 0) {
+            const colors = DynamicColors.enable();
+            if (colors && !this._watchingWallpaper) {
+                this._watchingWallpaper = true;
+                colors.connectObject('changed', () => this._applyDimLook(true), this);
+            }
+            const argb = colors?.activeSeed;
+            if (argb !== undefined)
+                return [(argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff].map(v => v / 255);
+        } else if (value !== 'accent' && value !== 'wallpaper') {
+            const [ok, color] = Cogl.Color.from_string(value);
+            if (ok)
+                return coglRgb(color);
+        }
+        const [accent] = themeContext.get_accent_color();
+        return coglRgb(accent);
     }
 
     _sync() {
@@ -349,10 +405,43 @@ export class BackgroundClick {
         }
     }
 
-    // The development settings changed: dimmed windows take the new look.
-    _applyDimLook() {
+    // The development settings (or the tint's source colors) changed:
+    // dimmed windows take the new look.
+    _applyDimLook(onlyIfTinted = false) {
+        if (onlyIfTinted && !(this._dimLook?.tint > 0))
+            return;
+        this._dimLook = null;
         for (const state of this._dimStates.values())
             state.apply(state.level);
+    }
+
+    // Blur, on its own effect (Shell.BlurEffect) only while dim-blur is set.
+    _setBlur(actor, state, level) {
+        const radius = Math.round(level * this.dimLook.blur *
+            St.ThemeContext.get_for_stage(global.stage).scale_factor);
+        if (this.dimLook.blur > 0 && !state.blur) {
+            state.blur = new Shell.BlurEffect({
+                name: BLUR_EFFECT_NAME,
+                mode: Shell.BlurMode.ACTOR,
+            });
+            // After the dim effect, so inside it: the window is blurred,
+            // then tinted (the first effect paints the ones after it).
+            actor.add_effect(state.blur);
+        } else if (this.dimLook.blur <= 0 && state.blur) {
+            actor.remove_effect(state.blur);
+            state.blur = null;
+        }
+        if (state.blur) {
+            state.blur.radius = radius;
+            state.blur.enabled = radius > 0;
+        }
+    }
+
+    _removeDimEffects(actor, state) {
+        actor.remove_effect(state.effect);
+        if (state.blur)
+            actor.remove_effect(state.blur);
+        state.blur = null;
     }
 
     // The level is animated by hand with a timeline (the effect's uniforms
@@ -365,11 +454,17 @@ export class BackgroundClick {
                 return;
             const effect = new DimEffect({name: DIM_EFFECT_NAME});
             actor.add_effect(effect);
-            state = {effect, level: 0, timeline: null};
+            state = {effect, blur: null, level: 0, timeline: null};
             state.apply = level => {
-                const {darkness, transparency} = this.dimLook;
+                const {darkness, transparency, tint, tintColor} = this.dimLook;
                 state.level = level;
-                state.effect.setDim(level * darkness, level * transparency);
+                state.effect.setDim({
+                    darkness: level * darkness,
+                    fade: level * transparency,
+                    tint: level * tint,
+                    tintColor,
+                });
+                this._setBlur(actor, state, level);
             };
             this._dimStates.set(actor, state);
             actor.connectObject('destroy', () => {
@@ -395,7 +490,7 @@ export class BackgroundClick {
             // redirect every frame).
             if (!dimmed) {
                 actor.disconnectObject(this);
-                actor.remove_effect(state.effect);
+                this._removeDimEffects(actor, state);
                 this._dimStates.delete(actor);
             }
         };
@@ -436,11 +531,13 @@ export class BackgroundClick {
         for (const [actor, state] of this._dimStates) {
             state.timeline?.stop();
             actor.disconnectObject(this);
-            actor.remove_effect(state.effect);
+            this._removeDimEffects(actor, state);
         }
         this._dimStates.clear();
         this._dimmed.clear();
         this._settings.disconnectObject(this);
         this._wmSettings.disconnectObject(this);
+        St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
+        DynamicColors.getManager()?.disconnectObject(this);
     }
 }

@@ -224,6 +224,33 @@
         window: 0 not at all, 1 invisible.
       </description>
     </key>
+    <key name="dim-tint" type="d">
+      <range min="0" max="1"/>
+      <default>0.0</default>
+      <summary>Tint of dimmed background windows</summary>
+      <description>
+        Development setting. How strongly dim-background-windows tints a
+        window with dim-tint-color: 0 not at all, 1 all that color.
+      </description>
+    </key>
+    <key name="dim-tint-color" type="s">
+      <default>'wallpaper'</default>
+      <summary>Tint color of dimmed background windows</summary>
+      <description>
+        Development setting. 'wallpaper' (the wallpaper color Turtle Shell's
+        tinting uses), 'accent' (the system accent color) or a CSS color
+        such as '#3584e4'.
+      </description>
+    </key>
+    <key name="dim-blur" type="i">
+      <range min="0" max="50"/>
+      <default>0</default>
+      <summary>Blur of dimmed background windows</summary>
+      <description>
+        Development setting. How strongly dim-background-windows blurs a
+        window, as a blur radius in logical pixels: 0 not at all.
+      </description>
+    </key>
     <key name="touchpad-gesture-speed" type="d">
       <range min="0.05" max="10"/>
       <default>1.0</default>

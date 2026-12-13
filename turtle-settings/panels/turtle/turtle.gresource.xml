@@ -11,6 +11,6 @@
     <file>assets/edge-tiling@2x.webm</file>
     <file>assets/switcher-all@2x.webm</file>
     <file>assets/switcher-current@2x.webm</file>
-    <file>assets/pip@2x.webm</file>
+    <file>assets/pip.svg</file>
   </gresource>
 </gresources>

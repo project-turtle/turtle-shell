@@ -132,7 +132,7 @@ cc_turtle_pip_push_advanced_page (CcPanel *panel)
     nav_page = adw_navigation_page_new (GTK_WIDGET (toolbar), _("Picture-in-Picture"));
 
     group = new_group (page, NULL,
-                       _("Video popouts from Firefox and Chrome are recognized by their window titles."));
+                       _("Picture-in-picture windows from Firefox and Chrome are recognized by their titles."));
     titles = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (titles), _("Window Titles (comma separated)"));
     adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (titles), TRUE);
@@ -145,10 +145,10 @@ cc_turtle_pip_push_advanced_page (CcPanel *panel)
     group = new_group (page, _("Development"),
                        _("For trying out what feels right; these may change or go away."));
     cc_turtle_add_percent_scale (settings, group, "overview-scale", _("Size in the Overview"),
-               _("How large a PiP is in the overview's corner, compared to on the desktop"),
+               _("How large picture-in-picture windows are in the overview's corner, compared to on the desktop"),
                0.1, 1.0, 0.05);
     cc_turtle_add_percent_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
-               _("Share of the screen's width and height a PiP may take in the overview's corner"),
+               _("How much of the screen's width and height they may take in the overview's corner"),
                0.05, 1.0, 0.01);
 
     cc_panel_push_subpage (panel, nav_page);

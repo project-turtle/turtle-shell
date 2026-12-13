@@ -9,13 +9,14 @@
 // activates it (the app sees nothing) or goes in, and that scrolling, right
 // clicks and press-and-drag always reach the app. It also checks which
 // windows Dim Background Windows darkens, and how (dim-darkness,
-// dim-transparency).
+// dim-transparency, dim-tint, dim-tint-color, dim-blur).
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -41,7 +42,8 @@ const CLIENT = `
 import Gdk from 'gi://Gdk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 const css = new Gtk.CssProvider();
-css.load_from_string('window.a { background: #3060c0; } window.b { background: #30a050; }');
+css.load_from_string('window.a { background: #3060c0; } window.b { background: #30a050; } ' +
+    '.mark { background: #ffffff; }');
 const out = s => print(s);
 const app = new Gtk.Application({application_id: 'org.turtle.BackgroundClickTestClient'});
 app.connect('activate', () => {
@@ -51,6 +53,11 @@ app.connect('activate', () => {
         const win = new Gtk.ApplicationWindow({application: app, title,
             default_width: ${WIDTH}, default_height: ${HEIGHT}, decorated: false,
             resizable: false, css_classes: [cls]});
+        // A white square near A's top left corner, for seeing blur.
+        if (cls === 'a') {
+            win.set_child(new Gtk.Box({css_classes: ['mark'], width_request: 40, height_request: 40,
+                halign: Gtk.Align.START, valign: Gtk.Align.START, margin_start: 40, margin_top: 40}));
+        }
         const legacy = new Gtk.EventControllerLegacy();
         legacy.connect('event', (_c, event) => {
             const type = event.get_event_type();
@@ -105,7 +112,8 @@ export async function run() {
     check(!!Main.backgroundClick, 'the feature runs');
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
-    const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency'];
+    const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency',
+        'dim-tint', 'dim-tint-color', 'dim-blur'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -119,6 +127,8 @@ export async function run() {
         'Click Through, no dimming by default');
     check(settings.get_double(KEYS[2]) === 0.15 && settings.get_double(KEYS[3]) === 0,
         'dimming: 15 % darker, not see-through, by default');
+    check(settings.get_double('dim-tint') === 0 && settings.get_string('dim-tint-color') === 'wallpaper' &&
+        settings.get_int('dim-blur') === 0, 'dimming: no tint (wallpaper color) and no blur by default');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
@@ -284,8 +294,62 @@ export async function run() {
         check(mixed, `dim look: dim-transparency 0.5 lets what is behind through ` +
             `(${colorStr(color)}; window ${colorStr(undimmedColor)}, behind ${colorStr(behind)})`);
         await screenshot('dim-see-through');
-        settings.reset('dim-darkness');
         settings.reset('dim-transparency');
+
+        // Tint: mixed toward dim-tint-color by dim-tint.
+        settings.set_string('dim-tint-color', '#ff0000');
+        settings.set_double('dim-tint', 1);
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(color.red >= 250 && color.green <= 5 && color.blue <= 5,
+            `dim look: dim-tint 1 turns A all #ff0000 (${colorStr(color)})`);
+        settings.set_double('dim-tint', 0.5);
+        await settle(150);
+        color = await pickColor(acx, acy);
+        const tinted = ['red', 'green', 'blue'].every(k =>
+            Math.abs(color[k] - (undimmedColor[k] + (k === 'red' ? 255 : 0)) / 2) <= 4);
+        check(tinted, `dim look: dim-tint 0.5 mixes half #ff0000 in (${colorStr(color)})`);
+        settings.set_string('dim-tint-color', 'accent');
+        await settle(150);
+        const [accent] = St.ThemeContext.get_for_stage(global.stage).get_accent_color();
+        color = await pickColor(acx, acy);
+        const accentTinted = ['red', 'green', 'blue'].every(k =>
+            Math.abs(color[k] - (undimmedColor[k] + accent[k]) / 2) <= 4);
+        check(accentTinted, `dim look: 'accent' tints with the accent color ` +
+            `(${colorStr(color)}; accent ${colorStr(accent)})`);
+        settings.set_string('dim-tint-color', 'wallpaper');
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(colorStr(color) !== colorStr(undimmedColor),
+            `dim look: 'wallpaper' tints too (${colorStr(color)})`);
+        await screenshot('dim-tinted');
+        settings.reset('dim-tint');
+        settings.reset('dim-tint-color');
+
+        // Blur: the white square in A spreads over what is just beside it
+        // (a blurred window stays inside its own bounds).
+        const BLUR = 'turtle-background-dim-blur';
+        const frame = a.get_frame_rect();
+        const edge = [frame.x + 83, frame.y + 60];
+        const distance = c => ['red', 'green', 'blue'].reduce((sum, k) =>
+            sum + Math.abs(c[k] - undimmedColor[k]), 0);
+        await settle(150);
+        const sharp = await pickColor(...edge);
+        check(!a.get_compositor_private().get_effect(BLUR), 'dim look: no blur effect without dim-blur');
+        settings.set_int('dim-blur', 20);
+        await settle(150);
+        check(!!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur adds a blur effect');
+        const blurred = await pickColor(...edge);
+        color = await pickColor(acx, acy);
+        check(distance(sharp) <= 6 && distance(blurred) > 30,
+            `dim look: dim-blur 20 blurs A (beside its white square ${colorStr(sharp)} -> ` +
+            `${colorStr(blurred)}, A ${colorStr(undimmedColor)})`);
+        check(distance(color) <= 6, `dim look: A's middle stays its color under blur (${colorStr(color)})`);
+        await screenshot('dim-blurred');
+        settings.reset('dim-blur');
+        await settle(150);
+        check(!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur 0 removes the blur effect');
+        settings.reset('dim-darkness');
         await settle(150);
 
         mark = await click(b);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Draws the Window Management page's illustrations: short looping videos that
-# play while hovered, like the Mouse & Touchpad page's.
+# play while hovered, like the Mouse & Touchpad page's, and stills (an SVG,
+# for a setting that has nothing to act out).
 #
 # Settings shows them through CcMaskPaintable: a .webm is a luminance mask
 # over the accent color, so every frame is white on black and only
@@ -9,6 +10,7 @@
 # not by painting over it), rendered with librsvg, turned into white on black
 # and encoded with ffmpeg (VP9). Videos are drawn at twice the picture size
 # and named "…@2x.webm", which CcMaskPaintable shows at half its pixel size.
+# A still is the scene's SVG itself (an alpha mask for CcMaskPaintable).
 #
 # Needs python3-gobject with librsvg (gi Rsvg 2.0), pycairo and ffmpeg.
 # Run from anywhere: python3 make-illustrations.py [name...] (writes next to
@@ -275,12 +277,12 @@ def switcher_current(t):
 
 
 def pip(t):
-    # Another window slides over the app; the video stays on top. The video
-    # is its own window: down and right of the app, partly outside it.
+    # A still: the video floats above two windows. It is its own window:
+    # down and right of the app, partly outside it.
     main = (10, 8, 176, 100)
     px, py, pw, ph = 146, 78, 66, 44
-    nx = lerp(-130, 30, seg(t, 0.15, 0.4)) if t < 0.6 else lerp(30, -130, seg(t, 0.65, 0.9))
-    progress = (t * 0.5 + 0.2) % 1
+    nx = 30
+    progress = 0.45
     video = (f'<path fill="#000" fill-rule="evenodd" d="M{px + 4} {py}h{pw - 8}a4 4 0 0 1 4 4v{ph - 8}'
              f'a4 4 0 0 1 -4 4h-{pw - 8}a4 4 0 0 1 -4 -4v-{ph - 8}a4 4 0 0 1 4 -4z '
              f'M{px + pw / 2 - 5} {py + ph / 2 - 10}v16l12 -8z '
@@ -297,7 +299,7 @@ SCENES = {
     'edge-tiling': (edge_tiling, 3.2),
     'switcher-all': (switcher_all, 3.2),
     'switcher-current': (switcher_current, 2.4),
-    'pip': (pip, 4.0),
+    'pip': (pip, None),  # a still
 }
 
 
@@ -325,6 +327,12 @@ def render_frame(layers, out_png):
 
 def make(name, here):
     scene, seconds = SCENES[name]
+    if seconds is None:
+        out = os.path.join(here, f'{name}.svg')
+        with open(out, 'w') as f:
+            f.write(svg(scene(0)))
+        print(f'{name}.svg (still)')
+        return
     frames = round(seconds * FPS)
     with tempfile.TemporaryDirectory() as tmp:
         for n in range(frames):
@@ -342,8 +350,8 @@ def make(name, here):
 
 def preview(name, here, times):
     """Stills of a scene at the given times, for checking a drawing."""
-    scene, _ = SCENES[name]
-    for t in times:
+    scene, seconds = SCENES[name]
+    for t in (times if seconds else [0]):
         render_frame(scene(t), os.path.join(here, f'{name}-{t:.2f}.png'))
 
 
