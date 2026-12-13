@@ -38,6 +38,8 @@ typedef enum {
     CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH,
     CC_KEYBOARD_ITEM_TYPE_GSETTINGS,
     CC_KEYBOARD_ITEM_TYPE_GLOBAL_SHORTCUT,
+    /* turtle-shell: a Turtle Shell launcher (cc-turtle-launchers.h) */
+    CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER,
 } CcKeyboardItemType;
 
 typedef struct {
@@ -56,6 +58,16 @@ gboolean cc_keyboard_item_load_from_gsettings_path (CcKeyboardItem *item, const 
 
 gboolean cc_keyboard_item_load_from_gsettings (CcKeyboardItem *item, const char *description, const char *schema,
                                                const char *key);
+
+gboolean cc_keyboard_item_load_from_turtle_launcher (CcKeyboardItem *item, GSettings *settings, const char *target,
+                                                     const char *action);
+
+const char *cc_keyboard_item_get_launcher_target (CcKeyboardItem *item);
+
+const char *cc_keyboard_item_get_launcher_action (CcKeyboardItem *item);
+
+/* "target\naction": identifies a launcher */
+const char *cc_keyboard_item_get_launcher_id (CcKeyboardItem *item);
 
 const char *cc_keyboard_item_get_global_shortcut_name (CcKeyboardItem *item);
 

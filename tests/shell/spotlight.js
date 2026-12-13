@@ -882,13 +882,19 @@ async function testMenus(spotlight, input) {
     };
     const labels = menu => menu._getMenuItems().map(i => i.label?.text).filter(t => t);
     const favorites = AppFavorites.getAppFavorites();
-    const shortcuts = spotlight.appShortcuts;
+    // An app's shortcut is its Open launcher (launchers.js).
+    const launchers = Main.launchers;
+    const shortcuts = {
+        get: appId => launchers.getAccel(appId, 'open'),
+        set: (appId, accel) => launchers.set(appId, 'open', accel),
+    };
     const id = `${TEST_ID}.desktop`;
     const otherId = `${OTHER_ID}.desktop`;
     if (favorites.isFavorite(id))
         favorites.removeFavorite(id);
     shortcuts.set(id, null);
     shortcuts.set(otherId, null);
+    launchers.set(otherId, 'new-window', null);
     await Scripting.sleep(200);
     const row = () => spotlight._results.find(r => r.app?.get_id() === id);
 
@@ -986,6 +992,21 @@ async function testMenus(spotlight, input) {
     await input.tap(Clutter.KEY_BackSpace);
     await waitFor(() => !spotlight.capturing, 'Backspace to end recording');
     check(!shortcuts.get(otherId), 'Backspace removes the shortcut');
+    check(!launchers.find(otherId, 'open'), 'and its launcher (not a default one)');
+
+    // With an Open and a New Window launcher, the row shows the Open one;
+    // with only New Window, that one.
+    const rowShortcut = () => spotlight._results.find(r => r.app?.get_id() === otherId)?.shortcut?.text;
+    launchers.set(otherId, 'new-window', '<Super><Shift>k');
+    launchers.set(otherId, 'open', '<Super><Shift>j');
+    await waitFor(() => rowShortcut() === 'Super+Shift+J', 'the row to show the Open launcher\'s shortcut');
+    check(launchers.find(otherId, 'open') && launchers.find(otherId, 'new-window'),
+        'an app has both an Open and a New Window launcher');
+    launchers.set(otherId, 'open', null);
+    await waitFor(() => rowShortcut() === 'Super+Shift+K', 'the row to show the New Window one');
+    check(true, 'with only a New Window launcher, the row shows it');
+    launchers.set(otherId, 'new-window', null);
+    await waitFor(() => !rowShortcut(), 'the row to show none');
 
     // In the grid too.
     await input.tap(Clutter.KEY_Escape);

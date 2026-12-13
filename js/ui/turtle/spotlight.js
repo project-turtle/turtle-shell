@@ -51,8 +51,10 @@
 // Remove Shortcut), Show Desktop File, Open in Software (appMenu.js).
 // Commands with a keyboard shortcut (Log Out, Lock Screen...) get Set
 // Shortcut… too. Set Shortcut… turns the box into a shortcut recorder:
-// the next key combination becomes the shortcut (shortcuts.js; app
-// shortcuts are the shell's own), Backspace removes it, Escape cancels;
+// the next key combination becomes the shortcut (shortcuts.js; an app's
+// is its Open launcher, launchers.js, and its row shows its Open
+// launcher's shortcut, else its New Window one), Backspace removes it,
+// Escape cancels;
 // one already used elsewhere is named, and Enter replaces it. Shell and
 // window manager shortcuts are off while it records.
 //
@@ -85,6 +87,7 @@ import * as ClipboardHistory from './clipboardHistory.js';
 import * as DockApps from './dockApps.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import * as Items from './spotlightItems.js';
+import * as Launchers from './launchers.js';
 import * as Shortcuts from './shortcuts.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
@@ -440,9 +443,9 @@ export const Spotlight = GObject.registerClass({
             }
         }
         this._items = new Items.Items(this);
-        // Shortcuts that open apps (Set Shortcut…).
-        this.appShortcuts = new Shortcuts.AppShortcuts();
         this._capture = null; // recording a shortcut (_startCapture())
+        // (an app's shortcut shows on its row)
+        Main.launchers?.connect('changed', () => this._refreshResults());
 
         this._appSystem.connect('installed-changed', () => {
             this._destroyGrid();
@@ -1360,13 +1363,20 @@ export const Spotlight = GObject.registerClass({
         this._setList(results.map(r => r.app ? this._appRow(r.app) : this._itemRow(r.item)));
     }
 
+    // An app's launcher shortcut: its Open one, else its New Window one.
+    _appShortcut(app) {
+        const launchers = Main.launchers;
+        return launchers?.getAccel(app.get_id(), Launchers.OPEN) ??
+            launchers?.getAccel(app.get_id(), Launchers.NEW_WINDOW) ?? null;
+    }
+
     _appRow(app) {
         const row = new Result({
             app,
             icon: app.create_icon_texture(LIST_ICON_SIZE),
             name: app.get_name(),
             tooltip: app.get_description(),
-            shortcut: Items.formatAccelerator(this.appShortcuts.get(app.get_id())),
+            shortcut: Items.formatAccelerator(this._appShortcut(app)),
         });
         row.button.connect('clicked', () => this._activate(row, false));
         row.connect('notify::hover', () => this._syncTooltip(row));
@@ -1427,7 +1437,8 @@ export const Spotlight = GObject.registerClass({
         this._fillShortcutItems(menu, {
             name: app.get_name(),
             gicon: app.get_icon(),
-            binding: this.appShortcuts.binding(id),
+            // (Set Shortcut… sets its Open launcher)
+            binding: Main.launchers?.binding(id, Launchers.OPEN) ?? null,
         });
         const showFile = !!desktopFilePath(app);
         const software = hasSoftware();
@@ -1457,7 +1468,7 @@ export const Spotlight = GObject.registerClass({
 
     // Set Shortcut… (or Change Shortcut…) and Remove Shortcut.
     _fillShortcutItems(menu, target) {
-        if (!target.binding.available)
+        if (!target.binding?.available)
             return;
         const current = target.binding.get();
         // (once the menu has closed and given its grab back)
@@ -1612,7 +1623,7 @@ export const Spotlight = GObject.registerClass({
             this._showCapture(label, 'Use Ctrl, Alt or Super with the key · Esc cancels');
             return Clutter.EVENT_STOP;
         }
-        const conflict = Shortcuts.findConflict(accel, capture.target.binding, this.appShortcuts);
+        const conflict = Shortcuts.findConflict(accel, capture.target.binding);
         if (conflict) {
             capture.pending = {accel, conflict};
             this._showCapture(label,

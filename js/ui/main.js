@@ -19,6 +19,7 @@ import * as Blur from './turtle/blur.js';
 import * as Dock from './turtle/dock.js';
 import * as DockDrop from './turtle/dockDrop.js';
 import * as DockFolders from './turtle/dockFolders.js';
+import * as Launchers from './turtle/launchers.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as PanelLook from './turtle/panelLook.js';
 import * as PopupLayer from './turtle/popupLayer.js';
@@ -78,6 +79,7 @@ export let overview = null;
 export let dock = null;
 export let dockDrop = null;
 export let dockFolders = null;
+export let launchers = null;
 export let spotlight = null;
 export let panelLook = null;
 export let virtualWorkspaces = null;
@@ -361,6 +363,19 @@ async function _initializeUI() {
             }
         } catch (e) {
             console.warn(`turtle-dock-folders: disabled: ${e.message}`);
+        }
+    }
+
+    // turtle-shell: launchers, shortcuts that open apps (before Spotlight,
+    // which sets them). TURTLE_LAUNCHERS=1 turns them on in other modes
+    // (tests). Never fatal.
+    if (Launchers.isEnabled()) {
+        try {
+            if (!Launchers.isAvailable())
+                throw new Error('the org.gnome.shell.turtle schema has no launchers key');
+            launchers = new Launchers.Launchers();
+        } catch (e) {
+            logError(e, 'turtle-launchers: disabled');
         }
     }
 

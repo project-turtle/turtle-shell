@@ -22,6 +22,7 @@
 #include <glib/gi18n.h>
 
 #include "cc-keyboard-shortcut-editor.h"
+#include "cc-turtle-launchers.h"
 #include "keyboard-shortcuts.h"
 
 struct _CcKeyboardShortcutEditor {
@@ -61,12 +62,25 @@ struct _CcKeyboardShortcutEditor {
     CcKeyCombo *custom_combo;
     gboolean custom_is_modifier;
     gboolean edited;
+
+    /* turtle-shell: a Turtle launcher (an app, Open or New Window, and a
+     * shortcut) in the custom page, in place of the name and command */
+    gboolean launcher;
+    gboolean combo_changed; /* a key was pressed for the shortcut */
+    AdwComboRow *launcher_app_row;
+    AdwActionRow *launcher_action_row;
+    AdwToggleGroup *launcher_action_toggles;
+    GtkLabel *launcher_exists_label;
+    GtkStringList *launcher_targets;
 };
 
 static void command_entry_changed_cb (CcKeyboardShortcutEditor *self);
+static void launcher_row_changed_cb (CcKeyboardShortcutEditor *self);
 static void name_entry_changed_cb (CcKeyboardShortcutEditor *self);
 static void set_button_clicked_cb (CcKeyboardShortcutEditor *self);
 static void setup_keyboard_item (CcKeyboardShortcutEditor *self);
+static void setup_custom_shortcut (CcKeyboardShortcutEditor *self);
+static void resolve_keyboard_shortcut_collision (CcKeyboardShortcutEditor *self);
 
 G_DEFINE_FINAL_TYPE (CcKeyboardShortcutEditor, cc_keyboard_shortcut_editor, ADW_TYPE_DIALOG)
 
@@ -185,6 +199,261 @@ cc_keyboard_shortcut_get_info_action_label (CcKeyboardShortcutEditor *self)
     }
 }
 
+/* --- turtle-shell: launchers ------------------------------------------- */
+
+static gboolean
+is_launcher (CcKeyboardShortcutEditor *self)
+{
+    if (self->item)
+        return cc_keyboard_item_get_item_type (self->item) == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER;
+    return self->launcher;
+}
+
+static char *
+launcher_target_name_cb (GtkStringObject *object, gpointer user_data)
+{
+    return cc_turtle_launcher_get_target_name (gtk_string_object_get_string (object));
+}
+
+static void
+launcher_target_setup_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item)
+{
+    GtkWidget *box, *icon, *label;
+
+    box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+    icon = gtk_image_new ();
+    gtk_image_set_pixel_size (GTK_IMAGE (icon), 24);
+    label = gtk_label_new (NULL);
+    gtk_label_set_xalign (GTK_LABEL (label), 0);
+    gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+    gtk_box_append (GTK_BOX (box), icon);
+    gtk_box_append (GTK_BOX (box), label);
+    gtk_list_item_set_child (list_item, box);
+}
+
+static void
+launcher_target_bind_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item)
+{
+    GtkWidget *box = gtk_list_item_get_child (list_item);
+    GtkStringObject *object = gtk_list_item_get_item (list_item);
+    const char *target = gtk_string_object_get_string (object);
+    g_autoptr(GIcon) icon = cc_turtle_launcher_get_target_icon (target);
+    g_autofree char *name = cc_turtle_launcher_get_target_name (target);
+
+    gtk_image_set_from_gicon (GTK_IMAGE (gtk_widget_get_first_child (box)), icon);
+    gtk_label_set_label (GTK_LABEL (gtk_widget_get_last_child (box)), name);
+}
+
+/* The app list, made the first time a launcher is shown */
+static void
+ensure_launcher_targets (CcKeyboardShortcutEditor *self)
+{
+    g_autoptr(GtkListItemFactory) factory = NULL;
+    GtkExpression *expression;
+
+    if (self->launcher_targets)
+        return;
+
+    self->launcher_targets = GTK_STRING_LIST (cc_turtle_launchers_new_target_model ());
+
+    factory = gtk_signal_list_item_factory_new ();
+    g_signal_connect (factory, "setup", G_CALLBACK (launcher_target_setup_cb), NULL);
+    g_signal_connect (factory, "bind", G_CALLBACK (launcher_target_bind_cb), NULL);
+
+    /* (searched by name) */
+    expression = gtk_cclosure_expression_new (G_TYPE_STRING, NULL, 0, NULL, G_CALLBACK (launcher_target_name_cb),
+                                              NULL, NULL);
+
+    g_signal_handlers_block_by_func (self->launcher_app_row, launcher_row_changed_cb, self);
+    adw_combo_row_set_factory (self->launcher_app_row, factory);
+    adw_combo_row_set_expression (self->launcher_app_row, expression);
+    adw_combo_row_set_model (self->launcher_app_row, G_LIST_MODEL (self->launcher_targets));
+    adw_combo_row_set_selected (self->launcher_app_row, GTK_INVALID_LIST_POSITION);
+    g_signal_handlers_unblock_by_func (self->launcher_app_row, launcher_row_changed_cb, self);
+
+    gtk_expression_unref (expression);
+}
+
+static const char *
+launcher_selected_target (CcKeyboardShortcutEditor *self)
+{
+    GtkStringObject *object = adw_combo_row_get_selected_item (self->launcher_app_row);
+
+    return object ? gtk_string_object_get_string (object) : NULL;
+}
+
+static const char *
+launcher_selected_action (CcKeyboardShortcutEditor *self)
+{
+    return g_strcmp0 (adw_toggle_group_get_active_name (self->launcher_action_toggles), "new-window") == 0
+               ? CC_TURTLE_LAUNCHER_NEW_WINDOW
+               : CC_TURTLE_LAUNCHER_OPEN;
+}
+
+/* Shows the launcher rows (or the custom shortcut's name and command) */
+static void
+sync_launcher_rows (CcKeyboardShortcutEditor *self)
+{
+    gboolean launcher = is_launcher (self);
+    const char *target;
+
+    gtk_widget_set_visible (GTK_WIDGET (self->name_entry), !launcher);
+    gtk_widget_set_visible (GTK_WIDGET (self->command_entry), !launcher);
+    gtk_widget_set_visible (GTK_WIDGET (self->launcher_app_row), launcher);
+
+    if (!launcher) {
+        gtk_widget_set_visible (GTK_WIDGET (self->launcher_action_row), FALSE);
+        gtk_widget_set_visible (GTK_WIDGET (self->launcher_exists_label), FALSE);
+        return;
+    }
+
+    ensure_launcher_targets (self);
+    target = launcher_selected_target (self);
+    /* (the home folder always opens in a new window) */
+    gtk_widget_set_visible (GTK_WIDGET (self->launcher_action_row),
+                            !target || cc_turtle_launcher_target_has_action (target));
+    adw_action_row_set_subtitle (self->launcher_action_row,
+                                 g_strcmp0 (launcher_selected_action (self), CC_TURTLE_LAUNCHER_NEW_WINDOW) == 0
+                                     ? _("Opens a new window")
+                                     : _("Brings its last used window forward, or starts it"));
+}
+
+/* Selects an app (and action) */
+static void
+select_launcher (CcKeyboardShortcutEditor *self, const char *target, const char *action)
+{
+    guint n, position = GTK_INVALID_LIST_POSITION;
+
+    ensure_launcher_targets (self);
+
+    n = g_list_model_get_n_items (G_LIST_MODEL (self->launcher_targets));
+    for (guint i = 0; i < n; i++) {
+        if (g_strcmp0 (gtk_string_list_get_string (self->launcher_targets, i), target) == 0) {
+            position = i;
+            break;
+        }
+    }
+    /* (an app that isn't installed, or hidden) */
+    if (position == GTK_INVALID_LIST_POSITION) {
+        gtk_string_list_append (self->launcher_targets, target);
+        position = n;
+    }
+
+    g_signal_handlers_block_by_func (self->launcher_app_row, launcher_row_changed_cb, self);
+    g_signal_handlers_block_by_func (self->launcher_action_toggles, launcher_row_changed_cb, self);
+    adw_combo_row_set_selected (self->launcher_app_row, position);
+    adw_toggle_group_set_active_name (self->launcher_action_toggles,
+                                      g_strcmp0 (action, CC_TURTLE_LAUNCHER_NEW_WINDOW) == 0 ? "new-window" : "open");
+    g_signal_handlers_unblock_by_func (self->launcher_action_toggles, launcher_row_changed_cb, self);
+    g_signal_handlers_unblock_by_func (self->launcher_app_row, launcher_row_changed_cb, self);
+
+    sync_launcher_rows (self);
+}
+
+/* Selects the item's app and action */
+static void
+setup_launcher_rows (CcKeyboardShortcutEditor *self)
+{
+    select_launcher (self, cc_keyboard_item_get_launcher_target (self->item),
+                     cc_keyboard_item_get_launcher_action (self->item));
+}
+
+/* A new launcher starts on the first app with no Open launcher yet */
+static void
+select_first_free_target (CcKeyboardShortcutEditor *self)
+{
+    GSettings *settings = cc_keyboard_manager_get_turtle_launchers (self->manager);
+    guint n;
+
+    ensure_launcher_targets (self);
+    n = g_list_model_get_n_items (G_LIST_MODEL (self->launcher_targets));
+    for (guint i = 0; settings && i < n; i++) {
+        if (!cc_turtle_launchers_find (settings, gtk_string_list_get_string (self->launcher_targets, i),
+                                       CC_TURTLE_LAUNCHER_OPEN)) {
+            g_signal_handlers_block_by_func (self->launcher_app_row, launcher_row_changed_cb, self);
+            adw_combo_row_set_selected (self->launcher_app_row, i);
+            g_signal_handlers_unblock_by_func (self->launcher_app_row, launcher_row_changed_cb, self);
+            break;
+        }
+    }
+    sync_launcher_rows (self);
+}
+
+/* Whether the chosen app and action make a launcher that can be added:
+ * one per app and action */
+static gboolean
+launcher_choice_valid (CcKeyboardShortcutEditor *self)
+{
+    GSettings *settings = cc_keyboard_manager_get_turtle_launchers (self->manager);
+    const char *target = launcher_selected_target (self);
+    const char *action;
+    gboolean exists;
+
+    if (!settings || !target) {
+        gtk_widget_set_visible (GTK_WIDGET (self->launcher_exists_label), FALSE);
+        return FALSE;
+    }
+
+    action = cc_turtle_launcher_target_has_action (target) ? launcher_selected_action (self)
+                                                           : CC_TURTLE_LAUNCHER_OPEN;
+    exists = cc_turtle_launchers_find (settings, target, action);
+    if (exists && self->item && g_strcmp0 (cc_keyboard_item_get_launcher_target (self->item), target) == 0
+        && g_strcmp0 (cc_keyboard_item_get_launcher_action (self->item), action) == 0)
+        exists = FALSE;
+
+    if (exists) {
+        g_autofree char *name = cc_turtle_launcher_get_name (target, action);
+        /* TRANSLATORS: %s is a launcher, like “Calculator (New Window)” */
+        g_autofree char *text = g_strdup_printf (_("There is already a launcher for “%s”"), name);
+        gtk_label_set_label (self->launcher_exists_label, text);
+    }
+    gtk_widget_set_visible (GTK_WIDGET (self->launcher_exists_label), exists);
+
+    return !exists;
+}
+
+/* Adds the launcher, or changes the one being edited */
+static void
+apply_launcher (CcKeyboardShortcutEditor *self)
+{
+    GSettings *settings = cc_keyboard_manager_get_turtle_launchers (self->manager);
+    const char *target = launcher_selected_target (self);
+    const char *old_target = self->item ? cc_keyboard_item_get_launcher_target (self->item) : NULL;
+    const char *old_action = self->item ? cc_keyboard_item_get_launcher_action (self->item) : NULL;
+    g_auto(GStrv) accels = NULL;
+    const char *action;
+
+    if (!settings || !target)
+        return;
+
+    action = cc_turtle_launcher_target_has_action (target) ? launcher_selected_action (self)
+                                                           : CC_TURTLE_LAUNCHER_OPEN;
+
+    /* Another shortcut with the new keys gives them up */
+    resolve_keyboard_shortcut_collision (self);
+
+    if (self->combo_changed || !self->item) {
+        accels = g_new0 (char *, 2);
+        if (!is_empty_binding (self->custom_combo))
+            accels[0] = gtk_accelerator_name_with_keycode (NULL, self->custom_combo->keyval,
+                                                           self->custom_combo->keycode, self->custom_combo->mask);
+    } else {
+        /* (keeps all of its keys, like XF86Calculator next to Super+C) */
+        accels = cc_turtle_launchers_get_accels (settings, old_target, old_action, FALSE, NULL);
+    }
+
+    cc_turtle_launchers_replace (settings, old_target, old_action, target, action, (const char *const *) accels);
+}
+
+static void
+launcher_row_changed_cb (CcKeyboardShortcutEditor *self)
+{
+    sync_launcher_rows (self);
+    setup_custom_shortcut (self);
+}
+
+/* --------------------------------------------------------------------- */
+
 static void
 apply_custom_item_fields (CcKeyboardShortcutEditor *self, CcKeyboardItem *item)
 {
@@ -223,6 +492,7 @@ clear_custom_entries (CcKeyboardShortcutEditor *self)
     memset (self->custom_combo, 0, sizeof (CcKeyCombo));
     self->custom_is_modifier = TRUE;
     self->edited = FALSE;
+    self->combo_changed = FALSE;
 
     self->collision_item = NULL;
 
@@ -242,7 +512,9 @@ cancel_editing (CcKeyboardShortcutEditor *self)
 static gboolean
 is_custom_shortcut (CcKeyboardShortcutEditor *self)
 {
-    return self->item == NULL || cc_keyboard_item_get_item_type (self->item) == CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH;
+    /* (turtle-shell: launchers too: they use the custom page) */
+    return self->item == NULL || cc_keyboard_item_get_item_type (self->item) == CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH
+           || cc_keyboard_item_get_item_type (self->item) == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER;
 }
 
 static void
@@ -302,6 +574,13 @@ update_shortcut (CcKeyboardShortcutEditor *self)
     if (!self->item)
         return;
 
+    if (is_launcher (self)) {
+        apply_launcher (self);
+        clear_custom_entries (self);
+        cc_keyboard_shortcut_editor_set_item (self, NULL);
+        return;
+    }
+
     /* Handle multi-accelerator shortcuts */
     resolve_keyboard_shortcut_collision (self);
 
@@ -350,8 +629,11 @@ setup_custom_shortcut (CcKeyboardShortcutEditor *self)
         if (accel_valid)
             set_shortcut_editor_page (self, PAGE_CUSTOM);
 
-        valid = accel_valid && g_utf8_strlen (gtk_editable_get_text (GTK_EDITABLE (self->name_entry)), -1) > 0
-                && g_utf8_strlen (gtk_editable_get_text (GTK_EDITABLE (self->command_entry)), -1) > 0;
+        if (is_launcher (self))
+            valid = launcher_choice_valid (self) && accel_valid;
+        else
+            valid = accel_valid && g_utf8_strlen (gtk_editable_get_text (GTK_EDITABLE (self->name_entry)), -1) > 0
+                    && g_utf8_strlen (gtk_editable_get_text (GTK_EDITABLE (self->command_entry)), -1) > 0;
     }
 
     gtk_widget_set_sensitive (GTK_WIDGET (self->add_button), valid);
@@ -420,6 +702,13 @@ add_button_clicked_cb (CcKeyboardShortcutEditor *self)
 {
     CcKeyboardItem *item;
 
+    if (is_launcher (self)) {
+        apply_launcher (self);
+        clear_custom_entries (self);
+        adw_dialog_close (ADW_DIALOG (self));
+        return;
+    }
+
     item = cc_keyboard_manager_create_custom_shortcut (self->manager);
 
     resolve_keyboard_shortcut_collision (self);
@@ -466,6 +755,16 @@ name_entry_changed_cb (CcKeyboardShortcutEditor *self)
 static void
 remove_button_clicked_cb (CcKeyboardShortcutEditor *self)
 {
+    if (is_launcher (self)) {
+        GSettings *settings = cc_keyboard_manager_get_turtle_launchers (self->manager);
+
+        if (settings)
+            cc_turtle_launchers_remove (settings, cc_keyboard_item_get_launcher_target (self->item),
+                                        cc_keyboard_item_get_launcher_action (self->item));
+        adw_dialog_close (ADW_DIALOG (self));
+        return;
+    }
+
     cc_keyboard_manager_remove_custom_shortcut (self->manager, self->item);
     adw_dialog_close (ADW_DIALOG (self));
 }
@@ -514,6 +813,22 @@ setup_keyboard_item (CcKeyboardShortcutEditor *self)
 
     combo = cc_keyboard_item_get_primary_combo (self->item);
     is_custom = cc_keyboard_item_get_item_type (self->item) == CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH;
+
+    /* turtle-shell: a launcher's app and action, and its shortcut */
+    if (is_launcher (self)) {
+        self->custom_is_modifier = FALSE;
+        *self->custom_combo = combo;
+        /* (not again when its Shortcut row is activated: keep the choices) */
+        if (get_shortcut_editor_page (self) != PAGE_EDIT)
+            setup_launcher_rows (self);
+        accel = convert_keysym_state_to_string (&combo);
+        adw_action_row_set_subtitle (self->shortcut_action_row, accel);
+        text = g_markup_printf_escaped (_("Enter new keyboard shortcut for <b>“%s”</b>"),
+                                          cc_keyboard_shortcut_get_description (self));
+        gtk_label_set_markup (self->top_info_label, text);
+        gtk_label_set_markup (self->info_action_label, cc_keyboard_shortcut_get_info_action_label (self));
+        return;
+    }
     accel = gtk_accelerator_name (combo.keyval, combo.mask);
 
     /* To avoid accidentally thinking we unset the current keybinding, set the values
@@ -566,6 +881,7 @@ cc_keyboard_shortcut_editor_finalize (GObject *object)
 
     g_clear_object (&self->item);
     g_clear_object (&self->manager);
+    g_clear_object (&self->launcher_targets);
 
     g_clear_pointer (&self->custom_combo, g_free);
 
@@ -645,6 +961,7 @@ on_key_pressed_cb (CcKeyboardShortcutEditor *self, guint keyval, guint keycode, 
 
     /* Backspace disables the current shortcut */
     if (!is_modifier && real_mask == 0 && keyval_lower == GDK_KEY_BackSpace) {
+        self->combo_changed = TRUE;
         self->edited = TRUE;
         self->custom_is_modifier = FALSE;
         memset (self->custom_combo, 0, sizeof (CcKeyCombo));
@@ -659,6 +976,7 @@ on_key_pressed_cb (CcKeyboardShortcutEditor *self, guint keyval, guint keycode, 
     }
 
     self->custom_is_modifier = is_modifier;
+    self->combo_changed = TRUE;
     self->custom_combo->keycode = keycode;
     self->custom_combo->keyval = keyval_lower;
     self->custom_combo->mask = real_mask;
@@ -682,7 +1000,7 @@ grab_idle (gpointer data)
 {
     CcKeyboardShortcutEditor *self = data;
 
-    if (self->item && cc_keyboard_item_get_item_type (self->item) != CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH)
+    if (self->item && !is_custom_shortcut (self))
         inhibit_system_shortcuts (self);
 
     self->grab_idle_id = 0;
@@ -762,6 +1080,10 @@ cc_keyboard_shortcut_editor_class_init (CcKeyboardShortcutEditorClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, standard_info_label);
     gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, shortcut_disabled_label);
     gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, info_action_label);
+    gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, launcher_app_row);
+    gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, launcher_action_row);
+    gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, launcher_action_toggles);
+    gtk_widget_class_bind_template_child (widget_class, CcKeyboardShortcutEditor, launcher_exists_label);
 
     gtk_widget_class_bind_template_callback (widget_class, add_button_clicked_cb);
     gtk_widget_class_bind_template_callback (widget_class, cc_keyboard_shortcut_editor_closed);
@@ -772,6 +1094,7 @@ cc_keyboard_shortcut_editor_class_init (CcKeyboardShortcutEditorClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_key_pressed_cb);
     gtk_widget_class_bind_template_callback (widget_class, remove_button_clicked_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_done_button_clicked_cb);
+    gtk_widget_class_bind_template_callback (widget_class, launcher_row_changed_cb);
 }
 
 static void
@@ -840,6 +1163,27 @@ cc_keyboard_shortcut_editor_set_item (CcKeyboardShortcutEditor *self, CcKeyboard
     g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_KEYBOARD_ITEM]);
 }
 
+void
+cc_keyboard_shortcut_editor_set_launcher (CcKeyboardShortcutEditor *self, gboolean launcher)
+{
+    g_return_if_fail (CC_IS_KEYBOARD_SHORTCUT_EDITOR (self));
+
+    self->launcher = launcher;
+    sync_launcher_rows (self);
+}
+
+void
+cc_keyboard_shortcut_editor_set_launcher_target (CcKeyboardShortcutEditor *self, const char *target)
+{
+    g_return_if_fail (CC_IS_KEYBOARD_SHORTCUT_EDITOR (self));
+
+    if (!is_launcher (self) || !target || !*target)
+        return;
+
+    select_launcher (self, target, CC_TURTLE_LAUNCHER_OPEN);
+    setup_custom_shortcut (self);
+}
+
 CcShortcutEditorMode
 cc_keyboard_shortcut_editor_get_mode (CcKeyboardShortcutEditor *self)
 {
@@ -855,20 +1199,26 @@ cc_keyboard_shortcut_editor_set_mode (CcKeyboardShortcutEditor *self, CcShortcut
 
     self->mode = mode;
 
+    sync_launcher_rows (self);
+
     if (mode == CC_SHORTCUT_EDITOR_CREATE) {
         set_header_mode (self, HEADER_MODE_ADD);
         set_shortcut_editor_page (self, PAGE_CUSTOM);
-        adw_dialog_set_title (ADW_DIALOG (self), _("Add Custom Shortcut"));
+        adw_dialog_set_title (ADW_DIALOG (self), is_launcher (self) ? _("Add Launcher") : _("Add Custom Shortcut"));
+        if (is_launcher (self))
+            select_first_free_target (self);
 
         gtk_widget_set_sensitive (GTK_WIDGET (self->add_button), FALSE);
         gtk_widget_set_visible (GTK_WIDGET (self->remove_button), FALSE);
     } else {
         gboolean is_custom;
 
-        is_custom = cc_keyboard_item_get_item_type (self->item) == CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH;
+        is_custom = is_custom_shortcut (self);
 
         /* Headerbar */
-        adw_dialog_set_title (ADW_DIALOG (self), is_custom ? _("Custom Shortcut") : _("Edit Shortcut"));
+        adw_dialog_set_title (ADW_DIALOG (self), is_launcher (self) ? _("Launcher")
+                                                 : is_custom      ? _("Custom Shortcut")
+                                                                  : _("Edit Shortcut"));
 
         set_header_mode (self, HEADER_MODE_NONE);
 

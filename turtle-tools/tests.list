@@ -18,7 +18,8 @@
 dock                  | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 dockAttention         | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 dockMenu              | all | user   | 1 | 150 | -         | TURTLE_BLUR=1                                                       | core
-spotlight             | all | user   | 1 | 120 | -         | TURTLE_SPOTLIGHT=1                                                  | core
+spotlight             | all | user   | 1 | 120 | -         | TURTLE_SPOTLIGHT=1 TURTLE_LAUNCHERS=1                               | core
+launchers             | all | user   | 1 | 120 | -         | TURTLE_LAUNCHERS=1                                                  | core
 virtualWorkspaces     | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 overviewWorkspaces    | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1                  | core
 turtlePanel           | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1                      | core
@@ -52,3 +53,5 @@ headlessStart         | all | user   | 1 | 90  | --hotplug | -                  
 # fatal=0 because Nautilus inherits G_DEBUG=fatal-warnings and aborts on missing Tracker miner;
 # the runner checks the shell log for CRITICAL / JS ERROR / recursion instead.
 turtleSession         | vm  | turtle | 0 | 240 | -         | REAL_APPS=1                                                         | core
+# Turtle Settings built in the VM (./turtle builds it for TURTLE_SETTINGS_APP=1), sharing settings with the shell
+settingsLaunchers     | vm  | user   | 1 | 180 | -         | TURTLE_LAUNCHERS=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile  | core

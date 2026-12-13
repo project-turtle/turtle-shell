@@ -134,7 +134,11 @@ shell_tests = [
   },
   {
     'name': 'spotlight',
-    'env': {'TURTLE_SPOTLIGHT': '1'},
+    'env': {'TURTLE_SPOTLIGHT': '1', 'TURTLE_LAUNCHERS': '1'},
+  },
+  {
+    'name': 'launchers',
+    'env': {'TURTLE_LAUNCHERS': '1'},
   },
   {
     'name': 'virtualWorkspaces',

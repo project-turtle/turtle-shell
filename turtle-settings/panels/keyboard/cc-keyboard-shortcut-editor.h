@@ -44,4 +44,11 @@ CcShortcutEditorMode cc_keyboard_shortcut_editor_get_mode (CcKeyboardShortcutEdi
 
 void cc_keyboard_shortcut_editor_set_mode (CcKeyboardShortcutEditor *self, CcShortcutEditorMode mode);
 
+/* turtle-shell: adding a Turtle launcher rather than a custom shortcut
+ * (call before cc_keyboard_shortcut_editor_set_mode()) */
+void cc_keyboard_shortcut_editor_set_launcher (CcKeyboardShortcutEditor *self, gboolean launcher);
+
+/* turtle-shell: the app a new launcher starts on (after set_mode()) */
+void cc_keyboard_shortcut_editor_set_launcher_target (CcKeyboardShortcutEditor *self, const char *target);
+
 G_END_DECLS

@@ -27,6 +27,7 @@
 #include <gtk/gtk.h>
 
 #include "cc-keyboard-item.h"
+#include "cc-turtle-launchers.h"
 #include "cc-util.h"
 #include "keyboard-shortcuts.h"
 
@@ -62,6 +63,12 @@ struct _CcKeyboardItem {
     char *schema;
     char *key;
     GSettings *settings;
+
+    /* turtle-shell: Turtle launcher (settings is org.gnome.shell.turtle,
+     * key "launchers") */
+    char *launcher_target;
+    char *launcher_action;
+    char *launcher_id;
 };
 
 enum {
@@ -266,7 +273,7 @@ cc_keyboard_item_class_init (CcKeyboardItemClass *klass)
     properties[PROP_EDITABLE] = g_param_spec_boolean ("editable", NULL, NULL, FALSE, G_PARAM_READABLE);
 
     properties[PROP_TYPE] =
-        g_param_spec_int ("type", NULL, NULL, CC_KEYBOARD_ITEM_TYPE_NONE, CC_KEYBOARD_ITEM_TYPE_GLOBAL_SHORTCUT,
+        g_param_spec_int ("type", NULL, NULL, CC_KEYBOARD_ITEM_TYPE_NONE, CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER,
                           CC_KEYBOARD_ITEM_TYPE_NONE, G_PARAM_CONSTRUCT_ONLY | G_PARAM_WRITABLE);
 
     properties[PROP_COMMAND] = g_param_spec_string ("command", NULL, NULL, NULL, G_PARAM_READWRITE);
@@ -302,6 +309,9 @@ cc_keyboard_item_finalize (GObject *object)
     g_free (item->command);
     g_free (item->schema);
     g_free (item->key);
+    g_free (item->launcher_target);
+    g_free (item->launcher_action);
+    g_free (item->launcher_id);
     g_list_free_full (item->key_combos, g_free);
     g_list_free_full (item->default_combos, g_free);
 
@@ -554,6 +564,36 @@ settings_get_key_combos (GSettings *settings, const char *key, gboolean use_defa
     return key_combos;
 }
 
+/* The item's combos (or its default ones) from its settings */
+static GList *
+item_get_key_combos (CcKeyboardItem *item, gboolean use_default)
+{
+    if (item->type == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER) {
+        g_auto(GStrv) accels = NULL;
+        g_autoptr(GVariant) variant = NULL;
+
+        accels = cc_turtle_launchers_get_accels (item->settings, item->launcher_target, item->launcher_action,
+                                                 use_default, NULL);
+        variant = g_variant_ref_sink (g_variant_new_strv ((const char *const *) accels, -1));
+        return variant_get_key_combos (variant);
+    }
+
+    return settings_get_key_combos (item->settings, item->key, use_default);
+}
+
+/* Stores the item's combos (accelerators) in its settings */
+static void
+item_set_accels (CcKeyboardItem *item, const char *const *accels)
+{
+    const char *const empty[] = { NULL };
+
+    if (item->type == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER)
+        cc_turtle_launchers_set_accels (item->settings, item->launcher_target, item->launcher_action,
+                                        accels ? accels : empty);
+    else
+        g_settings_set_strv (item->settings, item->key, accels);
+}
+
 static void
 binding_changed_notify (CcKeyboardItem *item)
 {
@@ -567,7 +607,7 @@ static void
 binding_changed (CcKeyboardItem *item, const char *key)
 {
     g_list_free_full (item->key_combos, g_free);
-    item->key_combos = settings_get_key_combos (item->settings, item->key, FALSE);
+    item->key_combos = item_get_key_combos (item, FALSE);
 
     item->editable = g_settings_is_writable (item->settings, item->key);
 
@@ -700,6 +740,53 @@ cc_keyboard_item_load_from_gsettings (CcKeyboardItem *item, const char *descript
 }
 
 gboolean
+cc_keyboard_item_load_from_turtle_launcher (CcKeyboardItem *item, GSettings *settings, const char *target,
+                                            const char *action)
+{
+    item->type = CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER;
+    item->settings = g_object_ref (settings);
+    item->key = g_strdup ("launchers");
+    item->launcher_target = g_strdup (target);
+    item->launcher_action = g_strdup (action);
+    item->launcher_id = g_strdup_printf ("%s\n%s", target, action);
+    item->description = cc_turtle_launcher_get_name (target, action);
+    item->editable = g_settings_is_writable (settings, item->key);
+    item->can_set_multiple = TRUE;
+
+    g_list_free_full (item->key_combos, g_free);
+    item->key_combos = item_get_key_combos (item, FALSE);
+
+    g_list_free_full (item->default_combos, g_free);
+    item->default_combos = item_get_key_combos (item, TRUE);
+
+    g_signal_connect_object (G_OBJECT (item->settings), "changed::launchers", G_CALLBACK (binding_changed), item,
+                             G_CONNECT_SWAPPED);
+
+    return TRUE;
+}
+
+const char *
+cc_keyboard_item_get_launcher_target (CcKeyboardItem *item)
+{
+    g_return_val_if_fail (CC_IS_KEYBOARD_ITEM (item), NULL);
+    return item->launcher_target;
+}
+
+const char *
+cc_keyboard_item_get_launcher_action (CcKeyboardItem *item)
+{
+    g_return_val_if_fail (CC_IS_KEYBOARD_ITEM (item), NULL);
+    return item->launcher_action;
+}
+
+const char *
+cc_keyboard_item_get_launcher_id (CcKeyboardItem *item)
+{
+    g_return_val_if_fail (CC_IS_KEYBOARD_ITEM (item), NULL);
+    return item->launcher_id;
+}
+
+gboolean
 cc_keyboard_item_equal (CcKeyboardItem *a, CcKeyboardItem *b)
 {
     if (a->type != b->type)
@@ -711,6 +798,8 @@ cc_keyboard_item_equal (CcKeyboardItem *a, CcKeyboardItem *b)
         return g_str_equal (a->gsettings_path, b->gsettings_path);
     case CC_KEYBOARD_ITEM_TYPE_GSETTINGS:
         return (g_str_equal (a->schema, b->schema) && g_str_equal (a->key, b->key));
+    case CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER:
+        return g_str_equal (a->launcher_id, b->launcher_id);
     default:
         g_assert_not_reached ();
     }
@@ -769,6 +858,11 @@ cc_keyboard_item_is_value_default (CcKeyboardItem *self)
     if (self->type == CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH)
         return TRUE;
 
+    /* turtle-shell: nor for a launcher that isn't one of the defaults */
+    if (self->type == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER
+        && !cc_turtle_launchers_is_default (self->settings, self->launcher_target, self->launcher_action))
+        return TRUE;
+
     return combos_equal (self->default_combos, self->key_combos);
 }
 
@@ -787,7 +881,11 @@ cc_keyboard_item_reset (CcKeyboardItem *self)
 
     reverse = self->reverse_item;
 
-    if (self->settings) {
+    if (self->type == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER) {
+        g_auto(GStrv) accels = cc_turtle_launchers_get_accels (self->settings, self->launcher_target,
+                                                               self->launcher_action, TRUE, NULL);
+        item_set_accels (self, (const char *const *) accels);
+    } else if (self->settings) {
         g_settings_reset (self->settings, self->key);
     } else {
         g_list_free_full (self->key_combos, g_free);
@@ -884,7 +982,7 @@ cc_keyboard_item_add_key_combo_inner (CcKeyboardItem *self, CcKeyCombo *combo)
         strv[i] = combo_get_accelerator (combo);
 
         if (self->settings) {
-            g_settings_set_strv (self->settings, self->key, (const gchar **) strv);
+            item_set_accels (self, (const char *const *) strv);
         } else /* In-memory keyboard item */
         {
             CcKeyCombo *new_combo;
@@ -941,7 +1039,7 @@ cc_keyboard_item_remove_key_combo_inner (CcKeyboardItem *self, CcKeyCombo *combo
 
     if (self->settings) {
         if (self->can_set_multiple)
-            g_settings_set_strv (self->settings, self->key, (const gchar **) strv);
+            item_set_accels (self, (const char *const *) strv);
         else
             g_settings_set_string (self->settings, self->key, "");
 
@@ -994,7 +1092,7 @@ cc_keyboard_item_disable (CcKeyboardItem *self)
         if (self->reverse_item)
             g_settings_set_string (self->reverse_item->settings, self->reverse_item->key, "");
     } else {
-        g_settings_set_strv (self->settings, self->key, NULL);
+        item_set_accels (self, NULL);
         if (self->reverse_item)
             g_settings_set_strv (self->reverse_item->settings, self->reverse_item->key, NULL);
     }

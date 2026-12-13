@@ -23,6 +23,7 @@
 #include <glib/gi18n.h>
 
 #include "cc-keyboard-manager.h"
+#include "cc-turtle-launchers.h"
 #include "cc-util.h"
 #include "keyboard-shortcuts.h"
 
@@ -45,6 +46,9 @@ struct _CcKeyboardManager {
 
     GSettings *binding_settings;
     GSettings *global_shortcuts_settings;
+
+    /* turtle-shell: Turtle Shell's launchers (NULL without them) */
+    GSettings *turtle_launchers;
 };
 
 G_DEFINE_FINAL_TYPE (CcKeyboardManager, cc_keyboard_manager, G_TYPE_OBJECT)
@@ -194,6 +198,9 @@ have_key_for_group (CcKeyboardManager *self, int group, const gchar *name)
                 if (g_strcmp0 (name, cc_keyboard_item_get_key (item)) == 0) {
                     return TRUE;
                 }
+            } else if (type == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER) {
+                if (g_strcmp0 (name, cc_keyboard_item_get_launcher_id (item)) == 0)
+                    return TRUE;
             } else if (g_strcmp0 (name, cc_keyboard_item_get_gsettings_path (item)) == 0) {
                 return TRUE;
             }
@@ -275,12 +282,18 @@ append_section (CcKeyboardManager *self, const gchar *title, const gchar *id, Bi
         CcKeyboardItem *item;
         gboolean ret;
 
-        if (have_key_for_group (self, group, keys_list[i].name))
+        if (keys_list[i].type != CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER && have_key_for_group (self, group, keys_list[i].name))
             continue;
 
         item = cc_keyboard_item_new (keys_list[i].type);
 
         switch (keys_list[i].type) {
+        /* turtle-shell: name is the target, description the action */
+        case CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER:
+            ret = cc_keyboard_item_load_from_turtle_launcher (item, self->turtle_launchers, keys_list[i].name,
+                                                              keys_list[i].description);
+            break;
+
         case CC_KEYBOARD_ITEM_TYPE_GLOBAL_SHORTCUT:
             ret = cc_keyboard_item_load_from_global_shortcuts (item, keys_list[i].name, keys_list[i].properties);
             break;
@@ -445,6 +458,87 @@ append_sections_from_gsettings (CcKeyboardManager *self)
     g_array_free (entries, TRUE);
 }
 
+/* turtle-shell: Turtle Shell's launchers, in place of gsd-media-keys' (whose
+ * list, 01-launchers.xml, Turtle's session data replaces with an empty one) */
+static void
+append_section_from_turtle_launchers (CcKeyboardManager *self)
+{
+    g_auto(GStrv) targets = NULL;
+    g_auto(GStrv) actions = NULL;
+    g_autoptr(GArray) entries = NULL;
+    KeyListEntry key = { 0 };
+
+    if (!self->turtle_launchers)
+        return;
+
+    cc_turtle_launchers_list (self->turtle_launchers, &targets, &actions);
+    entries = g_array_new (FALSE, TRUE, sizeof (KeyListEntry));
+    for (guint i = 0; targets[i]; i++) {
+        key.type = CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER;
+        key.name = targets[i];
+        key.description = actions[i];
+        g_array_append_val (entries, key);
+    }
+    key.name = NULL;
+    key.description = NULL;
+    g_array_append_val (entries, key);
+
+    append_section (self, _("Launchers"), CC_TURTLE_LAUNCHERS_SECTION_ID, BINDING_GROUP_SYSTEM,
+                    (KeyListEntry *) (gpointer) entries->data);
+}
+
+static gboolean
+launchers_have (GPtrArray *keys, const char *target, const char *action)
+{
+    for (guint i = 0; i < keys->len; i++) {
+        CcKeyboardItem *item = keys->pdata[i];
+
+        if (g_strcmp0 (cc_keyboard_item_get_launcher_target (item), target) == 0
+            && g_strcmp0 (cc_keyboard_item_get_launcher_action (item), action) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* The list changed (here, in the shell's Spotlight, or elsewhere): drop the
+ * launchers that went, add the new ones. The others update themselves. */
+static void
+turtle_launchers_changed_cb (CcKeyboardManager *self)
+{
+    g_auto(GStrv) targets = NULL;
+    g_auto(GStrv) actions = NULL;
+    GPtrArray *keys;
+
+    keys = self->kb_system_sections ? g_hash_table_lookup (self->kb_system_sections, CC_TURTLE_LAUNCHERS_SECTION_ID)
+                                    : NULL;
+    if (!keys)
+        return;
+
+    for (guint i = keys->len; i-- > 0;) {
+        CcKeyboardItem *item = keys->pdata[i];
+
+        if (!cc_turtle_launchers_find (self->turtle_launchers, cc_keyboard_item_get_launcher_target (item),
+                                       cc_keyboard_item_get_launcher_action (item))) {
+            g_ptr_array_remove_index (keys, i);
+            g_signal_emit (self, signals[SHORTCUT_REMOVED], 0, item);
+            g_object_unref (item);
+        }
+    }
+
+    cc_turtle_launchers_list (self->turtle_launchers, &targets, &actions);
+    for (guint i = 0; targets[i]; i++) {
+        CcKeyboardItem *item;
+
+        if (launchers_have (keys, targets[i], actions[i]))
+            continue;
+
+        item = cc_keyboard_item_new (CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER);
+        cc_keyboard_item_load_from_turtle_launcher (item, self->turtle_launchers, targets[i], actions[i]);
+        g_ptr_array_add (keys, item);
+        g_signal_emit (self, signals[SHORTCUT_ADDED], 0, item, CC_TURTLE_LAUNCHERS_SECTION_ID, _("Launchers"));
+    }
+}
+
 static void
 append_section_for_app_global_shortcuts (CcKeyboardManager *self, const char *app_id, GVariant *shortcuts)
 {
@@ -570,6 +664,8 @@ reload_sections (CcKeyboardManager *self)
 
     g_hash_table_destroy (loaded_files);
 
+    append_section_from_turtle_launchers (self);
+
     /* Load custom keybindings */
     append_sections_from_gsettings (self);
 }
@@ -587,6 +683,7 @@ cc_keyboard_manager_finalize (GObject *object)
     g_clear_pointer (&self->kb_user_sections, g_hash_table_destroy);
     g_clear_object (&self->binding_settings);
     g_clear_object (&self->global_shortcuts_settings);
+    g_clear_object (&self->turtle_launchers);
     g_clear_object (&self->sections_store);
 
     G_OBJECT_CLASS (cc_keyboard_manager_parent_class)->finalize (object);
@@ -655,6 +752,12 @@ cc_keyboard_manager_init (CcKeyboardManager *self)
 
     /* Global shortcuts portal */
     self->global_shortcuts_settings = g_settings_new (GLOBAL_SHORTCUTS_SCHEMA);
+
+    /* turtle-shell: Turtle Shell's launchers */
+    self->turtle_launchers = cc_turtle_launchers_settings_new ();
+    if (self->turtle_launchers)
+        g_signal_connect_object (self->turtle_launchers, "changed::launchers",
+                                 G_CALLBACK (turtle_launchers_changed_cb), self, G_CONNECT_SWAPPED);
 
     /* Setup the section models */
     self->sections_store = gtk_list_store_new (SECTION_N_COLUMNS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
@@ -954,6 +1057,15 @@ cc_keyboard_manager_reset_shortcut (CcKeyboardManager *self, CcKeyboardItem *ite
 
     /* Resets the current item */
     cc_keyboard_item_reset (item);
+}
+
+/* turtle-shell: Turtle Shell's launchers, or NULL */
+GSettings *
+cc_keyboard_manager_get_turtle_launchers (CcKeyboardManager *self)
+{
+    g_return_val_if_fail (CC_IS_KEYBOARD_MANAGER (self), NULL);
+
+    return self->turtle_launchers;
 }
 
 void

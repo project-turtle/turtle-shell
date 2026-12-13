@@ -127,6 +127,7 @@
     <file>ui/turtle/dockPlaces.js</file>
     <file>ui/turtle/kineticScroll.js</file>
     <file>ui/turtle/spotlight.js</file>
+    <file>ui/turtle/launchers.js</file>
     <file>ui/turtle/shortcuts.js</file>
     <file>ui/turtle/spotlightItems.js</file>
     <file>ui/turtle/panelLook.js</file>

@@ -1,18 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
+<!-- turtle-shell: no gsd-media-keys launchers. Turtle Shell has its own
+     (org.gnome.shell.turtle launchers, js/ui/turtle/launchers.js), which
+     Turtle Settings lists under Launchers itself
+     (turtle-settings/panels/keyboard/cc-keyboard-manager.c). This empty
+     list stands in for Settings' stock 01-launchers.xml of the same name. -->
 <KeyListEntries group="system"
                 schema="org.gnome.settings-daemon.plugins.media-keys"
                 name="Launchers">
-
-	<KeyListEntry name="control-center" description="Settings"/>
-
-	<KeyListEntry name="home" description="Files"/>
-
-	<KeyListEntry name="www" description="Web browser"/>
-
-	<KeyListEntry name="calculator" description="Calculator"/>
-
-	<KeyListEntry name="email" description="Email"/>
-
-	<KeyListEntry name="help" description="Help"/>
-
 </KeyListEntries>

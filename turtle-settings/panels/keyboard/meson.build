@@ -88,6 +88,7 @@ sources = files(
   'cc-keyboard-item.c',
   'cc-keyboard-manager.c',
   'cc-keyboard-shortcut-editor.c',
+  'cc-turtle-launchers.c',
   'cc-ibus-utils.c',
   'cc-input-chooser.c',
   'cc-input-row.c',

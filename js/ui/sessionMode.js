@@ -47,6 +47,9 @@ const _modes = {
         dockFolders: false,
         // turtle-shell: Spotlight app search (js/ui/spotlight.js).
         spotlight: false,
+        // turtle-shell: launchers, shortcuts that open apps
+        // (js/ui/turtle/launchers.js).
+        launchers: false,
         // turtle-shell: clock on the left, this monitor's workspaces in the
         // center, no Activities button (TURTLE_PANEL_LAYOUT).
         turtlePanel: false,
