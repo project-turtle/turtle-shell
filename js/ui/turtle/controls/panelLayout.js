@@ -29,7 +29,7 @@ import * as Main from '../../main.js';
 
 import {Zone} from './control.js';
 import {PANEL_ZONES, TRAY_ID} from './registry.js';
-import {ControlButton} from './views.js';
+import {ControlButton, addTextTooltip} from './views.js';
 
 const ROLE_PREFIX = 'turtle-control-';
 
@@ -127,6 +127,9 @@ class Tray {
             'child-removed', () => this._syncPlaceholder(),
             this);
         this._editing = false;
+        // In Edit Mode, its name shows on hover, like a control's.
+        addTextTooltip(this.box, () => this._editing ? _('App Indicators') : null);
+        this.box.track_hover = false; // until Edit Mode
     }
 
     /** @param {boolean} editing - whether Edit Mode is on */

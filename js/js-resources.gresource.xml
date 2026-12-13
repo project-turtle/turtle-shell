@@ -99,6 +99,7 @@
     <file>ui/turtle/controls/builtin/caffeine.js</file>
     <file>ui/turtle/controls/builtin/touchpad.js</file>
     <file>ui/turtle/controls/builtin/version.js</file>
+    <file>ui/turtle/controls/categories.js</file>
     <file>ui/turtle/controls/contextMenu.js</file>
     <file>ui/turtle/controls/control.js</file>
     <file>ui/turtle/controls/editMode.js</file>

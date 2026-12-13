@@ -12,8 +12,11 @@
 //     "description": "...", "author": "...", "license": "...",
 //     "homepage": "https://...", "repository": "owner/repo",
 //     "entry": "extension.js",
-//     "icon": "icons/pomodoro-symbolic.svg"
-//   }
+//     "icon": "icons/pomodoro-symbolic.svg",
+//     "categories": ["utilities"]          the extension site's categories
+//   }                                      (the first one is also its
+//                                          controls' section of the Controls
+//                                          Palette: controls/categories.js)
 //
 // Where they come from (an install request: GitHub repository, tag, SHA-256
 // pin) is Turtle's own business (extensions.json), never the manifest's.
@@ -115,6 +118,8 @@ export function validate(json) {
     const icon = str('icon');
     if (icon !== null && !isSafeRelativePath(icon))
         throw new ManifestError('"icon" must be a path inside the extension');
+    const categories = Array.isArray(json.categories)
+        ? json.categories.filter(c => typeof c === 'string') : [];
     const repository = str('repository');
     if (repository !== null && !isValidRepo(repository))
         throw new ManifestError('"repository" must look like owner/repo');
@@ -130,6 +135,7 @@ export function validate(json) {
         repository,
         entry,
         icon,
+        categories,
         compatible: SUPPORTED_API_VERSIONS.includes(apiVersion),
     };
 }

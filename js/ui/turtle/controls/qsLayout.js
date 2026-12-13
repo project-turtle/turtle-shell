@@ -36,6 +36,7 @@ import {
     CompactTile,
     GhostTile,
     StatusIcon,
+    addTextTooltip,
     createLargeTile,
     createSliderTile,
     prepareMenu,
@@ -69,6 +70,7 @@ export class QsLayout {
         this._statusIcons = new Map(); // id → StatusIcon
         this._anchors = new Map(); // id → its view in quick settings
         this._ghosts = new Map(); // `${id}:${shape}` → GhostTile
+        this._named = new WeakSet(); // views given their name as tooltip here
         this._ready = false;
         this._editing = false;
         this._syncLaterId = 0;
@@ -301,8 +303,15 @@ export class QsLayout {
 
         if (ghost)
             return [this._ghost(control, view), SPANS[view]];
-        if (view === View.SLIDER)
-            return [control.sliderTile, SPANS[view]];
+        if (view === View.SLIDER) {
+            // A slider row has no name on it: in Edit Mode it shows on
+            // hover. (The row itself only takes input then, so it's hovered
+            // as a whole; otherwise its slider and buttons do.)
+            const tile = control.sliderTile;
+            this._nameInEditMode(tile, control);
+            tile.reactive = this._editing;
+            return [tile, SPANS[view]];
+        }
         if (view === View.LARGE)
             return [control.largeTile, SPANS[view]];
         return [this._compactTile(control, false), SPANS[view]];
@@ -311,7 +320,21 @@ export class QsLayout {
     _topRowView(control) {
         if (this._showsGhost(control))
             return this._ghost(control, 'top-row');
-        return control.topRowActor ?? this._compactTile(control, true);
+        const actor = control.topRowActor;
+        if (!actor)
+            return this._compactTile(control, true);
+        // A stock button (Settings, Lock…) has no tooltip: in Edit Mode it
+        // shows its name, like the top bar's controls.
+        this._nameInEditMode(actor, control);
+        return actor;
+    }
+
+    // In Edit Mode, the view shows the control's name on hover.
+    _nameInEditMode(actor, control) {
+        if (this._named.has(actor))
+            return;
+        this._named.add(actor);
+        addTextTooltip(actor, () => this._editing ? control.name : null);
     }
 
     _isOurs(actor) {

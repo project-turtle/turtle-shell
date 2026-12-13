@@ -5,10 +5,11 @@
 //    a menu, when a click toggles: Show Menu (first), and Click Action
 //    (Open Menu / Toggle);
 //  - quick settings: Style (Large / Small / Slider, when it has several),
-//    Top Bar Status Icon (Off / When Active / Always), Remove from Quick
-//    Settings;
-//  - top bar: Show Icon and Show Text (one always stays on), Remove from
-//    Top Bar;
+//    Top Bar Status Icon (Off / When Active / Always; not while it's in the
+//    top bar), Remove from Quick Settings;
+//  - top bar: Show Icon and Show Text (for controls with text; one always
+//    stays on, and isn't offered while it's the only one), Remove from Top
+//    Bar;
 // then the control's own settings (getContextSettings(): toggle, radio,
 // button, separator). What changes the layout (Style, Remove) is only
 // offered in Edit Mode; outside it the menu ends with Edit Layout…, which
@@ -210,31 +211,30 @@ export class ContextMenus {
             })), prefs.qsView, v => set('qsView', v));
         }
 
-        if (!inPanel && control.hasStatusIcon) {
+        // Options that can't change right now aren't shown: the status
+        // icon while it's in the top bar (shown there instead), Show Icon
+        // without text to show instead, and whichever of Show Icon and Show
+        // Text is the only one on.
+        if (!inPanel && control.hasStatusIcon && !registry.isInPanel(control.id)) {
             this._section(menu, _('Top Bar Status Icon'));
-            const shownInBar = registry.isInPanel(control.id);
             this._radio(menu, control.statusIconModes.map(m => ({
                 value: m,
                 label: STATUS_LABELS[m](),
-                sensitive: !shownInBar,
-            })), shownInBar ? StatusIconMode.OFF : prefs.statusIconMode,
-            m => set('statusIconMode', m));
+            })), prefs.statusIconMode, m => set('statusIconMode', m));
         }
 
-        if (inPanel) {
+        if (inPanel && control.hasShortText) {
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-            const showIcon = new PopupMenu.PopupSwitchMenuItem(_('Show Icon'), prefs.showIcon);
-            showIcon.connect('toggled', (_i, state) => set('showIcon', state));
-            menu.addMenuItem(showIcon);
-            if (control.hasShortText) {
+            // One of them always stays on.
+            if (prefs.showText) {
+                const showIcon = new PopupMenu.PopupSwitchMenuItem(_('Show Icon'), prefs.showIcon);
+                showIcon.connect('toggled', (_i, state) => set('showIcon', state));
+                menu.addMenuItem(showIcon);
+            }
+            if (prefs.showIcon) {
                 const showText = new PopupMenu.PopupSwitchMenuItem(_('Show Text'), prefs.showText);
                 showText.connect('toggled', (_i, state) => set('showText', state));
                 menu.addMenuItem(showText);
-                // One of them always stays on.
-                showIcon.setSensitive(prefs.showText);
-                showText.setSensitive(prefs.showIcon);
-            } else {
-                showIcon.setSensitive(false);
             }
         }
 

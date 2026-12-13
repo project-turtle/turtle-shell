@@ -31,11 +31,13 @@ import Shell from 'gi://Shell';
 import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
+import * as AnimationUtils from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as ExtDBus from 'resource:///org/gnome/shell/ui/turtle/extensions/dbus.js';
 import {CrashGuard} from 'resource:///org/gnome/shell/ui/turtle/extensions/manager.js';
+import * as Categories from 'resource:///org/gnome/shell/ui/turtle/controls/categories.js';
 import * as Manifest from 'resource:///org/gnome/shell/ui/turtle/extensions/manifest.js';
 
 import {actorCenter as center, createTestHelpers} from './turtleHelpers.js';
@@ -119,7 +121,7 @@ export default class {
         this.handle = ctx.registerControl({
             id: '${controlId}', name: 'Probe', icon: 'dialog-information-symbolic',
             toggleable: true, hasMenu: true, hasSlider: true, hasShortText: true,
-            hasStatusIcon: true, sliderValue: 0.5, placement: 'both',
+            hasStatusIcon: true, sliderValue: 0.5, placement: 'both', category: 'fun',
             activate: () => (this.handle.active = !this.handle.active),
             buildMenu: menu => {
                 menu.addItem('Probe Item', () => {});
@@ -216,6 +218,18 @@ function testSandbox() {
 function testManifests() {
     const ok = Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: 1});
     check(ok.entry === 'extension.js' && ok.compatible, 'a minimal manifest is valid');
+    check(Array.isArray(ok.categories) && ok.categories.length === 0, 'categories are optional');
+    const sorted = Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: 1,
+        categories: ['system', 3, 'network']});
+    check(sorted.categories.join() === 'system,network', `categories keep the strings (${sorted.categories})`);
+    // Which section of the Controls Palette: the control's own category,
+    // else the manifest's first one the shell knows, else Other.
+    check(Categories.categoryOf('com.x:a', ['fun', 'system']) === 'fun' &&
+        Categories.categoryOf('com.x:a', [null, 'nope', 'utilities']) === 'utilities' &&
+        Categories.categoryOf('com.x:a', ['nope']) === 'other' &&
+        Categories.categoryOf('com.x:a', ['productivity']) === 'utilities' &&
+        Categories.categoryOf('turtle.caffeine', ['fun']) === 'utilities',
+    'a control\'s category: its own, its manifest\'s (old ids read as today\'s), else Other (built-in ones are fixed)');
     for (const id of ['Bad', 'a', 'x..y', '-ab', 'ab-', 'a/b', 'a b', 'x'.repeat(81)]) {
         let threw = false;
         try {
@@ -387,6 +401,23 @@ async function testHardening() {
         check(controls.editMode.palette.extensionsButton.visible, 'Edit Mode offers Manage Extensions…');
         const item = controls.editMode.palette.items.find(i => i.itemId === cid);
         check(item, `round ${round}: the palette lists the probe`);
+        if (round === 1) {
+            // An extension's control: in the section it asks for, and
+            // hovering it says which extension it's from.
+            AnimationUtils.ensureActorVisibleInScrollView(controls.editMode.palette._scroll, item);
+            // eslint-disable-next-line no-await-in-loop
+            await settle(400);
+            const section = item.get_parent().get_parent();
+            check(section.get_first_child().text === 'Fun',
+                `a control asking for Fun is under Fun (${section.get_first_child().text})`);
+            // eslint-disable-next-line no-await-in-loop
+            await input.move(center(item), 150);
+            const tip = Main.uiGroup.get_children().find(c =>
+                c.has_style_class_name?.('turtle-control-tooltip') && c.visible)?.text;
+            check(tip === `From Test ${id}`, `hovering it names its extension (${tip})`);
+            // eslint-disable-next-line no-await-in-loop
+            await screenshot('palette-extension-tooltip');
+        }
         const [x, y] = center(item);
         controls.editMode._startDrag({id: cid, from: 'palette', actor: item, x, y});
         check(controls.editMode.dragging, `round ${round}: dragging it`);
@@ -454,6 +485,9 @@ async function testPomodoro() {
     check(timer(), 'Pomodoro\'s control is registered');
     check(registry.placement(cid).qs === 'qs-grid', 'the first time, it\'s placed in quick settings');
     check(/^\d+:\d\d$/.test(timer().shortText), `it shows the time left (${timer().shortText})`);
+    const where = manager.extensionForControl(timer());
+    check(Categories.categoryOf(cid, [timer().category, ...where.categories]) === 'utilities',
+        `its manifest's category reaches the shell (${where.categories})`);
     const ext = manager._extensions.get(id);
     const rev1 = ext.dir.get_path();
     check(rev1.startsWith(Manifest.paths.dev.get_path()) && /rev-1$/.test(rev1),

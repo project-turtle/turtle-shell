@@ -51,10 +51,15 @@ export function hiddenTooltip(control) {
 }
 
 /**
+ * Shows the control's icon. Like stock quick settings buttons, every view
+ * asks for its symbolic version: the top bar (.system-status-icon) and the
+ * palette would otherwise draw an app icon (Settings) in full color.
+ *
  * @param {TurtleControl} control
  * @param {St.Icon} icon
  */
 export function bindIcon(control, icon) {
+    icon.add_style_class_name('turtle-control-icon');
     control.bind_property('icon', icon, 'gicon', SYNC);
     control.bind_property('fallback-icon-name', icon, 'fallback-icon-name', SYNC);
 }
@@ -75,13 +80,41 @@ function eventButton(event) {
 
 let tooltip = null;
 let tooltipTimeoutId = 0;
+let tooltipsBlocked = false;
+let tooltipsInstant = false;
+let tooltipOwner = null; // the actor the tooltip is (or will be) for
 
-function hideTooltip() {
+// Hides the tooltip, or only if it's owner's: going from one actor to the
+// next, the next can be hovered before the first one isn't.
+function hideTooltip(owner = null) {
+    if (owner && owner !== tooltipOwner)
+        return;
+    tooltipOwner = null;
     if (tooltipTimeoutId) {
         GLib.source_remove(tooltipTimeoutId);
         tooltipTimeoutId = 0;
     }
     tooltip?.hide();
+}
+
+/**
+ * Hides the tooltip and shows none while blocked (an Edit Mode drag).
+ *
+ * @param {boolean} blocked
+ */
+export function blockTooltips(blocked) {
+    tooltipsBlocked = blocked;
+    hideTooltip();
+}
+
+/**
+ * Tooltips show as soon as the pointer is on their actor (Edit Mode), or
+ * after a moment.
+ *
+ * @param {boolean} instant
+ */
+export function setTooltipsInstant(instant) {
+    tooltipsInstant = instant;
 }
 
 /**
@@ -95,6 +128,32 @@ export function addTooltip(actor, control) {
         ? `${control.name} · ${control.subtitle}` : control.name);
 }
 
+function showTooltip(actor, getText) {
+    const text = actor.hover && actor.mapped && !tooltipsBlocked ? getText() : null;
+    if (!text)
+        return;
+    if (!tooltip) {
+        tooltip = new St.Label({style_class: 'dash-label turtle-control-tooltip'});
+        Main.uiGroup.add_child(tooltip);
+    }
+    tooltip.text = text;
+    Main.uiGroup.set_child_above_sibling(tooltip, null);
+    tooltip.show();
+    const [x, y] = actor.get_transformed_position();
+    const [w, h] = actor.get_transformed_size();
+    const [, tipW] = tooltip.get_preferred_width(-1);
+    const [, tipH] = tooltip.get_preferred_height(-1);
+    const monitor = Main.layoutManager.findMonitorForActor(actor);
+    let tipX = Math.round(x + (w - tipW) / 2);
+    let tipY = Math.round(y + h + 6);
+    if (monitor) {
+        tipX = Math.clamp(tipX, monitor.x, monitor.x + monitor.width - tipW);
+        if (tipY + tipH > monitor.y + monitor.height)
+            tipY = Math.round(y - tipH - 6);
+    }
+    tooltip.set_position(tipX, tipY);
+}
+
 /**
  * Shows a tooltip below (or above) the actor on hover.
  *
@@ -104,38 +163,23 @@ export function addTooltip(actor, control) {
 export function addTextTooltip(actor, getText) {
     actor.track_hover = true;
     actor.connect('notify::hover', () => {
-        hideTooltip();
-        if (!actor.hover)
+        if (!actor.hover) {
+            hideTooltip(actor);
             return;
+        }
+        hideTooltip();
+        tooltipOwner = actor;
+        if (tooltipsInstant) {
+            showTooltip(actor, getText);
+            return;
+        }
         tooltipTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY, () => {
             tooltipTimeoutId = 0;
-            const text = actor.hover && actor.mapped ? getText() : null;
-            if (!text)
-                return GLib.SOURCE_REMOVE;
-            if (!tooltip) {
-                tooltip = new St.Label({style_class: 'dash-label turtle-control-tooltip'});
-                Main.uiGroup.add_child(tooltip);
-            }
-            tooltip.text = text;
-            Main.uiGroup.set_child_above_sibling(tooltip, null);
-            tooltip.show();
-            const [x, y] = actor.get_transformed_position();
-            const [w, h] = actor.get_transformed_size();
-            const [, tipW] = tooltip.get_preferred_width(-1);
-            const [, tipH] = tooltip.get_preferred_height(-1);
-            const monitor = Main.layoutManager.findMonitorForActor(actor);
-            let tipX = Math.round(x + (w - tipW) / 2);
-            let tipY = Math.round(y + h + 6);
-            if (monitor) {
-                tipX = Math.clamp(tipX, monitor.x, monitor.x + monitor.width - tipW);
-                if (tipY + tipH > monitor.y + monitor.height)
-                    tipY = Math.round(y - tipH - 6);
-            }
-            tooltip.set_position(tipX, tipY);
+            showTooltip(actor, getText);
             return GLib.SOURCE_REMOVE;
         });
     });
-    actor.connect('destroy', hideTooltip);
+    actor.connect('destroy', () => hideTooltip(actor));
 }
 
 // --- Menu header switch ---
@@ -788,14 +832,18 @@ class ControlButton extends PanelMenu.Button {
         box.add_child(this._label);
 
         // Hidden while the control is, except in Edit Mode (greyed out).
+        // In Edit Mode, its name shows on hover.
         this._editing = false;
         control.connectObject(
             'notify::short-text', () => this._syncLabel(),
             'notify::visible', () => this._syncVisible(),
             this);
         this._syncVisible();
-        addTextTooltip(this, () => this._editing && !control.visible
-            ? hiddenTooltip(control) : null);
+        addTextTooltip(this, () => {
+            if (!this._editing)
+                return null;
+            return control.visible ? control.name : hiddenTooltip(control);
+        });
 
         this.setMenu(new ControlPopupMenu(this, control, controls));
 

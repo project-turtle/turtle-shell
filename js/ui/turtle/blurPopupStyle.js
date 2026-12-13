@@ -556,6 +556,38 @@ StScrollBar > .hhandle:active {
 .screenshot-ui-shot-cast-button:focus {
     background-color: rgba(255, 255, 255, 0.15) !important;
 }
+/* turtle-shell: Edit Mode's Controls Palette (js/ui/turtle/controls/editMode.js) */
+.turtle-controls-palette {
+    color: rgba(255, 255, 255, 0.9);
+}
+.turtle-controls-palette .button {
+    color: rgba(255, 255, 255, 0.9);
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
+.turtle-controls-palette .button:hover,
+.turtle-controls-palette .button:focus {
+    background-color: rgba(255, 255, 255, 0.15) !important;
+}
+.turtle-controls-palette .button:active {
+    background-color: rgba(255, 255, 255, 0.3) !important;
+}
+.turtle-controls-palette .button:focus,
+.turtle-controls-palette StEntry:focus {
+    box-shadow: inset 0 0 0 2px st-transparentize(st-mix(-st-accent-color, rgba(255, 255, 255, 0.9), 60%), 0.2) !important;
+}
+.turtle-controls-palette StEntry {
+    color: rgba(255, 255, 255, 0.9) !important;
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
+.turtle-controls-palette StEntry StLabel.hint-text {
+    color: rgba(255, 255, 255, 0.5) !important;
+}
+.turtle-controls-palette-section-title {
+    color: rgba(255, 255, 255, 0.6);
+}
+.turtle-controls-palette-item:hover {
+    background-color: rgba(255, 255, 255, 0.13) !important;
+}
 `;
 
 const CONTROL_FILL_RE =

@@ -258,6 +258,18 @@ async function testControls() {
     controls.editMode.enter();
     await waitFor(() => controls.editMode.active && controls.editMode.palette.mapped,
         'Edit Mode to show the palette');
+    // The pointer is still on Caffeine: its name shows. Then nothing is
+    // drawn while nothing changes (the blurred palette and quick settings
+    // once set each other off redrawing, forever).
+    await waitFor(() => Main.uiGroup.get_children().some(c =>
+        c.has_style_class_name?.('turtle-control-tooltip') && c.visible && c.text === 'Caffeine'),
+    'Caffeine\'s name to show on hover in Edit Mode');
+    await Scripting.sleep(1000);
+    let frames = 0;
+    const paintId = global.stage.connect('after-paint', () => frames++);
+    await Scripting.sleep(1000);
+    global.stage.disconnect(paintId);
+    check(frames < 10, `Edit Mode stops redrawing once still (${frames} frames in 1 s)`);
     await settle(600);
     await screenshot('controls-edit-mode');
     await key(Clutter.KEY_Escape);
