@@ -1,0 +1,491 @@
+/* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
+
+// turtle-shell: Bring Forward: clicking a background window only brings it
+// to the front (js/ui/turtle/backgroundClick.js, src/shell-background-click.c).
+//
+// A GTK4 client with two windows prints every button, scroll, motion and
+// crossing event it gets. With the virtual pointer the test checks, for each
+// `background-click` mode, that a left click on the unfocused window only
+// activates it (the app sees nothing) or goes in, and that scrolling, right
+// clicks and press-and-drag always reach the app. It also checks which
+// windows Dim Background Windows darkens, and how (dim-darkness,
+// dim-transparency, dim-tint, dim-tint-color, dim-blur, dim-background-blur).
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import {createTestHelpers} from './turtleHelpers.js';
+
+export var METRICS = {};
+
+Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
+
+async function pickColor(x, y) {
+    const [color] = await new Shell.Screenshot().pick_color(Math.round(x), Math.round(y));
+    return color;
+}
+
+const colorStr = c => `rgb(${c.red}, ${c.green}, ${c.blue})`;
+
+const TITLES = ['BgClick-A', 'BgClick-B'];
+const WIDTH = 400;
+const HEIGHT = 300;
+
+const CLIENT = `
+import Gdk from 'gi://Gdk?version=4.0';
+import Gtk from 'gi://Gtk?version=4.0';
+const css = new Gtk.CssProvider();
+css.load_from_string('window.a { background: #3060c0; } window.b { background: #30a050; } ' +
+    '.mark { background: #ffffff; }');
+const out = s => print(s);
+const app = new Gtk.Application({application_id: 'org.turtle.BackgroundClickTestClient'});
+app.connect('activate', () => {
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+    for (const [title, cls] of [['${TITLES[0]}', 'a'], ['${TITLES[1]}', 'b']]) {
+        const win = new Gtk.ApplicationWindow({application: app, title,
+            default_width: ${WIDTH}, default_height: ${HEIGHT}, decorated: false,
+            resizable: false, css_classes: [cls]});
+        // A white square near A's top left corner, for seeing blur.
+        if (cls === 'a') {
+            win.set_child(new Gtk.Box({css_classes: ['mark'], width_request: 40, height_request: 40,
+                halign: Gtk.Align.START, valign: Gtk.Align.START, margin_start: 40, margin_top: 40}));
+        }
+        const legacy = new Gtk.EventControllerLegacy();
+        legacy.connect('event', (_c, event) => {
+            const type = event.get_event_type();
+            const [, x, y] = event.get_position();
+            const pos = Math.round(x) + ' ' + Math.round(y);
+            if (type === Gdk.EventType.BUTTON_PRESS)
+                out('press ' + title + ' ' + event.get_button() + ' ' + pos);
+            else if (type === Gdk.EventType.BUTTON_RELEASE)
+                out('release ' + title + ' ' + event.get_button() + ' ' + pos);
+            else if (type === Gdk.EventType.SCROLL)
+                out('scroll ' + title);
+            else if (type === Gdk.EventType.MOTION_NOTIFY)
+                out('motion ' + title + ' ' + pos);
+            else if (type === Gdk.EventType.ENTER_NOTIFY)
+                out('enter ' + title);
+            else if (type === Gdk.EventType.LEAVE_NOTIFY)
+                out('leave ' + title);
+            return false;
+        });
+        win.add_controller(legacy);
+        win.present();
+    }
+    out('ready');
+});
+app.run([]);
+`;
+
+const {check, waitFor, settle, screenshot} = createTestHelpers('turtleBackgroundClick', {
+    shotPrefix: 'tbgclick',
+});
+
+const now = () => GLib.get_monotonic_time();
+
+export async function run() {
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    Scripting.disableHelperAutoExit();
+
+    if (Main.overview.visible) {
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'overview hides');
+    }
+
+    check(Shell.util_get_background_click_hook_state() === 'active',
+        `the hook wraps Mutter's event filter (${Shell.util_get_background_click_hook_state()})`);
+    check(!!Main.backgroundClick, 'the feature runs');
+
+    const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency',
+        'dim-tint', 'dim-tint-color', 'dim-blur', 'dim-background-blur'];
+    const bc = () => Main.backgroundClick;
+    const setMode = async mode => {
+        settings.set_string(KEYS[0], mode);
+        await waitFor(() => bc().mode === mode, `mode ${mode}`);
+    };
+    const setDim = async on => {
+        settings.set_boolean(KEYS[1], on);
+        await waitFor(() => bc().dimming === on, `dim ${on ? 'on' : 'off'}`);
+    };
+    check(settings.get_string(KEYS[0]) === 'click-through' && !settings.get_boolean(KEYS[1]),
+        'Click Through, no dimming by default');
+    check(settings.get_double(KEYS[2]) === 0.15 && settings.get_double(KEYS[3]) === 0,
+        'dimming: 15 % darker, not see-through, by default');
+    check(settings.get_double('dim-tint') === 0 && settings.get_string('dim-tint-color') === 'wallpaper' &&
+        settings.get_int('dim-blur') === 0 && settings.get_int('dim-background-blur') === 0,
+    'dimming: no tint (wallpaper color) and no blur by default');
+
+    const seat = global.stage.context.get_backend().get_default_seat();
+    const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    const mon = Main.layoutManager.primaryMonitor;
+    await Scripting.sleep(50);
+    const moveTo = (x, y) => pointer.notify_absolute_motion(now(), x, y);
+    moveTo(mon.x + mon.width / 2, mon.y + mon.height / 2);
+    await settle();
+
+    const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-background-click-client.js']);
+    GLib.file_set_contents(scriptPath, CLIENT);
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDOUT_PIPE});
+    launcher.setenv('GSK_RENDERER', 'cairo', true);
+    launcher.setenv('GTK_A11Y', 'none', true);
+    const client = Meta.WaylandClient.new_subprocess(
+        global.context, launcher, ['gjs', '-m', scriptPath]);
+    const proc = client.get_subprocess();
+
+    const lines = [];
+    const stdout = new Gio.DataInputStream({base_stream: proc.get_stdout_pipe()});
+    const read = () => stdout.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, res) => {
+        let line = null;
+        try {
+            [line] = s.read_line_finish_utf8(res);
+        } catch {}
+        if (line === null)
+            return;
+        console.log(`turtleBackgroundClick client: ${line}`);
+        lines.push(line);
+        read();
+    });
+    read();
+
+    try {
+        const find = title => global.display.list_all_windows().find(w => w.get_title() === title);
+        await waitFor(() => lines.includes('ready') &&
+            TITLES.every(t => find(t)?.get_compositor_private()?.visible),
+        'both test windows map', 15000);
+        const [a, b] = TITLES.map(find);
+        const name = w => w.get_title();
+
+        // Side by side, not touching.
+        const top = mon.y + Math.round((mon.height - HEIGHT) / 2);
+        const left = mon.x + Math.round((mon.width - 2 * WIDTH - 40) / 2);
+        const place = async (w, x, y) => {
+            w.move_frame(false, x, y);
+            await waitFor(() => w.get_frame_rect().x === x && w.get_frame_rect().y === y,
+                `${name(w)} moves to ${x},${y}`);
+        };
+        await place(a, left, top);
+        await place(b, left + WIDTH + 40, top);
+        // The overview comes back when the first windows map (user mode).
+        if (Main.overview.visible) {
+            Main.overview.hide();
+            await waitFor(() => !Main.overview.visible, 'overview hides');
+        }
+        await waitFor(() => Main.modalCount === 0, 'no shell grab');
+
+        const center = w => {
+            const r = w.get_frame_rect();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        };
+        const eventsSince = mark => lines.slice(mark);
+        const pressesSince = (mark, w, button = 1) => eventsSince(mark)
+            .filter(l => l.startsWith(`press ${name(w)} ${button} `));
+        const releasesSince = (mark, w, button = 1) => eventsSince(mark)
+            .filter(l => l.startsWith(`release ${name(w)} ${button} `));
+
+        // Clicks a window at (x, y) (default: its center); returns the line
+        // mark before the click.
+        const click = async (w, {button = Clutter.BUTTON_PRIMARY, at = null} = {}) => {
+            const [x, y] = at ?? center(w);
+            moveTo(x, y);
+            await settle(80);
+            const mark = lines.length;
+            pointer.notify_button(now(), button, Clutter.ButtonState.PRESSED);
+            await Scripting.sleep(30);
+            pointer.notify_button(now(), button, Clutter.ButtonState.RELEASED);
+            await settle(250);
+            return mark;
+        };
+        const focus = async w => {
+            w.activate(global.display.get_last_user_time());
+            await waitFor(() => global.display.focus_window === w, `${name(w)} has the focus`);
+            await settle(100);
+        };
+        const isAbove = (upper, lower) =>
+            global.display.sort_windows_by_stacking([upper, lower])[1] === upper;
+        const DIM = 'turtle-background-dim';
+        const dimmed = w => bc().dimmedWindows().includes(w);
+        const hasDimEffect = w => !!w.get_compositor_private().get_effect(DIM);
+        const dimState = () => `dimmed: ${bc().dimmedWindows().map(name).join(', ') || 'none'}`;
+
+        // 1. Default: the click goes in.
+        await focus(a);
+        let mark = await click(b);
+        await waitFor(() => pressesSince(mark, b).length === 1, 'click-through: B gets the click');
+        check(global.display.focus_window === b, 'click-through: B has the focus');
+        check(releasesSince(mark, b).length === 1, 'click-through: B gets the release');
+
+        // Dim Until Clicked does nothing while the feature is off.
+        await setDim(false);
+        settings.set_boolean(KEYS[1], true);
+        await settle(150);
+        check(!bc().dimming && bc().dimmedWindows().length === 0,
+            `dim: nothing is dimmed while the feature is off (${dimState()})`);
+
+        // 2. Bring Forward, on every background window.
+        await setMode('bring-forward');
+        await focus(a);
+        check(isAbove(a, b), 'A is above B');
+        await waitFor(() => dimmed(b) && !dimmed(a), `dim: B (unfocused) is dimmed, A isn't (${dimState()})`);
+        check(hasDimEffect(b) && !hasDimEffect(a), 'dim: only B carries the dim effect');
+        await settle(300);
+        await screenshot('dim-b');
+        mark = await click(b);
+        check(global.display.focus_window === b, 'bring-forward: the click focuses B');
+        check(isAbove(b, a), 'bring-forward: the click raises B');
+        check(pressesSince(mark, b).length === 0 && releasesSince(mark, b).length === 0,
+            `bring-forward: B gets neither press nor release (${eventsSince(mark).join('; ')})`);
+        await waitFor(() => dimmed(a) && !dimmed(b), `dim: now A is dimmed, B isn't (${dimState()})`);
+        await waitFor(() => !hasDimEffect(b), 'dim: the effect leaves B once it fades out');
+        await screenshot('bring-forward-raised');
+
+        // The overview never shows dimmed windows.
+        Main.overview.show();
+        await waitFor(() => Main.overview.visible && bc().dimmedWindows().length === 0,
+            `dim: nothing is dimmed in the overview (${dimState()})`);
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'overview hides');
+        await waitFor(() => Main.modalCount === 0, 'no shell grab after the overview');
+        await waitFor(() => dimmed(a) && !dimmed(b), `dim: A is dimmed again after the overview (${dimState()})`);
+
+        // Turning dimming off clears it.
+        await setDim(false);
+        await waitFor(() => bc().dimmedWindows().length === 0 && !hasDimEffect(a),
+            `dim off: nothing is dimmed (${dimState()})`);
+        const [acx, acy] = center(a);
+        const undimmedColor = await pickColor(acx, acy);
+        await setDim(true);
+        await waitFor(() => dimmed(a), `dim on again: A is dimmed (${dimState()})`);
+
+        // How it looks: darker by dim-darkness, see-through by
+        // dim-transparency (the desktop beside A stands in for what is
+        // behind it).
+        const ratio = (c, base) => (c.red + c.green + c.blue) / Math.max(1, base.red + base.green + base.blue);
+        await settle(400);
+        let color = await pickColor(acx, acy);
+        check(Math.abs(ratio(color, undimmedColor) - 0.85) < 0.04,
+            `dim look: A is 15 % darker (${colorStr(color)} vs ${colorStr(undimmedColor)})`);
+        settings.set_double('dim-darkness', 0.5);
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(Math.abs(ratio(color, undimmedColor) - 0.5) < 0.04,
+            `dim look: dim-darkness 0.5 makes it half as bright (${colorStr(color)})`);
+        settings.set_double('dim-darkness', 0);
+        settings.set_double('dim-transparency', 0.5);
+        await settle(150);
+        const behind = await pickColor(left - 60, top + HEIGHT / 2);
+        color = await pickColor(acx, acy);
+        const mixed = ['red', 'green', 'blue'].every(k =>
+            Math.abs(color[k] - (undimmedColor[k] + behind[k]) / 2) <= 4);
+        check(mixed, `dim look: dim-transparency 0.5 lets what is behind through ` +
+            `(${colorStr(color)}; window ${colorStr(undimmedColor)}, behind ${colorStr(behind)})`);
+        await screenshot('dim-see-through');
+        settings.reset('dim-transparency');
+
+        // Tint: mixed toward dim-tint-color by dim-tint.
+        settings.set_string('dim-tint-color', '#ff0000');
+        settings.set_double('dim-tint', 1);
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(color.red >= 250 && color.green <= 5 && color.blue <= 5,
+            `dim look: dim-tint 1 turns A all #ff0000 (${colorStr(color)})`);
+        settings.set_double('dim-tint', 0.5);
+        await settle(150);
+        color = await pickColor(acx, acy);
+        const tinted = ['red', 'green', 'blue'].every(k =>
+            Math.abs(color[k] - (undimmedColor[k] + (k === 'red' ? 255 : 0)) / 2) <= 4);
+        check(tinted, `dim look: dim-tint 0.5 mixes half #ff0000 in (${colorStr(color)})`);
+        settings.set_string('dim-tint-color', 'accent');
+        await settle(150);
+        const [accent] = St.ThemeContext.get_for_stage(global.stage).get_accent_color();
+        color = await pickColor(acx, acy);
+        const accentTinted = ['red', 'green', 'blue'].every(k =>
+            Math.abs(color[k] - (undimmedColor[k] + accent[k]) / 2) <= 4);
+        check(accentTinted, `dim look: 'accent' tints with the accent color ` +
+            `(${colorStr(color)}; accent ${colorStr(accent)})`);
+        settings.set_string('dim-tint-color', 'wallpaper');
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(colorStr(color) !== colorStr(undimmedColor),
+            `dim look: 'wallpaper' tints too (${colorStr(color)})`);
+        await screenshot('dim-tinted');
+        settings.reset('dim-tint');
+        settings.reset('dim-tint-color');
+
+        // Blur: the white square in A spreads over what is just beside it
+        // (a blurred window stays inside its own bounds).
+        const BLUR = 'turtle-background-dim-blur';
+        const frame = a.get_frame_rect();
+        const edge = [frame.x + 83, frame.y + 60];
+        const distance = c => ['red', 'green', 'blue'].reduce((sum, k) =>
+            sum + Math.abs(c[k] - undimmedColor[k]), 0);
+        await settle(150);
+        const sharp = await pickColor(...edge);
+        check(!a.get_compositor_private().get_effect(BLUR), 'dim look: no blur effect without dim-blur');
+        settings.set_int('dim-blur', 20);
+        await settle(150);
+        check(!!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur adds a blur effect');
+        const blurred = await pickColor(...edge);
+        color = await pickColor(acx, acy);
+        check(distance(sharp) <= 6 && distance(blurred) > 30,
+            `dim look: dim-blur 20 blurs A (beside its white square ${colorStr(sharp)} -> ` +
+            `${colorStr(blurred)}, A ${colorStr(undimmedColor)})`);
+        check(distance(color) <= 6, `dim look: A's middle stays its color under blur (${colorStr(color)})`);
+        await screenshot('dim-blurred');
+        settings.reset('dim-blur');
+        await settle(150);
+        check(!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur 0 removes the blur effect');
+
+        // Blur behind: a white square right behind A's middle shows through
+        // see-through A, sharp, then blurred.
+        const aActor = a.get_compositor_private();
+        const behindA = () => aActor.get_parent().get_children()
+            .filter(c => c.name === 'turtle-background-dim-behind');
+        const square = new St.Widget({style: 'background-color: white;', width: 40, height: 40,
+            x: acx - 20, y: acy - 20});
+        aActor.get_parent().insert_child_below(square, aActor);
+        try {
+            settings.set_double('dim-transparency', 0.5);
+            await settle(150);
+            const beside = [acx + 23, acy];
+            check(behindA().length === 0, 'dim look: no blur behind without dim-background-blur');
+            const sharpBehind = await pickColor(...beside);
+            settings.set_int('dim-background-blur', 20);
+            await settle(300);
+            const blurActors = behindA();
+            const kids = aActor.get_parent().get_children();
+            check(blurActors.length === 1 && kids.indexOf(blurActors[0]) === kids.indexOf(aActor) - 1,
+                'dim look: dim-background-blur puts one blur actor right under A');
+            const r = a.get_frame_rect();
+            check(blurActors[0]?.x === r.x && blurActors[0]?.width === r.width,
+                `dim look: the blur behind covers A's frame (${blurActors[0]?.x},${blurActors[0]?.width} ` +
+                `vs ${r.x},${r.width})`);
+            const blurredBehind = await pickColor(...beside);
+            const sum = c => c.red + c.green + c.blue;
+            check(sum(blurredBehind) > sum(sharpBehind) + 30,
+                `dim look: dim-background-blur blurs what shows through A (beside the square ` +
+                `${colorStr(sharpBehind)} -> ${colorStr(blurredBehind)})`);
+            await screenshot('dim-blurred-behind');
+            settings.set_double('dim-transparency', 0);
+            await settle(150);
+            check(behindA().length === 0, 'dim look: no blur behind while A is opaque');
+        } finally {
+            square.destroy();
+            settings.reset('dim-background-blur');
+            settings.reset('dim-transparency');
+        }
+        settings.reset('dim-darkness');
+        await settle(150);
+
+        mark = await click(b);
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'bring-forward: the second click goes into B');
+        check(releasesSince(mark, b).length === 1, 'bring-forward: B gets the second release');
+
+        // Scrolling an unfocused window still reaches it.
+        await focus(a);
+        moveTo(...center(b));
+        await settle(80);
+        mark = lines.length;
+        pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN,
+            Clutter.ScrollSource.WHEEL);
+        await waitFor(() => eventsSince(mark).includes(`scroll ${name(b)}`),
+            'bring-forward: B gets the scroll while unfocused');
+        check(global.display.focus_window === a, 'bring-forward: scrolling leaves the focus alone');
+
+        // A right click goes in (and focuses, as usual).
+        mark = await click(b, {button: Clutter.BUTTON_SECONDARY});
+        await waitFor(() => pressesSince(mark, b, 3).length === 1,
+            'bring-forward: B gets a right click while unfocused');
+        check(global.display.focus_window === b, 'bring-forward: the right click focuses B');
+
+        // Press-and-drag: the app gets the press where it happened, then the
+        // drag.
+        await focus(a);
+        const [bx, by] = center(b);
+        moveTo(bx, by);
+        await settle(80);
+        mark = lines.length;
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await settle(100);
+        check(global.display.focus_window === b, 'drag: the press focuses B');
+        check(pressesSince(mark, b).length === 0, 'drag: the press is held while still');
+        moveTo(bx + 3, by);
+        await settle(80);
+        check(pressesSince(mark, b).length === 0, 'drag: still held within the drag threshold');
+        for (let dx = 6; dx <= 60; dx += 6) {
+            moveTo(bx + dx, by);
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(15);
+        }
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'drag: B gets the press once the pointer moves on');
+        const r = b.get_frame_rect();
+        const [, , , px, py] = pressesSince(mark, b)[0].split(' ').map(Number);
+        check(Math.abs(px - (bx - r.x)) <= 1 && Math.abs(py - (by - r.y)) <= 1,
+            `drag: the press is where the button went down (${px},${py} vs ` +
+            `${bx - r.x},${by - r.y})`);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        await waitFor(() => releasesSince(mark, b).length === 1, 'drag: B gets the release');
+        moveTo(bx, by);
+        await settle();
+
+        // 3. Only when covered.
+        await setMode('when-covered');
+        await focus(a);
+        await settle(150);
+        check(bc().dimmedWindows().length === 0,
+            `if-covered dim: side by side, nothing is dimmed (${dimState()})`);
+        mark = await click(b);
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'if-covered: side by side, the click goes into B');
+        check(global.display.focus_window === b, 'if-covered: B has the focus');
+
+        // A overlaps B by a few pixels.
+        await place(b, left + WIDTH - 10, top + 40);
+        await focus(a);
+        check(isAbove(a, b), 'A is above B, overlapping it');
+        await waitFor(() => dimmed(b) && !dimmed(a),
+            `if-covered dim: the covered B is dimmed (${dimState()})`);
+        await settle(300);
+        await screenshot('dim-covered-b');
+        mark = await click(b, {at: [left + WIDTH + 100, top + 40 + HEIGHT / 2]});
+        check(global.display.focus_window === b, 'if-covered: the click focuses the covered B');
+        check(isAbove(b, a), 'if-covered: the click raises B');
+        check(pressesSince(mark, b).length === 0,
+            `if-covered: the covered B doesn't get the click (${eventsSince(mark).join('; ')})`);
+        await screenshot('if-covered-raised');
+
+        // Now A is the covered one.
+        mark = await click(a, {at: [left + 100, top + HEIGHT / 2]});
+        check(global.display.focus_window === a, 'if-covered: the click focuses A');
+        check(pressesSince(mark, a).length === 0, "if-covered: the covered A doesn't get the click");
+
+        // 4. Back to the default: a covered window clicks through.
+        await setMode('click-through');
+        await waitFor(() => bc().dimmedWindows().length === 0,
+            `feature off: nothing is dimmed (${dimState()})`);
+        mark = await click(b, {at: [left + WIDTH + 100, top + 40 + HEIGHT / 2]});
+        await waitFor(() => pressesSince(mark, b).length === 1,
+            'click-through again: the covered B gets the click');
+        check(global.display.focus_window === b, 'click-through again: B has the focus');
+    } finally {
+        KEYS.forEach(k => settings.reset(k));
+        proc.force_exit();
+    }
+}

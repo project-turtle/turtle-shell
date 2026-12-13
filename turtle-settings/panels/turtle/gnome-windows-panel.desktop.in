@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Window Management
+Comment=Configure window behavior, background window clicks, and picture-in-picture
+Exec=gnome-control-center windows
+Icon=org.gnome.Settings-windows-symbolic
+Terminal=false
+Type=Application
+NoDisplay=true
+StartupNotify=true
+Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
+OnlyShowIn=Turtle;GNOME;
+Keywords=Windows;Window;Multitasking;Edge;Tiling;Tile;Tiled;Snap;Maximize;App;Switcher;Alt;Tab;Workspaces;Workspace;Scroll;Quick;Reopen;Restore;Background;Click;Clicks;First;Bring;Forward;Front;Focus;Raise;Covered;Overlap;Dim;Darken;Hover;Pause;Through;macOS;Picture;PiP;Video;Popout;Float;Floating;Tag;Along;

@@ -27,6 +27,14 @@ git merge vendor/gnome-control-center           # resolve conflicts in turtle-se
 
 **Trial runs:** `./turtle settings vendor <tag> --branch _try` extends a scratch branch instead (create it first: `git branch _try vendor/gnome-control-center`). Preview the merge without a checkout with `git merge-tree --write-tree --name-only --messages main _try`, then `git branch -D _try`.
 
+## Turtle changes to upstream files
+
+Most Turtle code is in `panels/turtle/`, but a few upstream files carry small Turtle changes. Expect merge conflicts there:
+
+- `panels/common/cc-mask-paintable.c`: shows `…@2x.webm` files at half their pixel size (sharp pictures on scaled screens, see [settings-pages](settings-pages.md)).
+
+Add a line here when you change another upstream file.
+
 ## What not to do
 
 - Don't fetch gnome-control-center into this repo (`git fetch upstream-gcc`, `git fetch --depth`). Its history has no connection to ours, and a shallow fetch makes the whole repo shallow, which GitHub rejects on push.

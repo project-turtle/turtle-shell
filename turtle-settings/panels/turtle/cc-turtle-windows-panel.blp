@@ -1,0 +1,140 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcTurtleWindowsPanel: $CcPanel {
+  child: Adw.BreakpointBin {
+    width-request: 300;
+    height-request: 200;
+
+    Adw.Breakpoint {
+      condition ("max-width: 500sp")
+
+      setters {
+        background_click_row.compact: true;
+        app_switcher_row.compact: true;
+      }
+    }
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage page {
+        Adw.PreferencesGroup background_group {
+          visible: false;
+          title: _("Clicking Background Windows");
+
+          // The three options are added in code (cc-turtle-windows-panel.c).
+          $CcTurtleChoiceRow background_click_row {
+            notify::selected => $on_background_click_changed(template);
+          }
+
+          $CcIllustratedRow dim_row {
+            title: _("_Dim Background Windows");
+            use-underline: true;
+            subtitle: _("Darken windows that need an extra click");
+            resource: "/org/gnome/control-center/turtle/assets/dim-background@2x.webm";
+            activatable-widget: "dim_switch";
+
+            Switch dim_switch {
+              valign: center;
+            }
+          }
+
+          Adw.ActionRow dim_advanced_row {
+            title: _("Dimming _Look");
+            subtitle: _("Development settings: darkness, tint, blur");
+            use-underline: true;
+            activatable: true;
+            activated => $on_dim_advanced_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+        }
+
+        Adw.PreferencesGroup {
+          title: _("Windows");
+
+          $CcIllustratedRow edge_tiling_row {
+            title: _("Edge _Tiling");
+            use-underline: true;
+            subtitle: _("Drag windows to screen edges to tile or maximize");
+            resource: "/org/gnome/control-center/turtle/assets/edge-tiling@2x.webm";
+            activatable-widget: "edge_tiling_switch";
+
+            Switch edge_tiling_switch {
+              valign: center;
+            }
+          }
+
+          Adw.SwitchRow save_restore_row {
+            visible: false;
+            title: _("Reopen _Windows");
+            subtitle: _("Restore open windows after logging in");
+            use-underline: true;
+          }
+        }
+
+        Adw.PreferencesGroup app_switcher_group {
+          title: _("App Switcher");
+
+          // The two options are added in code (cc-turtle-windows-panel.c).
+          $CcTurtleChoiceRow app_switcher_row {}
+
+          Adw.SwitchRow quick_workspace_scroll_row {
+            title: _("_Quick Workspace Scroll");
+            subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
+            use-underline: true;
+          }
+        }
+
+        Adw.PreferencesGroup pip_group {
+          visible: false;
+          title: _("Picture-in-Picture");
+
+          $CcIllustratedRow pip_enabled_row {
+            title: _("Picture-in-Picture _Support");
+            use-underline: true;
+            subtitle: _("Floating video players popped out of a browser stay on top and out of the way");
+            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
+            activatable-widget: "pip_enabled_switch";
+
+            Switch pip_enabled_switch {
+              valign: center;
+            }
+          }
+
+          Adw.SwitchRow pip_tag_along_row {
+            title: _("Tag _Along");
+            subtitle: _("Show them on every workspace and above the overview");
+            use-underline: true;
+          }
+
+          Adw.ActionRow pip_advanced_row {
+            title: _("Ad_vanced");
+            subtitle: _("Window titles, development settings");
+            use-underline: true;
+            activatable: true;
+            activated => $on_pip_advanced_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+        }
+      };
+    };
+  };
+}

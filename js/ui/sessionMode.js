@@ -62,6 +62,9 @@ const _modes = {
         // turtle-shell: shake the pointer to enlarge it
         // (js/ui/turtle/shakeToLocate.js)
         shakeToLocate: false,
+        // turtle-shell: clicking a background window only brings it to the
+        // front, per a setting (js/ui/turtle/backgroundClick.js)
+        backgroundClick: false,
         // turtle-shell: picture-in-picture windows float above everything
         // (js/ui/turtle/pip.js)
         pip: false,

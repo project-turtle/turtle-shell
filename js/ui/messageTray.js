@@ -784,6 +784,18 @@ export class MessageTray extends St.Widget {
         this._notificationTimeoutId = 0;
         this._notificationRemoved = false;
 
+        // turtle-shell: a banner's timeout can still fire in the main loop
+        // that global's 'shutdown' handler runs, after the tray is disposed
+        // ("already disposed" criticals, fatal in tests).
+        this.connect('destroy', () => {
+            if (this._notificationTimeoutId)
+                GLib.source_remove(this._notificationTimeoutId);
+            this._notificationTimeoutId = 0;
+            if (this._notificationLeftTimeoutId)
+                GLib.source_remove(this._notificationLeftTimeoutId);
+            this._notificationLeftTimeoutId = 0;
+        });
+
         Main.layoutManager.addChrome(this);
         Main.layoutManager.trackChrome(this._bannerBin);
 

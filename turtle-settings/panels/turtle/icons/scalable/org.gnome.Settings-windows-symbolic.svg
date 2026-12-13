@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "windows-symbolic" by Jakub Steiner (GNOME Icon Library, CC0), redrawn
+     with filled paths so every symbolic loader (GTK, St) colors it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16px" height="16px" viewBox="0 0 16 16">
+    <path fill="#222222" fill-rule="evenodd" d="M 3 1 H 8 A 3 3 0 0 1 11 4 V 9 A 3 3 0 0 1 8 12 H 3 A 3 3 0 0 1 0 9 V 4 A 3 3 0 0 1 3 1 Z M 3 3 A 1 1 0 0 0 2 4 V 9 A 1 1 0 0 0 3 10 H 8 A 1 1 0 0 0 9 9 V 4 A 1 1 0 0 0 8 3 Z"/>
+    <path fill="#222222" d="M 2 4.5 H 9 V 5.5 H 2 Z"/>
+    <path fill="#222222" d="M 11 5 H 13 A 3 3 0 0 1 16 8 V 13 A 3 3 0 0 1 13 16 H 8 A 3 3 0 0 1 5 13 V 12 H 7 V 13 A 1 1 0 0 0 8 14 H 13 A 1 1 0 0 0 14 13 V 8 A 1 1 0 0 0 13 7 H 11 Z"/>
+</svg>

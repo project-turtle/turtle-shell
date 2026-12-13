@@ -1,8 +1,10 @@
 /* cc-turtle-pip-page.c
  *
- * Picture-in-Picture settings (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js
- * in Turtle Shell), plus a development setting for trying out how large a
- * PiP may be in the overview. Every row applies live.
+ * Picture-in-Picture's Advanced subpage on the Window Management page
+ * (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js in Turtle Shell): the
+ * window titles, plus development settings for trying out how large a PiP
+ * is in the overview. The main switches are in
+ * cc-turtle-windows-panel.blp. Every row applies live.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -15,24 +17,18 @@
 
 /* ---- rows ---------------------------------------------------------------- */
 
-static GtkWidget *
-add_switch (GSettings *settings, AdwPreferencesGroup *group,
-            const char *key, const char *title, const char *subtitle)
+static char *
+format_percent (GtkScale *scale, double value, gpointer data)
 {
-    GtkWidget *row = adw_switch_row_new ();
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    if (subtitle != NULL)
-        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    g_settings_bind (settings, key, row, "active", G_SETTINGS_BIND_DEFAULT);
-    adw_preferences_group_add (group, row);
-    return row;
+    return g_strdup_printf ("%.0f%%", value * 100);
 }
 
-static GtkWidget *
-add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
-           const char *title, const char *subtitle,
-           double lower, double upper, double step, int digits)
+/* A 0..1 setting as a slider row showing a percentage (also used by the
+ * Window Management page's dimming subpage). */
+GtkWidget *
+cc_turtle_add_percent_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
+                             const char *title, const char *subtitle,
+                             double lower, double upper, double step)
 {
     GtkWidget *row = adw_action_row_new ();
     GtkAdjustment *adjustment = gtk_adjustment_new (lower, lower, upper, step, step * 10, 0);
@@ -41,10 +37,11 @@ add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
     if (subtitle != NULL)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    gtk_scale_set_digits (GTK_SCALE (scale), digits);
+    gtk_scale_set_digits (GTK_SCALE (scale), 2);
     gtk_scale_set_draw_value (GTK_SCALE (scale), TRUE);
     gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
-    gtk_range_set_round_digits (GTK_RANGE (scale), digits);
+    gtk_scale_set_format_value_func (GTK_SCALE (scale), format_percent, NULL, NULL);
+    gtk_range_set_round_digits (GTK_RANGE (scale), 2);
     gtk_widget_set_size_request (scale, 220, -1);
     gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
@@ -103,27 +100,39 @@ new_group (AdwPreferencesPage *page, const char *title, const char *description)
     return group;
 }
 
-static void
-on_pip_row_activated (CcPanel *panel)
+gboolean
+cc_turtle_pip_schema_exists (void)
 {
-    g_autoptr(GSettings) settings = g_settings_new (PIP_SCHEMA);
-    AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
-    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+    g_autoptr(GSettingsSchema) schema = NULL;
+
+    if (source != NULL)
+        schema = g_settings_schema_source_lookup (source, PIP_SCHEMA, TRUE);
+    return schema != NULL;
+}
+
+void
+cc_turtle_pip_push_advanced_page (CcPanel *panel)
+{
+    g_autoptr(GSettings) settings = NULL;
+    AdwToolbarView *toolbar;
+    AdwPreferencesPage *page;
     AdwNavigationPage *nav_page;
     AdwPreferencesGroup *group;
     GtkWidget *titles;
 
+    if (!cc_turtle_pip_schema_exists ())
+        return;
+
+    settings = g_settings_new (PIP_SCHEMA);
+    toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
+    page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
     adw_toolbar_view_add_top_bar (toolbar, adw_header_bar_new ());
     adw_toolbar_view_set_content (toolbar, GTK_WIDGET (page));
     nav_page = adw_navigation_page_new (GTK_WIDGET (toolbar), _("Picture-in-Picture"));
 
     group = new_group (page, NULL,
-                       _("Video popouts from Firefox and Chrome stay above other windows, "
-                         "out of the dock and Super+Tab, and only take the keyboard while clicked."));
-    add_switch (settings, group, "enabled", _("Picture-in-Picture Windows"),
-                _("Off: they are ordinary windows"));
-    add_switch (settings, group, "all-workspaces", _("Tag Along"),
-                _("Follows to whichever workspace its monitor shows, and floats above the overview"));
+                       _("Picture-in-picture windows from Firefox and Chrome are recognized by their titles."));
     titles = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (titles), _("Window Titles (comma separated)"));
     adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (titles), TRUE);
@@ -135,38 +144,12 @@ on_pip_row_activated (CcPanel *panel)
 
     group = new_group (page, _("Development"),
                        _("For trying out what feels right; these may change or go away."));
-    add_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
-               _("Share of the screen's width and height a PiP may take in the overview's corner"),
-               0.05, 1.0, 0.01, 2);
+    cc_turtle_add_percent_scale (settings, group, "overview-scale", _("Size in the Overview"),
+               _("How large picture-in-picture windows are in the overview's corner, compared to on the desktop"),
+               0.1, 1.0, 0.05);
+    cc_turtle_add_percent_scale (settings, group, "overview-max-size", _("Largest Size in the Overview"),
+               _("How much of the screen's width and height they may take in the overview's corner"),
+               0.05, 1.0, 0.01);
 
     cc_panel_push_subpage (panel, nav_page);
-}
-
-AdwPreferencesGroup *
-cc_turtle_pip_group_new (CcPanel *panel)
-{
-    GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
-    g_autoptr(GSettingsSchema) schema = NULL;
-    AdwPreferencesGroup *group;
-    GtkWidget *row;
-    GtkWidget *arrow;
-
-    if (source != NULL)
-        schema = g_settings_schema_source_lookup (source, PIP_SCHEMA, TRUE);
-    if (schema == NULL)
-        return NULL;
-
-    group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
-    row = adw_action_row_new ();
-    arrow = gtk_image_new_from_icon_name ("go-next-symbolic");
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Picture-in-Picture"));
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (row),
-                                 _("Floating video windows from Firefox and Chrome"));
-    gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
-    gtk_widget_add_css_class (arrow, "dim-label");
-    adw_action_row_add_suffix (ADW_ACTION_ROW (row), arrow);
-    g_signal_connect_object (row, "activated", G_CALLBACK (on_pip_row_activated),
-                             panel, G_CONNECT_SWAPPED);
-    adw_preferences_group_add (group, row);
-    return group;
 }

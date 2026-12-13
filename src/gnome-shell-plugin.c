@@ -43,6 +43,7 @@
 #include <meta/util.h>
 #include <mtk/mtk.h>
 
+#include "shell-background-click-private.h"
 #include "shell-global-private.h"
 #include "shell-perf-log.h"
 #include "shell-scroll-hook-private.h"
@@ -72,6 +73,8 @@ gnome_shell_plugin_start (MetaPlugin *plugin)
 
   /* turtle-shell: touchpad scroll speed */
   _shell_scroll_hook_init ();
+  /* turtle-shell: clicking a background window */
+  _shell_background_click_init ();
 }
 
 static ShellWM *

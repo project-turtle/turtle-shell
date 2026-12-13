@@ -180,6 +180,87 @@
         shake), 'medium' (default), or 'high' (a short, gentle shake).
       </description>
     </key>
+    <key name="background-click" type="s">
+      <choices>
+        <choice value="click-through"/>
+        <choice value="bring-forward"/>
+        <choice value="when-covered"/>
+      </choices>
+      <default>'click-through'</default>
+      <summary>Clicking background windows</summary>
+      <description>
+        What a left click on a window that isn't focused does:
+        'click-through' (default) focuses it and clicks inside it at once;
+        'bring-forward' only brings it to the front, so the next click goes in
+        (macOS style); 'when-covered' does that only while another window
+        overlaps it, so side-by-side windows take clicks right away.
+        Scrolling, right and middle clicks, and press-and-drag always reach
+        the window.
+      </description>
+    </key>
+    <key name="dim-background-windows" type="b">
+      <default>false</default>
+      <summary>Dim background windows</summary>
+      <description>
+        Unless background-click is 'click-through', slightly darken the
+        windows whose next click would only bring them forward.
+      </description>
+    </key>
+    <key name="dim-darkness" type="d">
+      <range min="0" max="1"/>
+      <default>0.15</default>
+      <summary>Darkness of dimmed background windows</summary>
+      <description>
+        Development setting. How much darker dim-background-windows makes a
+        window: 0 not at all, 1 black.
+      </description>
+    </key>
+    <key name="dim-transparency" type="d">
+      <range min="0" max="1"/>
+      <default>0.0</default>
+      <summary>Transparency of dimmed background windows</summary>
+      <description>
+        Development setting. How see-through dim-background-windows makes a
+        window: 0 not at all, 1 invisible.
+      </description>
+    </key>
+    <key name="dim-tint" type="d">
+      <range min="0" max="1"/>
+      <default>0.0</default>
+      <summary>Tint of dimmed background windows</summary>
+      <description>
+        Development setting. How strongly dim-background-windows tints a
+        window with dim-tint-color: 0 not at all, 1 all that color.
+      </description>
+    </key>
+    <key name="dim-tint-color" type="s">
+      <default>'wallpaper'</default>
+      <summary>Tint color of dimmed background windows</summary>
+      <description>
+        Development setting. 'wallpaper' (the wallpaper color Turtle Shell's
+        tinting uses), 'accent' (the system accent color) or a CSS color
+        such as '#3584e4'.
+      </description>
+    </key>
+    <key name="dim-blur" type="i">
+      <range min="0" max="50"/>
+      <default>0</default>
+      <summary>Blur of dimmed background windows</summary>
+      <description>
+        Development setting. How strongly dim-background-windows blurs a
+        window, as a blur radius in logical pixels: 0 not at all.
+      </description>
+    </key>
+    <key name="dim-background-blur" type="i">
+      <range min="0" max="50"/>
+      <default>0</default>
+      <summary>Blur behind dimmed background windows</summary>
+      <description>
+        Development setting. How strongly what shows through a dimmed window
+        is blurred (only seen with dim-transparency above 0), as a blur
+        radius in logical pixels: 0 not at all.
+      </description>
+    </key>
     <key name="touchpad-gesture-speed" type="d">
       <range min="0.05" max="10"/>
       <default>1.0</default>
@@ -581,7 +662,7 @@
     </key>
   </schema>
   <!-- turtle-shell: picture-in-picture windows (js/ui/turtle/pip.js).
-       Development settings (Turtle Settings → Picture-in-Picture) for
+       Development settings (Turtle Settings → Window Management → Picture-in-Picture) for
        trying out how PiP windows should behave; the chosen values become
        the defaults later. -->
   <schema id="org.gnome.shell.turtle.pip" path="/org/gnome/shell/turtle/pip/">
@@ -600,11 +681,17 @@
       <summary>PiP windows tag along</summary>
       <description>On every workspace of their monitor, following to whichever workspace it shows, and floating above the overview. Off: on one workspace, like other windows.</description>
     </key>
+    <key name="overview-scale" type="d">
+      <range min="0.1" max="1"/>
+      <default>1.0</default>
+      <summary>Size of a PiP in the overview's corner</summary>
+      <description>Development setting. In the overview a PiP is pushed into the nearest corner at this share of its own size (1.0: as large as on the desktop), but never larger than overview-max-size.</description>
+    </key>
     <key name="overview-max-size" type="d">
       <range min="0.05" max="1"/>
       <default>0.25</default>
       <summary>Largest size of a PiP in the overview's corner</summary>
-      <description>Development setting. In the overview a PiP is pushed into the nearest corner at 60% of its size, but never wider or taller than this share of its monitor's width and height.</description>
+      <description>Development setting. In the overview a PiP is never wider or taller than this share of its monitor's width and height.</description>
     </key>
   </schema>
 </schemalist>

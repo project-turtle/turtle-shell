@@ -3,5 +3,14 @@
   <gresource prefix="/org/gnome/control-center/turtle">
     <file preprocess="xml-stripblanks">cc-turtle-extensions-page.ui</file>
     <file preprocess="xml-stripblanks">cc-turtle-panel.ui</file>
+    <file preprocess="xml-stripblanks">cc-turtle-windows-panel.ui</file>
+    <file>assets/click-through@2x.webm</file>
+    <file>assets/bring-forward@2x.webm</file>
+    <file>assets/when-covered@2x.webm</file>
+    <file>assets/dim-background@2x.webm</file>
+    <file>assets/edge-tiling@2x.webm</file>
+    <file>assets/switcher-all@2x.webm</file>
+    <file>assets/switcher-current@2x.webm</file>
+    <file>assets/pip.svg</file>
   </gresource>
 </gresources>
