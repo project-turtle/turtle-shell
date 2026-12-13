@@ -41,6 +41,15 @@ export const CATEGORIES = [
 const IDS = new Set(CATEGORIES.map(c => c.id));
 const OTHER = 'other';
 
+// Categories of earlier releases (until 2026-12): read as today's.
+const OLD_IDS = {
+    'network': 'connectivity',
+    'media': 'sound-display',
+    'appearance': 'sound-display',
+    'productivity': 'utilities',
+    'developer': 'utilities',
+};
+
 // In the order they're listed in their section.
 const BY_ID = {
     'gnome.wifi': 'connectivity',
@@ -84,7 +93,7 @@ const RANKS = new Map(Object.keys(BY_ID).map((id, i) => [id, i]));
 export function categoryOf(id, asked = []) {
     if (BY_ID[id])
         return BY_ID[id];
-    return asked.find(c => IDS.has(c)) ?? OTHER;
+    return asked.map(c => OLD_IDS[c] ?? c).find(c => IDS.has(c)) ?? OTHER;
 }
 
 /**

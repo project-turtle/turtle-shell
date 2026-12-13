@@ -226,9 +226,10 @@ function testManifests() {
     // else the manifest's first one the shell knows, else Other.
     check(Categories.categoryOf('com.x:a', ['fun', 'system']) === 'fun' &&
         Categories.categoryOf('com.x:a', [null, 'nope', 'utilities']) === 'utilities' &&
-        Categories.categoryOf('com.x:a', ['productivity']) === 'other' &&
+        Categories.categoryOf('com.x:a', ['nope']) === 'other' &&
+        Categories.categoryOf('com.x:a', ['productivity']) === 'utilities' &&
         Categories.categoryOf('turtle.caffeine', ['fun']) === 'utilities',
-    'a control\'s category: its own, its manifest\'s, else Other (built-in ones are fixed)');
+    'a control\'s category: its own, its manifest\'s (old ids read as today\'s), else Other (built-in ones are fixed)');
     for (const id of ['Bad', 'a', 'x..y', '-ab', 'ab-', 'a/b', 'a b', 'x'.repeat(81)]) {
         let threw = false;
         try {
