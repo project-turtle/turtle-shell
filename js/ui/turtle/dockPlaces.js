@@ -14,7 +14,11 @@
 //    dragged onto it go: pinned apps and folders are unpinned, drives
 //    ejected. While a drive is dragged the trash turns into an eject icon,
 //    and the trash's label says what a drop does. Right click: Open in
-//    Files, Empty Trash.
+//    Files, Empty Trash, Trash Settings… (Settings' File History & Trash)
+//    and Hide Trash Icon.
+//  - The trash can be hidden (dock-show-trash; also in the dock menu and
+//    Settings' Desktop & Dock): then it is out of the dock and its drop
+//    targets.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -30,8 +34,12 @@ import * as IconGrid from '../iconGrid.js';
 import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as ShellMountOperation from '../shellMountOperation.js';
+import {openSettingsPage} from './settingsPanels.js';
 
 export const TRASH_URI = 'trash:///';
+
+const SCHEMA = 'org.gnome.shell.turtle';
+const SHOW_TRASH_KEY = 'dock-show-trash';
 
 const FILE_MANAGER = 'org.freedesktop.FileManager1';
 const FILE_MANAGER_PATH = '/org/freedesktop/FileManager1';
@@ -388,6 +396,9 @@ class TrashIcon extends PlaceIcon {
     _fillMenu(menu) {
         menu.addAction('Open in Files', () => this.places.openInFiles(this.uri));
         this._emptyItem = menu.addAction('Empty Trash…', () => this.places.emptyTrash());
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addAction(_('Trash Settings…'), () => this.places.openTrashSettings());
+        menu.addAction(_('Hide Trash Icon'), () => this.places.setTrashShown(false));
     }
 
     _syncMenu() {
@@ -459,8 +470,12 @@ class DriveIcon extends PlaceIcon {
     }
 });
 
-export const PlacesSection = GObject.registerClass(
-class PlacesSection extends St.BoxLayout {
+export const PlacesSection = GObject.registerClass({
+    Signals: {
+        // Its items changed (FolderSection hides its separator when empty).
+        'changed': {},
+    },
+}, class PlacesSection extends St.BoxLayout {
     /**
      * @param {Dock} dock
      * @param {object} [params]
@@ -482,6 +497,15 @@ class PlacesSection extends St.BoxLayout {
 
         this.trash = new TrashIcon(this);
         this._trashItem = this._addItem(this.trash, false);
+        this._trashShown = true;
+        const schema = Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
+        this._settings = schema?.has_key(SHOW_TRASH_KEY)
+            ? new Gio.Settings({schema_id: SCHEMA}) : null;
+        this._settings?.connectObject(`changed::${SHOW_TRASH_KEY}`,
+            () => this._syncTrash(true), this);
+        this._syncTrash(false);
+        // (Drives go once they have animated out.)
+        this.connect('child-removed', () => this.emit('changed'));
 
         this._volumeMonitor = params.volumeMonitor ?? Gio.VolumeMonitor.get();
         this._volumeMonitor.connectObject(
@@ -528,12 +552,65 @@ class PlacesSection extends St.BoxLayout {
             this.add_child(item);
         item.show(animate);
         this._dash.queueIconSizeUpdate();
+        this.emit('changed');
         return item;
+    }
+
+    // Shows or hides the trash (dock-show-trash), shrinking it away like
+    // an unpinned icon.
+    _syncTrash(animate) {
+        const show = this._settings?.get_boolean(SHOW_TRASH_KEY) ?? true;
+        if (show === this._trashShown)
+            return;
+        this._trashShown = show;
+        const item = this._trashItem;
+        item.remove_all_transitions();
+        if (show) {
+            item.visible = true;
+            item.show(animate);
+        } else {
+            item.hideLabel();
+            const hidden = () => {
+                item.visible = false;
+                this.emit('changed');
+            };
+            if (animate) {
+                item.ease({
+                    scale_x: 0,
+                    scale_y: 0,
+                    opacity: 0,
+                    duration: Dash.DASH_ANIMATION_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onComplete: hidden,
+                });
+            } else {
+                item.set({scale_x: 0, scale_y: 0, opacity: 0});
+                hidden();
+            }
+        }
+        console.log(`turtle-dock: trash ${show ? 'shown' : 'hidden'}`);
+        this._dash.queueIconSizeUpdate();
+        this.emit('changed');
+    }
+
+    get trashShown() {
+        return this._trashShown;
+    }
+
+    setTrashShown(show) {
+        if (this._settings)
+            this._settings.set_boolean(SHOW_TRASH_KEY, show);
+    }
+
+    // Whether anything is in it (or still animating out).
+    get hasItems() {
+        return this.get_children().some(child => child.visible);
     }
 
     // The drives, then the trash (for the dash's icon size).
     getIconItems() {
-        return this.get_children().filter(child => !child.animatingOut);
+        return this.get_children().filter(child => !child.animatingOut &&
+            (child !== this._trashItem || this._trashShown));
     }
 
     // For dockDrop.js; see Dock.getDropTargets(). Drives take files like
@@ -665,6 +742,17 @@ class PlacesSection extends St.BoxLayout {
         emptyTrash();
     }
 
+    // Settings' Privacy → File History & Trash.
+    openTrashSettings() {
+        console.log('turtle-dock: opening the trash settings');
+        this._openSettingsPage('privacy', ['usage']);
+    }
+
+    // Tests replace this.
+    _openSettingsPage(page, args) {
+        openSettingsPage(page, args);
+    }
+
     // Dragging dock icons onto the trash.
 
     get dragging() {
@@ -732,6 +820,7 @@ class PlacesSection extends St.BoxLayout {
         this._dragMonitor = null;
         this._drag = null;
         this._volumeMonitor.disconnectObject(this);
+        this._settings?.disconnectObject(this);
         Main.overview.disconnectObject(this);
     }
 });

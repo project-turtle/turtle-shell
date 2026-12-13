@@ -4,11 +4,20 @@
 //    setTrailingSection()): a separator and one icon per folder, sized like
 //    the app icons. The list is the dock-folders key of
 //    org.gnome.shell.turtle (default: Downloads).
-//  - Click: a popup grid of the folder's files, newest first. Middle click:
-//    a new Files window of the folder. Right click: "Open in Files" (raises
-//    a Files window showing it, or opens one) and "Remove from Dock". Drag an icon along the section to reorder, or onto
-//    the trash to unpin it.
-//  - Mounted drives and the trash follow the folders (dockPlaces.js).
+//  - Click: a popup of the folder's files. Middle click: a new Files window
+//    of the folder. Right click: "Open in Files" (raises a Files window
+//    showing it, or opens one), the folder's options and "Remove from
+//    Dock". Drag an icon along the section to reorder, or onto the trash
+//    to unpin it.
+//  - Each folder has its own options, like macOS stacks (dock-folder-options,
+//    keyed by its dock-folders entry, forgotten when it is unpinned): Sort
+//    By Newest / Alphabetical, View As Grid / List, and how many files it
+//    shows (its 5, 10, 20, 50, 200 newest, or all). Alphabetical sorts the
+//    newest ones by name. A list puts the newest at the bottom, nearest the
+//    dock. Changing them while its popup is open updates the popup.
+//  - Mounted drives and the trash follow the folders (dockPlaces.js). The
+//    separator before them hides when there is nothing after it (no
+//    folders or drives, and the trash hidden).
 //  - Pinning: while folders from an app are dragged over the dock, a pin
 //    slot appears at the end; dropping them there pins them (dockDrop.js).
 //    Files dropped on a folder icon are copied or moved into it.
@@ -24,6 +33,13 @@
 //    back, after a drop elsewhere it closes.
 //    It grows out of its icon as it opens and shrinks back into it as it
 //    closes, like macOS stacks (popupGrow.js, where the timing is tuned).
+//  - Each request to the helper has a serial. The helper sizes the popup
+//    for its folder and options (popup-size), the shell resizes the window
+//    and maps it at opacity 0 (while hidden, mutter sends the client no
+//    frame callbacks, so GTK can't draw), and the helper says when mutter
+//    has its frame of that folder at that size (popup-painted). Only then
+//    does it grow in, so it never shows the previous folder or size for a
+//    frame.
 //    Without the helper, a click opens the folder in Files instead.
 
 import Clutter from 'gi://Clutter';
@@ -47,7 +63,12 @@ const KEY = 'dock-folders';
 
 const POPUP_GAP = 8; // px between the dash and the popup
 const POPUP_MARGIN = 8; // px from the monitor edges
-const POPUP_RESIZE_TIMEOUT = 300; // ms to wait for the popup's new size
+const OPTIONS_KEY = 'dock-folder-options';
+// What a folder shows without options of its own.
+const DEFAULT_OPTIONS = {sort: 'newest', limit: 50, view: 'grid'};
+const LIMITS = [5, 10, 20, 50, 200, 0]; // 0: all
+// Only if the helper never says it drew the popup (it hung): show it anyway.
+const POPUP_PAINT_TIMEOUT = 1000; // ms
 // The border radius of the helper's .turtle-popup-frame (the popup window).
 const POPUP_CORNER_RADIUS = 24; // px
 const PIN_SLOT_HIDE_DELAY = 400; // ms after folders stop being dragged over
@@ -66,6 +87,19 @@ export function isAvailable() {
  * @param {string} entry - a dock-folders entry
  * @returns {string|null} its URI
  */
+/**
+ * @param {object} [options] - a dock-folder-options entry, unpacked
+ * @returns {{sort: string, limit: number, view: string}} with the defaults
+ */
+export function normalizeOptions(options = {}) {
+    return {
+        sort: ['newest', 'alphabetical'].includes(options.sort)
+            ? options.sort : DEFAULT_OPTIONS.sort,
+        limit: LIMITS.includes(options.limit) ? options.limit : DEFAULT_OPTIONS.limit,
+        view: ['grid', 'list'].includes(options.view) ? options.view : DEFAULT_OPTIONS.view,
+    };
+}
+
 export function resolveEntry(entry) {
     const match = /^xdg:([A-Z_]+)$/.exec(entry);
     if (!match)
@@ -171,8 +205,7 @@ const FolderIcon = GObject.registerClass({
         this.section.closePopup();
         if (!this._menu) {
             this._menu = new PopupMenu.PopupMenu(this, 0.5, St.Side.BOTTOM);
-            this._menu.addAction('Open in Files', () => this.section.places.openInFiles(this.uri));
-            this._menu.addAction('Remove from Dock', () => this.section.unpin(this));
+            this._fillMenu(this._menu);
             this._menu.connect('open-state-changed', (menu, open) => {
                 this.set_hover(open || this.hover);
                 this.emit('menu-state-changed', open);
@@ -182,8 +215,48 @@ const FolderIcon = GObject.registerClass({
             this._menuManager.addMenu(this._menu);
             this.connect('destroy', () => this._menu.destroy());
         }
+        this._syncMenu();
         this._menu.open(true);
         return Clutter.EVENT_STOP;
+    }
+
+    // Open in Files / Sort By / View As / Show (a submenu of limits) /
+    // Remove from Dock.
+    _fillMenu(menu) {
+        menu.addAction('Open in Files', () => this.section.places.openInFiles(this.uri));
+        this._optionItems = [];
+        const addChoice = (to, key, value, label) => {
+            const item = to.addAction(label,
+                () => this.section.setFolderOption(this.entry, key, value));
+            this._optionItems.push({item, key, value});
+        };
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Sort By')));
+        addChoice(menu, 'sort', 'newest', _('Newest'));
+        addChoice(menu, 'sort', 'alphabetical', _('Alphabetical'));
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('View As')));
+        addChoice(menu, 'view', 'grid', _('Grid'));
+        addChoice(menu, 'view', 'list', _('List'));
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._limitItem = new PopupMenu.PopupSubMenuMenuItem('');
+        for (const limit of LIMITS) {
+            addChoice(this._limitItem.menu, 'limit', limit,
+                limit ? _('%d Items').format(limit) : _('Unlimited'));
+        }
+        menu.addMenuItem(this._limitItem);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addAction('Remove from Dock', () => this.section.unpin(this));
+    }
+
+    // The current options dotted.
+    _syncMenu() {
+        const options = this.section.folderOptions(this.entry);
+        for (const {item, key, value} of this._optionItems) {
+            item.setOrnament(options[key] === value
+                ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+        }
+        this._limitItem.label.text = options.limit
+            ? _('Show %d Newest').format(options.limit) : _('Show All');
+        this._limitItem.menu.close(false);
     }
 
     shouldShowTooltip() {
@@ -266,9 +339,15 @@ class FolderSection extends St.BoxLayout {
         // Drives and the trash, after the folders.
         this.places = new PlacesSection(dock);
         this.add_child(this.places);
+        this.places.connectObject('changed', () => this._syncVisibility(), this);
+        // (Removed icons go once they have animated out.)
+        this.connect('child-removed', () => this._syncVisibility());
 
         this._settings = new Gio.Settings({schema_id: SCHEMA});
-        this._settings.connectObject(`changed::${KEY}`, () => this._sync(), this);
+        this._settings.connectObject(
+            `changed::${KEY}`, () => this._sync(),
+            `changed::${OPTIONS_KEY}`, () => this._popup?.syncOptions(),
+            this);
         this.connect('destroy', () => this._onDestroy());
         this._sync();
     }
@@ -325,9 +404,12 @@ class FolderSection extends St.BoxLayout {
         this._dash.queueIconSizeUpdate();
     }
 
+    // Without anything after it, the separator goes too.
     _syncVisibility() {
-        // The trash is always there.
-        this.visible = true;
+        if (this._destroyed)
+            return;
+        this.visible = this.places.hasItems || this.get_children().some(child =>
+            child !== this._separator && child !== this.places);
     }
 
     // Folder icons in their order on screen.
@@ -417,6 +499,41 @@ class FolderSection extends St.BoxLayout {
 
     unpin(icon) {
         this._settings.set_strv(KEY, this._entries().filter(e => e !== icon.entry));
+        this._setOptions(icon.entry, null);
+    }
+
+    /**
+     * @param {string} entry - a dock-folders entry
+     * @returns {{sort: string, limit: number, view: string}}
+     */
+    folderOptions(entry) {
+        const all = this._settings.get_value(OPTIONS_KEY).recursiveUnpack();
+        return normalizeOptions(all[entry]);
+    }
+
+    /**
+     * @param {string} entry - a dock-folders entry
+     * @param {string} key - 'sort', 'limit' or 'view'
+     * @param {string|number} value
+     */
+    setFolderOption(entry, key, value) {
+        const all = this._settings.get_value(OPTIONS_KEY).deepUnpack();
+        this._setOptions(entry, {
+            ...all[entry],
+            [key]: key === 'limit' ? new GLib.Variant('i', value) : new GLib.Variant('s', value),
+        });
+    }
+
+    // options: {key: GLib.Variant}, or null to forget the entry's options.
+    _setOptions(entry, options) {
+        const all = this._settings.get_value(OPTIONS_KEY).deepUnpack();
+        if (!options && !(entry in all))
+            return;
+        if (options)
+            all[entry] = options;
+        else
+            delete all[entry];
+        this._settings.set_value(OPTIONS_KEY, new GLib.Variant('a{sa{sv}}', all));
     }
 
     activate(icon) {
@@ -522,6 +639,7 @@ class FolderSection extends St.BoxLayout {
     }
 
     _onDestroy() {
+        this._destroyed = true;
         if (this._pinSlotHideId)
             GLib.source_remove(this._pinSlotHideId);
         this._pinSlotHideId = 0;
@@ -548,9 +666,15 @@ export class FolderPopup {
         this._ready = false;
         this.openIcon = null;
         this._shown = false;
+        // Mapped at opacity 0 until the helper has drawn it (see the top).
+        this._preparing = false;
+        this._serial = 0; // of the last request to the helper
+        this._size = null; // {width, height} the helper asked for
+        this._sentOptions = null;
+        this.lastPainted = null; // the last popup-painted message (tests)
         // Where the popup grows from (popupGrow.js), set by _place().
         this._growFrom = {pivot: null, scale: 1};
-        this._resizeTimeoutId = 0;
+        this._paintTimeoutId = 0;
         this._prevFocus = null;
         this._overviewHiddenTag = {};
         this._resizeTag = {};
@@ -682,7 +806,7 @@ export class FolderPopup {
                 // from inside 'shown': mutter would show it after that.
                 this._ready = true;
                 global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
-                    if (this._window === window && !this._shown)
+                    if (this._window === window && !this._shown && !this._preparing)
                         this._setInhibited(true);
                     this._syncHolder();
                     return GLib.SOURCE_REMOVE;
@@ -711,7 +835,8 @@ export class FolderPopup {
         // While hidden, keep the holder hidden until mutter has hidden the
         // window too, so an invisible popup never takes clicks.
         const actor = this._window.get_compositor_private();
-        this._holder.visible = this._ready && (this._shown || !actor?.visible);
+        this._holder.visible = this._ready &&
+            (this._shown || this._preparing || !actor?.visible);
     }
 
     toggle(icon) {
@@ -740,29 +865,53 @@ export class FolderPopup {
         icon.get_parent()?.hideLabel?.();
         icon.set_hover(true);
         this._dock.hold('folder-popup', true);
-
-        const monitor = Main.layoutManager.primaryMonitor;
-        const workArea = Main.layoutManager.getWorkAreaForMonitor(
-            Main.layoutManager.primaryIndex);
-        const dash = this._dock.dashRect;
-        this._dockDrop.send({
-            popup: {
-                uri: icon.uri,
-                name: icon.name,
-                maxWidth: monitor.width - 2 * POPUP_MARGIN,
-                maxHeight: dash.y - POPUP_GAP - (workArea.y + POPUP_MARGIN),
-            },
-        });
+        this._request();
 
         this._capturedEventId = global.stage.connect('captured-event',
             (_stage, event) => this._onCapturedEvent(event));
     }
 
+    // Asks the helper for the open icon's folder (again, with a new serial).
+    _request() {
+        const icon = this.openIcon;
+        const options = this._section.folderOptions(icon.entry);
+        const monitor = Main.layoutManager.primaryMonitor;
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(
+            Main.layoutManager.primaryIndex);
+        const dash = this._dock.dashRect;
+        this._serial++;
+        this._sentOptions = JSON.stringify(options);
+        this._dockDrop.send({
+            popup: {
+                serial: this._serial,
+                uri: icon.uri,
+                name: icon.name,
+                maxWidth: monitor.width - 2 * POPUP_MARGIN,
+                maxHeight: dash.y - POPUP_GAP - (workArea.y + POPUP_MARGIN),
+                ...options,
+            },
+        });
+    }
+
+    // The folder options changed: an open popup shows them.
+    syncOptions() {
+        const icon = this.openIcon;
+        if (!icon ||
+            JSON.stringify(this._section.folderOptions(icon.entry)) === this._sentOptions)
+            return;
+        console.log(`turtle-dock-folders: new options for ${icon.uri}`);
+        this._request();
+    }
+
     _onMessage(message) {
         switch (message.event) {
         case 'popup-size':
-            if (this.openIcon && message.uri === this.openIcon.uri)
+            if (this.openIcon && message.serial === this._serial)
                 this._place(message.width, message.height);
+            break;
+        case 'popup-painted':
+            if (this.openIcon && message.serial === this._serial)
+                this._onPainted(message);
             break;
         case 'popup-open': {
             // A helper message, not an event: the click in the popup is
@@ -884,29 +1033,62 @@ export class FolderPopup {
             monitor.x + monitor.width - POPUP_MARGIN - width));
         const y = Math.round(dash.y - POPUP_GAP - height);
 
-        const window = this._window;
-        window.move_resize_frame(false, x, y, width, height);
+        this._window.move_resize_frame(false, x, y, width, height);
         this._growFrom = PopupGrow.origin(iconRect, {x, y, width, height});
+        this._size = {width, height};
+        if (this._shown)
+            return; // new options: it just changes
 
-        // Show it once the client drew the new size (or soon anyway).
+        this._prepare();
+        this._stopWaiting();
+        this._paintTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+            POPUP_PAINT_TIMEOUT, () => {
+                this._paintTimeoutId = 0;
+                console.warn('turtle-dock-folders: the helper never drew the popup; showing it anyway');
+                this._show();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    // Maps the window, invisible and as small as its icon (it takes no
+    // clicks there), so the helper can draw it: mutter sends a hidden
+    // window no frame callbacks, and GTK draws only on those.
+    _prepare() {
+        if (this._preparing)
+            return;
+        this._preparing = true;
+        const actor = this._window.get_compositor_private();
+        actor.remove_all_transitions();
+        actor.set({
+            opacity: 0,
+            pivot_point: this._growFrom.pivot,
+            scale_x: this._growFrom.scale,
+            scale_y: this._growFrom.scale,
+        });
+        this._setInhibited(false);
+        this._syncHolder();
+    }
+
+    // The helper drew the requested folder at the requested size.
+    _onPainted(message) {
+        this.lastPainted = message;
+        console.log(`turtle-dock-folders: popup painted (serial ${message.serial}, ` +
+            `${message.width}x${message.height}, scroll ${JSON.stringify(message.scroll)})`);
+        const window = this._window;
         const matches = () => {
             const frame = window.get_frame_rect();
-            return frame.width === width && frame.height === height;
+            return frame.width === message.width && frame.height === message.height;
         };
         if (matches()) {
             this._show();
             return;
         }
+        // (Mutter has the frame but hasn't resized the window yet.)
+        window.disconnectObject(this._resizeTag);
         window.connectObject('size-changed', () => {
             if (matches())
                 this._show();
         }, this._resizeTag);
-        this._resizeTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
-            POPUP_RESIZE_TIMEOUT, () => {
-                this._resizeTimeoutId = 0;
-                this._show();
-                return GLib.SOURCE_REMOVE;
-            });
     }
 
     // inhibit_mapped() hides the popup window while closed; the calls
@@ -921,29 +1103,27 @@ export class FolderPopup {
             this._window.uninhibit_mapped();
     }
 
-    _stopWaitingForSize() {
+    _stopWaiting() {
         this._window?.disconnectObject(this._resizeTag);
-        if (this._resizeTimeoutId) {
-            GLib.source_remove(this._resizeTimeoutId);
-            this._resizeTimeoutId = 0;
+        if (this._paintTimeoutId) {
+            GLib.source_remove(this._paintTimeoutId);
+            this._paintTimeoutId = 0;
         }
     }
 
     _show() {
-        this._stopWaitingForSize();
+        this._stopWaiting();
         if (!this.openIcon || this._shown || !this._window)
             return;
+        this._prepare(); // (if the helper was quicker than popup-size)
+        this._preparing = false;
         this._shown = true;
 
         const window = this._window;
         const actor = window.get_compositor_private();
-        actor.remove_all_transitions();
-        actor.opacity = 0;
-        // (Still mapped if it was reopened while closing.)
-        this._setInhibited(false);
         this._syncHolder();
-        // Mutter maps it on its next showing pass, and unmapped actors
-        // don't animate.
+        // Unmapped actors don't animate: if mutter hasn't mapped it yet, on
+        // its next showing pass.
         const grow = () => PopupGrow.grow(actor, this._growFrom);
         actor.disconnectObject(this._growTag);
         if (actor.mapped) {
@@ -973,7 +1153,7 @@ export class FolderPopup {
         const icon = this.openIcon;
         this.openIcon = null;
         icon.set_hover(icon.hover);
-        this._stopWaitingForSize();
+        this._stopWaiting();
         this._stopPressWatch();
         this._stopDropWait();
         this._outsideDrag = false;
@@ -988,9 +1168,27 @@ export class FolderPopup {
 
         const window = this._window;
         const wasShown = this._shown;
+        const wasPreparing = this._preparing;
         this._shown = false;
-        if (!window || !wasShown)
+        this._preparing = false;
+        if (!window)
             return;
+        const actor = window.get_compositor_private();
+        const hide = () => {
+            // Reopened meanwhile.
+            if (this.openIcon)
+                return;
+            actor.remove_all_transitions();
+            this._setInhibited(true);
+            actor.set({opacity: 255, scale_x: 1, scale_y: 1});
+            this._syncHolder();
+        };
+        if (!wasShown) {
+            // Closed before it was drawn (it is still invisible).
+            if (wasPreparing)
+                hide();
+            return;
+        }
 
         // Give the focus back, unless a click already moved it.
         const time = userTime();
@@ -1003,17 +1201,7 @@ export class FolderPopup {
                 global.display.focus_default_window(time);
         }
 
-        const actor = window.get_compositor_private();
         actor.disconnectObject(this._growTag);
-        const hide = () => {
-            // Reopened meanwhile.
-            if (this._shown)
-                return;
-            actor.remove_all_transitions();
-            this._setInhibited(true);
-            actor.set({opacity: 255, scale_x: 1, scale_y: 1});
-            this._syncHolder();
-        };
         if (!animate) {
             actor.remove_all_transitions();
             hide();

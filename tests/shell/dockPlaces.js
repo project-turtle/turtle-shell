@@ -12,7 +12,11 @@
 //    label saying so;
 //  - files dragged from an app onto the trash are trashed, onto a drive
 //    moved or copied there;
-//  - a drive's menu: Eject, Remove from Dock (until mounted again).
+//  - a drive's menu: Eject, Remove from Dock (until mounted again);
+//  - the trash's menu: Trash Settings… opens Settings' File History &
+//    Trash, Hide Trash Icon hides it (dock-show-trash: out of the dock and
+//    its drop targets); with nothing left after it, the separator before
+//    the folders section hides too.
 // Drives are fake Gio.Mount objects. Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
 import Clutter from 'gi://Clutter';
@@ -26,6 +30,7 @@ import * as DockDrop from 'resource:///org/gnome/shell/ui/turtle/dockDrop.js';
 import * as DockFolders from 'resource:///org/gnome/shell/ui/turtle/dockFolders.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
 import {createTestHelpers} from './turtleHelpers.js';
@@ -45,7 +50,7 @@ const TO_DRIVE = `${ROOT}/to-drive.txt`;
 const TO_TRASH = `${ROOT}/to-trash.txt`;
 const uriOf = path => Gio.File.new_for_path(path).get_uri();
 
-const {check, waitFor, screenshot} = createTestHelpers('dockPlaces test', {
+const {check, waitFor, settle, screenshot} = createTestHelpers('dockPlaces test', {
     shotPrefix: 'places',
     pollMs: 20,
 });
@@ -355,7 +360,15 @@ export async function run() {
     }
     await waitFor(() => !trashItem.label.visible || trashItem.label.text === 'Trash',
         'the label to go back');
+    let sourceGone = false;
+    trashSource.window.connect('unmanaged', () => (sourceGone = true));
     trashSource.proc.force_exit();
+    // Its running icon shrinks out of the dock, moving the trash: wait, or
+    // the next drag's target slides away from under the pointer.
+    await waitFor(() => sourceGone, 'the source window to close');
+    await settle(300);
+    await waitFor(() => dock.dash._box.get_children().every(c => !c.animatingOut &&
+        c.scale_x === 1), 'the dock to settle');
 
     // 6. A pinned app dragged onto the trash is unpinned (no notification).
     let appLabel = null;
@@ -441,7 +454,64 @@ export async function run() {
     await waitFor(() => driveItem(drive2Again), 'the drive mounted again');
     check(true, 'a removed drive comes back when mounted again');
 
-    // 10. Clean up.
+    // 10. The trash's menu: Trash Settings…, Hide Trash Icon.
+    places.removeMount(drive2Again);
+    await waitFor(() => !driveItem(drive2Again), 'the drive to go');
+    const settingsPages = [];
+    places._openSettingsPage = (page, args) => settingsPages.push([page, ...args].join(' '));
+    const clickItem = async item => {
+        const [x, y] = item.get_transformed_position();
+        const [w, h] = item.get_transformed_size();
+        await input.click(Math.round(x + w / 2), Math.round(y + h / 2));
+    };
+    const openTrashMenu = async () => {
+        await input.click(...at(trashItem), Clutter.BUTTON_SECONDARY);
+        await waitFor(() => trash._menu?.isOpen, 'the trash menu');
+        await Scripting.sleep(300);
+        return trash._menu;
+    };
+    let trashMenu = await openTrashMenu();
+    const trashLabels = trashMenu._getMenuItems()
+        .filter(i => !(i instanceof PopupMenu.PopupSeparatorMenuItem))
+        .map(i => i.label?.text);
+    check(trashLabels.join() === 'Open in Files,Empty Trash…,Trash Settings…,Hide Trash Icon',
+        `the trash menu (${trashLabels.join()})`);
+    await screenshot('trash-menu');
+    await clickItem(trashMenu._getMenuItems().find(i => i.label?.text === 'Trash Settings…'));
+    await waitFor(() => settingsPages.length === 1, 'Trash Settings… to open Settings');
+    check(settingsPages[0] === 'privacy usage',
+        `Trash Settings… opens Privacy → File History & Trash (${settingsPages[0]})`);
+
+    check(settings.get_boolean('dock-show-trash'), 'dock-show-trash defaults to on');
+    trashMenu = await openTrashMenu();
+    await clickItem(trashMenu._getMenuItems().find(i => i.label?.text === 'Hide Trash Icon'));
+    await waitFor(() => !settings.get_boolean('dock-show-trash'), 'Hide Trash Icon');
+    await waitFor(() => !trashItem.visible, 'the trash to go');
+    await settle();
+    const iconNames = section.getIconItems().map(i => i.child.name);
+    const dropKinds = dock.getDropTargets().map(t => t.kind);
+    check(!places.trashShown && !iconNames.includes('Trash') && !dropKinds.includes('trash'),
+        `Hide Trash Icon hides the trash, a drop target no more (${iconNames.join()}; ${dropKinds.join()})`);
+    check(section.visible && section._separator.visible,
+        'the folders keep their separator');
+    await screenshot('no-trash');
+
+    // Nothing after the separator: it goes too; the trash brings it back.
+    const folders = settings.get_strv('dock-folders');
+    settings.set_strv('dock-folders', []);
+    await waitFor(() => !section.visible, 'the empty section to hide');
+    check(!dock.getDropTargets().some(t => t.kind !== 'app'),
+        'with no folders, drives or trash the section and its separator hide');
+    await screenshot('no-places');
+    settings.set_boolean('dock-show-trash', true);
+    await waitFor(() => section.visible && trashItem.visible && trashItem.scale_x === 1,
+        'the trash to come back');
+    check(places.trashShown && dock.getDropTargets().some(t => t.kind === 'trash'),
+        'showing the trash again brings it and the separator back');
+    settings.set_strv('dock-folders', folders);
+    settings.reset('dock-show-trash');
+
+    // 11. Clean up.
     section.destroy();
     dockDrop.destroy();
     GLib.spawn_command_line_sync(`rm -rf ${ROOT}`);

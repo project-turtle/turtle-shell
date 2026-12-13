@@ -9,7 +9,14 @@
 //  - dragging a file out of the popup onto another folder (move);
 //  - dragging files from an app onto a folder (move, Ctrl: copy), and
 //    into an open popup;
-//  - pinning a folder dragged from an app, reordering, "Remove from Dock".
+//  - pinning a folder dragged from an app, reordering, "Remove from Dock";
+//  - each folder's options (sort, limit, view) from its menu: the order and
+//    count of what the popup shows, the list view (newest at the bottom,
+//    scrolled there), an open popup following a change, options forgotten
+//    on unpinning;
+//  - the popup is shown only once the helper drew the requested folder at
+//    the requested size (no stale frame when switching from a wide popup to
+//    a narrow one), and doesn't scroll when all its rows fit.
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
 import Clutter from 'gi://Clutter';
@@ -34,14 +41,18 @@ const ROOT = '/tmp/turtle-dock-folders-test';
 const DIR_A = `${ROOT}/Alpha`;
 const DIR_B = `${ROOT}/Beta`;
 const DIR_PIN = `${ROOT}/Pinned`;
+const DIR_MANY = `${ROOT}/Many`;
+// Created in this order (the last is the newest): the five newest aren't
+// in alphabetical order.
+const MANY = [
+    'mango', 'fig', 'banana', 'orange', 'cherry', 'lemon', 'grape', 'elder',
+    'honeydew', 'lime', 'nectarine', 'papaya', 'quince', 'raspberry',
+    'strawberry', 'tangerine', 'ugli', 'vanilla', 'watermelon',
+    'pear', 'apple', 'zucchini', 'kiwi', 'date',
+].map(n => `${n}.txt`);
 const LOOSE = `${ROOT}/loose.txt`;
 const uriOf = path => Gio.File.new_for_path(path).get_uri();
 
-// The helper's popup metrics (data/turtle-dock-drop-helper.js).
-const CELL_WIDTH = 104;
-const CELL_HEIGHT = 112;
-const FRAME_PADDING = 12;
-const HEADER_HEIGHT = 40;
 
 const {check, waitFor, screenshot} = createTestHelpers('dockFolders test', {
     shotPrefix: 'folders',
@@ -210,11 +221,15 @@ export async function run() {
     // Test folders. Files are created in order, so their change times order
     // them (newest first: new, mid, old).
     GLib.spawn_command_line_sync(`rm -rf ${ROOT}`);
-    for (const dir of [DIR_A, DIR_B, DIR_PIN])
+    for (const dir of [DIR_A, DIR_B, DIR_PIN, DIR_MANY])
         GLib.mkdir_with_parents(dir, 0o755);
     for (const name of ['old.txt', 'mid.txt', 'new.txt']) {
         writeFile(`${DIR_A}/${name}`, `${name}\n`);
         await Scripting.sleep(30);
+    }
+    for (const name of MANY) {
+        writeFile(`${DIR_MANY}/${name}`, `${name}\n`);
+        await Scripting.sleep(15);
     }
     writeFile(LOOSE, 'loose\n');
 
@@ -250,6 +265,7 @@ export async function run() {
     const messages = [];
     dockDrop.connect('helper-message', (_d, message) => messages.push(message));
     const lastSize = () => messages.filter(m => m.event === 'popup-size').at(-1);
+    const lastPainted = () => messages.filter(m => m.event === 'popup-painted').at(-1);
     const launched = [];
     const launchTimes = [];
     popup._launchUri = (uri, time) => {
@@ -262,6 +278,40 @@ export async function run() {
     const popupWindow = popup.window;
     const popupActor = popupWindow.get_compositor_private();
     await waitFor(() => !popupActor.visible, 'the popup window to hide');
+
+    // How the popup looks the first time it becomes visible after opening
+    // (or switching folders): it must already be the helper's frame of the
+    // requested folder, at its size.
+    const firstShown = [];
+    let wasInvisible = true;
+    popupActor.connect('notify::opacity', () => {
+        const visible = popupActor.visible && popupActor.opacity > 0 && !!popup.openIcon;
+        if (visible && wasInvisible) {
+            const frame = popupWindow.get_frame_rect();
+            firstShown.push({
+                uri: popup.openIcon.uri,
+                painted: popup.lastPainted?.serial === popup._serial,
+                actor: [popupActor.width, popupActor.height],
+                frame: [frame.width, frame.height],
+                size: [lastSize()?.width, lastSize()?.height],
+            });
+        }
+        wasInvisible = !visible;
+    });
+    const checkFirstShown = what => {
+        const shown = firstShown.at(-1);
+        check(shown && shown.painted && shown.actor.join() === shown.frame.join() &&
+            shown.frame.join() === shown.size.join(),
+        `${what}: first shown once the helper drew it, at its size (${JSON.stringify(shown)})`);
+    };
+    // No scrolling when every row fits; scrolled to the end when asked.
+    const checkScroll = (what, at = 'top') => {
+        const {scroll} = lastPainted();
+        const fits = scroll.upper <= scroll.pageSize;
+        const ok = at === 'top' ? scroll.value === 0 : Math.abs(scroll.value + scroll.pageSize - scroll.upper) < 1 && scroll.value > 0;
+        check(ok, `${what}: scrolled to the ${at} (${JSON.stringify(scroll)})`);
+        return fits;
+    };
 
     // 1. The section.
     const items = () => section.getFolderItems();
@@ -345,9 +395,14 @@ export async function run() {
     check(frame.y + frame.height <= dash.y && dash.y - (frame.y + frame.height) <= 12 &&
         ax >= frame.x && ax < frame.x + frame.width,
     `the popup sits above the icon (${JSON.stringify(frame)}, dash y ${dash.y})`);
-    check(frame.width === 3 * CELL_WIDTH + 2 * FRAME_PADDING &&
-        frame.height === HEADER_HEIGHT + CELL_HEIGHT + 2 * FRAME_PADDING,
+    const metrics = lastSize().metrics;
+    console.log(`dockFolders test: popup metrics ${JSON.stringify(metrics)}`);
+    check(frame.width === 3 * metrics.cellWidth + 2 * metrics.padding &&
+        frame.height === metrics.header + metrics.cellHeight + 2 * metrics.padding,
     `3 files: one row of 3 (${frame.width}x${frame.height})`);
+    check(checkScroll('one row') && lastPainted().view === 'grid',
+        'one row of a grid doesn\'t scroll (the popup is exactly as tall as it)');
+    checkFirstShown('opening');
     check(lastSize().names.join() === 'new.txt,mid.txt,old.txt',
         `newest first (${lastSize().names.join()})`);
     check(dock.isShown, 'the dock is shown while the popup is open');
@@ -356,9 +411,10 @@ export async function run() {
     // 3. Clicking a file opens it and closes the popup.
     const cell = (column, row) => {
         const f = popupWindow.get_frame_rect();
+        const {padding, header, cellWidth, cellHeight} = lastSize().metrics;
         return [
-            f.x + FRAME_PADDING + column * CELL_WIDTH + CELL_WIDTH / 2,
-            f.y + FRAME_PADDING + HEADER_HEIGHT + row * CELL_HEIGHT + CELL_HEIGHT / 2,
+            f.x + padding + column * cellWidth + cellWidth / 2,
+            f.y + padding + header + row * cellHeight + cellHeight / 2,
         ];
     };
     await input.click(...cell(0, 0));
@@ -401,8 +457,9 @@ export async function run() {
     await Scripting.sleep(300);
     frame = popupWindow.get_frame_rect();
     check(lastSize().names.length === 0 &&
-        frame.height === HEADER_HEIGHT + CELL_HEIGHT + 2 * FRAME_PADDING,
+        frame.height === metrics.header + metrics.cellHeight + 2 * metrics.padding,
     'another icon switches the popup to its (empty) folder');
+    checkFirstShown('switching folders');
     await screenshot('popup-empty');
 
     // 7. A click on a window closes it (that window keeps the focus).
@@ -524,7 +581,145 @@ export async function run() {
     await input.tap(Clutter.KEY_Escape);
     await waitClosed('missing folder');
 
-    // 16. Clean up: the windows go back to the window group.
+    // 16. Each folder's options.
+    const manyEntry = uriOf(DIR_MANY);
+    settings.set_strv('dock-folders', [...settings.get_strv('dock-folders'), manyEntry]);
+    await waitFor(() => iconOf(DIR_MANY)?.get_parent().scale_x === 1, 'the Many folder');
+    await Scripting.sleep(300);
+    const manyIcon = iconOf(DIR_MANY);
+    const newest = [...MANY].reverse();
+    const painted = () => popup._shown && popupActor.opacity === 255 &&
+        lastPainted()?.serial === popup._serial;
+    const openMany = async what => {
+        await input.click(...iconAt(DIR_MANY));
+        await waitFor(painted, `its popup (${what})`);
+        await Scripting.sleep(200);
+    };
+    const closePopup = async what => {
+        await input.tap(Clutter.KEY_Escape);
+        await waitClosed(what);
+    };
+    const chrome = () => lastSize().metrics.header + 2 * lastSize().metrics.padding;
+
+    await openMany('defaults');
+    check(lastSize().count === MANY.length && lastSize().view === 'grid' &&
+        lastSize().names.join() === newest.slice(0, 12).join(),
+    `by default all the files (up to 50), newest first, in a grid (${lastSize().names.join()})`);
+    frame = popupWindow.get_frame_rect();
+    check(frame.width === 6 * metrics.cellWidth + 2 * metrics.padding &&
+        frame.height === chrome() + 4 * metrics.cellHeight,
+    `24 files: 4 rows of 6 (${frame.width}x${frame.height})`);
+    check(checkScroll('a full grid'), 'four rows don\'t scroll either');
+    checkFirstShown('the Many popup');
+    await screenshot('popup-grid');
+
+    // From this wide popup to a narrow one: never a frame of the wide one.
+    await input.click(...iconAt(DIR_A));
+    await waitFor(() => painted() && popup.openIcon === iconOf(DIR_A), 'Alpha after Many');
+    checkFirstShown('from a wide popup to a narrow one');
+    await closePopup('after the narrow one');
+
+    // The menu: Sort By, View As, Show (a submenu of limits).
+    const menuItem = (menu, label) =>
+        menu._getMenuItems().find(i => i.label?.text === label);
+    const clickItem = async item => {
+        const [x, y] = item.get_transformed_position();
+        const [w, h] = item.get_transformed_size();
+        await input.click(Math.round(x + w / 2), Math.round(y + h / 2));
+    };
+    const openMenu = async () => {
+        await input.click(...iconAt(DIR_MANY), Clutter.BUTTON_SECONDARY);
+        await waitFor(() => manyIcon._menu?.isOpen, 'the folder menu');
+        await Scripting.sleep(300);
+        return manyIcon._menu;
+    };
+    let folderMenu = await openMenu();
+    const labels = folderMenu._getMenuItems().map(i => i.label?.text ?? '?');
+    check(labels.join('|') ===
+        'Open in Files|Sort By|Newest|Alphabetical|View As|Grid|List||Show 50 Newest||Remove from Dock',
+    `the folder menu (${labels.join('|')})`);
+    const dotted = folderMenu._getMenuItems().filter(i => i._ornament === 1).map(i => i.label.text);
+    check(dotted.join() === 'Newest,Grid', `the current options are dotted (${dotted.join()})`);
+    await screenshot('folder-menu');
+    await clickItem(menuItem(folderMenu, 'Alphabetical'));
+    await waitFor(() => section.folderOptions(manyEntry).sort === 'alphabetical',
+        'Alphabetical to be set');
+    check(!folderMenu.isOpen, 'choosing an option closes the menu');
+
+    folderMenu = await openMenu();
+    const limitItem = menuItem(folderMenu, 'Show 50 Newest');
+    await clickItem(limitItem);
+    await waitFor(() => limitItem.menu.isOpen, 'the Show submenu');
+    await Scripting.sleep(400);
+    const limits = limitItem.menu._getMenuItems().map(i => i.label.text);
+    check(limits.join() === '5 Items,10 Items,20 Items,50 Items,200 Items,Unlimited' &&
+        limitItem.menu._getMenuItems().filter(i => i._ornament === 1)
+            .map(i => i.label.text).join() === '50 Items',
+    `the Show submenu (${limits.join()}), 50 dotted`);
+    await screenshot('folder-menu-limit');
+    await clickItem(menuItem(limitItem.menu, '5 Items'));
+    await waitFor(() => section.folderOptions(manyEntry).limit === 5, 'the limit to be set');
+    check(JSON.stringify(section.folderOptions(manyEntry)) ===
+        '{"sort":"alphabetical","limit":5,"view":"grid"}',
+    `the options are saved for the folder (${JSON.stringify(settings.get_value('dock-folder-options').recursiveUnpack())})`);
+
+    // The limit takes the newest files, then they are sorted.
+    const five = ['pear', 'apple', 'zucchini', 'kiwi', 'date'].map(n => `${n}.txt`);
+    await openMany('alphabetical, 5');
+    check(lastSize().count === 5 && lastSize().names.join() === [...five].sort().join(),
+        `5 newest, by name (${lastSize().names.join()})`);
+
+    // Changing the options of an open popup updates it.
+    const serial = popup._serial;
+    section.setFolderOption(manyEntry, 'view', 'list');
+    await waitFor(() => painted() && popup._serial > serial && lastSize().view === 'list',
+        'the open popup to become a list');
+    frame = popupWindow.get_frame_rect();
+    check(popup.isOpen && frame.height === chrome() + 5 * lastSize().metrics.rowHeight &&
+        lastSize().names.join() === [...five].sort().join(),
+    `the open popup follows: a list of 5 rows, A to Z (${frame.width}x${frame.height})`);
+    check(checkScroll('a list of 5'), 'five rows don\'t scroll');
+    section.setFolderOption(manyEntry, 'sort', 'newest');
+    await waitFor(() => painted() && lastSize().names[0] === five[0], 'newest first in the list');
+    check(lastSize().names.join() === five.join(),
+        `a newest list has the newest at the bottom (${lastSize().names.join()})`);
+    await screenshot('popup-list-5');
+    await closePopup('the list of 5');
+
+    // A long list opens scrolled to the bottom, at the newest.
+    section.setFolderOption(manyEntry, 'limit', 0);
+    await openMany('newest list, unlimited');
+    const rowHeight = lastSize().metrics.rowHeight;
+    frame = popupWindow.get_frame_rect();
+    const rows = (frame.height - chrome()) / rowHeight;
+    check(lastSize().count === MANY.length && Number.isInteger(rows) && rows < MANY.length,
+        `all 24 files, ${rows} rows of them at a time`);
+    checkScroll('a long newest list', 'bottom');
+    checkFirstShown('a long list');
+    await screenshot('popup-list');
+    const lastRow = [
+        frame.x + frame.width / 2,
+        frame.y + frame.height - lastSize().metrics.padding - rowHeight / 2,
+    ];
+    await input.click(...lastRow);
+    await waitFor(() => launched.at(-1) === uriOf(`${DIR_MANY}/date.txt`),
+        'the bottom row to open');
+    check(true, 'the bottom row is the newest file, and a click opens it');
+    await waitClosed('a file opened from the list');
+
+    section.setFolderOption(manyEntry, 'sort', 'alphabetical');
+    await openMany('alphabetical list');
+    checkScroll('an alphabetical list', 'top');
+    check(lastSize().names[0] === 'apple.txt', 'an alphabetical list starts at the top, A');
+    await closePopup('the alphabetical list');
+
+    // Unpinning forgets its options.
+    section.unpin(manyIcon);
+    await waitFor(() => !iconOf(DIR_MANY), 'Many to be unpinned');
+    check(!(manyEntry in settings.get_value('dock-folder-options').recursiveUnpack()),
+        'unpinning a folder forgets its options');
+
+    // 17. Clean up: the windows go back to the window group.
     section.destroy();
     check(popupActor.get_parent() === global.window_group,
         'destroying the section hands the popup window back');

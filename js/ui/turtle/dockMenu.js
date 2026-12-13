@@ -4,9 +4,10 @@
 //  - Right-clicking Show Apps, a separator or the dock's background (not
 //    an icon) opens the dock menu above the dock: a "Dock" title, its
 //    visibility (dock-hide-mode: Dodge Windows / Dodge Active Window /
-//    Always Hide / Overview Only), the Apps Button switch (dock-show-apps-button; with it off the
-//    menu is still on the separators and the background) and Dock
-//    Settings… (Turtle Settings' Desktop & Dock).
+//    Always Hide / Overview Only), the Apps Button switch
+//    (dock-show-apps-button; with it off the menu is still on the
+//    separators and the background), the Trash Icon switch
+//    (dock-show-trash) and Dock Settings… (Turtle Settings' Desktop & Dock).
 //  - Dragging a separator (the one between pinned and running apps, and
 //    the one before the folders and the trash) up makes the dock bigger,
 //    down smaller, like macOS: dock-icon-size follows the pointer 1:1, in
@@ -99,6 +100,10 @@ export class DockMenu {
         this._appsButtonItem.connect('toggled', (_item, state) =>
             this._settings.set_boolean('dock-show-apps-button', state));
         this._menu.addMenuItem(this._appsButtonItem);
+        this._trashItem = new PopupMenu.PopupSwitchMenuItem(_('Trash Icon'), true);
+        this._trashItem.connect('toggled', (_item, state) =>
+            this._settings.set_boolean('dock-show-trash', state));
+        this._menu.addMenuItem(this._trashItem);
 
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._menu.addAction(_('Dock Settings…'), () => openTurtleSettings());
@@ -109,6 +114,7 @@ export class DockMenu {
         for (const [m, item] of this._hideModeItems)
             item.setOrnament(m === mode ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
         this._appsButtonItem.setToggleState(this._settings.get_boolean('dock-show-apps-button'));
+        this._trashItem.setToggleState(this._settings.get_boolean('dock-show-trash'));
     }
 
     // Opens the menu pointing at x (stage), on top of the dock.

@@ -100,6 +100,7 @@ struct _CcTurtlePanel {
     AdwComboRow *dock_click_action_row;
     AdwSwitchRow *dock_scroll_workspaces_row;
     AdwSwitchRow *dock_show_apps_button_row;
+    AdwSwitchRow *dock_show_trash_row;
     AdwSwitchRow *dock_drop_minimize_row;
     GtkScale *dock_icon_size_scale;
     GtkLabel *dock_icon_size_label;
@@ -468,6 +469,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_click_action_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_scroll_workspaces_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_show_apps_button_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_show_trash_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_scale);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
@@ -528,6 +530,13 @@ cc_turtle_panel_init (CcTurtlePanel *self)
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_show_apps_button_row), FALSE);
+
+    if (has_key (self->settings, "dock-show-trash"))
+        g_settings_bind (self->settings, "dock-show-trash",
+                         self->dock_show_trash_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->dock_show_trash_row), FALSE);
 
     if (has_key (self->settings, "dock-drop-minimize"))
         g_settings_bind (self->settings, "dock-drop-minimize",

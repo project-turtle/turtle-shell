@@ -107,6 +107,25 @@
         shrink automatically if too many apps are open to fit across the screen.
       </description>
     </key>
+    <key name="dock-show-trash" type="b">
+      <default>true</default>
+      <summary>Show the trash in the dock</summary>
+      <description>
+        Whether the dock shows the trash at its end, after the pinned
+        folders and drives.
+      </description>
+    </key>
+    <key name="dock-folder-options" type="a{sa{sv}}">
+      <default>{}</default>
+      <summary>Options of the folders pinned to the dock</summary>
+      <description>
+        How each pinned folder's popup shows its files, keyed by its
+        dock-folders entry: "sort" ('newest' or 'alphabetical'), "limit"
+        (how many of the newest files it shows, 0 for all) and "view"
+        ('grid' or 'list'). A folder without an entry, or a missing option,
+        gets newest, 50 and grid.
+      </description>
+    </key>
     <key name="panel-hide-mode" type="s">
       <choices>
         <choice value="fullscreen"/>
