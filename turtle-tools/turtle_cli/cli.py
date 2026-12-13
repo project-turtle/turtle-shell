@@ -40,7 +40,8 @@ VMs:
   ./turtle vm push [VM] LOCAL REMOTE       copy a file into a VM
   ./turtle vm pull [VM] REMOTE LOCAL       copy a file out of a VM
   ./turtle vm sync [VM]                    copy this checkout into the VM
-  ./turtle vm build [VM] [--clean] [--no-sync]
+  ./turtle vm build [VM] [--clean] [--no-sync] [--settings]
+                                           --settings: also Turtle Settings (~/settings-prefix)
   ./turtle vm up [VM] | down [VM|all]      start / power off (down skips VMs others hold)
   ./turtle vm init [--count N|auto] [--force]
                                            first-time setup from the base image
@@ -244,10 +245,13 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
         p.add_argument("vm", nargs="?")
         p.add_argument("--clean", action="store_true", help="delete the build dir first")
         p.add_argument("--no-sync", action="store_true")
+        p.add_argument("--settings", action="store_true", help="also build Turtle Settings")
         ns = p.parse_args(rest)
         vm = ns.vm or _default_vm(locks, owner)
         with _vm_access(locks, vm, owner, "vm build"):
             vms.build_vm(vm, source_dir(src), clean=ns.clean, do_sync=not ns.no_sync)
+            if ns.settings:
+                vms.build_settings_vm(vm, source_dir(src), clean=ns.clean)
         print(ok(f"built on {vm}"))
         return
     if sub in ("test", "session"):

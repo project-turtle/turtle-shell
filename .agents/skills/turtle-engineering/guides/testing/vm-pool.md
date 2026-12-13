@@ -20,6 +20,14 @@ Builds and tests run in throwaway Fedora KVM VMs (`vm1..vmN`, in the main checko
 - Never run `meson test` in a VM (it hangs: X11/libpulse deadlock). `./turtle vm test` runs `turtle-tools/vm/vm-run-test.sh` with `--no-x11`.
 - Never start QEMU yourself. `./turtle` starts VMs as detached `systemd-run --user` units, so they survive the end of an agent's turn.
 
+## Turtle Settings in the VMs
+
+The VMs build `turtle-settings/` too (since 2026-12-13; the `clean` snapshot has `gnome-control-center`'s build dependencies and `blueprint-compiler`), into `~/settings-prefix`, only when needed:
+
+- A test with `TURTLE_SETTINGS_APP=1` in `tests.list` gets Settings built before it runs (`./turtle vm test`, and in `./turtle vm suite` once per VM) and finds it at `$TURTLE_SETTINGS_PREFIX`. `./turtle vm build --settings` builds it by hand. A first build takes about a minute.
+- `settingsLaunchers.js` is the example: it starts `$TURTLE_SETTINGS_PREFIX/bin/gnome-control-center` from the test shell, with the prefix's data and schemas first, and shares settings with the shell through `GSETTINGS_BACKEND=keyfile` (in `tests.list`; the default is `memory`, which Settings can't see). See [settings-pages](../code/settings-pages.md#seeing-a-page-for-real) for driving it.
+- `negative-test` doesn't rebuild Settings: prove a Settings test catches a bug by hand (revert, run, restore).
+
 ## Locks
 
 Several agents share the VMs and the laptop through a FIFO queue. Every `./turtle vm` and `./turtle laptop` command that uses a machine takes a lock for itself and gives it back when done. Two commands you start at the same time get different VMs.
@@ -45,7 +53,7 @@ Several agents share the VMs and the laptop through a FIFO queue. Every `./turtl
 
 It builds your tree, copies it to `~/gnome-shell-neg` in the VM, applies the reverse diff (or your patch), rebuilds and expects the test to FAIL.
 
-- `--revert REF` undoes everything between REF and your working tree except `tests/`, `turtle-tools/`, docs and files the VMs don't get (like `turtle-settings/`).
+- `--revert REF` undoes everything between REF and your working tree except `tests/`, `turtle-tools/`, docs, `turtle-settings/` (not rebuilt for negative tests) and files the VMs don't get.
 - Reliable for JS, CSS and data. The copied build still reaches some C sources through absolute `~/gnome-shell` paths, so it warns when a patch touches `.c`/`.h`.
 - Check the log shows your test's own assertion failing, not a startup crash.
 - Never edit files inside a VM's `~/gnome-shell` by hand.
