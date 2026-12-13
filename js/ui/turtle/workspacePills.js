@@ -20,7 +20,8 @@
 //    has a solid black pill behind the dots, and it fades back to clear
 //    once the window is gone. Like the bar's black, that follows switches of
 //    its monitor's workspaces and the overview 1:1 (switchProgress.js);
-//    other changes ease.
+//    other changes ease. With the transparent top bar turned off
+//    (`panel-transparent`), it is always black, like the bar.
 //  - Shown over a window that covers its whole monitor (maximized: there is
 //    no top bar here), it keeps mutter from scanning that window out
 //    directly, which would skip drawing the pill (like the OSDs do).
@@ -30,6 +31,7 @@
 // On with the turtle panel layout and per-monitor workspaces.
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -40,6 +42,8 @@ import * as Layout from '../layout.js';
 import * as Main from '../main.js';
 import {createMonitorDots} from '../panel.js';
 import * as SwitchProgress from './switchProgress.js';
+
+const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
 
 const MARGIN = 4; // px between the pill and the top edge
 const ANIMATION_TIME = 200; // ms
@@ -365,8 +369,10 @@ class WorkspacePill extends St.Bin {
         if (this._destroyed)
             return;
         const index = this.monitorIndex;
-        const desktop = 1 - SwitchProgress.overviewProgress();
-        const covered = SwitchProgress.blend(index,
+        // Always black when the top bar is (not transparent: panelLook.js).
+        const solid = !this._manager.transparent;
+        const desktop = solid ? 1 : 1 - SwitchProgress.overviewProgress();
+        const covered = solid ? 1 : SwitchProgress.blend(index,
             ws => this._windowOverlaps(ws) ? 1 : 0);
         const opacity = Math.round(desktop * covered * 255);
         if (!SwitchProgress.driven(index) &&
@@ -438,6 +444,19 @@ export class WorkspacePills {
         this._vws = vws;
         this._pills = [];
         this._holds = new Set();
+        this._transparent = true;
+
+        // Like the top bar's (panelLook.js).
+        const schema = Gio.SettingsSchemaSource.get_default()
+            ?.lookup(TURTLE_SCHEMA, true);
+        if (schema?.has_key('panel-transparent')) {
+            this._settings = new Gio.Settings({schema_id: TURTLE_SCHEMA});
+            this._transparent = this._settings.get_boolean('panel-transparent');
+            this._settings.connectObject('changed::panel-transparent', () => {
+                this._transparent = this._settings.get_boolean('panel-transparent');
+                this._pills.forEach(p => p.syncBackdrop());
+            }, this);
+        }
 
         Main.layoutManager.connectObject('monitors-changed', () => this._rebuild(), this);
         Main.sessionMode.connectObject('updated', () => this._sync(), this);
@@ -494,6 +513,12 @@ export class WorkspacePills {
 
     get enabled() {
         return !!Main.sessionMode.usesTurtlePanel;
+    }
+
+    // Whether the top bar is clear over the desktop (`panel-transparent`);
+    // if not, the pills are always black too.
+    get transparent() {
+        return this._transparent;
     }
 
     // Whether something holds the pills shown (hold()).

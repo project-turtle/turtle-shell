@@ -43,6 +43,11 @@ const N_QUICK_SETTINGS_COLUMNS = 2;
 
 const INACTIVE_WORKSPACE_DOT_SCALE = 0.75;
 
+// turtle-shell: dots coming and going grow and shrink their width (and the
+// gap before them) along with their scale, so the dots beside them slide
+// over and the centered indicator resizes smoothly instead of jumping.
+const WORKSPACE_DOT_ANIMATION_TIME = 400; // ms
+
 const WorkspaceDot = GObject.registerClass({
     Properties: {
         'expansion': GObject.ParamSpec.double('expansion', null, null,
@@ -52,6 +57,11 @@ const WorkspaceDot = GObject.registerClass({
             'width-multiplier', null, null,
             GObject.ParamFlags.READWRITE,
             1.0, 10.0, 1.0),
+        // turtle-shell: how far the dot is in (0: gone, 1: there).
+        'presence': GObject.ParamSpec.double(
+            'presence', null, null,
+            GObject.ParamFlags.READWRITE,
+            0.0, 1.0, 1.0),
     },
 }, class WorkspaceDot extends Clutter.Actor {
     constructor(params = {}) {
@@ -68,8 +78,18 @@ const WorkspaceDot = GObject.registerClass({
         });
         this.add_child(this._dot);
 
+        // turtle-shell: the box's spacing, kept before every dot but the
+        // first (setGap(), from WorkspaceIndicators).
+        this._gap = 0;
+        this._leading = false;
+        this._widthMultiplierTo = null;
+
         this.connect('notify::width-multiplier', () => this.queue_relayout());
         this.connect('notify::expansion', () => {
+            this._updateVisuals();
+            this.queue_relayout();
+        });
+        this.connect('notify::presence', () => {
             this._updateVisuals();
             this.queue_relayout();
         });
@@ -78,54 +98,88 @@ const WorkspaceDot = GObject.registerClass({
         this._destroying = false;
     }
 
+    // turtle-shell
+    setGap(gap, leading) {
+        if (this._gap === gap && this._leading === leading)
+            return;
+        this._gap = gap;
+        this._leading = leading;
+        this.queue_relayout();
+    }
+
+    // turtle-shell: eases when the number of dots changes the active dot's
+    // width.
+    setWidthMultiplier(value, animate) {
+        if (this._widthMultiplierTo === value)
+            return;
+        this._widthMultiplierTo = value;
+        if (animate) {
+            this.ease_property('width-multiplier', value, {
+                duration: WORKSPACE_DOT_ANIMATION_TIME,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+        } else {
+            this.remove_transition('width-multiplier');
+            this.widthMultiplier = value;
+        }
+    }
+
     _updateVisuals() {
-        const {expansion} = this;
+        const {expansion, presence} = this;
+        const scale =
+            Util.lerp(INACTIVE_WORKSPACE_DOT_SCALE, 1.0, expansion) * presence;
 
         this._dot.set({
             opacity: Util.lerp(0.50, 1.0, expansion) * 255,
-            scaleX: Util.lerp(INACTIVE_WORKSPACE_DOT_SCALE, 1.0, expansion),
-            scaleY: Util.lerp(INACTIVE_WORKSPACE_DOT_SCALE, 1.0, expansion),
+            scaleX: scale,
+            scaleY: scale,
         });
     }
 
-    vfunc_get_preferred_width(forHeight) {
+    _getDotWidths(forHeight) {
         const factor = Util.lerp(1.0, this.widthMultiplier, this.expansion);
-        return this._dot.get_preferred_width(forHeight).map(v => Math.round(v * factor));
+        return this._dot.get_preferred_width(forHeight).map(v => v * factor);
+    }
+
+    // turtle-shell: the gap before the dot and the dot itself come and go
+    // with its presence.
+    vfunc_get_preferred_width(forHeight) {
+        const gap = this._leading ? this._gap : 0;
+        return this._getDotWidths(forHeight).map(v =>
+            Math.round((v + gap) * this.presence));
     }
 
     vfunc_get_preferred_height(forWidth) {
         return this._dot.get_preferred_height(forWidth);
     }
 
+    // turtle-shell: the dot keeps its full size, centered in what is left
+    // after the gap, and scales down with the presence (_updateVisuals()).
     vfunc_allocate(box) {
         this.set_allocation(box);
 
-        box.set_origin(0, 0);
+        const [width, height] = box.get_size();
+        const gap = this._leading ? this._gap * this.presence : 0;
+        const [, dotWidth] = this._getDotWidths(height);
+        box.set_origin(gap + (width - gap - dotWidth) / 2, 0);
+        box.set_size(dotWidth, height);
         this._dot.allocate(box);
     }
 
     scaleIn() {
-        this.set({
-            scale_x: 0,
-            scale_y: 0,
-        });
-
-        this.ease({
-            duration: 500,
+        this.presence = 0;
+        this.ease_property('presence', 1.0, {
+            duration: WORKSPACE_DOT_ANIMATION_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-            scale_x: 1.0,
-            scale_y: 1.0,
         });
     }
 
     scaleOutAndDestroy() {
         this._destroying = true;
 
-        this.ease({
-            duration: 500,
+        this.ease_property('presence', 0.0, {
+            duration: WORKSPACE_DOT_ANIMATION_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-            scale_x: 0.0,
-            scale_y: 0.0,
             onStopped: () => this.destroy(),
         });
     }
@@ -141,6 +195,7 @@ class WorkspaceIndicators extends St.BoxLayout {
     constructor(adjustment = null) {
         super();
 
+        this._dotGap = 0;
         this._workspacesAdjustment = adjustment ?? Main.createWorkspacesAdjustment(this);
         this._workspacesAdjustment.connectObject(
             'notify::value', () => this._updateExpansion(),
@@ -149,6 +204,15 @@ class WorkspaceIndicators extends St.BoxLayout {
 
         for (let i = 0; i < this._workspacesAdjustment.upper; i++)
             this.insert_child_at_index(new WorkspaceDot(), i);
+        this._updateExpansion();
+    }
+
+    // turtle-shell: the theme's spacing goes into the dots (the gap before
+    // each but the first), so it comes and goes with them.
+    vfunc_style_changed() {
+        super.vfunc_style_changed();
+        this._dotGap = this.get_theme_node().get_length('spacing');
+        this.layout_manager.spacing = 0;
         this._updateExpansion();
     }
 
@@ -164,8 +228,11 @@ class WorkspaceIndicators extends St.BoxLayout {
         let remaining = Math.abs(nIndicators - targetIndicators);
         while (remaining--) {
             if (nIndicators < targetIndicators) {
+                // turtle-shell: before the dots still going away, so each
+                // dot's index stays its workspace's.
                 const indicator = new WorkspaceDot();
-                this.add_child(indicator);
+                this.insert_child_at_index(indicator,
+                    this._getActiveIndicators().length);
                 indicator.scaleIn();
             } else {
                 const indicator = activeIndicators[nIndicators - remaining - 1];
@@ -191,7 +258,10 @@ class WorkspaceIndicators extends St.BoxLayout {
         this.get_children().forEach((indicator, index) => {
             const distance = Math.abs(index - activeWorkspace);
             indicator.expansion = Math.clamp(1 - distance, 0, 1);
-            indicator.widthMultiplier = widthMultiplier;
+            // turtle-shell: eased, except for dots just coming in.
+            indicator.setWidthMultiplier(widthMultiplier,
+                !indicator.get_transition('presence') || indicator.destroying);
+            indicator.setGap(this._dotGap, index > 0);
         });
     }
 });
