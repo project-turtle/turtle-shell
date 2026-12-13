@@ -15,7 +15,8 @@
 //    mutter compositing (no direct scanout of the window under it), and
 //    goes once the pointer leaves. Its black follows a switch of its
 //    monitor's workspace and the overview 1:1, and fades back to clear
-//    once the window is gone.
+//    once the window is gone. With the transparent top bar turned off it is
+//    always black, like the bar.
 // Also checks that the wallpaper slides with a workspace switch. Run with
 // TURTLE_PANEL=1 and TURTLE_PER_MONITOR_WORKSPACES=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
@@ -261,6 +262,22 @@ async function pillOverMaximized(window, pill, p, other) {
     await waitFor(() => !pill._backdrop?.get_transition('opacity') &&
         !pill.get_transition('translation-y'), 'the fade to end', 3000);
     checkPillLook(pill, 0, 'with the window gone');
+
+    // With the transparent top bar off (always black), the pill is black
+    // too, with nothing under it.
+    const turtle = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    turtle.set_boolean('panel-transparent', false);
+    await waitFor(() => pill.backdropOpacity === 1 &&
+        !pill._backdrop.get_transition('opacity'),
+    'the pill to turn black with the transparent top bar off', 3000);
+    check(Main.panelLook.solid, 'the bar is black too');
+    checkPillLook(pill, 1, 'the transparent top bar off');
+    await screenshot('pill-solid-bar');
+    turtle.set_boolean('panel-transparent', true);
+    await waitFor(() => pill.backdropOpacity === 0 &&
+        !pill._backdrop.get_transition('opacity'),
+    'the pill to turn clear again with the transparent top bar back on', 3000);
+    checkPillLook(pill, 0, 'the transparent top bar back on');
     await settle(500);
 }
 

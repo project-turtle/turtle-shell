@@ -305,6 +305,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._overviewSwipe?.monitor === monitor;
     }
 
+    // Whether workspace ws of the monitor is empty and goes away once the
+    // monitor no longer shows it (_compact()): any empty workspace but the
+    // one at the end. Indicators shrink its dot as a switch away from it
+    // moves, so the dot is gone when it is removed.
+    isDroppedWhenLeft(monitor, ws) {
+        if (ws < 0 || ws >= this.getCount(monitor) - 1)
+            return false;
+        if ([...this._compactionHolds.values()].includes(monitor))
+            return false;
+        for (const [root, rootWs] of this._ws) {
+            if (rootWs === ws && this._monitorOf(root) === monitor && this._isManaged(root))
+                return false;
+        }
+        return !this._expected.some(e => e.monitor === monitor && e.ws === ws);
+    }
+
     // Whether the window is there when the monitor shows its virtual
     // workspace ws: parked for ws, or on screen and staying through a switch
     // of the monitor (shown on the current workspace, or not one of the
