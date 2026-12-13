@@ -238,6 +238,8 @@ class WorkspaceIndicators extends St.BoxLayout {
         const nIndicators = activeIndicators.length;
         const targetIndicators = this._workspacesAdjustment.upper;
 
+        if (nIndicators !== targetIndicators)
+            dotsLog(this, `recalculate ${nIndicators} -> ${targetIndicators}`);
         let remaining = Math.abs(nIndicators - targetIndicators);
         while (remaining--) {
             if (nIndicators < targetIndicators) {
@@ -293,8 +295,11 @@ class WorkspaceIndicators extends St.BoxLayout {
     // the dots don't match the map.
     renumber(map, count, syncAdjustment) {
         const dots = this._getActiveIndicators();
-        if (dots.length !== map.length)
+        dotsLog(this, `renumber ${JSON.stringify(map)} count ${count}`);
+        if (dots.length !== map.length) {
+            console.log(`turtle-dots: renumber skipped: ${dots.length} dots, map of ${map.length}`);
             return false;
+        }
         const kept = new Array(count).fill(null);
         map.forEach((to, from) => {
             if (to < 0 || to >= count || kept[to])
@@ -321,9 +326,18 @@ class WorkspaceIndicators extends St.BoxLayout {
             this._renumbering = false;
         }
         this._updateExpansion();
+        dotsLog(this, 'renumbered');
         return true;
     }
 });
+
+// DEBUG(turtle-dots): temporary logging for the dot-removal bug.
+function dotsLog(box, what) {
+    const dots = [...box].map(d =>
+        `${d.destroying ? 'x' : ''}${d.expansion.toFixed(2)}`).join(' ');
+    const adj = box._workspacesAdjustment;
+    console.log(`turtle-dots: ${what} [${dots}] value ${adj.value.toFixed(2)} upper ${adj.upper}`);
+}
 
 // turtle-shell: with per-monitor workspaces, one group of dots per monitor,
 // ordered like the monitors (left to right, then top to bottom). The dots
@@ -388,6 +402,7 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
     // workspace stays the bright one (no easing over).
     _renumber(monitor, map) {
         const group = this._groups.find(g => g.monitor === monitor);
+        console.log(`turtle-dots: 'renumbered' m${monitor} ${JSON.stringify(map)} group ${group ? `m${group.monitor}` : 'none'} (groups ${this._groups.map(g => g.monitor)})`);
         // An inserted workspace counts before a window moves into it.
         const count = Math.max(this._vws.getCount(monitor), ...map.map(i => i + 1));
         group?.indicators.renumber(map, count,
@@ -400,6 +415,7 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
             adjustment.upper = upper;
         const value = this._vws.getProgress(monitor);
         if (Math.abs(adjustment.value - value) > 0.001) {
+            console.log(`turtle-dots: sync m${monitor} value ${adjustment.value.toFixed(2)} -> ${value.toFixed(2)} upper ${adjustment.upper} -> ${upper} (animate ${animate})`);
             adjustment.remove_transition('value');
             if (animate && St.Settings.get().enable_animations) {
                 adjustment.ease(value, {
