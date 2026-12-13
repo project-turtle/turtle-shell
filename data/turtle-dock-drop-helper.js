@@ -17,7 +17,9 @@
 //         with it; copy only), "folder" (copy or move into uri, like Files),
 //         "trash" (move them to the trash) or "pin" (the shell pins the
 //         dropped folders)
-//     {"popupInit": true}               create the popup window
+//     {"popupInit": true | {"unloadDelay"}}   create the popup window.
+//         unloadDelay (ms, tests): how long a closed popup keeps its
+//         folder's files
 //     {"popup": {"serial", "uri", "name", "maxWidth", "maxHeight",
 //                "sort", "limit", "view"}}   show a folder: its `limit`
 //         newest files (0: all), sorted "newest" or "alphabetical", as a
@@ -36,7 +38,9 @@
 //      "count", "names"}
 //         the size the shell should give the popup window. count: the items
 //         shown; names: the first ones, in the order shown; metrics: the
-//         measured header, cell, row and frame padding sizes (logs, tests)
+//         measured header, cell, row and frame padding sizes (logs, tests).
+//         Sent again with the same serial and "live": true when the open
+//         popup's folder changes (files added, removed or renamed)
 //     {"event": "popup-painted", "serial", "width", "height", "view",
 //      "scroll": {"value", "upper", "pageSize"}}
 //         the popup window has committed a frame of that request's folder
@@ -46,6 +50,8 @@
 //     {"event": "popup-open", "uri"}    a file or folder was activated
 //     {"event": "popup-close", "reason": "escape" | "focus"}
 //     {"event": "popup-drop", "uris", "action"}  files dropped into the popup
+//     {"event": "popup-unloaded", "uri"}  closed for a while, it let go of
+//         its folder's files
 //     {"event": "file-op", "action", "count", "dest", "ok", "error"?}
 // The helper exits when stdin closes (the shell went away).
 
@@ -54,6 +60,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
+import System from 'system';
 
 let GioUnix = null;
 try {
@@ -516,6 +523,12 @@ const MAX_THUMBNAILERS = 2;
 const UNLIMITED = 0xffffffff; // a SliceListModel size that takes everything
 // A name long enough to wrap to two lines (measuring a grid cell).
 const TWO_LINE_NAME = 'W'.repeat(64);
+const FILES_PER_READ = 200;
+// After a change in the folder, how long to wait for more before reading it
+// again.
+const REFRESH_DELAY = 150; // ms
+// How long a closed popup keeps its folder's files (then reads it again).
+const UNLOAD_DELAY = 30000; // ms
 
 const ATTRIBUTES = [
     'standard::name', 'standard::display-name', 'standard::icon',
@@ -573,6 +586,13 @@ class Thumbnailer {
         this._queue = [];
         this._waiting = new Map(); // key -> [callback]
         this._running = 0;
+    }
+
+    // Forgets the thumbnails it found and the ones not made yet.
+    clear() {
+        this._paths.clear();
+        this._queue = [];
+        this._waiting.clear();
     }
 
     // Calls back with a thumbnail path for the file, if one can be made.
@@ -650,6 +670,223 @@ class Thumbnailer {
     }
 }
 
+// The files of one folder, as Gio.FileInfos (with standard::file set) in a
+// Gio.ListStore, kept up to date while watched.
+//
+// Not a Gtk.DirectoryList: its monitoring stalls for good once a file
+// vanishes before it could query it (a download's or copy's temporary
+// file): every later change queues behind that one, so the popup kept
+// showing the folder as it was until another folder was opened.
+//
+// Any change in the folder reads it again (after REFRESH_DELAY, so a burst
+// of changes reads it once) and applies only the differences, so the views
+// keep their rows. While unwatched, a change only marks it stale, and the
+// next watch() reads it again.
+class FolderModel {
+    /**
+     * @param {Function} onChanged - called after each read, with whether it
+     *   changed anything (also when it failed: see `error`)
+     */
+    constructor(onChanged) {
+        this.store = new Gio.ListStore({item_type: Gio.FileInfo.$gtype});
+        this.file = null;
+        this.loading = false; // the first read of `file`
+        this.error = null;
+        this._onChanged = onChanged;
+        this._watched = false;
+        this._monitor = null;
+        this._cancellable = null;
+        this._stale = false;
+        this._busy = false; // reading (a load or a refresh)
+        this._again = false; // changed again while reading
+        this._refreshId = 0;
+        this._byName = new Map(); // name -> info, as in the store
+    }
+
+    /** @returns {boolean} whether it is reading the folder */
+    get busy() {
+        return this._busy || this._refreshId !== 0;
+    }
+
+    // Shows `file` and watches it for changes (a new folder loads; the same
+    // one reads again if it changed while unwatched).
+    watch(file) {
+        this._watched = true;
+        if (!this.file?.equal(file)) {
+            this._setFile(file);
+            return;
+        }
+        if (this._stale || this.error)
+            this._refresh();
+    }
+
+    // Changes only mark it stale until watch() again.
+    unwatch() {
+        this._watched = false;
+    }
+
+    // Lets go of the folder and its files.
+    clear() {
+        this._setFile(null);
+    }
+
+    _setFile(file) {
+        this._cancel();
+        this._monitor?.cancel();
+        this._monitor = null;
+        this.store.remove_all();
+        this._byName.clear();
+        this.file = file;
+        this.error = null;
+        this._stale = false;
+        if (!file) {
+            this.loading = false;
+            return;
+        }
+        try {
+            this._monitor = file.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
+            this._monitor.connect('changed', () => this._onFolderChanged());
+        } catch (e) {
+            // (A missing folder: read() says so.)
+            this._monitor = null;
+        }
+        this.loading = true;
+        this._read();
+    }
+
+    _onFolderChanged() {
+        if (!this._watched) {
+            this._stale = true;
+            return;
+        }
+        if (this._refreshId)
+            return;
+        this._refreshId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, REFRESH_DELAY, () => {
+            this._refreshId = 0;
+            this._refresh();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _refresh() {
+        this._stale = false;
+        if (this._busy)
+            this._again = true;
+        else
+            this._read();
+    }
+
+    _cancel() {
+        if (this._refreshId) {
+            GLib.source_remove(this._refreshId);
+            this._refreshId = 0;
+        }
+        this._cancellable?.cancel();
+        this._cancellable = null;
+        this._busy = false;
+        this._again = false;
+    }
+
+    // Reads the whole folder, then applies it.
+    _read() {
+        const file = this.file;
+        const cancellable = new Gio.Cancellable();
+        this._cancellable = cancellable;
+        this._busy = true;
+        this._again = false;
+        const infos = [];
+        const done = error => {
+            if (cancellable.is_cancelled())
+                return;
+            this._cancellable = null;
+            this._busy = false;
+            if (this._again && !error) {
+                this._read();
+                return;
+            }
+            this._apply(infos, error);
+        };
+        const next = enumerator => {
+            enumerator.next_files_async(FILES_PER_READ, GLib.PRIORITY_DEFAULT, cancellable,
+                (_e, res) => {
+                    let batch;
+                    try {
+                        batch = enumerator.next_files_finish(res);
+                    } catch (e) {
+                        enumerator.close_async(GLib.PRIORITY_DEFAULT, null, null);
+                        done(e);
+                        return;
+                    }
+                    if (batch.length === 0) {
+                        enumerator.close_async(GLib.PRIORITY_DEFAULT, null, null);
+                        done(null);
+                        return;
+                    }
+                    for (const info of batch) {
+                        info.set_attribute_object('standard::file', enumerator.get_child(info));
+                        infos.push(info);
+                    }
+                    next(enumerator);
+                });
+        };
+        file.enumerate_children_async(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_DEFAULT, cancellable, (_f, res) => {
+                let enumerator;
+                try {
+                    enumerator = file.enumerate_children_finish(res);
+                } catch (e) {
+                    done(e);
+                    return;
+                }
+                next(enumerator);
+            });
+    }
+
+    // Removes the files that went, replaces the ones that changed and adds
+    // the new ones.
+    _apply(infos, error) {
+        const wasLoading = this.loading;
+        this.loading = false;
+        let changed = wasLoading || !!error !== !!this.error;
+        this.error = error;
+        if (error)
+            infos = [];
+
+        const fresh = new Map(infos.map(info => [info.get_name(), info]));
+        for (let i = this.store.get_n_items() - 1; i >= 0; i--) {
+            const old = this.store.get_item(i);
+            const info = fresh.get(old.get_name());
+            if (!info) {
+                this.store.remove(i);
+                this._byName.delete(old.get_name());
+                changed = true;
+            } else if (!sameInfo(old, info)) {
+                this.store.splice(i, 1, [info]);
+                this._byName.set(info.get_name(), info);
+                changed = true;
+            }
+        }
+        const added = infos.filter(info => !this._byName.has(info.get_name()));
+        if (added.length > 0) {
+            this.store.splice(this.store.get_n_items(), 0, added);
+            added.forEach(info => this._byName.set(info.get_name(), info));
+            changed = true;
+        }
+        this._onChanged(changed);
+    }
+}
+
+// Whether a refresh shows a file as before.
+function sameInfo(a, b) {
+    return a.get_display_name() === b.get_display_name() &&
+        recency(a) === recency(b) &&
+        a.get_is_hidden() === b.get_is_hidden() &&
+        a.get_file_type() === b.get_file_type() &&
+        a.get_content_type() === b.get_content_type() &&
+        a.get_attribute_byte_string('thumbnail::path') ===
+            b.get_attribute_byte_string('thumbnail::path');
+}
+
 // The options of a popup request (see the protocol at the top).
 function requestOptions({sort, limit, view}) {
     return {
@@ -660,12 +897,16 @@ function requestOptions({sort, limit, view}) {
 }
 
 class FolderPopup {
-    constructor() {
+    constructor({unloadDelay} = {}) {
         this._open = false;
         this._wasActive = false;
         this._request = null;
+        this._sized = false; // popup-size was sent for this request
         this._paint = null; // {serial, width, height, state} until reported
         this._thumbnailer = new Thumbnailer();
+        this._unloadDelay = Number.isInteger(unloadDelay) && unloadDelay > 0
+            ? unloadDelay : UNLOAD_DELAY;
+        this._unloadId = 0;
 
         this.window = new Gtk.Window({
             title: 'turtle-dock-popup',
@@ -704,16 +945,14 @@ class FolderPopup {
         // The folder's files, filtered, then its `limit` newest ones
         // (slice), then in the order shown (sorted: by name, oldest first
         // for a list, or as they are).
-        this._dirList = new Gtk.DirectoryList({attributes: ATTRIBUTES, monitored: true});
+        this._folder = new FolderModel(changed => this._onFolderRead(changed));
         const filter = Gtk.CustomFilter.new(info =>
             !info.get_is_hidden() && !info.get_is_backup());
-        const filtered = new Gtk.FilterListModel({model: this._dirList, filter});
+        const filtered = new Gtk.FilterListModel({model: this._folder.store, filter});
         const recent = new Gtk.SortListModel({model: filtered, sorter: newestFirst});
         this._slice = new Gtk.SliceListModel({model: recent, offset: 0, size: UNLIMITED});
         this._model = new Gtk.SortListModel({model: this._slice, sorter: null});
         this._model.connect('items-changed', () => this._syncMessage());
-        this._dirList.connect('notify::loading', () => this._onLoaded());
-        this._dirList.connect('notify::error', () => this._syncMessage());
         this._selection = new Gtk.SingleSelection({
             model: this._model,
             autoselect: false,
@@ -924,12 +1163,12 @@ class FolderPopup {
     }
 
     _syncMessage() {
-        const error = this._dirList.error;
+        const error = this._folder.error;
         let message = null;
         if (error)
             message = error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)
                 ? 'This folder no longer exists' : error.message;
-        else if (!this._dirList.loading && this._model.get_n_items() === 0)
+        else if (!this._folder.loading && this._model.get_n_items() === 0)
             message = 'This folder is empty';
 
         if (message)
@@ -953,19 +1192,20 @@ class FolderPopup {
     }
 
     load({serial, uri, name, maxWidth, maxHeight, ...options}) {
+        this._stopUnload();
         this._open = true;
         this._wasActive = this.window.is_active;
         this._request = {serial, uri, name, maxWidth, maxHeight, ...requestOptions(options)};
+        this._sized = false;
         this._paint = null;
         this._title.label = name;
         this._applyOptions(this._request);
         this._selection.unselect_all();
 
-        const file = Gio.File.new_for_uri(uri);
-        if (!this._dirList.file?.equal(file))
-            this._dirList.file = file;
-        // An unchanged folder doesn't reload.
-        if (!this._dirList.loading)
+        // A folder already read (and unchanged) is shown at once; otherwise
+        // once read (_onFolderRead()).
+        this._folder.watch(Gio.File.new_for_uri(uri));
+        if (!this._folder.busy)
             this._onLoaded();
     }
 
@@ -973,6 +1213,42 @@ class FolderPopup {
         this._open = false;
         this._request = null;
         this._paint = null;
+        this._folder.unwatch();
+        // Closed for a while: let go of the folder's files, their icons
+        // and thumbnails (it reads the folder again when next opened).
+        this._stopUnload();
+        this._unloadId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._unloadDelay, () => {
+            this._unloadId = 0;
+            this._unload();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stopUnload() {
+        if (this._unloadId) {
+            GLib.source_remove(this._unloadId);
+            this._unloadId = 0;
+        }
+    }
+
+    _unload() {
+        const uri = this._folder.file?.get_uri();
+        this._folder.clear();
+        this._thumbnailer.clear();
+        System.gc();
+        send({event: 'popup-unloaded', uri: uri ?? null});
+    }
+
+    // The folder was read: a request waiting for it gets its size; an open
+    // popup follows changes in the folder (its size too).
+    _onFolderRead(changed) {
+        this._syncMessage();
+        if (!this._request || this._folder.busy)
+            return;
+        if (!this._sized)
+            this._onLoaded();
+        else if (changed)
+            this._onLoaded({live: true});
     }
 
     // The sizes the popup is made of, measured (see the constants).
@@ -1004,10 +1280,13 @@ class FolderPopup {
         };
     }
 
-    _onLoaded() {
+    // Sends the popup's size for its request (again, `live`, when the open
+    // popup's folder changed: then the view keeps its scroll position).
+    _onLoaded({live = false} = {}) {
         this._syncMessage();
-        if (!this._request || this._dirList.loading)
+        if (!this._request || this._folder.loading)
             return;
+        this._sized = true;
 
         const {serial, uri, maxWidth, maxHeight, view, sort} = this._request;
         const n = this._model.get_n_items();
@@ -1024,7 +1303,7 @@ class FolderPopup {
             // An empty folder's message gets a grid cell's height.
             contentHeight = n > 0 ? rows * m.rowHeight : m.cellHeight;
             // Newest: the newest at the bottom, nearest the dock.
-            if (n > 0)
+            if (n > 0 && !live)
                 this._list.scroll_to(sort === 'newest' ? n - 1 : 0, Gtk.ListScrollFlags.NONE, null);
         } else {
             const fitColumns = Math.max(1,
@@ -1036,7 +1315,7 @@ class FolderPopup {
             this._grid.max_columns = columns;
             width = columns * m.cellWidth + m.frameWidth;
             contentHeight = rows * m.cellHeight;
-            if (n > 0)
+            if (n > 0 && !live)
                 this._grid.scroll_to(0, Gtk.ListScrollFlags.NONE, null);
         }
         const height = chromeHeight + contentHeight;
@@ -1045,7 +1324,7 @@ class FolderPopup {
         for (let i = 0; i < Math.min(n, 12); i++)
             names.push(this._model.get_item(i).get_display_name());
         send({
-            event: 'popup-size', serial, uri, width, height, view, count: n, names,
+            event: 'popup-size', serial, uri, width, height, view, count: n, names, live,
             metrics: {header: m.header, cellWidth: m.cellWidth, cellHeight: m.cellHeight,
                 rowHeight: m.rowHeight, padding: m.frameHeight / 2},
         });
@@ -1105,7 +1384,7 @@ function onMessage(message) {
     if (Array.isArray(message.targets))
         targets = message.targets;
     if (message.popupInit && !popup)
-        popup = new FolderPopup();
+        popup = new FolderPopup(typeof message.popupInit === 'object' ? message.popupInit : {});
     if (message.popup)
         popup?.load(message.popup);
     if (message.popupClosed)

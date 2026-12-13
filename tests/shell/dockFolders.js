@@ -55,6 +55,7 @@ const MANY = [
     'pear', 'apple', 'zucchini', 'kiwi', 'date',
 ].map(n => `${n}.txt`);
 const LOOSE = `${ROOT}/loose.txt`;
+const UNLOAD_DELAY = 2000; // ms; see FolderPopup.unloadDelay
 const uriOf = path => Gio.File.new_for_path(path).get_uri();
 
 
@@ -258,6 +259,8 @@ export async function run() {
     const section = new DockFolders.FolderSection(dock);
     dock.useFolders(section);
     const popup = new DockFolders.FolderPopup(dock, section, dockDrop);
+    // Closed for UNLOAD_DELAY, the popup lets go of its folder's files.
+    popup.unloadDelay = UNLOAD_DELAY;
     section.setPopup(popup);
 
     const onMessage = dockDrop._onMessage.bind(dockDrop);
@@ -494,10 +497,78 @@ export async function run() {
     await waitFor(() => exists(`${DIR_B}/new.txt`) && !exists(`${DIR_A}/new.txt`),
         'new.txt to move into Beta');
     check(true, 'a file dragged from a popup onto a folder icon moves there');
-    if (popup.isOpen) {
-        await input.tap(Clutter.KEY_Escape);
-        await waitClosed('after the drag');
-    }
+    check(popup.isOpen, 'the popup stays open after a drag out of it');
+    const liveNames = () => {
+        const size = lastSize();
+        return size?.live && size.serial === popup._serial ? size.names.join() : null;
+    };
+    await waitFor(() => liveNames() === 'mid.txt,old.txt', 'the popup to drop the moved file');
+    check(true, `the open popup drops a file moved out of it (${lastSize().names.join()})`);
+
+    // 9b. The open popup follows changes made elsewhere, even after a file
+    // that came and went at once (a download's temporary file: it stalled
+    // Gtk.DirectoryList's monitoring for good).
+    writeFile(`${DIR_A}/download.part`, 'part\n');
+    GLib.unlink(`${DIR_A}/download.part`);
+    await Scripting.sleep(300);
+    writeFile(`${DIR_A}/fresh.txt`, 'fresh\n');
+    await waitFor(() => liveNames() === 'fresh.txt,mid.txt,old.txt',
+        'the popup to show a file added elsewhere');
+    const paintedLive = () => lastPainted()?.serial === popup._serial &&
+        popupWindow.get_frame_rect().height === lastSize().height;
+    await waitFor(paintedLive, 'the popup to redraw');
+    check(true, 'a file added while it is open shows up (after one that came and went)');
+    Gio.File.new_for_path(`${DIR_A}/fresh.txt`).set_display_name('renamed.txt', null);
+    await waitFor(() => liveNames()?.split(',').sort().join() === 'mid.txt,old.txt,renamed.txt',
+        'the popup to show the renamed file');
+    check(true, `a renamed file shows its new name (${lastSize().names.join()})`);
+    // More files than a row: the open popup grows.
+    for (const name of ['four.txt', 'five.txt'])
+        writeFile(`${DIR_A}/${name}`, `${name}\n`);
+    await waitFor(() => lastSize()?.live && lastSize().count === 5, 'five files in the popup');
+    await waitFor(paintedLive, 'the popup to redraw at five files');
+    frame = popupWindow.get_frame_rect();
+    check(frame.width === 3 * metrics.cellWidth + 2 * metrics.padding &&
+        frame.height === metrics.header + 2 * metrics.cellHeight + 2 * metrics.padding,
+    `the open popup grows to two rows for its new files (${frame.width}x${frame.height})`);
+    await screenshot('popup-live');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed('after the live changes');
+
+    // Changed while closed: it opens showing the change.
+    for (const name of ['renamed.txt', 'four.txt', 'five.txt'])
+        GLib.unlink(`${DIR_A}/${name}`);
+    writeFile(`${DIR_A}/closed.txt`, 'closed\n');
+    await openA();
+    check(lastSize().names.join() === 'closed.txt,mid.txt,old.txt',
+        `a change while closed shows when reopened (${lastSize().names.join()})`);
+    checkFirstShown('reopened after a change');
+
+    // Closed for a while, it lets go of the files; it reads them again.
+    const unloadsBefore = messages.filter(m => m.event === 'popup-unloaded').length;
+    const closedAt = GLib.get_monotonic_time();
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed('before unloading');
+    await waitFor(() => messages.filter(m => m.event === 'popup-unloaded').length > unloadsBefore,
+        'the closed popup to let go of its files', UNLOAD_DELAY + 5000);
+    const unloadedAfter = (GLib.get_monotonic_time() - closedAt) / 1000;
+    check(messages.at(-1).uri === uriOf(DIR_A) && unloadedAfter >= UNLOAD_DELAY - 100,
+        `closed for ${Math.round(unloadedAfter)} ms, it lets go of Alpha's files`);
+    GLib.unlink(`${DIR_A}/closed.txt`);
+    await openA();
+    check(lastSize().names.join() === 'mid.txt,old.txt',
+        `after letting go, it reads the folder again (${lastSize().names.join()})`);
+    checkFirstShown('reopened after letting go');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed('after reopening');
+    // Reopened before the delay: it keeps the files (no unload meanwhile).
+    const unloads = messages.filter(m => m.event === 'popup-unloaded').length;
+    await openA();
+    await Scripting.sleep(UNLOAD_DELAY + 500);
+    check(messages.filter(m => m.event === 'popup-unloaded').length === unloads,
+        'an open popup keeps its files');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed('after keeping its files');
 
     // 10. Files from an app: Ctrl copies onto a folder, a plain drop moves.
     await input.drag(center(source.window.get_frame_rect()), () => iconAt(DIR_A), {

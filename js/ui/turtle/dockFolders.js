@@ -40,6 +40,10 @@
 //    has its frame of that folder at that size (popup-painted). Only then
 //    does it grow in, so it never shows the previous folder or size for a
 //    frame.
+//    The open popup follows changes in its folder (files added, removed or
+//    renamed, by it or by anything else): the helper sends popup-size again
+//    and the window resizes. A popup closed for a while lets go of its
+//    folder's files (the helper reads the folder again when next opened).
 //    Without the helper, a click opens the folder in Files instead.
 
 import Clutter from 'gi://Clutter';
@@ -672,6 +676,9 @@ export class FolderPopup {
         this._size = null; // {width, height} the helper asked for
         this._sentOptions = null;
         this.lastPainted = null; // the last popup-painted message (tests)
+        // How long the helper keeps a closed popup's files (ms; tests set
+        // it before the helper is ready; null: the helper's default).
+        this.unloadDelay = null;
         // Where the popup grows from (popupGrow.js), set by _place().
         this._growFrom = {pivot: null, scale: 1};
         this._paintTimeoutId = 0;
@@ -743,7 +750,9 @@ export class FolderPopup {
     }
 
     _initHelper() {
-        this._dockDrop.send({popupInit: true});
+        this._dockDrop.send({
+            popupInit: this.unloadDelay ? {unloadDelay: this.unloadDelay} : true,
+        });
         this._sendStyle();
     }
 
@@ -906,8 +915,11 @@ export class FolderPopup {
     _onMessage(message) {
         switch (message.event) {
         case 'popup-size':
-            if (this.openIcon && message.serial === this._serial)
+            if (this.openIcon && message.serial === this._serial) {
+                if (message.live)
+                    console.log(`turtle-dock-folders: ${message.uri} changed (${message.count} items)`);
                 this._place(message.width, message.height);
+            }
             break;
         case 'popup-painted':
             if (this.openIcon && message.serial === this._serial)
