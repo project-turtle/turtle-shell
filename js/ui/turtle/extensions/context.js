@@ -386,7 +386,7 @@ function wrapItem(item) {
 // The descriptor fields a spec may set (control.js DESCRIPTOR_DEFAULTS).
 const DESCRIPTOR_KEYS = [
     'name', 'supportedZones', 'supportedViews', 'hasShortText', 'hasStatusIcon',
-    'defaultCompactClick', 'hasSlider', 'headerSwitch', 'statusIconModes',
+    'defaultCompactClick', 'hasSlider', 'headerSwitch', 'statusIconModes', 'category',
 ];
 
 // Reactive fields: handle.<name> reads and writes the control's property.
@@ -672,7 +672,10 @@ export class ExtensionContext {
      *   active, toggleable, hasMenu, visible, sensitive, hasShortText,
      *   hasStatusIcon, hasSlider, sliderValue, sliderMax, supportedZones,
      *   supportedViews, defaultCompactClick ('menu'/'toggle'),
-     *   headerSwitch, placement ('qs', 'panel', 'both', 'none'), and the
+     *   headerSwitch, category (its section of the Controls Palette:
+     *   'connectivity', 'sound-display', 'system', 'utilities', 'fun' or
+     *   'other'; by default the manifest's first category), placement
+     *   ('qs', 'panel', 'both', 'none'), and the
      *   callbacks activate(), onScroll(dx, dy), onSliderChanged(value),
      *   onSliderDragBegin/End(), onSliderIconClick(), buildMenu(menu,
      *   handle), createHeaderSuffix(), createIndicatorActor({surface}),

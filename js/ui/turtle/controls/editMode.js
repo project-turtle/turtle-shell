@@ -1044,7 +1044,7 @@ export class Editor {
                 id: control.id,
                 name: control.name,
                 control,
-                category: categoryOf(control.id, ext?.categories),
+                category: categoryOf(control.id, [control.category, ...ext?.categories ?? []]),
                 extension: ext?.name ?? null,
             });
         }

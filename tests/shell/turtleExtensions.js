@@ -37,6 +37,7 @@ import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as ExtDBus from 'resource:///org/gnome/shell/ui/turtle/extensions/dbus.js';
 import {CrashGuard} from 'resource:///org/gnome/shell/ui/turtle/extensions/manager.js';
+import * as Categories from 'resource:///org/gnome/shell/ui/turtle/controls/categories.js';
 import * as Manifest from 'resource:///org/gnome/shell/ui/turtle/extensions/manifest.js';
 
 import {actorCenter as center, createTestHelpers} from './turtleHelpers.js';
@@ -120,7 +121,7 @@ export default class {
         this.handle = ctx.registerControl({
             id: '${controlId}', name: 'Probe', icon: 'dialog-information-symbolic',
             toggleable: true, hasMenu: true, hasSlider: true, hasShortText: true,
-            hasStatusIcon: true, sliderValue: 0.5, placement: 'both',
+            hasStatusIcon: true, sliderValue: 0.5, placement: 'both', category: 'fun',
             activate: () => (this.handle.active = !this.handle.active),
             buildMenu: menu => {
                 menu.addItem('Probe Item', () => {});
@@ -221,6 +222,13 @@ function testManifests() {
     const sorted = Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: 1,
         categories: ['system', 3, 'network']});
     check(sorted.categories.join() === 'system,network', `categories keep the strings (${sorted.categories})`);
+    // Which section of the Controls Palette: the control's own category,
+    // else the manifest's first one the shell knows, else Other.
+    check(Categories.categoryOf('com.x:a', ['fun', 'system']) === 'fun' &&
+        Categories.categoryOf('com.x:a', [null, 'nope', 'utilities']) === 'utilities' &&
+        Categories.categoryOf('com.x:a', ['productivity']) === 'other' &&
+        Categories.categoryOf('turtle.caffeine', ['fun']) === 'utilities',
+    'a control\'s category: its own, its manifest\'s, else Other (built-in ones are fixed)');
     for (const id of ['Bad', 'a', 'x..y', '-ab', 'ab-', 'a/b', 'a b', 'x'.repeat(81)]) {
         let threw = false;
         try {
@@ -393,14 +401,14 @@ async function testHardening() {
         const item = controls.editMode.palette.items.find(i => i.itemId === cid);
         check(item, `round ${round}: the palette lists the probe`);
         if (round === 1) {
-            // An extension's control: in the Other section (no categories),
-            // and hovering it says which extension it's from.
+            // An extension's control: in the section it asks for, and
+            // hovering it says which extension it's from.
             AnimationUtils.ensureActorVisibleInScrollView(controls.editMode.palette._scroll, item);
             // eslint-disable-next-line no-await-in-loop
             await settle(400);
             const section = item.get_parent().get_parent();
-            check(section.get_first_child().text === 'Other',
-                `an extension without categories is under Other (${section.get_first_child().text})`);
+            check(section.get_first_child().text === 'Fun',
+                `a control asking for Fun is under Fun (${section.get_first_child().text})`);
             // eslint-disable-next-line no-await-in-loop
             await input.move(center(item), 150);
             const tip = Main.uiGroup.get_children().find(c =>

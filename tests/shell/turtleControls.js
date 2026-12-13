@@ -737,12 +737,17 @@ async function testEditMode() {
         'palette items have no "where it\'s placed" subtitle');
     // Sections, in order, each control once; an even grid.
     const sections = editor.palette.sectionTitles;
-    const order = ['Connectivity', 'Sound & Display', 'System & Hardware', 'Utilities', 'Other'];
+    const order = ['Connectivity', 'Sound & Display', 'System & Hardware', 'Utilities', 'Fun', 'Other'];
     check(sections.length >= 3 && sections.every((t, i) => i === 0 ||
         order.indexOf(sections[i - 1]) < order.indexOf(t)),
     `the palette is in sections, in order (${sections})`);
     const ids = editor.palette.items.map(i => i.itemId);
     check(ids[0] === 'gnome.wifi' || !registry.get('gnome.wifi'), `Wi-Fi comes first (${ids[0]})`);
+    const sectionOf = id => editor.palette.items.find(i => i.itemId === id)
+        ?.get_parent().get_parent().get_first_child().text;
+    check(sectionOf('turtle-tray') === 'Other' && sectionOf('turtle.version') === 'Other',
+        `App Indicators and Version are under Other (${sectionOf('turtle-tray')}, ${sectionOf('turtle.version')})`);
+    check(sectionOf('turtle.caffeine') === 'Utilities', `Caffeine is under Utilities (${sectionOf('turtle.caffeine')})`);
     check(ids.length === registry.controls.length + 1 && new Set(ids).size === ids.length,
         `every control is listed once (${ids.length} for ${registry.controls.length} + App Indicators)`);
     const monitor = Main.layoutManager.primaryMonitor;

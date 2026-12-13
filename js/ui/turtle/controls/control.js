@@ -80,6 +80,8 @@ const DESCRIPTOR_DEFAULTS = {
     hasSlider: false,
     // A toggleable control's menu header has a switch.
     headerSwitch: true,
+    // Its section of the Controls Palette (categories.js), or null.
+    category: null,
     // Adapters (whose status icon is upstream's) offer Off / When Active only.
     statusIconModes: [StatusIconMode.OFF, StatusIconMode.ACTIVE, StatusIconMode.ALWAYS],
 };

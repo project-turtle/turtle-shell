@@ -13,9 +13,10 @@
 //     "homepage": "https://...", "repository": "owner/repo",
 //     "entry": "extension.js",
 //     "icon": "icons/pomodoro-symbolic.svg",
-//     "categories": ["productivity"]       the extension site's categories
-//   }                                      (they also pick the Controls
-//                                          Palette's section, categories.js)
+//     "categories": ["utilities"]          the extension site's categories
+//   }                                      (the first one is also its
+//                                          controls' section of the Controls
+//                                          Palette: controls/categories.js)
 //
 // Where they come from (an install request: GitHub repository, tag, SHA-256
 // pin) is Turtle's own business (extensions.json), never the manifest's.

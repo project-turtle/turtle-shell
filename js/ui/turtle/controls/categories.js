@@ -1,18 +1,44 @@
-// turtle-shell: the sections of Edit Mode's Controls Palette.
+// turtle-shell: control categories: the sections of Edit Mode's Controls
+// Palette, and the categories of the extension site (turtleshell-exthub
+// src/lib/manifest.ts, the same ids: keep the two in step).
 //
-// Turtle Shell's own controls and GNOME's are listed here by id. An
-// extension's controls go in the section of its manifest's first category
-// the shell knows (the categories of the extension site,
-// turtleshell-exthub src/lib/manifest.ts); the rest go in Other.
+//  - Connectivity: networks, VPNs, Bluetooth, and the devices you connect
+//    (phones, drives, printers).
+//  - Sound & Display: volume, microphone, playback, brightness, night light,
+//    style (themes, wallpapers), screen rotation.
+//  - System & Hardware: the computer itself: battery and power, keyboard,
+//    touchpad and mouse, accessibility, updates, settings, lock, power off.
+//  - Utilities: tools and live info: timers, clipboard, screenshots, keeping
+//    awake, Do Not Disturb, system monitors, weather.
+//  - Fun: just for fun: games, pets, jokes.
+//  - Other: the rest, such as the shell's own bits.
+//
+// When more than one seems to fit:
+//  - only showing readings (CPU, temperatures, network speed): Utilities,
+//    whatever it measures;
+//  - something you connect (and its battery): Connectivity; the computer's
+//    own parts: System & Hardware;
+//  - an online service (cloud sync, mail, chat): Utilities; Connectivity is
+//    the connection itself;
+//  - looks (themes, wallpapers, window effects): Sound & Display; Fun is
+//    for what has no practical use;
+//  - about the shell itself (app indicators, workspaces, its version):
+//    Other.
+//
+// Turtle Shell's own controls and GNOME's are listed here. An extension's
+// control is in the category it asks for (its spec's category), else its
+// manifest's first one; else Other.
 
 export const CATEGORIES = [
     {id: 'connectivity', name: () => _('Connectivity')},
     {id: 'sound-display', name: () => _('Sound & Display')},
     {id: 'system', name: () => _('System & Hardware')},
     {id: 'utilities', name: () => _('Utilities')},
+    {id: 'fun', name: () => _('Fun')},
     {id: 'other', name: () => _('Other')},
 ];
 
+const IDS = new Set(CATEGORIES.map(c => c.id));
 const OTHER = 'other';
 
 // In the order they're listed in their section.
@@ -39,38 +65,26 @@ const BY_ID = {
     'gnome.settings': 'system',
     'gnome.lock': 'system',
     'gnome.power': 'system',
-    'turtle.version': 'system',
 
     'turtle.caffeine': 'utilities',
     'gnome.dnd': 'utilities',
     'gnome.screenshot': 'utilities',
-    'turtle-tray': 'utilities',
+
+    'turtle-tray': 'other',
+    'turtle.version': 'other',
 };
 const RANKS = new Map(Object.keys(BY_ID).map((id, i) => [id, i]));
 
-// The extension site's categories.
-const BY_SITE_CATEGORY = {
-    'network': 'connectivity',
-    'media': 'sound-display',
-    'appearance': 'sound-display',
-    'system': 'system',
-    'productivity': 'utilities',
-    'utilities': 'utilities',
-};
-
 /**
  * @param {string} id - a control's id (or the App Indicators box's)
- * @param {string[]} [extensionCategories] - its extension's categories
- * @returns {string} the id of its section in CATEGORIES
+ * @param {Array<string|null|undefined>} [asked] - the categories it asks
+ *   for, most specific first (its spec's, then its extension's)
+ * @returns {string} the id of its category in CATEGORIES
  */
-export function categoryOf(id, extensionCategories = []) {
+export function categoryOf(id, asked = []) {
     if (BY_ID[id])
         return BY_ID[id];
-    for (const category of extensionCategories) {
-        if (BY_SITE_CATEGORY[category])
-            return BY_SITE_CATEGORY[category];
-    }
-    return OTHER;
+    return asked.find(c => IDS.has(c)) ?? OTHER;
 }
 
 /**
