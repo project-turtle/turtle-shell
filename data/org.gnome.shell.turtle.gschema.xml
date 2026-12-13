@@ -261,6 +261,40 @@
         radius in logical pixels: 0 not at all.
       </description>
     </key>
+    <key name="drag-without-bringing-forward" type="b">
+      <default>true</default>
+      <summary>Drag without bringing forward</summary>
+      <description>
+        A left press on a window that isn't focused no longer focuses and
+        raises it at once: it comes forward when the button is released, or
+        as soon as it is clear the press doesn't drag a file out of it
+        (selecting text, moving the window). Dragging a file out of a window
+        that is behind others leaves it there, so the file can be dropped on
+        the window in front (macOS style).
+      </description>
+    </key>
+    <key name="bring-forward-while-dragging" type="b">
+      <default>true</default>
+      <summary>Bring forward while dragging</summary>
+      <description>
+        While a file is dragged, holding it over a window for a moment
+        (bring-forward-while-dragging-delay) brings that window to the front
+        for now. Holding it over another window puts the first one back
+        where it was, as does moving over the dock or the top bar, or
+        cancelling the drag. The window the file is dropped on comes to the
+        front and gets the focus.
+      </description>
+    </key>
+    <key name="bring-forward-while-dragging-delay" type="i">
+      <range min="100" max="3000"/>
+      <default>600</default>
+      <summary>Delay before bringing a window forward while dragging</summary>
+      <description>
+        Development setting. How long, in milliseconds, a dragged file must
+        stay over a window before bring-forward-while-dragging brings it to
+        the front.
+      </description>
+    </key>
     <key name="touchpad-gesture-speed" type="d">
       <range min="0.05" max="10"/>
       <default>1.0</default>

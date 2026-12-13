@@ -102,6 +102,12 @@ void shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
 
 const char *shell_util_get_background_click_hook_state (void);
 
+void shell_util_set_background_drag_handler (ShellBackgroundClickFunc handler,
+                                             gpointer                 user_data,
+                                             GDestroyNotify           notify);
+
+ClutterEventType shell_util_get_hooked_event_type (void);
+
 GPid shell_util_spawn_async_with_pipes_and_fds (const char          *working_directory,
                                                 const char * const  *argv,
                                                 const char * const  *envp,

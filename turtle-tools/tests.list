@@ -35,6 +35,7 @@ turtleShake           | all | user   | 1 | 120 | -         | TURTLE_SHAKE_TO_LOC
 turtlePip             | all | user   | 1 | 150 | -         | TURTLE_PIP=1 TURTLE_PER_MONITOR_WORKSPACES=1                        | core
 touchpadSpeed         | all | user   | 1 | 90  | -         | -                                                                   | core
 turtleBackgroundClick | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PER_MONITOR_WORKSPACES=1           | core
+turtleBackgroundDrag  | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PER_MONITOR_WORKSPACES=1           | core
 dockPlaces            | all | user   | 1 | 150 | -         | -                                                                   | core
 # Settled heavy Turtle subsystems (DnD & folder popups)
 dockDrop              | all | user   | 1 | 150 | -         | -                                                                   | settled

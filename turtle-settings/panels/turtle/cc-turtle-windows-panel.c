@@ -2,7 +2,8 @@
  *
  * Window Management panel (id "windows"), in the Mouse & Touchpad picture
  * style: Clicking Background Windows (Click Through / Bring Forward / When
- * Covered, Dim Background Windows and its development subpage), Edge Tiling
+ * Covered, Dim Background Windows and its development subpage), Dragging
+ * Files (Drag Without Bringing Forward, Bring Forward While Dragging), Edge Tiling
  * and Reopen Windows, the App Switcher (merged from Multitasking) and Quick
  * Workspace Scroll, and Picture-in-Picture. Turtle Shell has no hot corner.
  *
@@ -48,6 +49,10 @@ struct _CcTurtleWindowsPanel {
     CcIllustratedRow *dim_row;
     GtkSwitch *dim_switch;
     AdwActionRow *dim_advanced_row;
+
+    AdwPreferencesGroup *dragging_group;
+    AdwSwitchRow *drag_without_forward_row;
+    AdwSwitchRow *bring_forward_dragging_row;
 
     GtkSwitch *edge_tiling_switch;
     AdwSwitchRow *save_restore_row;
@@ -137,6 +142,22 @@ setup_background_windows (CcTurtleWindowsPanel *self)
                      self->dim_switch, "active", G_SETTINGS_BIND_DEFAULT);
 
     gtk_widget_set_visible (GTK_WIDGET (self->background_group), TRUE);
+}
+
+/* ---- Dragging Files ----------------------------------------------------- */
+
+static void
+setup_dragging (CcTurtleWindowsPanel *self)
+{
+    if (!has_key (self->settings, "drag-without-bringing-forward") ||
+        !has_key (self->settings, "bring-forward-while-dragging"))
+        return;
+
+    g_settings_bind (self->settings, "drag-without-bringing-forward",
+                     self->drag_without_forward_row, "active", G_SETTINGS_BIND_DEFAULT);
+    g_settings_bind (self->settings, "bring-forward-while-dragging",
+                     self->bring_forward_dragging_row, "active", G_SETTINGS_BIND_DEFAULT);
+    gtk_widget_set_visible (GTK_WIDGET (self->dragging_group), TRUE);
 }
 
 /* dim-tint-color: Wallpaper Color, Accent Color or Custom (a CSS color,
@@ -468,6 +489,9 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_advanced_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dragging_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, drag_without_forward_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, bring_forward_dragging_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, edge_tiling_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, save_restore_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_group);
@@ -532,5 +556,6 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
         gtk_widget_set_visible (GTK_WIDGET (self->quick_workspace_scroll_row), FALSE);
 
     setup_background_windows (self);
+    setup_dragging (self);
     setup_pip (self);
 }

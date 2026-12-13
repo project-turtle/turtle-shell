@@ -11,6 +11,14 @@
 //   windows). How: `dim-darkness`, `dim-transparency`, `dim-tint`,
 //   `dim-tint-color`, `dim-blur` (the window) and `dim-background-blur`
 //   (what shows through it) (development settings).
+// - `drag-without-bringing-forward` (Drag Without Bringing Forward): a left
+//   press on a window that isn't focused doesn't focus or raise it yet; it
+//   comes forward on the release, or as soon as it is clear the press
+//   doesn't drag a file out (about a quarter second past the drag threshold
+//   without a file drag, or when Mutter starts moving the window). A file
+//   dragged out of a window behind others leaves it there. Independent of
+//   `background-click`; with Bring Forward too, a held click brings its
+//   window forward on the release instead of the press.
 //
 // The mechanics live in src/shell-background-click.c: clicks on app windows
 // never reach shell event filters, so libshell wraps Mutter's own filter.
@@ -20,7 +28,9 @@
 // still reaches the app (the press is replayed once the pointer moves past
 // the drag threshold), and scrolling, hovering, right/middle clicks and
 // drops are never touched. With Click Through no handler is set, so the hook
-// only forwards events.
+// only forwards events. For Drag Without Bringing Forward the hook asks
+// wantsDeferredActivation() and hands the press to the app without letting
+// Mutter tie it to the window.
 
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
@@ -44,8 +54,9 @@ const KEY_TINT = 'dim-tint';
 const KEY_TINT_COLOR = 'dim-tint-color';
 const KEY_BLUR = 'dim-blur';
 const KEY_BACKGROUND_BLUR = 'dim-background-blur';
+const KEY_DRAG = 'drag-without-bringing-forward';
 const LOOK_KEYS = [KEY_DARKNESS, KEY_TRANSPARENCY, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR, KEY_BACKGROUND_BLUR];
-const KEYS = [KEY_MODE, KEY_DIM, ...LOOK_KEYS];
+const KEYS = [KEY_MODE, KEY_DIM, KEY_DRAG, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
 export const Mode = {
@@ -155,6 +166,8 @@ export class BackgroundClick {
         this._mode = Mode.CLICK_THROUGH;
         this._dim = false;
         this._handlerSet = false;
+        this._dragHandlerSet = false;
+        this._deferDrag = false;
         this._tracking = false;
         this._dimLaterId = 0;
         this._dimmed = new Set();
@@ -183,6 +196,11 @@ export class BackgroundClick {
 
     get _enabled() {
         return this._mode === Mode.BRING_FORWARD || this._mode === Mode.WHEN_COVERED;
+    }
+
+    /** @returns {boolean} whether Drag Without Bringing Forward is on */
+    get dragWithoutBringingForward() {
+        return this._deferDrag;
     }
 
     /** @returns {boolean} whether Dim Background Windows is in effect */
@@ -244,6 +262,13 @@ export class BackgroundClick {
                 this._enabled ? window => this._wantsFirstClick(window) : null);
         }
 
+        this._deferDrag = this._hookActive && this._settings.get_boolean(KEY_DRAG);
+        if (this._deferDrag !== this._dragHandlerSet) {
+            this._dragHandlerSet = this._deferDrag;
+            Shell.util_set_background_drag_handler(
+                this._deferDrag ? window => this._wantsDeferredActivation(window) : null);
+        }
+
         this._syncTracking();
         this._queueDimUpdate();
     }
@@ -275,6 +300,39 @@ export class BackgroundClick {
         if (shown.some(w => MENU_TYPES.includes(w.get_window_type())))
             return false;
         return this._isWaiting(window, shown);
+    }
+
+    _wantsDeferredActivation(window) {
+        try {
+            return this.wantsDeferredActivation(window);
+        } catch (e) {
+            logError(e, 'turtle-background-click: drag');
+            return false;
+        }
+    }
+
+    /**
+     * Called by the hook for a plain left press on `window` while Drag
+     * Without Bringing Forward is on.
+     *
+     * @param {Meta.Window} window
+     * @returns {boolean} whether `window` should come forward only once it
+     *   is clear the press doesn't drag a file out of it
+     */
+    wantsDeferredActivation(window) {
+        if (!this._deferDrag)
+            return false;
+        if (window === global.display.focus_window || window.has_focus())
+            return false;
+        if (!CLICKED_TYPES.includes(window.get_window_type()) ||
+            window._turtleUnmanaged || Main.pip?.isPip(window))
+            return false;
+        // With focus following the pointer the window is focused already.
+        if (this._wmSettings.get_enum('focus-mode') !== 0 /* click */)
+            return false;
+        // An open menu closes on this press, which must not reach the window.
+        const shown = global.display.list_all_windows().filter(isShown);
+        return !shown.some(w => MENU_TYPES.includes(w.get_window_type()));
     }
 
     /**
@@ -579,6 +637,9 @@ export class BackgroundClick {
         if (this._handlerSet)
             Shell.util_set_background_click_handler(null);
         this._handlerSet = false;
+        if (this._dragHandlerSet)
+            Shell.util_set_background_drag_handler(null);
+        this._dragHandlerSet = false;
         if (this._dimLaterId)
             global.compositor.get_laters().remove(this._dimLaterId);
         this._dimLaterId = 0;
