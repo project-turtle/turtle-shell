@@ -24,4 +24,6 @@ void _shell_background_click_set_handler (ShellBackgroundClickFunc handler,
                                           gpointer                 user_data,
                                           GDestroyNotify           notify);
 
+void _shell_background_click_set_paused_windows (GList *windows);
+
 G_END_DECLS

@@ -1,16 +1,15 @@
 /* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
 
-// turtle-shell: First Click Brings Forward: clicking a background window
-// only brings it to the front (js/ui/turtle/backgroundClick.js,
-// src/shell-background-click.c).
+// turtle-shell: Bring Forward: clicking a background window only brings it
+// to the front (js/ui/turtle/backgroundClick.js, src/shell-background-click.c).
 //
-// A GTK4 client with two windows prints every button, scroll and motion
-// event it gets. With the virtual pointer the test checks, for the
-// `first-click-brings-forward` / `first-click-covered-only` keys, that a left
-// click on the unfocused window only activates it (the app sees nothing) or
-// goes in, and that scrolling, right clicks and press-and-drag always reach
-// the app. It also checks which windows Dim Until Clicked (`first-click-dim`)
-// darkens.
+// A GTK4 client with two windows prints every button, scroll, motion and
+// crossing event it gets. With the virtual pointer the test checks, for each
+// `background-click` mode, that a left click on the unfocused window only
+// activates it (the app sees nothing) or goes in, and that scrolling, right
+// clicks and press-and-drag always reach the app. It also checks which
+// windows Dim Background Windows darkens, and that Pause Hover Effects keeps
+// pointer movement from a waiting window until it is scrolled.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -54,6 +53,12 @@ app.connect('activate', () => {
                 out('release ' + title + ' ' + event.get_button() + ' ' + pos);
             else if (type === Gdk.EventType.SCROLL)
                 out('scroll ' + title);
+            else if (type === Gdk.EventType.MOTION_NOTIFY)
+                out('motion ' + title + ' ' + pos);
+            else if (type === Gdk.EventType.ENTER_NOTIFY)
+                out('enter ' + title);
+            else if (type === Gdk.EventType.LEAVE_NOTIFY)
+                out('leave ' + title);
             return false;
         });
         win.add_controller(legacy);
@@ -91,25 +96,23 @@ export async function run() {
     check(!!Main.backgroundClick, 'the feature runs');
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
-    const KEYS = ['first-click-brings-forward', 'first-click-covered-only', 'first-click-dim'];
-    const MODES = {
-        'click-through': [false, false],
-        'focus-first': [true, false],
-        'focus-first-if-covered': [true, true],
-    };
+    const KEYS = ['background-click', 'dim-background-windows', 'pause-background-hover'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
-        const [enabled, coveredOnly] = MODES[mode];
-        settings.set_boolean(KEYS[0], enabled);
-        settings.set_boolean(KEYS[1], coveredOnly);
-        await waitFor(() => bc().enabled === enabled && bc().coveredOnly === coveredOnly,
-            `mode ${mode}`);
+        settings.set_string(KEYS[0], mode);
+        await waitFor(() => bc().mode === mode, `mode ${mode}`);
     };
     const setDim = async on => {
-        settings.set_boolean(KEYS[2], on);
+        settings.set_boolean(KEYS[1], on);
         await waitFor(() => bc().dimming === on, `dim ${on ? 'on' : 'off'}`);
     };
-    check(KEYS.every(k => settings.get_boolean(k) === false), 'every toggle is off by default');
+    const setHover = async on => {
+        settings.set_boolean(KEYS[2], on);
+        await waitFor(() => bc().pausingHover === on, `pause hover ${on ? 'on' : 'off'}`);
+    };
+    check(settings.get_string(KEYS[0]) === 'click-through' &&
+        !settings.get_boolean(KEYS[1]) && !settings.get_boolean(KEYS[2]),
+    'Click Through, no dimming, no hover pause by default');
 
     const seat = global.stage.context.get_backend().get_default_seat();
     const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
@@ -198,7 +201,7 @@ export async function run() {
         };
         const isAbove = (upper, lower) =>
             global.display.sort_windows_by_stacking([upper, lower])[1] === upper;
-        const DIM = 'turtle-first-click-dim';
+        const DIM = 'turtle-background-dim';
         const dimmed = w => bc().dimmedWindows().includes(w);
         const hasDimEffect = w => !!w.get_compositor_private().get_effect(DIM);
         const dimState = () => `dimmed: ${bc().dimmedWindows().map(name).join(', ') || 'none'}`;
@@ -212,13 +215,13 @@ export async function run() {
 
         // Dim Until Clicked does nothing while the feature is off.
         await setDim(false);
-        settings.set_boolean(KEYS[2], true);
+        settings.set_boolean(KEYS[1], true);
         await settle(150);
         check(!bc().dimming && bc().dimmedWindows().length === 0,
             `dim: nothing is dimmed while the feature is off (${dimState()})`);
 
-        // 2. First Click Brings Forward, on every background window.
-        await setMode('focus-first');
+        // 2. Bring Forward, on every background window.
+        await setMode('bring-forward');
         await focus(a);
         check(isAbove(a, b), 'A is above B');
         await waitFor(() => dimmed(b) && !dimmed(a), `dim: B (unfocused) is dimmed, A isn't (${dimState()})`);
@@ -226,13 +229,13 @@ export async function run() {
         await settle(300);
         await screenshot('dim-b');
         mark = await click(b);
-        check(global.display.focus_window === b, 'focus-first: the click focuses B');
-        check(isAbove(b, a), 'focus-first: the click raises B');
+        check(global.display.focus_window === b, 'bring-forward: the click focuses B');
+        check(isAbove(b, a), 'bring-forward: the click raises B');
         check(pressesSince(mark, b).length === 0 && releasesSince(mark, b).length === 0,
-            `focus-first: B gets neither press nor release (${eventsSince(mark).join('; ')})`);
+            `bring-forward: B gets neither press nor release (${eventsSince(mark).join('; ')})`);
         await waitFor(() => dimmed(a) && !dimmed(b), `dim: now A is dimmed, B isn't (${dimState()})`);
         await waitFor(() => !hasDimEffect(b), 'dim: the effect leaves B once it fades out');
-        await screenshot('focus-first-raised');
+        await screenshot('bring-forward-raised');
 
         // The overview never shows dimmed windows.
         Main.overview.show();
@@ -252,8 +255,8 @@ export async function run() {
 
         mark = await click(b);
         await waitFor(() => pressesSince(mark, b).length === 1,
-            'focus-first: the second click goes into B');
-        check(releasesSince(mark, b).length === 1, 'focus-first: B gets the second release');
+            'bring-forward: the second click goes into B');
+        check(releasesSince(mark, b).length === 1, 'bring-forward: B gets the second release');
 
         // Scrolling an unfocused window still reaches it.
         await focus(a);
@@ -263,14 +266,14 @@ export async function run() {
         pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN,
             Clutter.ScrollSource.WHEEL);
         await waitFor(() => eventsSince(mark).includes(`scroll ${name(b)}`),
-            'focus-first: B gets the scroll while unfocused');
-        check(global.display.focus_window === a, 'focus-first: scrolling leaves the focus alone');
+            'bring-forward: B gets the scroll while unfocused');
+        check(global.display.focus_window === a, 'bring-forward: scrolling leaves the focus alone');
 
         // A right click goes in (and focuses, as usual).
         mark = await click(b, {button: Clutter.BUTTON_SECONDARY});
         await waitFor(() => pressesSince(mark, b, 3).length === 1,
-            'focus-first: B gets a right click while unfocused');
-        check(global.display.focus_window === b, 'focus-first: the right click focuses B');
+            'bring-forward: B gets a right click while unfocused');
+        check(global.display.focus_window === b, 'bring-forward: the right click focuses B');
 
         // Press-and-drag: the app gets the press where it happened, then the
         // drag.
@@ -303,8 +306,67 @@ export async function run() {
         moveTo(bx, by);
         await settle();
 
+        // Pause Hover Effects: the waiting B gets no movement until scrolled.
+        const hoverSince = (mark, w) => eventsSince(mark)
+            .filter(l => l.startsWith(`motion ${name(w)} `) || l === `enter ${name(w)}`);
+        const glide = async (from, to) => {
+            for (let i = 1; i <= 8; i++) {
+                moveTo(from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8);
+                // eslint-disable-next-line no-await-in-loop
+                await Scripting.sleep(15);
+            }
+            await settle(150);
+        };
+        await setHover(true);
+        await focus(a);
+        const [ax, ay] = center(a);
+        moveTo(ax, ay);
+        await settle(150);
+        await waitFor(() => bc().pausedWindows().includes(b) && !bc().pausedWindows().includes(a),
+            `hover: B (waiting) is paused, A isn't (${bc().pausedWindows().map(name).join(', ')})`);
+        mark = lines.length;
+        await glide([ax, ay], [bx, by]);
+        check(hoverSince(mark, b).length === 0,
+            `hover: B gets no movement while paused (${eventsSince(mark).join('; ')})`);
+        mark = lines.length;
+        pointer.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN,
+            Clutter.ScrollSource.WHEEL);
+        await waitFor(() => eventsSince(mark).includes(`scroll ${name(b)}`),
+            'hover: B gets the scroll while paused');
+        const scrollAt = eventsSince(mark).indexOf(`scroll ${name(b)}`);
+        check(hoverSince(mark, b).length > 0 &&
+            eventsSince(mark).findIndex(l => l === `enter ${name(b)}` || l.startsWith(`motion ${name(b)} `)) < scrollAt,
+        `hover: B learns where the pointer is before the scroll (${eventsSince(mark).join('; ')})`);
+        check(global.display.focus_window === a, 'hover: scrolling leaves the focus alone');
+        mark = lines.length;
+        await glide([bx, by], [bx + 30, by + 20]);
+        check(hoverSince(mark, b).length > 0, 'hover: after the scroll, B gets movement');
+        // Back over A and onto B again: paused again.
+        await glide([bx + 30, by + 20], [ax, ay]);
+        mark = lines.length;
+        await glide([ax, ay], [bx, by]);
+        check(hoverSince(mark, b).length === 0,
+            `hover: paused again after the pointer left (${eventsSince(mark).join('; ')})`);
+        // A click brings B forward, still not into it, but B knows where the
+        // pointer is.
+        mark = lines.length;
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(30);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        await settle(250);
+        check(global.display.focus_window === b, 'hover: the click focuses B');
+        check(pressesSince(mark, b).length === 0, 'hover: the click still only brings B forward');
+        check(hoverSince(mark, b).length > 0, 'hover: B gets the pointer with the click');
+        await waitFor(() => bc().pausedWindows().includes(a) && !bc().pausedWindows().includes(b),
+            'hover: now A is paused');
+        await setHover(false);
+        await waitFor(() => bc().pausedWindows().length === 0, 'hover off: nothing is paused');
+        mark = lines.length;
+        await glide([bx, by], [ax, ay]);
+        check(hoverSince(mark, a).length > 0, 'hover off: A gets movement while waiting');
+
         // 3. Only when covered.
-        await setMode('focus-first-if-covered');
+        await setMode('when-covered');
         await focus(a);
         await settle(150);
         check(bc().dimmedWindows().length === 0,

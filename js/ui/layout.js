@@ -21,6 +21,11 @@ import {logErrorUnlessCancelled} from '../misc/errorUtils.js';
 export const STARTUP_ANIMATION_TIME = 500;
 export const BACKGROUND_FADE_ANIMATION_TIME = 1000;
 
+// turtle-shell: no hot corners (removed 2026-12-12 at the user's request;
+// Super, the gesture and the workspace indicator open the overview).
+// org.gnome.desktop.interface enable-hot-corners is ignored.
+const TURTLE_NO_HOT_CORNERS = true;
+
 const HOT_CORNER_PRESSURE_THRESHOLD = 100; // pixels
 const HOT_CORNER_PRESSURE_TIMEOUT = 1000; // ms
 
@@ -438,7 +443,8 @@ export const LayoutManager = GObject.registerClass({
         // destroy old hot corners
         this._destroyHotCorners();
 
-        if (!this._interfaceSettings.get_boolean('enable-hot-corners')) {
+        if (TURTLE_NO_HOT_CORNERS ||
+            !this._interfaceSettings.get_boolean('enable-hot-corners')) {
             this.emit('hot-corners-changed');
             return;
         }

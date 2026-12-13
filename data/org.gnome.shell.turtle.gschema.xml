@@ -180,31 +180,39 @@
         shake), 'medium' (default), or 'high' (a short, gentle shake).
       </description>
     </key>
-    <key name="first-click-brings-forward" type="b">
-      <default>false</default>
-      <summary>First click brings forward</summary>
+    <key name="background-click" type="s">
+      <choices>
+        <choice value="click-through"/>
+        <choice value="bring-forward"/>
+        <choice value="when-covered"/>
+      </choices>
+      <default>'click-through'</default>
+      <summary>Clicking background windows</summary>
       <description>
-        When on, a left click on a window that isn't focused only brings it
-        to the front (macOS style); the next click goes in. Scrolling, right
-        and middle clicks, and press-and-drag always reach the window. When
-        off (default), the click focuses the window and goes in at once.
+        What a left click on a window that isn't focused does:
+        'click-through' (default) focuses it and clicks inside it at once;
+        'bring-forward' only brings it to the front, so the next click goes in
+        (macOS style); 'when-covered' does that only while another window
+        overlaps it, so side-by-side windows take clicks right away.
+        Scrolling, right and middle clicks, and press-and-drag always reach
+        the window.
       </description>
     </key>
-    <key name="first-click-covered-only" type="b">
+    <key name="dim-background-windows" type="b">
       <default>false</default>
-      <summary>First click brings forward only when covered</summary>
+      <summary>Dim background windows</summary>
       <description>
-        With first-click-brings-forward on, hold back the first click only
-        while another window overlaps the clicked one, so windows side by
-        side (tiled) take clicks right away.
+        Unless background-click is 'click-through', slightly darken the
+        windows whose next click would only bring them forward.
       </description>
     </key>
-    <key name="first-click-dim" type="b">
+    <key name="pause-background-hover" type="b">
       <default>false</default>
-      <summary>Dim until clicked</summary>
+      <summary>Pause hover effects</summary>
       <description>
-        With first-click-brings-forward on, slightly darken the windows whose
-        next click would only bring them forward.
+        Unless background-click is 'click-through', windows whose next click
+        would only bring them forward don't get pointer movement (no hover
+        highlights or tooltips) until they are scrolled or clicked.
       </description>
     </key>
     <key name="touchpad-gesture-speed" type="d">

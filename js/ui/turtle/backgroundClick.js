@@ -1,23 +1,27 @@
-// turtle-shell: First Click Brings Forward (macOS style). Settings → Window
-// Management → Background Windows; three keys in org.gnome.shell.turtle:
+// turtle-shell: Bring Forward (macOS style). Settings → Window Management →
+// Clicking Background Windows; keys in org.gnome.shell.turtle:
 //
-// - `first-click-brings-forward` (off by default): the first left click on
+// - `background-click`: 'click-through' (default, stock: the click focuses
+//   the window and goes in at once), 'bring-forward' (the first left click on
 //   a window that isn't focused only brings it to the front; the next one
-//   goes in. Off: stock behavior, the click focuses and goes in at once.
-// - `first-click-covered-only`: only while another window overlaps it, so
-//   side-by-side (tiled) windows still take clicks right away.
-// - `first-click-dim` (Dim Until Clicked): slightly darken the windows whose
-//   next click would only bring them forward.
+//   goes in) or 'when-covered' (that only while another window overlaps it,
+//   so side-by-side/tiled windows take clicks right away).
+// - `dim-background-windows` (Dim Background Windows): slightly darken the
+//   windows whose next click would only bring them forward ("waiting"
+//   windows).
+// - `pause-background-hover` (Pause Hover Effects): waiting windows get no
+//   pointer movement (no hover highlights or tooltips) until scrolled or
+//   clicked.
 //
-// The click mechanics live in src/shell-background-click.c: clicks on app
-// windows never reach shell event filters, so libshell wraps Mutter's own
-// filter. For every plain left press on a window (no Super, no other button
-// down, no shell grab, no pen) it asks wantsFirstClick() below; on yes it
+// The mechanics live in src/shell-background-click.c: clicks on app windows
+// never reach shell event filters, so libshell wraps Mutter's own filter.
+// For every plain left press on a window (no Super, no other button down,
+// no shell grab, no pen) it asks wantsFirstClick() below; on yes it
 // activates the window and keeps the click from the app. Press-and-drag
 // still reaches the app (the press is replayed once the pointer moves past
-// the drag threshold), and scrolling, hovering, right/middle clicks and drops
-// are never touched. While the feature is off no handler is set, so the hook
-// only forwards events.
+// the drag threshold), and scrolling, right/middle clicks and drops are
+// never touched. For Pause Hover Effects JS hands it the waiting windows.
+// With Click Through no handler is set, so the hook only forwards events.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -29,18 +33,24 @@ import * as Main from '../main.js';
 import {adjustAnimationTime} from '../../misc/animationUtils.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
-const KEY_ENABLED = 'first-click-brings-forward';
-const KEY_COVERED_ONLY = 'first-click-covered-only';
-const KEY_DIM = 'first-click-dim';
-const KEYS = [KEY_ENABLED, KEY_COVERED_ONLY, KEY_DIM];
+const KEY_MODE = 'background-click';
+const KEY_DIM = 'dim-background-windows';
+const KEY_HOVER = 'pause-background-hover';
+const KEYS = [KEY_MODE, KEY_DIM, KEY_HOVER];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
-// Dim Until Clicked: how dark (the stock dimming of a parent of an attached
+export const Mode = {
+    CLICK_THROUGH: 'click-through',
+    BRING_FORWARD: 'bring-forward',
+    WHEN_COVERED: 'when-covered',
+};
+
+// Dim Background Windows: how dark (the stock dimming of a parent of an attached
 // modal dialog is -0.3) and how fast.
 export const DIM_BRIGHTNESS = -0.15;
 const DIM_TIME = 200;
 const UNDIM_TIME = 150;
-const DIM_EFFECT_NAME = 'turtle-first-click-dim';
+const DIM_EFFECT_NAME = 'turtle-background-dim';
 // windowManager.js's dimmer for parents of attached modal dialogs.
 const STOCK_DIMMER_NAME = 'gnome-shell-window-dimmer';
 
@@ -92,13 +102,14 @@ export class BackgroundClick {
     constructor() {
         this._settings = new Gio.Settings({schema_id: SCHEMA});
         this._wmSettings = new Gio.Settings({schema_id: WM_SCHEMA});
-        this._enabled = false;
-        this._coveredOnly = false;
+        this._mode = Mode.CLICK_THROUGH;
         this._dim = false;
+        this._pauseHover = false;
         this._handlerSet = false;
-        this._dimTracking = false;
+        this._tracking = false;
         this._dimLaterId = 0;
         this._dimmed = new Set();
+        this._paused = new Set();
         // actor -> {effect, level (0 = normal, 1 = dimmed), timeline}
         this._dimStates = new Map();
 
@@ -115,26 +126,31 @@ export class BackgroundClick {
         this._sync();
     }
 
-    /** @returns {boolean} whether First Click Brings Forward is on */
-    get enabled() {
-        return this._enabled;
+    /** @returns {string} the click mode (a Mode value) */
+    get mode() {
+        return this._mode;
     }
 
-    /** @returns {boolean} whether it only applies to covered windows */
-    get coveredOnly() {
-        return this._coveredOnly;
+    get _enabled() {
+        return this._mode === Mode.BRING_FORWARD || this._mode === Mode.WHEN_COVERED;
     }
 
-    /** @returns {boolean} whether Dim Until Clicked is in effect */
+    /** @returns {boolean} whether Dim Background Windows is in effect */
     get dimming() {
         return this._dim;
     }
 
+    /** @returns {boolean} whether Pause Hover Effects is in effect */
+    get pausingHover() {
+        return this._pauseHover;
+    }
+
     _sync() {
-        this._enabled = this._settings.get_boolean(KEY_ENABLED);
-        this._coveredOnly = this._settings.get_boolean(KEY_COVERED_ONLY);
+        this._mode = this._settings.get_string(KEY_MODE);
         this._dim = this._enabled && this._hookActive &&
             this._settings.get_boolean(KEY_DIM);
+        this._pauseHover = this._enabled && this._hookActive &&
+            this._settings.get_boolean(KEY_HOVER);
 
         if (this._enabled !== this._handlerSet) {
             this._handlerSet = this._enabled;
@@ -142,7 +158,7 @@ export class BackgroundClick {
                 this._enabled ? window => this._wantsFirstClick(window) : null);
         }
 
-        this._syncDimTracking();
+        this._syncTracking();
         this._queueDimUpdate();
     }
 
@@ -195,7 +211,7 @@ export class BackgroundClick {
         if (this._wmSettings.get_enum('focus-mode') !== 0 /* click */)
             return false;
 
-        if (this._coveredOnly)
+        if (this._mode === Mode.WHEN_COVERED)
             return this._isCovered(window, shown);
         return true;
     }
@@ -214,14 +230,15 @@ export class BackgroundClick {
             overlaps(rect, w.get_frame_rect()));
     }
 
-    // ---- Dim Until Clicked ------------------------------------------------
+    // ---- Dim Background Windows, Pause Hover Effects -----------------------
 
-    _syncDimTracking() {
-        if (this._dim === this._dimTracking)
+    _syncTracking() {
+        const want = this._dim || this._pauseHover;
+        if (want === this._tracking)
             return;
-        this._dimTracking = this._dim;
+        this._tracking = want;
 
-        if (!this._dim) {
+        if (!want) {
             global.display.disconnectObject(this);
             global.workspace_manager.disconnectObject(this);
             Main.overview.disconnectObject(this);
@@ -268,33 +285,50 @@ export class BackgroundClick {
             Meta.LaterType.BEFORE_REDRAW, () => {
                 this._dimLaterId = 0;
                 try {
-                    this._updateDim();
+                    this._updateWaiting();
                 } catch (e) {
-                    logError(e, 'turtle-background-click: dim');
+                    logError(e, 'turtle-background-click: waiting windows');
                 }
                 return GLib.SOURCE_REMOVE;
             });
     }
 
-    /** @returns {Meta.Window[]} the windows Dim Until Clicked darkens now */
+    /** @returns {Meta.Window[]} the windows Dim Background Windows darkens now */
     dimmedWindows() {
         return [...this._dimmed].map(a => a.meta_window).filter(w => !!w);
     }
 
-    _updateDim() {
+    /** @returns {Meta.Window[]} the windows Pause Hover Effects holds movement from */
+    pausedWindows() {
+        return [...this._paused];
+    }
+
+    _updateWaiting() {
+        const shown = (this._dim || this._pauseHover) && !Main.overview.visible
+            ? global.display.list_all_windows().filter(isShown) : [];
+        const waiting = shown.filter(w => this._isWaiting(w, shown));
+
+        // An open menu takes the pointer itself; leave hovering alone.
+        const menuOpen = shown.some(w => MENU_TYPES.includes(w.get_window_type()));
+        const paused = new Set(this._pauseHover && !menuOpen ? waiting : []);
+        if (paused.size !== this._paused.size || [...paused].some(w => !this._paused.has(w))) {
+            this._paused = paused;
+            Shell.util_set_background_hover_paused_windows([...paused]);
+        }
+
+        this._updateDim(this._dim ? waiting : []);
+    }
+
+    _updateDim(waiting) {
         const want = new Set();
         // The overview shows every window as a clone of its actor; dimming
-        // there would only look broken.
-        if (this._dim && !Main.overview.visible) {
-            const shown = global.display.list_all_windows().filter(isShown);
-            for (const window of shown) {
-                const actor = window.get_compositor_private();
-                // A parent of an attached modal dialog is dimmed already.
-                if (!actor || actor.get_effect(STOCK_DIMMER_NAME)?.enabled)
-                    continue;
-                if (this._isWaiting(window, shown))
-                    want.add(actor);
-            }
+        // there would only look broken (waiting is empty then).
+        for (const window of waiting) {
+            const actor = window.get_compositor_private();
+            // A parent of an attached modal dialog is dimmed already.
+            if (!actor || actor.get_effect(STOCK_DIMMER_NAME)?.enabled)
+                continue;
+            want.add(actor);
         }
 
         for (const actor of [...this._dimmed]) {
@@ -382,7 +416,11 @@ export class BackgroundClick {
             global.compositor.get_laters().remove(this._dimLaterId);
         this._dimLaterId = 0;
         this._dim = false;
-        this._syncDimTracking();
+        this._pauseHover = false;
+        this._syncTracking();
+        if (this._paused.size)
+            Shell.util_set_background_hover_paused_windows([]);
+        this._paused.clear();
         for (const [actor, state] of this._dimStates) {
             state.timeline?.stop();
             actor.disconnectObject(this);
