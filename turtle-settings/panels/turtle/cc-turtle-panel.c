@@ -86,6 +86,18 @@ static const char *const PANEL_REVEAL_SUBTITLES[] = {
     N_("Push the top edge, including in fullscreen"),
 };
 
+static const char *const PANEL_STYLES[] = {
+    "transparent",
+    "shadow",
+    "solid",
+};
+
+static const char *const PANEL_STYLE_SUBTITLES[] = {
+    N_("Clear on the desktop, black behind full-height windows"),
+    N_("Fades from black at the top, black behind full-height windows"),
+    N_("Always black"),
+};
+
 struct _CcTurtlePanel {
     CcPanel parent_instance;
 
@@ -109,7 +121,7 @@ struct _CcTurtlePanel {
     AdwComboRow *panel_hide_mode_row;
     AdwSwitchRow *panel_fullscreen_reveal_row;
     AdwComboRow *panel_edge_reveal_row;
-    AdwSwitchRow *panel_transparent_row;
+    AdwComboRow *panel_style_row;
 };
 
 CC_PANEL_REGISTER (CcTurtlePanel, cc_turtle_panel)
@@ -361,6 +373,48 @@ on_panel_edge_reveal_changed (CcTurtlePanel *self)
     }
 }
 
+/* panel-transparent off means solid whatever panel-style says
+ * (panelLook.js readPanelStyle()); both are written together. */
+static void
+sync_panel_style (CcTurtlePanel *self)
+{
+    guint idx = 0;
+
+    if (has_key (self->settings, "panel-transparent") &&
+        !g_settings_get_boolean (self->settings, "panel-transparent")) {
+        idx = 2;
+    } else if (has_key (self->settings, "panel-style")) {
+        g_autofree char *val = g_settings_get_string (self->settings, "panel-style");
+        idx = find_choice_index (PANEL_STYLES, G_N_ELEMENTS (PANEL_STYLES), val, 0);
+    }
+
+    self->updating = TRUE;
+    adw_combo_row_set_selected (self->panel_style_row, idx);
+    self->updating = FALSE;
+
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->panel_style_row),
+                                 _(PANEL_STYLE_SUBTITLES[idx]));
+}
+
+static void
+on_panel_style_changed (CcTurtlePanel *self)
+{
+    guint idx;
+
+    if (self->updating || !self->settings)
+        return;
+
+    idx = adw_combo_row_get_selected (self->panel_style_row);
+    if (idx >= G_N_ELEMENTS (PANEL_STYLES))
+        return;
+    if (has_key (self->settings, "panel-style"))
+        g_settings_set_string (self->settings, "panel-style", PANEL_STYLES[idx]);
+    if (has_key (self->settings, "panel-transparent"))
+        g_settings_set_boolean (self->settings, "panel-transparent",
+                                g_strcmp0 (PANEL_STYLES[idx], "solid") != 0);
+    sync_panel_style (self);
+}
+
 static void
 on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
 {
@@ -376,6 +430,9 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtlePanel *self)
              g_strcmp0 (key, "panel-edge-reveal-mode") == 0 ||
              g_strcmp0 (key, "panel-edge-reveal") == 0)
         sync_panel_controls (self);
+    else if (g_strcmp0 (key, "panel-style") == 0 ||
+             g_strcmp0 (key, "panel-transparent") == 0)
+        sync_panel_style (self);
 }
 
 /* Legacy "gnome-control-center turtle clipboard" redirect: Clipboard History
@@ -477,7 +534,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_hide_mode_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_fullscreen_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_edge_reveal_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_transparent_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_style_row);
 
 
     gtk_widget_class_bind_template_callback (widget_class, on_dock_hide_mode_changed);
@@ -487,6 +544,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_panel_hide_mode_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_fullscreen_reveal_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_panel_edge_reveal_changed);
+    gtk_widget_class_bind_template_callback (widget_class, on_panel_style_changed);
 }
 
 static void
@@ -545,9 +603,7 @@ cc_turtle_panel_init (CcTurtlePanel *self)
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_drop_minimize_row), FALSE);
 
-    g_settings_bind (self->settings, "panel-transparent",
-                     self->panel_transparent_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
+    sync_panel_style (self);
 
     g_signal_connect_object (self->settings, "changed",
                              G_CALLBACK (on_setting_changed), self, 0);

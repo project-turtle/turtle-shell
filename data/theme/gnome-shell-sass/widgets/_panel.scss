@@ -151,6 +151,15 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
     }
   }
 
+  // turtle-shell: the 'shadow' top bar style (panel-style,
+  // js/ui/turtle/panelLook.js): black at the top fading to clear at the
+  // bottom of the bar
+  .turtle-panel-shadow {
+    background-gradient-direction: vertical;
+    background-gradient-start: transparentize(black, 0.4);
+    background-gradient-end: transparentize(black, 1);
+  }
+
   // use system text styles for overview panel
   &:overview {
     .panel-button {

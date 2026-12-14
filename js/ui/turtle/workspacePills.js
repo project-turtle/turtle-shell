@@ -20,8 +20,9 @@
 //    has a solid black pill behind the dots, and it fades back to clear
 //    once the window is gone. Like the bar's black, that follows switches of
 //    its monitor's workspaces and the overview 1:1 (switchProgress.js);
-//    other changes ease. With the transparent top bar turned off
-//    (`panel-transparent`), it is always black, like the bar.
+//    other changes ease. With the solid top bar style (`panel-style`, or
+//    `panel-transparent` off), it is always black, like the bar. The
+//    shadow style's gradient is the bar's alone; the pill stays clear.
 //  - Shown over a window that covers its whole monitor (maximized: there is
 //    no top bar here), it keeps mutter from scanning that window out
 //    directly, which would skip drawing the pill (like the OSDs do).
@@ -41,6 +42,7 @@ import St from 'gi://St';
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
 import {createMonitorDots} from '../panel.js';
+import {readPanelStyle} from './panelLook.js';
 import * as SwitchProgress from './switchProgress.js';
 
 const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
@@ -449,13 +451,17 @@ export class WorkspacePills {
         // Like the top bar's (panelLook.js).
         const schema = Gio.SettingsSchemaSource.get_default()
             ?.lookup(TURTLE_SCHEMA, true);
-        if (schema?.has_key('panel-transparent')) {
+        if (schema?.has_key('panel-transparent') || schema?.has_key('panel-style')) {
             this._settings = new Gio.Settings({schema_id: TURTLE_SCHEMA});
-            this._transparent = this._settings.get_boolean('panel-transparent');
-            this._settings.connectObject('changed::panel-transparent', () => {
-                this._transparent = this._settings.get_boolean('panel-transparent');
+            this._transparent = readPanelStyle(this._settings, schema) !== 'solid';
+            const sync = () => {
+                this._transparent = readPanelStyle(this._settings, schema) !== 'solid';
                 this._pills.forEach(p => p.syncBackdrop());
-            }, this);
+            };
+            for (const key of ['panel-transparent', 'panel-style']) {
+                if (schema.has_key(key))
+                    this._settings.connectObject(`changed::${key}`, sync, this);
+            }
         }
 
         Main.layoutManager.connectObject('monitors-changed', () => this._rebuild(), this);
@@ -515,8 +521,9 @@ export class WorkspacePills {
         return !!Main.sessionMode.usesTurtlePanel;
     }
 
-    // Whether the top bar is clear over the desktop (`panel-transparent`);
-    // if not, the pills are always black too.
+    // Whether the top bar is clear over the desktop (its style isn't
+    // 'solid', panelLook.js readPanelStyle()); if not, the pills are always
+    // black too.
     get transparent() {
         return this._transparent;
     }
