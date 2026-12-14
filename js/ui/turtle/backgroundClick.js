@@ -8,9 +8,11 @@
 //   so side-by-side/tiled windows take clicks right away).
 // - `dim-background-windows` (Dim Background Windows): slightly darken the
 //   windows whose next click would only bring them forward ("waiting"
-//   windows). How: `dim-darkness`, `dim-transparency`, `dim-tint`,
-//   `dim-tint-color`, `dim-blur` (the window) and `dim-background-blur`
-//   (what shows through it) (development settings).
+//   windows). How: `dim-darkness`, `dim-tint`, `dim-tint-color` and
+//   `dim-blur` (a slight blur, on or off) (development settings). The dim
+//   fades out and in 1:1 with the overview (its state adjustment), and
+//   windows parked on other workspaces already have the look they will
+//   have once shown, so a workspace switch slides them in dimmed.
 // - `drag-without-bringing-forward` (Drag Without Bringing Forward): a left
 //   press on a window that isn't focused doesn't focus or raise it yet; it
 //   comes forward on the release, or as soon as it is clear the press
@@ -44,18 +46,17 @@ import St from 'gi://St';
 import * as Main from '../main.js';
 import {adjustAnimationTime} from '../../misc/animationUtils.js';
 import * as DynamicColors from './dynamicColors.js';
+import * as SwitchProgress from './switchProgress.js';
 
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY_MODE = 'background-click';
 const KEY_DIM = 'dim-background-windows';
 const KEY_DARKNESS = 'dim-darkness';
-const KEY_TRANSPARENCY = 'dim-transparency';
 const KEY_TINT = 'dim-tint';
 const KEY_TINT_COLOR = 'dim-tint-color';
 const KEY_BLUR = 'dim-blur';
-const KEY_BACKGROUND_BLUR = 'dim-background-blur';
 const KEY_DRAG = 'drag-without-bringing-forward';
-const LOOK_KEYS = [KEY_DARKNESS, KEY_TRANSPARENCY, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR, KEY_BACKGROUND_BLUR];
+const LOOK_KEYS = [KEY_DARKNESS, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR];
 const KEYS = [KEY_MODE, KEY_DIM, KEY_DRAG, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
@@ -65,17 +66,14 @@ export const Mode = {
     WHEN_COVERED: 'when-covered',
 };
 
-// Dim Background Windows: how fast. How dark and how see-through are
-// settings (the stock dimming of a parent of an attached modal dialog is a
-// darkness of 0.3).
+// Dim Background Windows: how fast. How dark is a setting (the stock
+// dimming of a parent of an attached modal dialog is a darkness of 0.3).
 const DIM_TIME = 200;
 const UNDIM_TIME = 150;
 const DIM_EFFECT_NAME = 'turtle-background-dim';
 const BLUR_EFFECT_NAME = 'turtle-background-dim-blur';
-// The actor under a see-through dimmed window that blurs what is behind it.
-export const BACKGROUND_BLUR_NAME = 'turtle-background-dim-behind';
-// libadwaita's window corner radius (logical px), for that blur's corners.
-const WINDOW_CORNER_RADIUS = 12;
+// The blur radius with dim-blur on (logical px).
+const BLUR_RADIUS = 4;
 // windowManager.js's dimmer for parents of attached modal dialogs.
 const STOCK_DIMMER_NAME = 'gnome-shell-window-dimmer';
 
@@ -115,34 +113,29 @@ export function isAvailable() {
     return KEYS.every(k => !!schema?.has_key(k));
 }
 
-// Tints, darkens and fades what it paints (each 0..1, already times the
-// dim level). One shader for all three, so a dimmed window costs one
-// offscreen pass (two with blur). Window actors with an effect are left out
-// of Mutter's culling, so what is behind a see-through window is drawn.
+// Tints and darkens what it paints (each 0..1, already times the dim
+// level). One shader for both, so a dimmed window costs one offscreen pass
+// (two with blur).
 const DimEffect = GObject.registerClass(
 class DimEffect extends Clutter.ShaderEffect {
     vfunc_get_static_snippet() {
         return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
-            'uniform float turtle_darkness;\nuniform float turtle_fade;\n' +
+            'uniform float turtle_darkness;\n' +
             'uniform float turtle_tint;\nuniform vec3 turtle_tint_color;\n',
-            // Premultiplied: the tint color is scaled by alpha, and scaling
-            // all four channels fades.
+            // Premultiplied: the tint color is scaled by alpha.
             'cogl_color_out.rgb = mix(cogl_color_out.rgb,\n' +
             '    turtle_tint_color * cogl_color_out.a, turtle_tint);\n' +
-            'cogl_color_out.rgb *= 1.0 - turtle_darkness;\n' +
-            'cogl_color_out *= 1.0 - turtle_fade;\n');
+            'cogl_color_out.rgb *= 1.0 - turtle_darkness;\n');
     }
 
     /**
      * @param {object} look
      * @param {number} look.darkness
-     * @param {number} look.fade
      * @param {number} look.tint
      * @param {number[]} look.tintColor - [r, g, b], 0..1
      */
-    setDim({darkness, fade, tint, tintColor}) {
+    setDim({darkness, tint, tintColor}) {
         this.set_uniform_float('turtle_darkness', 1, [darkness]);
-        this.set_uniform_float('turtle_fade', 1, [fade]);
         this.set_uniform_float('turtle_tint', 1, [tint]);
         this.set_uniform_float('turtle_tint_color', 3, tintColor);
         this.queue_repaint();
@@ -153,6 +146,8 @@ const coglRgb = c => [c.red / 255, c.green / 255, c.blue / 255];
 
 const isShown = w => !w.minimized && !!w.get_compositor_private()?.visible &&
     w.located_on_workspace(global.workspace_manager.get_active_workspace());
+
+const hasFocus = w => w === global.display.focus_window || w.has_focus();
 
 function overlaps(a, b) {
     return Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) &&
@@ -209,18 +204,16 @@ export class BackgroundClick {
     }
 
     /**
-     * @returns {{darkness: number, transparency: number, tint: number,
-     *   tintColor: number[], blur: number, backgroundBlur: number}} how
-     *   dimmed windows look (blurs in logical pixels, tintColor [r, g, b] 0..1)
+     * @returns {{darkness: number, tint: number, tintColor: number[],
+     *   blur: number}} how dimmed windows look (blur radius in logical
+     *   pixels, tintColor [r, g, b] 0..1)
      */
     get dimLook() {
         this._dimLook ??= {
             darkness: this._settings.get_double(KEY_DARKNESS),
-            transparency: this._settings.get_double(KEY_TRANSPARENCY),
             tint: this._settings.get_double(KEY_TINT),
             tintColor: this._tintColor(),
-            blur: this._settings.get_int(KEY_BLUR),
-            backgroundBlur: this._settings.get_int(KEY_BACKGROUND_BLUR),
+            blur: this._settings.get_boolean(KEY_BLUR) ? BLUR_RADIUS : 0,
         };
         return this._dimLook;
     }
@@ -341,12 +334,14 @@ export class BackgroundClick {
      *
      * @param {Meta.Window} window
      * @param {Meta.Window[]} shown - the windows on screen
+     * @param {(w: Meta.Window) => boolean} [isFocused] - whether a window has
+     *   the focus (by default: now)
      * @returns {boolean}
      */
-    _isWaiting(window, shown) {
+    _isWaiting(window, shown, isFocused = hasFocus) {
         if (!this._enabled)
             return false;
-        if (window === global.display.focus_window || window.has_focus())
+        if (isFocused(window))
             return false;
         if (!CLICKED_TYPES.includes(window.get_window_type()) ||
             window._turtleUnmanaged || Main.pip?.isPip(window))
@@ -385,7 +380,10 @@ export class BackgroundClick {
         if (!want) {
             global.display.disconnectObject(this);
             global.workspace_manager.disconnectObject(this);
+            Main.virtualWorkspaces?.disconnectObject(this);
             Main.overview.disconnectObject(this);
+            this._overviewAdjustment?.disconnectObject(this);
+            this._overviewAdjustment = null;
             for (const window of global.display.list_all_windows())
                 window.disconnectObject(this);
             return;
@@ -401,11 +399,33 @@ export class BackgroundClick {
             }, this);
         global.workspace_manager.connectObject(
             'active-workspace-changed', queue, this);
+        // Which workspace each window is on, for the parked ones.
+        Main.virtualWorkspaces?.connectObject('changed', queue, this);
+        // The dim follows the overview's progress 1:1.
         Main.overview.connectObject(
-            'showing', queue,
-            'hidden', queue, this);
+            'showing', () => {
+                this._watchOverviewAdjustment();
+                this._paintAllDims();
+            },
+            'hidden', () => this._paintAllDims(), this);
+        this._watchOverviewAdjustment();
         for (const window of global.display.list_all_windows())
             this._trackWindow(window);
+    }
+
+    _watchOverviewAdjustment() {
+        const adjustment = SwitchProgress.overviewAdjustment();
+        if (!adjustment || adjustment === this._overviewAdjustment)
+            return;
+        this._overviewAdjustment?.disconnectObject(this);
+        this._overviewAdjustment = adjustment;
+        adjustment.connectObject('notify::value', () => this._paintAllDims(), this);
+    }
+
+    // How much of the dim shows: all of it on the desktop, none with the
+    // overview open, in between as it opens or closes.
+    get _overviewFactor() {
+        return 1 - SwitchProgress.overviewProgress();
     }
 
     _trackWindow(window) {
@@ -437,21 +457,83 @@ export class BackgroundClick {
             });
     }
 
-    /** @returns {Meta.Window[]} the windows Dim Background Windows darkens now */
+    /**
+     * @returns {Meta.Window[]} the windows Dim Background Windows darkens
+     *   (parked ones included; in the overview, they show it by
+     *   dimLevel())
+     */
     dimmedWindows() {
         return [...this._dimmed].map(a => a.meta_window).filter(w => !!w);
     }
 
+    /**
+     * @param {Meta.Window} window
+     * @returns {number} how much of the dim the window shows now, 0..1 (its
+     *   fade, times how far the overview is closed)
+     */
+    dimLevel(window) {
+        const state = this._dimStates.get(window.get_compositor_private());
+        return state ? state.level * this._overviewFactor : 0;
+    }
+
     _updateWaiting() {
-        const shown = this._dim && !Main.overview.visible
-            ? global.display.list_all_windows().filter(isShown) : [];
-        this._updateDim(shown.filter(w => this._isWaiting(w, shown)));
+        if (!this._dim) {
+            this._updateDim([]);
+            return;
+        }
+        const all = global.display.list_all_windows();
+        const shown = all.filter(isShown);
+        this._updateDim([
+            ...shown.filter(w => this._isWaiting(w, shown)),
+            ...this._waitingParked(all, shown),
+        ]);
+    }
+
+    // Windows parked on workspaces their monitor doesn't show (virtual
+    // workspaces) that will be waiting once it shows them. A switch focuses
+    // the most recently used window of the workspace it goes to
+    // (VirtualWorkspaces._switch()); the others there wait. Dimming them
+    // ahead of time lets a switch slide them in already dimmed (its clones
+    // paint their effects) instead of dimming them once it is done.
+    _waitingParked(all, shown) {
+        const vws = Main.virtualWorkspaces;
+        if (!vws)
+            return [];
+        // `${monitor}:${ws}` -> {monitor, ws, windows}
+        const groups = new Map();
+        for (const window of all) {
+            if (window.minimized || vws.isWindowShown(window))
+                continue;
+            const ws = vws.getWorkspaceOf(window);
+            if (ws === undefined)
+                continue;
+            const monitor = vws.getMonitorOf(window);
+            const key = `${monitor}:${ws}`;
+            if (!groups.has(key))
+                groups.set(key, {monitor, ws, windows: []});
+            groups.get(key).windows.push(window);
+        }
+        if (groups.size === 0)
+            return [];
+
+        const tabList = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null);
+        const waiting = [];
+        for (const {monitor, ws, windows} of groups.values()) {
+            const focused = tabList.find(w => windows.includes(w) && !Main.pip?.isPip(w));
+            // On screen then: these, and the windows that stay through the
+            // switch (other monitors', tag-along windows).
+            const onScreen = [...windows,
+                ...shown.filter(w => vws.isWindowOnWorkspace(w, monitor, ws))];
+            for (const window of windows) {
+                if (this._isWaiting(window, onScreen, w => w === focused))
+                    waiting.push(window);
+            }
+        }
+        return waiting;
     }
 
     _updateDim(waiting) {
         const want = new Set();
-        // The overview shows every window as a clone of its actor; dimming
-        // there would only look broken (waiting is empty then).
         for (const window of waiting) {
             const actor = window.get_compositor_private();
             // A parent of an attached modal dialog is dimmed already.
@@ -476,11 +558,30 @@ export class BackgroundClick {
         if (onlyIfTinted && !(this._dimLook?.tint > 0))
             return;
         this._dimLook = null;
-        for (const state of this._dimStates.values())
-            state.apply(state.level);
+        this._paintAllDims();
     }
 
-    // Blur, on its own effect (Shell.BlurEffect) only while dim-blur is set.
+    _paintAllDims() {
+        for (const [actor, state] of this._dimStates)
+            this._paintDim(actor, state);
+    }
+
+    // Paints a window's dim at its level, times how much of the dim the
+    // overview leaves. Fully hidden (the overview open), its effects are
+    // off, so the overview's clones cost no offscreen passes.
+    _paintDim(actor, state) {
+        const {darkness, tint, tintColor} = this.dimLook;
+        const level = state.level * this._overviewFactor;
+        state.effect.enabled = level > 0;
+        state.effect.setDim({
+            darkness: level * darkness,
+            tint: level * tint,
+            tintColor,
+        });
+        this._setBlur(actor, state, level);
+    }
+
+    // Blur, on its own effect (Shell.BlurEffect) only while dim-blur is on.
     _setBlur(actor, state, level) {
         const radius = Math.round(level * this.dimLook.blur * this._scale);
         if (this.dimLook.blur > 0 && !state.blur) {
@@ -501,47 +602,6 @@ export class BackgroundClick {
         }
     }
 
-    // Blur behind: Shell.BlurEffect can't blur what is behind an actor
-    // from inside the dim effect's offscreen, so an empty actor right under
-    // the window, the size of its frame, blurs it (BACKGROUND mode). Only
-    // while the window is see-through; it fades in and out with the level.
-    _setBackgroundBlur(actor, state, level) {
-        const {transparency, backgroundBlur} = this.dimLook;
-        const want = backgroundBlur > 0 && transparency > 0 && !!actor.get_parent();
-        if (want && !state.behind) {
-            const window = actor.meta_window;
-            const effect = new Shell.BlurEffect({mode: Shell.BlurMode.BACKGROUND});
-            const behind = new Clutter.Actor({name: BACKGROUND_BLUR_NAME, reactive: false});
-            behind.add_effect(effect);
-            const place = () => {
-                const r = window.get_frame_rect();
-                behind.set_position(r.x, r.y);
-                behind.set_size(r.width, r.height);
-                const square = window.is_fullscreen() || window.get_maximize_flags() !== 0;
-                effect.corner_radius = square ? 0 : WINDOW_CORNER_RADIUS * this._scale;
-            };
-            const restack = () => {
-                if (behind.get_parent() === actor.get_parent())
-                    actor.get_parent().set_child_below_sibling(behind, actor);
-            };
-            actor.get_parent().insert_child_below(behind, actor);
-            actor.bind_property('visible', behind, 'visible', GObject.BindingFlags.SYNC_CREATE);
-            window.connectObject(
-                'position-changed', place,
-                'size-changed', place, behind);
-            global.display.connectObject('restacked', restack, behind);
-            place();
-            state.behind = behind;
-        } else if (!want && state.behind) {
-            state.behind.destroy();
-            state.behind = null;
-        }
-        if (state.behind) {
-            state.behind.get_effects()[0].radius = Math.round(backgroundBlur * this._scale);
-            state.behind.opacity = Math.round(255 * level);
-        }
-    }
-
     get _scale() {
         return St.ThemeContext.get_for_stage(global.stage).scale_factor;
     }
@@ -551,8 +611,6 @@ export class BackgroundClick {
         if (state.blur)
             actor.remove_effect(state.blur);
         state.blur = null;
-        state.behind?.destroy();
-        state.behind = null;
     }
 
     // The level is animated by hand with a timeline (the effect's uniforms
@@ -565,24 +623,14 @@ export class BackgroundClick {
                 return;
             const effect = new DimEffect({name: DIM_EFFECT_NAME});
             actor.add_effect(effect);
-            state = {effect, blur: null, behind: null, level: 0, timeline: null};
+            state = {effect, blur: null, level: 0, timeline: null};
             state.apply = level => {
-                const {darkness, transparency, tint, tintColor} = this.dimLook;
                 state.level = level;
-                state.effect.setDim({
-                    darkness: level * darkness,
-                    fade: level * transparency,
-                    tint: level * tint,
-                    tintColor,
-                });
-                this._setBlur(actor, state, level);
-                this._setBackgroundBlur(actor, state, level);
+                this._paintDim(actor, state);
             };
             this._dimStates.set(actor, state);
             actor.connectObject('destroy', () => {
                 state.timeline?.stop();
-                state.behind?.destroy();
-                state.behind = null;
                 this._dimStates.delete(actor);
                 this._dimmed.delete(actor);
             }, this);
@@ -611,7 +659,9 @@ export class BackgroundClick {
 
         const from = state.level;
         const to = dimmed ? 1 : 0;
-        const duration = actor.mapped
+        // No fade for a window off screen (parked), nor in the overview,
+        // where the dim comes and goes with the overview's own progress.
+        const duration = actor.mapped && !Main.overview.visible
             ? adjustAnimationTime(dimmed ? DIM_TIME : UNDIM_TIME) : 0;
         if (duration <= 0 || from === to) {
             finish();

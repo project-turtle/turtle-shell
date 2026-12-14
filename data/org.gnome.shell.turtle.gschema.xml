@@ -236,15 +236,6 @@
         window: 0 not at all, 1 black.
       </description>
     </key>
-    <key name="dim-transparency" type="d">
-      <range min="0" max="1"/>
-      <default>0.0</default>
-      <summary>Transparency of dimmed background windows</summary>
-      <description>
-        Development setting. How see-through dim-background-windows makes a
-        window: 0 not at all, 1 invisible.
-      </description>
-    </key>
     <key name="dim-tint" type="d">
       <range min="0" max="1"/>
       <default>0.0</default>
@@ -263,23 +254,12 @@
         such as '#3584e4'.
       </description>
     </key>
-    <key name="dim-blur" type="i">
-      <range min="0" max="50"/>
-      <default>0</default>
-      <summary>Blur of dimmed background windows</summary>
+    <key name="dim-blur" type="b">
+      <default>false</default>
+      <summary>Blur dimmed background windows</summary>
       <description>
-        Development setting. How strongly dim-background-windows blurs a
-        window, as a blur radius in logical pixels: 0 not at all.
-      </description>
-    </key>
-    <key name="dim-background-blur" type="i">
-      <range min="0" max="50"/>
-      <default>0</default>
-      <summary>Blur behind dimmed background windows</summary>
-      <description>
-        Development setting. How strongly what shows through a dimmed window
-        is blurred (only seen with dim-transparency above 0), as a blur
-        radius in logical pixels: 0 not at all.
+        Development setting. Whether dim-background-windows also slightly
+        blurs a window (a 4 logical pixel blur radius).
       </description>
     </key>
     <key name="drag-without-bringing-forward" type="b">

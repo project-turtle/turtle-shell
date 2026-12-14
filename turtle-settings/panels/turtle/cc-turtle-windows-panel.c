@@ -121,8 +121,7 @@ setup_background_windows (CcTurtleWindowsPanel *self)
         !has_key (self->settings, "dim-background-windows"))
         return;
     gtk_widget_set_visible (GTK_WIDGET (self->dim_advanced_row),
-                            has_key (self->settings, "dim-darkness") &&
-                            has_key (self->settings, "dim-transparency"));
+                            has_key (self->settings, "dim-darkness"));
 
     cc_turtle_choice_row_add_option (self->background_click_row, _("Click _Through"),
                                      _("Clicks go straight into any window"),
@@ -271,37 +270,6 @@ add_tint_color_row (AdwPreferencesGroup *group)
     adw_preferences_group_add (group, GTK_WIDGET (t->combo));
 }
 
-static char *
-format_pixels (GtkScale *scale, double value, gpointer data)
-{
-    /* Translators: a blur radius in pixels. */
-    return g_strdup_printf (_("%.0f px"), value);
-}
-
-/* dim-blur, dim-background-blur: a blur radius in logical pixels, 0..50. */
-static void
-add_blur_row (GSettings *settings, AdwPreferencesGroup *group, const char *key,
-              const char *title, const char *subtitle)
-{
-    GtkWidget *row = adw_action_row_new ();
-    GtkAdjustment *adjustment = gtk_adjustment_new (0, 0, 50, 1, 5, 0);
-    GtkWidget *scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, adjustment);
-
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
-    adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
-    gtk_scale_set_digits (GTK_SCALE (scale), 0);
-    gtk_scale_set_draw_value (GTK_SCALE (scale), TRUE);
-    gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
-    gtk_scale_set_format_value_func (GTK_SCALE (scale), format_pixels, NULL, NULL);
-    gtk_range_set_round_digits (GTK_RANGE (scale), 0);
-    gtk_widget_set_size_request (scale, 220, -1);
-    gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
-    adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
-
-    g_settings_bind (settings, key, adjustment, "value", G_SETTINGS_BIND_DEFAULT);
-    adw_preferences_group_add (group, row);
-}
-
 static AdwPreferencesGroup *
 add_dim_group (AdwPreferencesPage *page, const char *title, const char *description)
 {
@@ -330,8 +298,6 @@ on_dim_advanced_activated (CcTurtleWindowsPanel *self)
     group = add_dim_group (page, _("Shade"), NULL);
     cc_turtle_add_percent_scale (self->settings, group, "dim-darkness", _("Darkness"),
                                  _("How much darker they get"), 0.0, 0.8, 0.01);
-    cc_turtle_add_percent_scale (self->settings, group, "dim-transparency", _("Transparency"),
-                                 _("How much of what is behind them shows through"), 0.0, 0.8, 0.01);
 
     if (has_key (self->settings, "dim-tint") && has_key (self->settings, "dim-tint-color")) {
         group = add_dim_group (page, _("Tint"), NULL);
@@ -341,12 +307,13 @@ on_dim_advanced_activated (CcTurtleWindowsPanel *self)
     }
 
     if (has_key (self->settings, "dim-blur")) {
+        GtkWidget *row = adw_switch_row_new ();
+
         group = add_dim_group (page, _("Blur"), NULL);
-        add_blur_row (self->settings, group, "dim-blur", _("Window"),
-                      _("How blurry the windows themselves get"));
-        if (has_key (self->settings, "dim-background-blur"))
-            add_blur_row (self->settings, group, "dim-background-blur", _("Behind Window"),
-                          _("How blurry what shows through them gets, with Transparency above 0%"));
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Blur Windows"));
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), _("A slight 4 px blur"));
+        g_settings_bind (self->settings, "dim-blur", row, "active", G_SETTINGS_BIND_DEFAULT);
+        adw_preferences_group_add (group, row);
     }
 
     cc_panel_push_subpage (CC_PANEL (self),
