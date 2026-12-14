@@ -463,31 +463,47 @@ async function primaryAbove(window) {
 async function wallpaperSlides(window) {
     const vws = Main.virtualWorkspaces;
     const p = Main.layoutManager.primaryIndex;
-    window.move_to_monitor(p);
-    await settle(300);
-    vws.moveWindowTo(window, p, 1);
-    await settle(300);
-    check(vws.getActive(p) === 0 && !vws.isWindowShown(window), 'the window is on the next workspace');
-    const settings = St.Settings.get();
-    settings.slow_down_factor = 4;
-    vws.switchMonitor(p, 1);
-    await Scripting.sleep(250);
-    const overlay = Main.layoutManager.uiGroup.get_children()
-        .find(a => a.name === 'turtle-vws-switch');
-    const strip = overlay?.get_first_child();
-    // (One group per workspace: its wallpaper, then its windows.)
-    const backgrounds = strip?.get_children().flatMap(g => g.get_children())
-        .filter(c => c instanceof Meta.BackgroundGroup) ?? [];
-    check(backgrounds.length === vws.getCount(p) &&
-        backgrounds.every(b => b.get_n_children() > 0),
-        `each workspace slides in on its own wallpaper (${backgrounds.length})`);
-    await screenshot('wallpaper-slide');
-    settings.slow_down_factor = 1;
-    // (The empty first workspace then goes away.)
-    await waitFor(() => vws.isWindowShown(window) &&
-        !Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
-    'the switch to end', 5000);
-    await settle(300);
+    const turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    const isWallpaper = a => a instanceof Meta.BackgroundGroup;
+    // wallpaper-slide off (default): one still wallpaper under the sliding
+    // windows; on: each workspace slides in on its own wallpaper.
+    for (const slide of [false, true]) {
+        turtleSettings.set_boolean('wallpaper-slide', slide);
+        window.move_to_monitor(p);
+        await settle(300);
+        vws.moveWindowTo(window, p, 1);
+        await settle(300);
+        check(vws.getActive(p) === 0 && !vws.isWindowShown(window), 'the window is on the next workspace');
+        const settings = St.Settings.get();
+        settings.slow_down_factor = 4;
+        vws.switchMonitor(p, 1);
+        await Scripting.sleep(250);
+        const overlay = Main.layoutManager.uiGroup.get_children()
+            .find(a => a.name === 'turtle-vws-switch');
+        const children = overlay?.get_children() ?? [];
+        const still = children.filter(isWallpaper);
+        const strip = children.find(a => !isWallpaper(a));
+        // (One group per workspace: its wallpaper if it slides, then its
+        // windows.)
+        const sliding = strip?.get_children().flatMap(g => g.get_children())
+            .filter(isWallpaper) ?? [];
+        if (slide) {
+            check(still.length === 0 && sliding.length === vws.getCount(p) &&
+                sliding.every(b => b.get_n_children() > 0),
+            `each workspace slides in on its own wallpaper (${sliding.length})`);
+        } else {
+            check(still.length === 1 && still[0].get_n_children() > 0 && sliding.length === 0,
+                `the wallpaper stays still under the sliding windows (${still.length}, ${sliding.length})`);
+        }
+        await screenshot(slide ? 'wallpaper-slide' : 'wallpaper-still');
+        settings.slow_down_factor = 1;
+        // (The empty first workspace then goes away.)
+        await waitFor(() => vws.isWindowShown(window) &&
+            !Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
+        'the switch to end', 5000);
+        await settle(300);
+    }
+    turtleSettings.reset('wallpaper-slide');
 }
 
 export async function run() {
