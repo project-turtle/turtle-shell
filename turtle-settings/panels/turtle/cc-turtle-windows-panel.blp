@@ -116,6 +116,23 @@ template $CcTurtleWindowsPanel: $CcPanel {
             subtitle: _("Move the wallpaper along with the windows when switching workspaces");
             use-underline: true;
           }
+
+          Adw.ActionRow seam_advanced_row {
+            title: _("S_eam Look");
+            subtitle: _("Development settings: the bar between sliding workspaces");
+            use-underline: true;
+            activatable: true;
+            activated => $on_seam_advanced_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
         }
 
         Adw.PreferencesGroup pip_group {

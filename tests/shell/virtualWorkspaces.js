@@ -14,6 +14,8 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
+import * as SwitchSeam from 'resource:///org/gnome/shell/ui/turtle/switchSeam.js';
+
 import {createTestHelpers} from './turtleHelpers.js';
 
 export var METRICS = {};
@@ -259,8 +261,9 @@ async function testGuards() {
 }
 
 // The running switch overlay: one still wallpaper under the sliding strip
-// (wallpaper-slide off), or one per workspace inside it (on).
-function checkWallpaper(slide, what) {
+// (wallpaper-slide off), or a copy per workspace moving with it (on); and
+// the seam above the windows. follows: seam-wallpaper-follows is on.
+function checkWallpaper(slide, what, follows = false) {
     const overlay = Main.layoutManager.uiGroup.get_children()
         .find(a => a.name === 'turtle-vws-switch');
     if (!overlay) {
@@ -269,16 +272,60 @@ function checkWallpaper(slide, what) {
     }
     const isWallpaper = a => a instanceof Meta.BackgroundGroup;
     const children = overlay.get_children();
-    const strip = children.find(a => !isWallpaper(a) && a.get_n_children() > 0);
+    const named = name => children.find(a => a.name === name);
+    const strip = named('turtle-vws-switch-strip');
+    const wallpapers = named('turtle-vws-switch-wallpapers');
+    const seam = named('turtle-vws-switch-seam');
     const still = children.filter(isWallpaper).length;
     const groups = strip?.get_children() ?? [];
-    const sliding = groups.filter(g => g.get_children().some(isWallpaper)).length;
+    const copies = wallpapers?.get_children().filter(isWallpaper).length ?? 0;
     if (slide) {
-        check(still === 0 && groups.length > 1 && sliding === groups.length,
-            `each workspace slides on its own wallpaper ${what} (still ${still}, sliding ${sliding}/${groups.length})`);
+        check(still === 0 && groups.length > 1 && copies === groups.length,
+            `each workspace slides on its own wallpaper ${what} (still ${still}, copies ${copies}/${groups.length})`);
+        const offset = (wallpapers?.translation_x ?? NaN) - strip.translation_x;
+        check(follows ? Math.abs(offset) > 1 : offset === 0,
+            `the wallpapers move ${follows ? 'with the seam' : 'with the windows'} ${what} (${offset})`);
     } else {
-        check(isWallpaper(children[0]) && still === 1 && groups.length > 1 && sliding === 0,
-            `one still wallpaper under the sliding windows ${what} (still ${still}, sliding ${sliding}/${groups.length})`);
+        check(isWallpaper(children[0]) && still === 1 && groups.length > 1 && !wallpapers,
+            `one still wallpaper under the sliding windows ${what} (still ${still}, copies ${copies})`);
+    }
+    check(seam?.visible && seam.width > 1 && children.indexOf(seam) > children.indexOf(strip),
+        `the seam is drawn over the windows ${what} (${seam?.visible}, ${Math.round(seam?.width)} px)`);
+}
+
+// The seam's path (switchSeam.js geometry()) across a 1000 px monitor.
+function testSeamGeometry() {
+    const W = 1000;
+    const options = {
+        stuckWidth: 60, slidingWidth: 100, growth: 0.5,
+        growthEasing: SwitchSeam.EASINGS.linear, slideEasing: SwitchSeam.EASINGS.linear,
+    };
+    const at = s => SwitchSeam.geometry(s, W, options);
+    const near = (a, b) => Math.abs(a - b) < 0.01;
+    let g = at(0);
+    check(near(g.width, 0), `seam: nothing at rest (${g.width})`);
+    g = at(60);
+    check(near(g.width, 30) && near(g.left + g.width, W), `seam: grows stuck to the right edge (${g.left}, ${g.width})`);
+    g = at(120);
+    check(near(g.width, 60) && near(g.left + g.width, W), `seam: lets go at the stuck width (${g.left}, ${g.width})`);
+    g = at(500);
+    check(near(g.width, 100) && near(g.left + g.width / 2, 500),
+        `seam: at the sliding width, on the real boundary halfway (${g.left}, ${g.width})`);
+    g = at(150);
+    check(g.width > 60 && g.width < 100 && g.left + g.width / 2 > W - 150,
+        `seam: grows on while sliding, behind the real boundary (${g.left}, ${g.width})`);
+    g = at(800);
+    check(g.left + g.width / 2 < W - 800, `seam: ahead of the real boundary later (${g.left}, ${g.width})`);
+    g = at(940);
+    check(near(g.left, 0) && near(g.width, 30), `seam: shrinks stuck to the left edge (${g.left}, ${g.width})`);
+    // A stuck width it can't reach soon: it lets go a quarter of the way
+    // anyway, and sticks to the far edge as smoothly.
+    const slow = {...options, stuckWidth: 400, slidingWidth: 400, growth: 0.1};
+    for (const s of [250, 750]) {
+        const a = SwitchSeam.geometry(s - 0.1, W, slow);
+        const b = SwitchSeam.geometry(s + 0.1, W, slow);
+        check(Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1,
+            `seam: no jump at ${s} (${a.left},${a.width} / ${b.left},${b.width})`);
     }
 }
 
@@ -306,6 +353,16 @@ async function testAnimationAndSwipe() {
     await Scripting.sleep(100);
     checkWallpaper(true, 'with wallpaper-slide on');
     await Scripting.sleep(400);
+    await settle();
+    // seam-wallpaper-follows: the wallpapers meet at the seam's middle.
+    turtleSettings.set_boolean('seam-wallpaper-follows', true);
+    vws.switchMonitor(1, 0, {animate: true});
+    await Scripting.sleep(100);
+    checkWallpaper(true, 'with seam-wallpaper-follows on', true);
+    await Scripting.sleep(400);
+    await settle();
+    turtleSettings.reset('seam-wallpaper-follows');
+    vws.switchMonitor(1, 1, {animate: false});
     await settle();
     turtleSettings.reset('wallpaper-slide');
     vws.switchMonitor(1, 0, {animate: false});
@@ -598,6 +655,7 @@ export async function run() {
     await testSwitching();
     await testActivation();
     await testGuards();
+    testSeamGeometry();
     await testAnimationAndSwipe();
     await testCompaction();
     await testInsert();

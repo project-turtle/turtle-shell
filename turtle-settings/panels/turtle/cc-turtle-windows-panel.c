@@ -61,6 +61,7 @@ struct _CcTurtleWindowsPanel {
     CcTurtleChoiceRow *app_switcher_row;
     AdwSwitchRow *quick_workspace_scroll_row;
     AdwSwitchRow *wallpaper_slide_row;
+    AdwActionRow *seam_advanced_row;
 
     AdwPreferencesGroup *pip_group;
     GtkSwitch *pip_enabled_switch;
@@ -321,6 +322,181 @@ on_dim_advanced_activated (CcTurtleWindowsPanel *self)
                            adw_navigation_page_new (GTK_WIDGET (toolbar), _("Dim Background Windows")));
 }
 
+/* ---- Seam Look (development settings) ----------------------------------- */
+
+/* The seam's easing choices: key values and labels, in the same order. */
+static const char * const seam_easings[] = {
+    "linear", "ease-in-quad", "ease-out-quad", "ease-in-out-quad",
+    "ease-in-cubic", "ease-out-cubic", "ease-in-out-cubic", "ease-in-out-sine", NULL
+};
+
+static gboolean
+easing_get_mapping (GValue *value, GVariant *variant, gpointer data)
+{
+    const char *easing = g_variant_get_string (variant, NULL);
+
+    for (guint i = 0; seam_easings[i] != NULL; i++) {
+        if (g_str_equal (seam_easings[i], easing)) {
+            g_value_set_uint (value, i);
+            return TRUE;
+        }
+    }
+    g_value_set_uint (value, 0);
+    return TRUE;
+}
+
+static GVariant *
+easing_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
+{
+    guint i = g_value_get_uint (value);
+
+    if (i >= G_N_ELEMENTS (seam_easings) - 1)
+        i = 0;
+    return g_variant_new_string (seam_easings[i]);
+}
+
+static void
+add_seam_switch (GSettings *settings, AdwPreferencesGroup *group, const char *key,
+                 const char *title, const char *subtitle)
+{
+    GtkWidget *row = adw_switch_row_new ();
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    if (subtitle != NULL)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
+    g_settings_bind (settings, key, row, "active", G_SETTINGS_BIND_DEFAULT);
+    adw_preferences_group_add (group, row);
+}
+
+/* A number: px (integer key) or a multiplier (double key). */
+static void
+add_seam_spin (GSettings *settings, AdwPreferencesGroup *group, const char *key,
+               const char *title, const char *subtitle,
+               double lower, double upper, double step, guint digits)
+{
+    GtkWidget *row = adw_spin_row_new_with_range (lower, upper, step);
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    if (subtitle != NULL)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
+    adw_spin_row_set_digits (ADW_SPIN_ROW (row), digits);
+    g_settings_bind (settings, key, row, "value", G_SETTINGS_BIND_DEFAULT);
+    adw_preferences_group_add (group, row);
+}
+
+static void
+add_seam_easing (GSettings *settings, AdwPreferencesGroup *group, const char *key,
+                 const char *title, const char *subtitle)
+{
+    AdwComboRow *row = ADW_COMBO_ROW (adw_combo_row_new ());
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    if (subtitle != NULL)
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (row), subtitle);
+    adw_combo_row_set_model (row, G_LIST_MODEL (gtk_string_list_new (seam_easings)));
+    g_settings_bind_with_mapping (settings, key, row, "selected", G_SETTINGS_BIND_DEFAULT,
+                                  easing_get_mapping, easing_set_mapping, NULL, NULL);
+    adw_preferences_group_add (group, GTK_WIDGET (row));
+}
+
+/* seam-color: a CSS color, edited with a color button. */
+static void
+sync_seam_color (GtkColorDialogButton *button)
+{
+    GSettings *settings = g_object_get_data (G_OBJECT (button), "seam-settings");
+    g_autofree char *value = g_settings_get_string (settings, "seam-color");
+    GdkRGBA color;
+
+    if (!gdk_rgba_parse (&color, value))
+        gdk_rgba_parse (&color, "#000000");
+    g_signal_handlers_block_matched (button, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, settings);
+    gtk_color_dialog_button_set_rgba (button, &color);
+    g_signal_handlers_unblock_matched (button, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, settings);
+}
+
+static void
+on_seam_color_set (GSettings *settings, GParamSpec *pspec, GtkColorDialogButton *button)
+{
+    const GdkRGBA *color = gtk_color_dialog_button_get_rgba (button);
+    g_autofree char *value = g_strdup_printf ("#%02x%02x%02x",
+                                              (int) round (color->red * 255),
+                                              (int) round (color->green * 255),
+                                              (int) round (color->blue * 255));
+    g_autofree char *current = g_settings_get_string (settings, "seam-color");
+
+    if (!g_str_equal (current, value))
+        g_settings_set_string (settings, "seam-color", value);
+}
+
+static void
+add_seam_color (GSettings *settings, AdwPreferencesGroup *group)
+{
+    GtkWidget *row = adw_action_row_new ();
+    GtkColorDialogButton *button =
+        GTK_COLOR_DIALOG_BUTTON (gtk_color_dialog_button_new (gtk_color_dialog_new ()));
+
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Color"));
+    gtk_color_dialog_set_with_alpha (gtk_color_dialog_button_get_dialog (button), FALSE);
+    gtk_widget_set_valign (GTK_WIDGET (button), GTK_ALIGN_CENTER);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (row), GTK_WIDGET (button));
+    adw_action_row_set_activatable_widget (ADW_ACTION_ROW (row), GTK_WIDGET (button));
+
+    g_object_set_data_full (G_OBJECT (button), "seam-settings", g_object_ref (settings), g_object_unref);
+    sync_seam_color (button);
+    g_signal_connect_swapped (button, "notify::rgba", G_CALLBACK (on_seam_color_set), settings);
+    g_signal_connect_object (settings, "changed::seam-color", G_CALLBACK (sync_seam_color),
+                             button, G_CONNECT_SWAPPED);
+    adw_preferences_group_add (group, row);
+}
+
+static void
+on_seam_advanced_activated (CcTurtleWindowsPanel *self)
+{
+    AdwToolbarView *toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
+    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+    AdwPreferencesGroup *group;
+
+    adw_toolbar_view_add_top_bar (toolbar, adw_header_bar_new ());
+    adw_toolbar_view_set_content (toolbar, GTK_WIDGET (page));
+    adw_preferences_page_set_description (page,
+        _("Development settings for the seam: the bar where two workspaces meet while "
+          "switching workspaces on the desktop. It grows out of the edge the next workspace "
+          "comes from, lets go and slides across, then shrinks into the far edge. "
+          "For trying out what feels right; these may change or go away."));
+
+    group = add_dim_group (page, _("Seam"), NULL);
+    add_seam_switch (self->settings, group, "seam", _("Show Seam"), NULL);
+    add_seam_switch (self->settings, group, "seam-with-wallpaper-slide", _("With Slide Wallpaper Too"),
+                     _("Also draw it when the wallpaper slides"));
+
+    group = add_dim_group (page, _("Size"), NULL);
+    add_seam_spin (self->settings, group, "seam-stuck-width", _("Stuck Width"),
+                   _("Pixels it grows to at the edge, before it lets go"), 0, 400, 1, 0);
+    add_seam_spin (self->settings, group, "seam-sliding-width", _("Sliding Width"),
+                   _("Pixels it grows on to after letting go; back to the stuck width before the far edge"),
+                   0, 800, 1, 0);
+    add_seam_spin (self->settings, group, "seam-growth", _("Growth Multiplier"),
+                   _("Pixels of width per pixel the workspaces move"), 0.01, 10, 0.05, 2);
+    add_seam_easing (self->settings, group, "seam-growth-easing", _("Growth Easing"),
+                     _("The curve of growing and shrinking"));
+
+    group = add_dim_group (page, _("Motion"), NULL);
+    add_seam_easing (self->settings, group, "seam-slide-easing", _("Slide Easing"),
+                     _("The curve of sliding across, between the edges"));
+
+    group = add_dim_group (page, _("Look"), NULL);
+    cc_turtle_add_percent_scale (self->settings, group, "seam-opacity", _("Opacity"), NULL,
+                                 0.0, 1.0, 0.01);
+    add_seam_color (self->settings, group);
+
+    group = add_dim_group (page, _("Wallpaper"), NULL);
+    add_seam_switch (self->settings, group, "seam-wallpaper-follows", _("Wallpaper Follows the Seam"),
+                     _("With Slide Wallpaper on, the two wallpapers meet at the seam's middle"));
+
+    cc_panel_push_subpage (CC_PANEL (self),
+                           adw_navigation_page_new (GTK_WIDGET (toolbar), _("Seam Look")));
+}
+
 /* ---- App switcher ------------------------------------------------------- */
 
 /* current-workspace-only <-> the selected picture (0: All Workspaces). */
@@ -466,6 +642,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, quick_workspace_scroll_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, wallpaper_slide_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, seam_advanced_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
@@ -473,6 +650,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_pip_advanced_activated);
     gtk_widget_class_bind_template_callback (widget_class, on_dim_advanced_activated);
+    gtk_widget_class_bind_template_callback (widget_class, on_seam_advanced_activated);
 }
 
 static void
@@ -530,6 +708,7 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->wallpaper_slide_row), FALSE);
+    gtk_widget_set_visible (GTK_WIDGET (self->seam_advanced_row), has_key (self->settings, "seam"));
 
     setup_background_windows (self);
     setup_dragging (self);

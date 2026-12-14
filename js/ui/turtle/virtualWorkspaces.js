@@ -78,6 +78,7 @@ import * as Background from '../background.js';
 import * as Main from '../main.js';
 import * as Signals from '../../misc/signals.js';
 import * as SwipeTracker from '../swipeTracker.js';
+import * as SwitchSeam from './switchSeam.js';
 
 const STAGE_INDEX = 0;
 const PARK_INDEX = 1;
@@ -1505,9 +1506,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // out side by side. With wallpaper-slide on, each workspace sits on its
     // own copy of the wallpaper (so the wallpaper slides too, as in stock
     // GNOME); off (the default), one still wallpaper lies under the sliding
-    // windows. The real windows of the current workspace are hidden
-    // meanwhile; other monitors keep running live. The overview's switches
-    // don't use this overlay.
+    // windows. A seam (switchSeam.js) is drawn where two workspaces meet.
+    // The real windows of the current workspace are hidden meanwhile; other
+    // monitors keep running live. The overview's switches don't use this
+    // overlay.
     //
     // A tag-along window (isTagAlongWindow()) stays put while the
     // workspaces slide under it, at its place in the stack: every workspace
@@ -1526,8 +1528,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             reactive: false,
         });
         const bgManagers = [];
-        const addWallpaper = parent => {
+        const addWallpaper = (parent, x = 0) => {
             const background = new Meta.BackgroundGroup({
+                x,
                 width: geometry.width,
                 height: geometry.height,
             });
@@ -1538,12 +1541,36 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 controlPosition: false,
             }));
         };
+        const count = this.getCount(monitor);
         const slideWallpaper = this.slideWallpaper;
-        if (!slideWallpaper)
+        // The wallpaper: still, or one copy per workspace side by side,
+        // moving with the windows (or with the seam's middle).
+        let wallpapers = null;
+        if (slideWallpaper) {
+            wallpapers = new Clutter.Actor({name: 'turtle-vws-switch-wallpapers'});
+            container.add_child(wallpapers);
+            for (let ws = 0; ws < count; ws++)
+                addWallpaper(wallpapers, ws * geometry.width);
+        } else {
             addWallpaper(container);
-        const strip = new Clutter.Actor();
+        }
+        const strip = new Clutter.Actor({name: 'turtle-vws-switch-strip'});
         container.add_child(strip);
-        strip.connect('notify::translation-x', () => this.emit('progress', monitor));
+        const seamOptions = SwitchSeam.readOptions(slideWallpaper);
+        const seam = seamOptions
+            ? new SwitchSeam.Seam(container, geometry.width, geometry.height, seamOptions)
+            : null;
+        const follow = () => {
+            const x = strip.translation_x;
+            const offset = seam?.update(-x / geometry.width, count) ?? 0;
+            if (wallpapers)
+                wallpapers.translation_x = x + (seamOptions?.wallpaperFollows ? offset : 0);
+        };
+        strip.connect('notify::translation-x', () => {
+            follow();
+            this.emit('progress', monitor);
+        });
+        follow();
         Main.layoutManager.uiGroup.insert_child_above(container, global.window_group);
         // mutter scans a window covering the monitor (fullscreen) out
         // directly, skipping the stage, so the overlay wouldn't be drawn
@@ -1551,9 +1578,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // keep it compositing while the overlay is up.
         global.compositor.disable_unredirect();
 
-        const count = this.getCount(monitor);
-        // One per workspace: its wallpaper (if it slides), then its windows
-        // bottom to top.
+        // One per workspace: its windows bottom to top.
         const workspaces = [];
         for (let ws = 0; ws < count; ws++) {
             const group = new Clutter.Actor({
@@ -1564,8 +1589,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             });
             strip.add_child(group);
             workspaces.push(group);
-            if (slideWallpaper)
-                addWallpaper(group);
         }
         const roots = new Set(this._rootsOn(monitor));
         const hiddenActors = [];

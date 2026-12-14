@@ -482,11 +482,9 @@ async function wallpaperSlides(window) {
             .find(a => a.name === 'turtle-vws-switch');
         const children = overlay?.get_children() ?? [];
         const still = children.filter(isWallpaper);
-        const strip = children.find(a => !isWallpaper(a));
-        // (One group per workspace: its wallpaper if it slides, then its
-        // windows.)
-        const sliding = strip?.get_children().flatMap(g => g.get_children())
-            .filter(isWallpaper) ?? [];
+        // (A copy per workspace when it slides.)
+        const sliding = children.find(a => a.name === 'turtle-vws-switch-wallpapers')
+            ?.get_children().filter(isWallpaper) ?? [];
         if (slide) {
             check(still.length === 0 && sliding.length === vws.getCount(p) &&
                 sliding.every(b => b.get_n_children() > 0),

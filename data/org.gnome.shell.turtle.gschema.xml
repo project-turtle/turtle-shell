@@ -99,6 +99,108 @@
         slide over it. Switches in the overview are not affected.
       </description>
     </key>
+    <!-- The seam (development settings, js/ui/turtle/switchSeam.js): a
+         bar drawn where two workspaces meet during a desktop switch. -->
+    <key name="seam" type="b">
+      <default>true</default>
+      <summary>Draw a seam between sliding workspaces</summary>
+      <description>
+        Development setting. While switching workspaces on the desktop, a bar
+        grows out of the edge the next workspace comes from, slides across
+        and shrinks into the far edge.
+      </description>
+    </key>
+    <key name="seam-with-wallpaper-slide" type="b">
+      <default>true</default>
+      <summary>Draw the seam when the wallpaper slides too</summary>
+      <description>
+        Development setting. Off, the seam is drawn only while the wallpaper
+        stays still (wallpaper-slide off).
+      </description>
+    </key>
+    <key name="seam-stuck-width" type="i">
+      <range min="0" max="400"/>
+      <default>64</default>
+      <summary>Seam width at the edge</summary>
+      <description>
+        Development setting. How wide (px) the seam grows while stuck to the
+        edge, before it lets go and slides across.
+      </description>
+    </key>
+    <key name="seam-sliding-width" type="i">
+      <range min="0" max="800"/>
+      <default>96</default>
+      <summary>Seam width while sliding</summary>
+      <description>
+        Development setting. How wide (px) the seam may grow on after it
+        lets go of the edge; it shrinks back to the stuck width before the
+        far edge. At or below the stuck width it keeps the stuck width.
+      </description>
+    </key>
+    <key name="seam-growth" type="d">
+      <range min="0.01" max="10"/>
+      <default>0.35</default>
+      <summary>Seam growth multiplier</summary>
+      <description>
+        Development setting. How fast the seam grows: px of width per px the
+        workspaces move (before easing).
+      </description>
+    </key>
+    <key name="seam-growth-easing" type="s">
+      <choices>
+        <choice value="linear"/>
+        <choice value="ease-in-quad"/>
+        <choice value="ease-out-quad"/>
+        <choice value="ease-in-out-quad"/>
+        <choice value="ease-in-cubic"/>
+        <choice value="ease-out-cubic"/>
+        <choice value="ease-in-out-cubic"/>
+        <choice value="ease-in-out-sine"/>
+      </choices>
+      <default>'ease-in-out-sine'</default>
+      <summary>Seam growth easing</summary>
+      <description>
+        Development setting. The curve of the seam's growth and shrinking.
+      </description>
+    </key>
+    <key name="seam-slide-easing" type="s">
+      <choices>
+        <choice value="linear"/>
+        <choice value="ease-in-quad"/>
+        <choice value="ease-out-quad"/>
+        <choice value="ease-in-out-quad"/>
+        <choice value="ease-in-cubic"/>
+        <choice value="ease-out-cubic"/>
+        <choice value="ease-in-out-cubic"/>
+        <choice value="ease-in-out-sine"/>
+      </choices>
+      <default>'linear'</default>
+      <summary>Seam slide easing</summary>
+      <description>
+        Development setting. The curve of the seam's slide across the
+        monitor, between letting go of one edge and sticking to the other.
+      </description>
+    </key>
+    <key name="seam-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>1.0</default>
+      <summary>Seam opacity</summary>
+      <description>Development setting. 0 is invisible, 1 fully opaque.</description>
+    </key>
+    <key name="seam-color" type="s">
+      <default>'#000000'</default>
+      <summary>Seam color</summary>
+      <description>Development setting. A CSS color, e.g. #000000.</description>
+    </key>
+    <key name="seam-wallpaper-follows" type="b">
+      <default>false</default>
+      <summary>Wallpaper copies meet at the seam's middle</summary>
+      <description>
+        Development setting. With wallpaper-slide on, the two wallpaper
+        copies meet at the middle of the seam instead of where the
+        workspaces' windows meet.
+      </description>
+    </key>
     <key name="dock-show-apps-button" type="b">
       <default>true</default>
       <summary>Show the Apps button in the dock</summary>

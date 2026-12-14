@@ -625,8 +625,7 @@ async function testTagAlong(M, O) {
     vws.switchMonitor(0, 1, {animate: true});
     await Scripting.sleep(120);
     const overlay = Main.layoutManager.uiGroup.get_children().find(a => a.name === 'turtle-vws-switch');
-    // (The sliding strip: the first child that isn't a still wallpaper.)
-    const groups = overlay?.get_children().find(c => !(c instanceof Meta.BackgroundGroup))
+    const groups = overlay?.get_children().find(c => c.name === 'turtle-vws-switch-strip')
         ?.get_children() ?? [];
     const clones = groups.map(g => g.get_children().find(c => c.source === actor));
     check(groups.length >= 2 && clones.every(Boolean), 'every workspace has the tag-along window');
