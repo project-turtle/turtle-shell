@@ -2,6 +2,11 @@
 //
 //  - Clear: no background, white text and icons with a soft shadow (the
 //    "turtle-clear" style class, _panel.scss).
+//  - Shadow (panel-style 'shadow'): clear, plus a black-to-clear gradient
+//    from the bar's top to its bottom (".turtle-panel-shadow", _panel.scss),
+//    an actor between the black backdrop and the buttons. Otherwise like
+//    clear: solid black over the same windows, gone in the overview.
+//  - Solid (panel-style 'solid' or panel-transparent off): always black.
 //  - Solid black while the primary monitor shows a maximized or vertically
 //    tiled window (unless hidden for that window with top-edge reveal off). A
 //    floating window that only touches the bar doesn't count. The overview
@@ -71,6 +76,23 @@ function black(opacity) {
     return new Cogl.Color({red: 0, green: 0, blue: 0, alpha: Math.round(opacity * 255)});
 }
 
+/**
+ * The top bar's style: 'transparent', 'shadow' or 'solid' (`panel-style`).
+ * `panel-transparent` off means solid whatever `panel-style` says, so the
+ * older key keeps working on its own.
+ *
+ * @param {Gio.Settings} settings
+ * @param {Gio.SettingsSchema} schema
+ * @returns {string}
+ */
+export function readPanelStyle(settings, schema) {
+    if (schema.has_key('panel-transparent') && !settings.get_boolean('panel-transparent'))
+        return 'solid';
+    if (schema.has_key('panel-style'))
+        return settings.get_string('panel-style');
+    return 'transparent';
+}
+
 // Expands maximized (and optionally vertically tiled) windows on the primary
 // monitor into the top bar's strut while keeping the strut active so floating
 // windows are still stopped by the top bar and parked windows never shift.
@@ -102,6 +124,8 @@ export class PanelLook {
         this._hideMode = 'fullscreen';
         this._edgeRevealMode = 'never';
         this._transparent = true;
+        this._style = 'transparent';
+        this._shadow = null;
         this._unredirectDisabled = false;
         this._settings = null;
         this._solidTo = 0; // backdrop opacity (0..1) set or easing to
@@ -187,6 +211,16 @@ export class PanelLook {
         return this._transparent;
     }
 
+    // 'transparent', 'shadow' or 'solid' (readPanelStyle()).
+    get style() {
+        return this._style;
+    }
+
+    // How strong the black-to-clear gradient is right now, 0..1.
+    get shadowOpacity() {
+        return this._shadow?.visible ? this._shadow.opacity / 255 : 0;
+    }
+
     _setupSettings() {
         const schema = Gio.SettingsSchemaSource.get_default()?.lookup(TURTLE_SCHEMA, true);
         if (!schema)
@@ -233,12 +267,16 @@ export class PanelLook {
                     applyRevealMode('never');
             }, this);
         }
-        if (schema.has_key('panel-transparent')) {
-            this._transparent = this._settings.get_boolean('panel-transparent');
-            this._settings.connectObject('changed::panel-transparent', () => {
-                this._transparent = this._settings.get_boolean('panel-transparent');
-                this._sync();
-            }, this);
+        const applyStyle = () => {
+            this._style = readPanelStyle(this._settings, schema);
+            this._transparent = this._style !== 'solid';
+            this._sync();
+        };
+        this._style = readPanelStyle(this._settings, schema);
+        this._transparent = this._style !== 'solid';
+        for (const key of ['panel-transparent', 'panel-style']) {
+            if (schema.has_key(key))
+                this._settings.connectObject(`changed::${key}`, applyStyle, this);
         }
     }
 
@@ -257,6 +295,14 @@ export class PanelLook {
 
     _enable() {
         this._panel.add_style_class_name('turtle-clear');
+        // Under the buttons, over the black backdrop (the panel's own
+        // background color), so it simply disappears as the bar turns black.
+        this._shadow = new St.Widget({
+            style_class: 'turtle-panel-shadow',
+            visible: false,
+        });
+        this._panel.insert_child_at_index(this._shadow, 0);
+        this._panel.turtleShadow = this._shadow;
         this._panel.track_hover = true;
         this._panel.connectObject('notify::hover', () => this._onPanelHover(), this);
 
@@ -313,6 +359,9 @@ export class PanelLook {
         this._disconnect();
         this._panel.remove_style_class_name('turtle-clear');
         this._panel.remove_style_class_name('turtle-solid');
+        this._panel.turtleShadow = null;
+        this._shadow?.destroy();
+        this._shadow = null;
         this._panel.remove_transition('background-color');
         this._panel.background_color = black(0);
         this._solidTo = 0;
@@ -579,6 +628,7 @@ export class PanelLook {
             : desktop * SwitchProgress.blend(index,
                 ws => this._shouldBeSolid(index, ws) ? 1 : 0);
         this._setSolid(solid, ease);
+        this._setShadow(this._style === 'shadow' ? desktop : 0);
         this._setAway(desktop * away, ease);
         this._syncUnredirect();
         this._syncStrut();
@@ -700,6 +750,15 @@ export class PanelLook {
     }
 
     // --- solid or clear ----------------------------------------------------
+
+    // The shadow style's gradient: fades with the overview like the black,
+    // and is simply covered by the black when the bar turns solid.
+    _setShadow(value) {
+        if (!this._shadow)
+            return;
+        this._shadow.visible = value > 0;
+        this._shadow.opacity = Math.round(value * 255);
+    }
 
     _setSolid(value, ease) {
         if (value >= 0.5)

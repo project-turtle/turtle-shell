@@ -898,6 +898,9 @@ export class Panel extends St.Widget {
             childBox.x2 = allocWidth;
         }
         this._rightBox.allocate(childBox);
+
+        // turtle-shell: the top bar's shadow (turtle/panelLook.js) fills it.
+        this.turtleShadow?.allocate(new Clutter.ActorBox({x2: allocWidth, y2: allocHeight}));
     }
 
     _onWindowDragGestureRecognize() {

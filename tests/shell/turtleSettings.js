@@ -171,6 +171,32 @@ export async function run() {
     await waitFor(() => !look.solid && look.backdropOpacity === 0,
         'panel turns clear again when panel-transparent=true');
 
+    // The shadow style: clear plus a black-to-clear gradient, still clear
+    // underneath (no black backdrop) on the desktop.
+    check(settings.get_string('panel-style') === 'transparent',
+        'panel-style defaults to transparent');
+    check(look.shadowOpacity === 0, 'no top bar shadow by default');
+    settings.set_string('panel-style', 'shadow');
+    await waitFor(() => look.style === 'shadow' && look.shadowOpacity === 1,
+        `top bar shadow shows with panel-style=shadow (got ${look.shadowOpacity})`);
+    check(!look.solid && look.backdropOpacity === 0,
+        'the shadow style is still clear underneath');
+    await settle();
+    const shadowActor = Main.panel.turtleShadow;
+    check(shadowActor?.height === Main.panel.height &&
+        shadowActor?.width === Main.panel.width,
+    `the gradient fills the bar (${shadowActor?.width}x${shadowActor?.height} vs ` +
+        `${Main.panel.width}x${Main.panel.height})`);
+    await screenshot('03b-panel-shadow');
+
+    settings.set_string('panel-style', 'solid');
+    await waitFor(() => look.solid && look.backdropOpacity === 1,
+        'panel turns solid black with panel-style=solid');
+    check(look.shadowOpacity === 0, 'no shadow with panel-style=solid');
+    settings.set_string('panel-style', 'transparent');
+    await waitFor(() => !look.solid && look.backdropOpacity === 0 &&
+        look.shadowOpacity === 0, 'panel turns clear with panel-style=transparent');
+
     // --- 4b. Transparent UI toggle (independent of top bar) -----------------
     const blurMgr = Blur.getManager();
     if (blurMgr) {

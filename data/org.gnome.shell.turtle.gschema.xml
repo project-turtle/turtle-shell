@@ -168,7 +168,25 @@
       <description>
         When enabled (default), the top bar is clear over the desktop and turns
         solid black behind maximized or tiled windows (unless hidden without
-        top-edge reveal). When disabled, the top bar is always solid black.
+        top-edge reveal). When disabled, the top bar is always solid black
+        (whatever panel-style says). Settings keeps it in step with
+        panel-style.
+      </description>
+    </key>
+    <key name="panel-style" type="s">
+      <choices>
+        <choice value="transparent"/>
+        <choice value="shadow"/>
+        <choice value="solid"/>
+      </choices>
+      <default>'transparent'</default>
+      <summary>Top bar style</summary>
+      <description>
+        How the top bar looks over the desktop: 'transparent' (default; clear),
+        'shadow' (a black-to-clear gradient from its top to its bottom), or
+        'solid' (always black). Transparent and shadow both turn solid black
+        behind maximized or tiled windows and are clear in the overview.
+        'solid' is the same as panel-transparent off.
       </description>
     </key>
     <key name="transparent-ui" type="b">

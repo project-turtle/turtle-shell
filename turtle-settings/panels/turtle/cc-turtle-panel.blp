@@ -159,10 +159,19 @@ template $CcTurtlePanel: $CcPanel {
           notify::selected => $on_panel_edge_reveal_changed(template);
         }
 
-        Adw.SwitchRow panel_transparent_row {
-          title: _("_Transparent");
-          subtitle: _("Clear on the desktop, black behind full-height windows");
+        Adw.ComboRow panel_style_row {
+          title: _("St_yle");
           use-underline: true;
+
+          model: StringList {
+            strings [
+              _("Transparent"),
+              _("Shadow"),
+              _("Solid"),
+            ]
+          };
+
+          notify::selected => $on_panel_style_changed(template);
         }
       }
     };
