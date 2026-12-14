@@ -341,6 +341,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         return !this._backend.isHidden(window);
     }
 
+    // The monitor whose workspaces the window belongs to (its root's).
+    getMonitorOf(window) {
+        return this._monitorOf(rootOf(window));
+    }
+
     getWorkspaceOf(window) {
         return this._ws.get(rootOf(window));
     }

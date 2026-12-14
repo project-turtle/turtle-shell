@@ -8,8 +8,9 @@
 // `background-click` mode, that a left click on the unfocused window only
 // activates it (the app sees nothing) or goes in, and that scrolling, right
 // clicks and press-and-drag always reach the app. It also checks which
-// windows Dim Background Windows darkens, and how (dim-darkness,
-// dim-transparency, dim-tint, dim-tint-color, dim-blur, dim-background-blur).
+// windows Dim Background Windows darkens, and how (dim-darkness, dim-tint,
+// dim-tint-color, dim-blur); that the dim fades with the overview's progress;
+// and that windows on another workspace slide in already dimmed.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -112,9 +113,8 @@ export async function run() {
     check(!!Main.backgroundClick, 'the feature runs');
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
-    const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness', 'dim-transparency',
-        'dim-tint', 'dim-tint-color', 'dim-blur', 'dim-background-blur',
-        'drag-without-bringing-forward'];
+    const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness',
+        'dim-tint', 'dim-tint-color', 'dim-blur', 'drag-without-bringing-forward'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -126,11 +126,13 @@ export async function run() {
     };
     check(settings.get_string(KEYS[0]) === 'click-through' && !settings.get_boolean(KEYS[1]),
         'Click Through, no dimming by default');
-    check(settings.get_double(KEYS[2]) === 0.15 && settings.get_double(KEYS[3]) === 0,
-        'dimming: 15 % darker, not see-through, by default');
+    check(settings.get_double(KEYS[2]) === 0.15, 'dimming: 15 % darker by default');
     check(settings.get_double('dim-tint') === 0 && settings.get_string('dim-tint-color') === 'wallpaper' &&
-        settings.get_int('dim-blur') === 0 && settings.get_int('dim-background-blur') === 0,
+        !settings.get_boolean('dim-blur'),
     'dimming: no tint (wallpaper color) and no blur by default');
+    const schema = Gio.SettingsSchemaSource.get_default().lookup('org.gnome.shell.turtle', true);
+    check(!schema.has_key('dim-transparency') && !schema.has_key('dim-background-blur'),
+        'dimming: no transparency or blur behind settings');
 
     // This test checks a press that focuses at once; Drag Without Bringing
     // Forward (on by default, covered by turtleBackgroundDrag) defers that.
@@ -260,14 +262,68 @@ export async function run() {
         await waitFor(() => !hasDimEffect(b), 'dim: the effect leaves B once it fades out');
         await screenshot('bring-forward-raised');
 
-        // The overview never shows dimmed windows.
+        // The overview never shows dimmed windows: the dim fades out 1:1
+        // as it opens, and back in as it closes.
+        await settle(300);
+        check(bc().dimLevel(a) === 1, `dim: A is fully dimmed (${bc().dimLevel(a)})`);
+        const overviewLevels = [];
+        const sampleLevels = () => {
+            const adjustment = Main.overview._overview.controls._stateAdjustment;
+            const id = adjustment.connect('notify::value', () =>
+                overviewLevels.push([Math.clamp(adjustment.value, 0, 1), bc().dimLevel(a)]));
+            return () => adjustment.disconnect(id);
+        };
+        const followsOverview = what => {
+            const inBetween = overviewLevels.filter(([p]) => p > 0.1 && p < 0.9);
+            const off = overviewLevels.filter(([p, level]) => Math.abs(level - (1 - p)) > 0.02);
+            check(inBetween.length > 0 && off.length === 0,
+                `dim: A's dim follows the overview 1:1 as it ${what} (${inBetween.length} steps in ` +
+                `between; off: ${off.slice(0, 3).map(([p, l]) => `${p.toFixed(2)}->${l.toFixed(2)}`).join(' ')})`);
+            overviewLevels.length = 0;
+        };
+        let stopSampling = sampleLevels();
         Main.overview.show();
-        await waitFor(() => Main.overview.visible && bc().dimmedWindows().length === 0,
-            `dim: nothing is dimmed in the overview (${dimState()})`);
+        await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress,
+            'overview shows');
+        stopSampling();
+        followsOverview('opens');
+        check(bc().dimLevel(a) === 0 && !a.get_compositor_private().get_effect(DIM).enabled,
+            `dim: nothing shows dimmed in the overview (A ${bc().dimLevel(a)})`);
+        stopSampling = sampleLevels();
         Main.overview.hide();
         await waitFor(() => !Main.overview.visible, 'overview hides');
+        stopSampling();
+        followsOverview('closes');
         await waitFor(() => Main.modalCount === 0, 'no shell grab after the overview');
-        await waitFor(() => dimmed(a) && !dimmed(b), `dim: A is dimmed again after the overview (${dimState()})`);
+        await waitFor(() => dimmed(a) && !dimmed(b) && bc().dimLevel(a) === 1,
+            `dim: A is dimmed again after the overview (${dimState()})`);
+
+        // Another workspace: A and B are parked, B keeps its dim, so the
+        // switch back slides it in dimmed; A gets the focus back.
+        const vws = Main.virtualWorkspaces;
+        if (vws) {
+            const monitor = a.get_monitor();
+            const home = vws.getActive(monitor);
+            vws.switchMonitor(monitor, home + 1, {animate: false});
+            await waitFor(() => !vws.isWindowShown(a) && !vws.isWindowShown(b),
+                'switch away: A and B are parked');
+            await settle(100);
+            check(dimmed(a) && !dimmed(b) && bc().dimLevel(a) === 1,
+                `switch away: parked A keeps its dim, B (the one focused there) stays clear (${dimState()})`);
+            const parkedLevels = [];
+            const onProgress = () => parkedLevels.push([bc().dimLevel(a), bc().dimLevel(b)]);
+            vws.connectObject('progress', onProgress, sampleLevels);
+            vws.switchMonitor(monitor, home);
+            await waitFor(() => !vws.isSwitching(monitor) && vws.isWindowShown(a),
+                'switch back: A and B are shown');
+            vws.disconnectObject(sampleLevels);
+            check(parkedLevels.length > 0 && parkedLevels.every(([la, lb]) => la === 1 && lb === 0),
+                `switch back: A slides in dimmed, B clear, all the way (${parkedLevels.length} steps; ` +
+                `${parkedLevels.slice(0, 3).map(l => l.join('/')).join(' ')})`);
+            await waitFor(() => global.display.focus_window === b, 'switch back: B has the focus');
+            check(dimmed(a) && !dimmed(b) && bc().dimLevel(a) === 1,
+                `switch back: A is still dimmed, never faded in (${dimState()})`);
+        }
 
         // Turning dimming off clears it.
         await setDim(false);
@@ -278,9 +334,7 @@ export async function run() {
         await setDim(true);
         await waitFor(() => dimmed(a), `dim on again: A is dimmed (${dimState()})`);
 
-        // How it looks: darker by dim-darkness, see-through by
-        // dim-transparency (the desktop beside A stands in for what is
-        // behind it).
+        // How it looks: darker by dim-darkness.
         const ratio = (c, base) => (c.red + c.green + c.blue) / Math.max(1, base.red + base.green + base.blue);
         await settle(400);
         let color = await pickColor(acx, acy);
@@ -292,16 +346,6 @@ export async function run() {
         check(Math.abs(ratio(color, undimmedColor) - 0.5) < 0.04,
             `dim look: dim-darkness 0.5 makes it half as bright (${colorStr(color)})`);
         settings.set_double('dim-darkness', 0);
-        settings.set_double('dim-transparency', 0.5);
-        await settle(150);
-        const behind = await pickColor(left - 60, top + HEIGHT / 2);
-        color = await pickColor(acx, acy);
-        const mixed = ['red', 'green', 'blue'].every(k =>
-            Math.abs(color[k] - (undimmedColor[k] + behind[k]) / 2) <= 4);
-        check(mixed, `dim look: dim-transparency 0.5 lets what is behind through ` +
-            `(${colorStr(color)}; window ${colorStr(undimmedColor)}, behind ${colorStr(behind)})`);
-        await screenshot('dim-see-through');
-        settings.reset('dim-transparency');
 
         // Tint: mixed toward dim-tint-color by dim-tint.
         settings.set_string('dim-tint-color', '#ff0000');
@@ -337,64 +381,28 @@ export async function run() {
         // (a blurred window stays inside its own bounds).
         const BLUR = 'turtle-background-dim-blur';
         const frame = a.get_frame_rect();
-        const edge = [frame.x + 83, frame.y + 60];
+        const edge = [frame.x + 81, frame.y + 60];
         const distance = c => ['red', 'green', 'blue'].reduce((sum, k) =>
             sum + Math.abs(c[k] - undimmedColor[k]), 0);
         await settle(150);
         const sharp = await pickColor(...edge);
         check(!a.get_compositor_private().get_effect(BLUR), 'dim look: no blur effect without dim-blur');
-        settings.set_int('dim-blur', 20);
+        settings.set_boolean('dim-blur', true);
         await settle(150);
-        check(!!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur adds a blur effect');
+        const blurEffect = a.get_compositor_private().get_effect(BLUR);
+        check(blurEffect?.radius === 4 * St.ThemeContext.get_for_stage(global.stage).scale_factor,
+            `dim look: dim-blur adds a 4 px blur effect (${blurEffect?.radius})`);
         const blurred = await pickColor(...edge);
         color = await pickColor(acx, acy);
-        check(distance(sharp) <= 6 && distance(blurred) > 30,
-            `dim look: dim-blur 20 blurs A (beside its white square ${colorStr(sharp)} -> ` +
+        check(distance(sharp) <= 6 && distance(blurred) > 20,
+            `dim look: dim-blur blurs A (beside its white square ${colorStr(sharp)} -> ` +
             `${colorStr(blurred)}, A ${colorStr(undimmedColor)})`);
         check(distance(color) <= 6, `dim look: A's middle stays its color under blur (${colorStr(color)})`);
         await screenshot('dim-blurred');
         settings.reset('dim-blur');
         await settle(150);
-        check(!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur 0 removes the blur effect');
+        check(!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur off removes the blur effect');
 
-        // Blur behind: a white square right behind A's middle shows through
-        // see-through A, sharp, then blurred.
-        const aActor = a.get_compositor_private();
-        const behindA = () => aActor.get_parent().get_children()
-            .filter(c => c.name === 'turtle-background-dim-behind');
-        const square = new St.Widget({style: 'background-color: white;', width: 40, height: 40,
-            x: acx - 20, y: acy - 20});
-        aActor.get_parent().insert_child_below(square, aActor);
-        try {
-            settings.set_double('dim-transparency', 0.5);
-            await settle(150);
-            const beside = [acx + 23, acy];
-            check(behindA().length === 0, 'dim look: no blur behind without dim-background-blur');
-            const sharpBehind = await pickColor(...beside);
-            settings.set_int('dim-background-blur', 20);
-            await settle(300);
-            const blurActors = behindA();
-            const kids = aActor.get_parent().get_children();
-            check(blurActors.length === 1 && kids.indexOf(blurActors[0]) === kids.indexOf(aActor) - 1,
-                'dim look: dim-background-blur puts one blur actor right under A');
-            const r = a.get_frame_rect();
-            check(blurActors[0]?.x === r.x && blurActors[0]?.width === r.width,
-                `dim look: the blur behind covers A's frame (${blurActors[0]?.x},${blurActors[0]?.width} ` +
-                `vs ${r.x},${r.width})`);
-            const blurredBehind = await pickColor(...beside);
-            const sum = c => c.red + c.green + c.blue;
-            check(sum(blurredBehind) > sum(sharpBehind) + 30,
-                `dim look: dim-background-blur blurs what shows through A (beside the square ` +
-                `${colorStr(sharpBehind)} -> ${colorStr(blurredBehind)})`);
-            await screenshot('dim-blurred-behind');
-            settings.set_double('dim-transparency', 0);
-            await settle(150);
-            check(behindA().length === 0, 'dim look: no blur behind while A is opaque');
-        } finally {
-            square.destroy();
-            settings.reset('dim-background-blur');
-            settings.reset('dim-transparency');
-        }
         settings.reset('dim-darkness');
         await settle(150);
 
