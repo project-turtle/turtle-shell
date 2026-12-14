@@ -413,6 +413,13 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         return this._turtleSettings.get_boolean('quick-workspace-scroll');
     }
 
+    // Whether the wallpaper slides along with the windows when switching
+    // workspaces on the desktop (wallpaper-slide).
+    get slideWallpaper() {
+        this._turtleSettings ??= new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+        return this._turtleSettings.get_boolean('wallpaper-slide');
+    }
+
     // The monitor under the pointer.
     pointerMonitor() {
         const [x, y] = global.get_pointer();
@@ -1495,10 +1502,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
     // An overlay above the window group, clipped to one monitor, holding
     // clones of the windows of every virtual workspace of that monitor laid
-    // out side by side, each workspace on its own copy of the wallpaper (so
-    // the wallpaper slides too, as in stock GNOME). The real windows of the
-    // current workspace are hidden meanwhile; other monitors keep running
-    // live.
+    // out side by side. With wallpaper-slide on, each workspace sits on its
+    // own copy of the wallpaper (so the wallpaper slides too, as in stock
+    // GNOME); off (the default), one still wallpaper lies under the sliding
+    // windows. The real windows of the current workspace are hidden
+    // meanwhile; other monitors keep running live. The overview's switches
+    // don't use this overlay.
     //
     // A tag-along window (isTagAlongWindow()) stays put while the
     // workspaces slide under it, at its place in the stack: every workspace
@@ -1516,6 +1525,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             clip_to_allocation: true,
             reactive: false,
         });
+        const bgManagers = [];
+        const addWallpaper = parent => {
+            const background = new Meta.BackgroundGroup({
+                width: geometry.width,
+                height: geometry.height,
+            });
+            parent.add_child(background);
+            bgManagers.push(new Background.BackgroundManager({
+                container: background,
+                monitorIndex: monitor,
+                controlPosition: false,
+            }));
+        };
+        const slideWallpaper = this.slideWallpaper;
+        if (!slideWallpaper)
+            addWallpaper(container);
         const strip = new Clutter.Actor();
         container.add_child(strip);
         strip.connect('notify::translation-x', () => this.emit('progress', monitor));
@@ -1527,8 +1552,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         global.compositor.disable_unredirect();
 
         const count = this.getCount(monitor);
-        const bgManagers = [];
-        // One per workspace: its wallpaper, then its windows bottom to top.
+        // One per workspace: its wallpaper (if it slides), then its windows
+        // bottom to top.
         const workspaces = [];
         for (let ws = 0; ws < count; ws++) {
             const group = new Clutter.Actor({
@@ -1539,16 +1564,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             });
             strip.add_child(group);
             workspaces.push(group);
-            const background = new Meta.BackgroundGroup({
-                width: geometry.width,
-                height: geometry.height,
-            });
-            group.add_child(background);
-            bgManagers.push(new Background.BackgroundManager({
-                container: background,
-                monitorIndex: monitor,
-                controlPosition: false,
-            }));
+            if (slideWallpaper)
+                addWallpaper(group);
         }
         const roots = new Set(this._rootsOn(monitor));
         const hiddenActors = [];

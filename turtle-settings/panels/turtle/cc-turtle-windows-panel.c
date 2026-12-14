@@ -60,6 +60,7 @@ struct _CcTurtleWindowsPanel {
     AdwPreferencesGroup *app_switcher_group;
     CcTurtleChoiceRow *app_switcher_row;
     AdwSwitchRow *quick_workspace_scroll_row;
+    AdwSwitchRow *wallpaper_slide_row;
 
     AdwPreferencesGroup *pip_group;
     GtkSwitch *pip_enabled_switch;
@@ -464,6 +465,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, quick_workspace_scroll_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, wallpaper_slide_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
@@ -521,6 +523,13 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->quick_workspace_scroll_row), FALSE);
+
+    if (has_key (self->settings, "wallpaper-slide"))
+        g_settings_bind (self->settings, "wallpaper-slide",
+                         self->wallpaper_slide_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->wallpaper_slide_row), FALSE);
 
     setup_background_windows (self);
     setup_dragging (self);

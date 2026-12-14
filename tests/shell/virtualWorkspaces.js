@@ -258,6 +258,30 @@ async function testGuards() {
     realSwitches = 0;
 }
 
+// The running switch overlay: one still wallpaper under the sliding strip
+// (wallpaper-slide off), or one per workspace inside it (on).
+function checkWallpaper(slide, what) {
+    const overlay = Main.layoutManager.uiGroup.get_children()
+        .find(a => a.name === 'turtle-vws-switch');
+    if (!overlay) {
+        check(false, `the switch overlay is up to check its wallpaper ${what}`);
+        return;
+    }
+    const isWallpaper = a => a instanceof Meta.BackgroundGroup;
+    const children = overlay.get_children();
+    const strip = children.find(a => !isWallpaper(a) && a.get_n_children() > 0);
+    const still = children.filter(isWallpaper).length;
+    const groups = strip?.get_children() ?? [];
+    const sliding = groups.filter(g => g.get_children().some(isWallpaper)).length;
+    if (slide) {
+        check(still === 0 && groups.length > 1 && sliding === groups.length,
+            `each workspace slides on its own wallpaper ${what} (still ${still}, sliding ${sliding}/${groups.length})`);
+    } else {
+        check(isWallpaper(children[0]) && still === 1 && groups.length > 1 && sliding === 0,
+            `one still wallpaper under the sliding windows ${what} (still ${still}, sliding ${sliding}/${groups.length})`);
+    }
+}
+
 async function testAnimationAndSwipe() {
     const B = find('B');
     const C = find('C');
@@ -265,6 +289,7 @@ async function testAnimationAndSwipe() {
     await Scripting.sleep(100);
     check(Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
         'the switch animation runs on its own overlay');
+    checkWallpaper(false, 'by default');
     const mid = dots(1)?.[0];
     check(mid > 0.01 && mid < 0.99, `the dots move with the animation (${mid})`);
     await Scripting.sleep(400);
@@ -273,6 +298,19 @@ async function testAnimationAndSwipe() {
     check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'the animated switch commits');
     checkDots(1, 0, 'the dots end on the new workspace');
     check(!Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'), 'the overlay is gone');
+
+    // wallpaper-slide on: each workspace slides on its own wallpaper.
+    const turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    turtleSettings.set_boolean('wallpaper-slide', true);
+    vws.switchMonitor(1, 1, {animate: true});
+    await Scripting.sleep(100);
+    checkWallpaper(true, 'with wallpaper-slide on');
+    await Scripting.sleep(400);
+    await settle();
+    turtleSettings.reset('wallpaper-slide');
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'back on m1 workspace 0');
 
     // Super + touchpad (finger) scroll drives the same swipe tracker as the
     // 3-finger gesture. Swipe left on monitor 1 -> next workspace.

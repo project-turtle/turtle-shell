@@ -89,6 +89,16 @@
         away and the slide follows to the newest workspace.
       </description>
     </key>
+    <key name="wallpaper-slide" type="b">
+      <default>false</default>
+      <summary>Slide the wallpaper when switching workspaces</summary>
+      <description>
+        With this on, switching workspaces on the desktop slides each
+        workspace in on its own copy of the wallpaper, as in stock GNOME.
+        Off (the default), the wallpaper stays still and only the windows
+        slide over it. Switches in the overview are not affected.
+      </description>
+    </key>
     <key name="dock-show-apps-button" type="b">
       <default>true</default>
       <summary>Show the Apps button in the dock</summary>
