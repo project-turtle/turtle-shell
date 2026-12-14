@@ -458,6 +458,8 @@ class Dock extends St.Bin {
         });
 
         const queue = () => this._queueUpdateVisibility();
+        // The pill grows and shrinks with the apps on it.
+        this.dash._background.connect('notify::width', queue);
         global.display.connectObject(
             'window-created', (display, window) => this._trackWindow(window),
             'restacked', queue,
@@ -552,6 +554,20 @@ class Dock extends St.Bin {
         };
     }
 
+    // The pill (the dash's background) when the dock is shown, down to the
+    // screen's edge, in stage coordinates. The dash itself spans the
+    // monitor's width.
+    _getPillRect() {
+        const dash = this._getDashRect();
+        const box = this.dash._background.get_allocation_box();
+        return {
+            x: dash.x + box.x1,
+            y: dash.y + box.y1,
+            width: box.get_width(),
+            height: dash.height - box.y1,
+        };
+    }
+
     // The windows 'dodge-active' dodges: the focused one and the windows
     // it is a dialog of.
     _activeWindows() {
@@ -561,10 +577,10 @@ class Dock extends St.Bin {
         return windows;
     }
 
-    // Whether a window covers the dash on the primary monitor's (index)
-    // workspace ws (in 'dodge-active', the focused window only).
+    // Whether a window covers the dock's pill on the primary monitor's
+    // (index) workspace ws (in 'dodge-active', the focused window only).
     _windowOverlapsDash(index, ws) {
-        const dash = this._getDashRect();
+        const dash = this._getPillRect();
         if (dash.width <= 0 || dash.height <= 0)
             return false;
 

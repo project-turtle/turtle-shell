@@ -231,11 +231,28 @@ export async function run() {
     // A small window away from the dock leaves it alone.
     await Scripting.createTestWindow({width: 400, height: 300});
     await Scripting.waitTestWindows();
-    await waitFor(() => testWindows().length >= 1, 'small window to map');
+    await waitFor(() => testWindows()[0]?.get_frame_rect().width > 0, 'small window to map');
     const small = testWindows()[0];
     small.move_frame(true, monitor.x, monitor.y + Main.panel.height);
     await Scripting.sleep(250);
     check(isShown(), 'dock stays shown when no window overlaps it');
+
+    // Down on the bottom edge but in the corner, beside the dock's pill
+    // rather than over it, it still leaves the dock alone.
+    const pill = dock._getPillRect();
+    check(pill.width < monitor.width - 2 * 400,
+        `the dock's pill leaves room for a 400 px window beside it (${pill.width} px)`);
+    small.move_frame(true, monitor.x, monitor.y + monitor.height - 300);
+    await Scripting.sleep(250);
+    const corner = small.get_frame_rect();
+    check(corner.y + corner.height === monitor.y + monitor.height &&
+        corner.x + corner.width < pill.x,
+        `the window sits on the bottom edge, left of the pill (${corner.x},${corner.y} ${corner.width}x${corner.height})`);
+    check(isShown(), 'dock stays shown with a window in the bottom corner beside it');
+    await screenshot('01b-corner-window');
+    small.move_frame(true, monitor.x, monitor.y + Main.panel.height);
+    await Scripting.sleep(250);
+    check(isShown(), 'dock stays shown when the corner window moves back up');
 
     // A maximized window uses the full height and the dock gets out of its way.
     await Scripting.createTestWindow({maximized: true});
