@@ -46,6 +46,18 @@
 // list) or ~7.5 (the grid), or sooner when the monitor ends; scrollbars
 // show only while scrolling or under the pointer.
 //
+// Right-clicking an app (list or grid), or Menu / Shift+F10 on the chosen
+// one, opens its menu: Pin to Dock / Unpin from Dock, Set Shortcut… (and
+// Remove Shortcut), Show Desktop File, Open in Software (appMenu.js).
+// Commands with a keyboard shortcut (Log Out, Lock Screen...) get Set
+// Shortcut… too. Set Shortcut… turns the box into a shortcut recorder:
+// the next key combination becomes the shortcut (shortcuts.js; an app's
+// is its Open launcher, launchers.js, and its row shows its Open
+// launcher's shortcut, else its New Window one), Backspace removes it,
+// Escape cancels;
+// one already used elsewhere is named, and Enter replaces it. Shell and
+// window manager shortcuts are off while it records.
+//
 // On in the turtle session mode ("spotlight": true) and in tests with
 // TURTLE_SPOTLIGHT=1. Needs the org.gnome.shell.turtle schema for its
 // keybindings; keyboard layouts then switch with Ctrl+Super+Space
@@ -61,6 +73,7 @@ import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as AppFavorites from '../appFavorites.js';
 import * as DND from '../dnd.js';
 import * as Main from '../main.js';
 import * as ParentalControlsManager from '../../misc/parentalControlsManager.js';
@@ -68,11 +81,14 @@ import * as PopupMenu from '../popupMenu.js';
 import * as ShellEntry from '../shellEntry.js';
 import * as SwipeTracker from '../swipeTracker.js';
 import {ensureActorVisibleInScrollView} from '../../misc/animationUtils.js';
+import {desktopFilePath, hasSoftware, openInSoftware, showDesktopFile} from './appMenu.js';
 import * as Blur from './blur.js';
 import * as ClipboardHistory from './clipboardHistory.js';
 import * as DockApps from './dockApps.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import * as Items from './spotlightItems.js';
+import * as Launchers from './launchers.js';
+import * as Shortcuts from './shortcuts.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
 
@@ -427,6 +443,9 @@ export const Spotlight = GObject.registerClass({
             }
         }
         this._items = new Items.Items(this);
+        this._capture = null; // recording a shortcut (_startCapture())
+        // (an app's shortcut shows on its row)
+        Main.launchers?.connect('changed', () => this._refreshResults());
 
         this._appSystem.connect('installed-changed', () => {
             this._destroyGrid();
@@ -457,8 +476,7 @@ export const Spotlight = GObject.registerClass({
         this._progress.connect('notify::value', () => this._syncProgress());
         this._reveal = null; // {scroll, height}: the results growing
 
-        this._menuManager = new PopupMenu.PopupMenuManager(this,
-            {actionMode: Shell.ActionMode.POPUP});
+        this._openMenu = null; // (_makeMenu())
 
         this._buildHeader();
 
@@ -467,6 +485,7 @@ export const Spotlight = GObject.registerClass({
             visible: false,
         });
         this._box.add_child(this._notice);
+        this._buildCapturePanel();
 
         this._list = new St.BoxLayout({
             style_class: 'turtle-spotlight-results',
@@ -729,13 +748,19 @@ export const Spotlight = GObject.registerClass({
             this._search();
     }
 
-    // A menu that fills itself (fill(menu)) each time it opens.
-    _makeMenu(sourceActor, fill) {
+    // A menu that fills itself (fill(menu)) each time it opens. Each has
+    // its own manager, like the dock's: an open menu stays put instead of
+    // jumping to the next result the pointer passes (as the top bar's
+    // menus do). While it is open, highlight (the result it is for) keeps
+    // its hover background.
+    _makeMenu(sourceActor, fill, highlight = sourceActor) {
         const menu = new PopupMenu.PopupMenu(sourceActor, 0.5, St.Side.TOP);
         menu.actor.add_style_class_name('turtle-spotlight-menu');
         Main.uiGroup.add_child(menu.actor);
         menu.actor.hide();
-        this._menuManager.addMenu(menu);
+        const manager = new PopupMenu.PopupMenuManager(this,
+            {actionMode: Shell.ActionMode.POPUP});
+        manager.addMenu(menu);
         const open = menu.open.bind(menu);
         menu.open = animate => {
             menu.removeAll();
@@ -743,6 +768,24 @@ export const Spotlight = GObject.registerClass({
             open(animate);
         };
         menu.connect('open-state-changed', (_menu, isOpen) => {
+            if (isOpen) {
+                if (this._openMenu !== menu)
+                    this._openMenu?.close(false);
+                this._openMenu = menu;
+            } else if (this._openMenu === menu) {
+                this._openMenu = null;
+            }
+            if (isOpen) {
+                highlight._turtleTrackHover ??= highlight.track_hover;
+                highlight.set({track_hover: false, hover: true});
+            } else {
+                highlight.track_hover = highlight._turtleTrackHover ?? false;
+                delete highlight._turtleTrackHover;
+                if (highlight.track_hover)
+                    highlight.sync_hover();
+                else
+                    highlight.hover = false;
+            }
             if (!isOpen && this.isOpen)
                 this._entry.grab_key_focus();
         });
@@ -755,7 +798,7 @@ export const Spotlight = GObject.registerClass({
     // A hovered result's description, after a moment, below it (or above,
     // at the monitor's bottom) where the pointer is.
     _syncTooltip(row) {
-        if (row.hover && row.tooltip && !this._drag) {
+        if (row.hover && row.tooltip && !this._drag && !row.menu?.isOpen) {
             this._hideTooltip();
             this._tooltipTarget = row;
             this._tooltipId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_TIME, () => {
@@ -919,7 +962,8 @@ export const Spotlight = GObject.registerClass({
         }
         if (!this.isOpen)
             return;
-        this._menuManager.activeMenu?.close(false);
+        this._endCapture();
+        this._openMenu?.close(false);
         Main.popModal(this._grab);
         this._grab = null;
         if (animate && St.Settings.get().enable_animations)
@@ -1319,16 +1363,25 @@ export const Spotlight = GObject.registerClass({
         this._setList(results.map(r => r.app ? this._appRow(r.app) : this._itemRow(r.item)));
     }
 
+    // An app's launcher shortcut: its Open one, else its New Window one.
+    _appShortcut(app) {
+        const launchers = Main.launchers;
+        return launchers?.getAccel(app.get_id(), Launchers.OPEN) ??
+            launchers?.getAccel(app.get_id(), Launchers.NEW_WINDOW) ?? null;
+    }
+
     _appRow(app) {
         const row = new Result({
             app,
             icon: app.create_icon_texture(LIST_ICON_SIZE),
             name: app.get_name(),
             tooltip: app.get_description(),
+            shortcut: Items.formatAccelerator(this._appShortcut(app)),
         });
         row.button.connect('clicked', () => this._activate(row, false));
         row.connect('notify::hover', () => this._syncTooltip(row));
         new AppDragSource(this, row.button, app, row.iconActor);
+        this._addContextMenu(row, menu => this._fillAppMenu(menu, app));
         return row;
     }
 
@@ -1347,7 +1400,238 @@ export const Spotlight = GObject.registerClass({
         });
         row.button.connect('clicked', () => this._activate(row, false));
         row.connect('notify::hover', () => this._syncTooltip(row));
+        if (item.binding?.available)
+            this._addContextMenu(row, menu => this._fillShortcutItems(menu, this._itemTarget(item)));
         return row;
+    }
+
+    // --- context menus -------------------------------------------------
+
+    // A menu (filled as it opens) on right click, or Menu / Shift+F10
+    // while the result is chosen (_onKeyPress()).
+    _addContextMenu(actor, fill) {
+        actor.menu = this._makeMenu(actor, fill);
+        const rightClick = new Clutter.ClickGesture();
+        rightClick.set_recognize_on_press(true);
+        rightClick.set_required_button(Clutter.BUTTON_SECONDARY);
+        rightClick.connect('recognize', () => {
+            this._hideTooltip();
+            actor.menu.open(true);
+        });
+        actor.add_action(rightClick);
+    }
+
+    _fillAppMenu(menu, app) {
+        const id = app.get_id();
+        const favorites = AppFavorites.getAppFavorites();
+        if (global.settings.is_writable('favorite-apps') &&
+            this._parentalControls.shouldShowApp(app.app_info)) {
+            const pinned = favorites.isFavorite(id);
+            menu.addAction(pinned ? 'Unpin from Dock' : 'Pin to Dock', () => {
+                if (pinned)
+                    favorites.removeFavorite(id);
+                else
+                    favorites.addFavorite(id);
+            });
+        }
+        this._fillShortcutItems(menu, {
+            name: app.get_name(),
+            gicon: app.get_icon(),
+            // (Set Shortcut… sets its Open launcher)
+            binding: Main.launchers?.binding(id, Launchers.OPEN) ?? null,
+        });
+        const showFile = !!desktopFilePath(app);
+        const software = hasSoftware();
+        if (showFile || software)
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        if (showFile) {
+            menu.addAction('Show Desktop File', () => {
+                this._closeAndLeaveOverview();
+                showDesktopFile(app);
+            });
+        }
+        if (software) {
+            menu.addAction('Open in Software', () => {
+                this._closeAndLeaveOverview();
+                openInSoftware(app);
+            });
+        }
+    }
+
+    _itemTarget(item) {
+        return {
+            name: item.name,
+            ...item.gicon ? {gicon: item.gicon} : {iconName: item.iconName},
+            binding: item.binding,
+        };
+    }
+
+    // Set Shortcut… (or Change Shortcut…) and Remove Shortcut.
+    _fillShortcutItems(menu, target) {
+        if (!target.binding?.available)
+            return;
+        const current = target.binding.get();
+        // (once the menu has closed and given its grab back)
+        menu.addAction(current ? 'Change Shortcut…' : 'Set Shortcut…',
+            () => global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+                this._startCapture(target);
+                return GLib.SOURCE_REMOVE;
+            }));
+        if (current) {
+            menu.addAction('Remove Shortcut', () => {
+                console.log(`turtle-spotlight: removed the shortcut of ${target.name}`);
+                target.binding.set(null);
+                this._refreshResults();
+            });
+        }
+    }
+
+    // Rebuilds the results after a shortcut changed (not from inside a
+    // menu's activation), keeping the text and the choice.
+    _refreshResults() {
+        const laters = global.compositor.get_laters();
+        laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
+            if (!this.visible || this._capture || this._drag || this._mode === Mode.CLIPBOARD)
+                return GLib.SOURCE_REMOVE;
+            const selected = this._selected;
+            this._search();
+            if (selected >= 0 && selected < this._results.length)
+                this._select(selected);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // --- recording a shortcut (Set Shortcut…) --------------------------
+
+    _buildCapturePanel() {
+        this._capturePanel = new St.BoxLayout({
+            style_class: 'turtle-spotlight-capture',
+            orientation: Clutter.Orientation.VERTICAL,
+            visible: false,
+        });
+        this._captureKeys = new St.Label({
+            style_class: 'turtle-spotlight-capture-keys',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._captureHint = new St.Label({
+            style_class: 'turtle-spotlight-capture-hint',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._captureHint.clutter_text.line_wrap = true;
+        this._capturePanel.add_child(this._captureKeys);
+        this._capturePanel.add_child(this._captureHint);
+        this._box.add_child(this._capturePanel);
+    }
+
+    // Whether Spotlight is recording a shortcut (tests).
+    get capturing() {
+        return this._capture !== null;
+    }
+
+    // target: {name, gicon | iconName, binding (shortcuts.js)}.
+    _startCapture(target) {
+        if (!this.isOpen || this._capture)
+            return;
+        console.log(`turtle-spotlight: recording a shortcut for ${target.name}`);
+        this._hideTooltip();
+        this._capture = {
+            target,
+            mode: this._mode,
+            text: this._text.text,
+            pending: null, // {accel, conflict}: waiting for Enter
+            // No shell or window manager shortcut while recording: they'd
+            // run instead of being recorded.
+            grab: Main.pushModal(this, {actionMode: Shell.ActionMode.NONE}),
+        };
+        this._entry.grab_key_focus();
+        this._settingText = true;
+        this._text.text = '';
+        this._settingText = false;
+        this._entry.hint_text = `Shortcut for ${target.name}`;
+        if (target.gicon)
+            this._modeIcon.gicon = target.gicon;
+        else
+            this._modeIcon.icon_name = target.iconName ?? 'preferences-desktop-keyboard-shortcuts-symbolic';
+        this._moreButton.visible = false;
+        this._appsPanel.visible = false;
+        this._scroll.visible = false;
+        this._notice.visible = false;
+        this._capturePanel.visible = true;
+        this._showCapture(Items.formatAccelerator(target.binding.get()) ?? 'No Shortcut',
+            'Press the new shortcut · Backspace removes it · Esc cancels');
+        this._layout();
+    }
+
+    _showCapture(keys, hint) {
+        this._captureKeys.text = keys;
+        this._captureHint.text = hint;
+    }
+
+    // Ends recording, back to the results (as they were).
+    _endCapture() {
+        const capture = this._capture;
+        if (!capture)
+            return;
+        this._capture = null;
+        Main.popModal(capture.grab);
+        this._capturePanel.visible = false;
+        this._modeIcon.gicon = null;
+        if (this.isOpen) {
+            this._entry.grab_key_focus();
+            this.setMode(capture.mode, capture.text);
+        }
+    }
+
+    _setCaptured(accel, conflict = null) {
+        const {target} = this._capture;
+        conflict?.remove();
+        target.binding.set(accel);
+        console.log(`turtle-spotlight: shortcut of ${target.name}: ${accel ?? 'none'}${
+            conflict ? ` (replacing ${conflict.name}'s)` : ''}`);
+        this._endCapture();
+    }
+
+    _captureKey(keys) {
+        const [, symbol] = keys.get_key();
+        const [, pressed, latched] = keys.get_state();
+        const mods = Shortcuts.shortcutModifiers(pressed | latched);
+        const capture = this._capture;
+        if (Shortcuts.isModifierKey(symbol)) {
+            this._showCapture(Shortcuts.heldLabel(symbol, mods), this._captureHint.text);
+            return Clutter.EVENT_STOP;
+        }
+        if (mods === 0) {
+            switch (symbol) {
+            case Clutter.KEY_Escape:
+                this._endCapture();
+                return Clutter.EVENT_STOP;
+            case Clutter.KEY_BackSpace:
+                this._setCaptured(null);
+                return Clutter.EVENT_STOP;
+            case Clutter.KEY_Return:
+            case Clutter.KEY_KP_Enter:
+            case Clutter.KEY_ISO_Enter:
+                if (capture.pending)
+                    this._setCaptured(capture.pending.accel, capture.pending.conflict);
+                return Clutter.EVENT_STOP;
+            }
+        }
+        capture.pending = null;
+        const accel = Shortcuts.acceleratorFor(symbol, mods);
+        const label = Items.formatAccelerator(accel) ?? '';
+        if (!accel || !Shortcuts.isValidShortcut(symbol, mods)) {
+            this._showCapture(label, 'Use Ctrl, Alt or Super with the key · Esc cancels');
+            return Clutter.EVENT_STOP;
+        }
+        const conflict = Shortcuts.findConflict(accel, capture.target.binding);
+        if (conflict) {
+            capture.pending = {accel, conflict};
+            this._showCapture(label,
+                `Already used by ${conflict.name} · Enter replaces it · Esc cancels`);
+            return Clutter.EVENT_STOP;
+        }
+        this._setCaptured(accel);
+        return Clutter.EVENT_STOP;
     }
 
     // --- the app grid ----------------------------------------------------
@@ -1378,6 +1662,7 @@ export const Spotlight = GObject.registerClass({
             item = new GridItem(app);
             item.connect('clicked', () => this._activate(item, false));
             new AppDragSource(this, item, app, item.iconActor);
+            this._addContextMenu(item, menu => this._fillAppMenu(menu, app));
             this._gridItems.set(app.get_id(), item);
         }
         return item;
@@ -1466,7 +1751,7 @@ export const Spotlight = GObject.registerClass({
             menu.addAction(item.pinned ? 'Unpin' : 'Pin',
                 () => this.clipboard.setPinned(item, !item.pinned));
             menu.addAction('Delete', () => this.clipboard.remove(item));
-        });
+        }, row);
         row.menu.connect('open-state-changed', () => row._syncMore());
         row.moreButton.connect('clicked', () => row.menu.toggle());
         const rightClick = new Clutter.ClickGesture();
@@ -1568,6 +1853,8 @@ export const Spotlight = GObject.registerClass({
 
     _onKeyPress(keys) {
         this._hideTooltip();
+        if (this._capture)
+            return this._captureKey(keys);
         const [, symbol] = keys.get_key();
         const [, pressed, latched, locked] = keys.get_state();
         const ctrl = (pressed | latched | locked) & Clutter.ModifierType.CONTROL_MASK;
@@ -1613,6 +1900,16 @@ export const Spotlight = GObject.registerClass({
         case Clutter.KEY_ISO_Enter:
             this._activateSelected(!!ctrl);
             return Clutter.EVENT_STOP;
+        case Clutter.KEY_Menu:
+        case Clutter.KEY_F10: {
+            const shift = (pressed | latched | locked) & Clutter.ModifierType.SHIFT_MASK;
+            const menu = this._results[this._selected]?.menu;
+            if ((symbol === Clutter.KEY_F10 && !shift) || !menu)
+                return Clutter.EVENT_PROPAGATE;
+            menu.open(true);
+            menu.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+            return Clutter.EVENT_STOP;
+        }
         default:
             return Clutter.EVENT_PROPAGATE;
         }
@@ -1638,7 +1935,7 @@ export const Spotlight = GObject.registerClass({
         console.log(`turtle-spotlight: dragging ${source.app.get_id()}`);
         this._drag = {source};
         this._hideTooltip();
-        this._menuManager.activeMenu?.close(false);
+        this._openMenu?.close(false);
         if (this._grab) {
             Main.popModal(this._grab);
             this._grab = null;

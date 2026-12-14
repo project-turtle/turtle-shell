@@ -37,6 +37,7 @@
 #include "cc-keyboard-shortcut-page.h"
 #include "cc-keyboard-shortcut-row.h"
 #include "cc-list-row.h"
+#include "cc-turtle-launchers.h"
 #include "cc-util.h"
 #include "keyboard-shortcuts.h"
 
@@ -180,6 +181,7 @@ shortcut_section_rank (const char *id)
         "Workspaces & Displays",
         "Windows",
         "Screenshots & Recording",
+        CC_TURTLE_LAUNCHERS_SECTION_ID,
         "Launchers",
         "System & Power",
         "Sound & Media",
@@ -263,6 +265,10 @@ shortcuts_loaded_cb (CcKeyboardShortcutPage *self)
 
     /* Ensure that custom shorcuts section exists */
     custom_store = keyboard_shortcut_get_section_store (self, "custom", "Custom Shortcuts");
+
+    /* turtle-shell: and Launchers, even with none (it adds them) */
+    if (cc_keyboard_manager_get_turtle_launchers (self->manager))
+        keyboard_shortcut_get_section_store (self, CC_TURTLE_LAUNCHERS_SECTION_ID, "Launchers");
     n_items = g_list_model_get_n_items (G_LIST_MODEL (self->sections));
     widgets = g_ptr_array_new ();
     filtered_items = g_ptr_array_new ();
@@ -356,13 +362,22 @@ on_reset_all_dialog_response_cb (CcKeyboardShortcutPage *self)
 
             /* Don't reset custom shortcuts */
             if (cc_keyboard_item_get_item_type (item) == CC_KEYBOARD_ITEM_TYPE_GSETTINGS_PATH)
-                return;
+                continue;
+
+            /* turtle-shell: launchers go back to the default list below */
+            if (cc_keyboard_item_get_item_type (item) == CC_KEYBOARD_ITEM_TYPE_TURTLE_LAUNCHER)
+                continue;
 
             /* cc_keyboard_manager_reset_shortcut() already resets conflicting shortcuts,
              * so no other check is needed here. */
             cc_keyboard_manager_reset_shortcut (self->manager, item);
         }
     }
+
+    /* turtle-shell: the default launchers, as they were (this adds and
+     * drops rows, so not while going through them above) */
+    if (cc_keyboard_manager_get_turtle_launchers (self->manager))
+        g_settings_reset (cc_keyboard_manager_get_turtle_launchers (self->manager), "launchers");
 
     adw_switch_row_set_active (self->overview_shortcut_row, TRUE);
 }
@@ -547,4 +562,47 @@ GtkWidget *
 cc_keyboard_shortcut_page_new (void)
 {
     return g_object_new (CC_TYPE_KEYBOARD_SHORTCUT_PAGE, NULL);
+}
+
+/**
+ * cc_keyboard_shortcut_page_show_section:
+ * @self: a #CcKeyboardShortcutPage, in a navigation view
+ * @section_id: the section to open ("custom", "turtle-launchers"…)
+ * @add: also open the dialog that adds one (custom and launchers)
+ * @launcher_target: (nullable): the app a new launcher starts on
+ *
+ * turtle-shell: opens one section's shortcuts, for
+ * "gnome-control-center keyboard shortcuts SECTION [add [APP-ID]]".
+ */
+void
+cc_keyboard_shortcut_page_show_section (CcKeyboardShortcutPage *self, const char *section_id, gboolean add,
+                                        const char *launcher_target)
+{
+    guint n_items;
+
+    g_return_if_fail (CC_IS_KEYBOARD_SHORTCUT_PAGE (self));
+
+    n_items = g_list_model_get_n_items (G_LIST_MODEL (self->sections));
+    for (guint i = 0; i < n_items; i++) {
+        g_autoptr(GObject) section = g_list_model_get_item (G_LIST_MODEL (self->sections), i);
+        GtkListBoxRow *row;
+
+        if (g_strcmp0 (g_object_get_data (section, "id"), section_id) != 0)
+            continue;
+
+        row = gtk_list_box_get_row_at_index (self->section_list_box, i);
+        if (row)
+            shortcut_section_row_activated_cb (self, row);
+
+        if (add && (g_str_equal (section_id, "custom") || g_str_equal (section_id, CC_TURTLE_LAUNCHERS_SECTION_ID))) {
+            CcKeyboardShortcutEditor *editor = cc_keyboard_shortcut_editor_new (self->manager);
+
+            cc_keyboard_shortcut_editor_set_launcher (editor, !g_str_equal (section_id, "custom"));
+            cc_keyboard_shortcut_editor_set_item (editor, NULL);
+            cc_keyboard_shortcut_editor_set_mode (editor, CC_SHORTCUT_EDITOR_CREATE);
+            cc_keyboard_shortcut_editor_set_launcher_target (editor, launcher_target);
+            adw_dialog_present (ADW_DIALOG (editor), GTK_WIDGET (self));
+        }
+        return;
+    }
 }

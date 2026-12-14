@@ -21,7 +21,14 @@ Pictures look like the Mouse & Touchpad page's: one-color line drawings tinted w
 
 ## Seeing a page for real
 
-The VM's `turtleSettings` test checks the panels load. To look at a page, take screenshots on the laptop: put a throwaway test in `tests/shell/` that starts the freshly built `gnome-control-center <panel>` (from `_work/stage/<newest>/opt/turtle-shell/current`, with a keyfile GSettings backend in a temporary folder), and moves a virtual pointer to hover, scroll and click. Then `./turtle laptop sync`, delete the file locally at once, run `./turtle laptop test <name>`, copy the shots, and sync again so it is gone from the laptop too. Never commit it.
+Settings builds and runs in the VMs ([vm-pool](../testing/vm-pool.md#turtle-settings-in-the-vms)): write a test like `tests/shell/settingsLaunchers.js` (`TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile` in `tests.list`, scope `vm`) that starts `$TURTLE_SETTINGS_PREFIX/bin/gnome-control-center <panel> [args]` from the test shell, takes screenshots and drives it with a virtual keyboard.
+
+- Start it with `XDG_DATA_DIRS` and `GSETTINGS_SCHEMA_DIR` led by the prefix's `share` (and a copy of `data/turtle-keybindings` for the Keyboard panel), `XDG_CURRENT_DESKTOP=GNOME`, without `G_DEBUG` (its own warnings would abort it), and with `GTK_IM_MODULE=simple`: through the session's ibus, virtual key presses get lost.
+- Open the page straight from the command line (`keyboard shortcuts turtle-launchers add APP-ID`) rather than clicking to it: the test can't see where GTK widgets are.
+- Keys: Tab follows the dialog's focus chain (look at a screenshot after each key the first time), mnemonics (`_Add`, `_New Window`) are the surest. Don't type into GTK popovers (a combo row's list): keys there were unreliable.
+- `GSETTINGS_BACKEND=keyfile` makes Settings and the shell see each other's changes (a second or so).
+
+On the laptop: put a throwaway test in `tests/shell/` that starts the freshly built `gnome-control-center <panel>` (from `_work/stage/<newest>/opt/turtle-shell/current`, with a keyfile GSettings backend in a temporary folder), and moves a virtual pointer to hover, scroll and click. Then `./turtle laptop sync`, delete the file locally at once, run `./turtle laptop test <name>`, copy the shots, and sync again so it is gone from the laptop too. Never commit it.
 
 - Move the new virtual pointer a few times and wait about 300 ms before scrolling, or the first scrolls are lost.
 - Clicks on a subpage's back button didn't register; start Settings again to see another part. A second start joins the running Settings, so the old window may stay open behind the new one.

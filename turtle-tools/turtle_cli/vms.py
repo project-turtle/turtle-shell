@@ -737,13 +737,14 @@ def sync_vm(name: str, src: Path) -> None:
             "--exclude", "turtle-tools",
             "--exclude", ".agents",
             "--exclude", ".claude",
-            "--exclude", "turtle-settings",
             "--exclude", "docs",
             "--exclude", "man",
             "--exclude", ".gitlab",
             "--exclude", ".gitlab-ci",
             "--filter", "P subprojects/*/",
             "--filter", "P subprojects/packagecache/",
+            # (Settings' downloaded subprojects: gvc)
+            "--filter", "P turtle-settings/subprojects/*/",
             "-e", rsh,
             f"{src}/",
             f"{dest_host}:gnome-shell/",
@@ -801,6 +802,43 @@ def build_vm(name: str, src: Path, clean: bool = False, do_sync: bool = True) ->
         "(ninja -C build > ~/ninja.log 2>&1 || { echo '=== ninja error ==='; "
         "grep -B2 -A8 -E 'Error|error:|FAILED:' ~/ninja.log | head -40; exit 1; }) && "
         f"echo {shlex.quote(tree_id)} > ~/.turtle-build-src"
+    )
+    ssh_run(name, remote, capture=False, check=True)
+
+
+# Turtle Settings (turtle-settings/) builds into its own prefix in the VM,
+# only for tests that start it (TURTLE_SETTINGS_APP=1 in tests.list). Tests
+# find it through $TURTLE_SETTINGS_PREFIX (vm-run-test.sh).
+SETTINGS_BUILD = "~/settings-build"
+SETTINGS_PREFIX = "~/settings-prefix"
+
+
+def needs_settings(spec: Optional[TestSpec]) -> bool:
+    return bool(spec and spec.env.get("TURTLE_SETTINGS_APP") == "1")
+
+
+def build_settings_vm(name: str, src: Path, clean: bool = False) -> None:
+    """Build and install turtle-settings in `name` (after build_vm synced it)."""
+    tree_id = f"{src}@{source_fingerprint(src)['branch']}"
+    last = ssh_run(name, "cat ~/.turtle-settings-build-src 2>/dev/null", capture=True, check=False).stdout.strip()
+    reconfigure = not clean and last != tree_id
+    note = " (clean)" if clean else (" (reconfigure: last build was another tree)" if reconfigure and last else "")
+    step(f"building Turtle Settings on {name}{note}")
+    b, p = SETTINGS_BUILD, SETTINGS_PREFIX
+    remote = (
+        (f"rm -rf {b} && " if clean else "")
+        + f"if [ -f {b}/build.ninja ]; then "
+        + (f"meson setup --reconfigure {b} ~/gnome-shell/turtle-settings >~/settings-meson.log 2>&1 "
+           "|| { tail -20 ~/settings-meson.log; exit 1; }; " if reconfigure else ":; ")
+        + f"else meson setup {b} ~/gnome-shell/turtle-settings --prefix=$HOME/settings-prefix "
+        "-Dtests=false -Ddocumentation=false -Dsnap=false -Dmalcontent=false "
+        ">~/settings-meson.log 2>&1 || { tail -20 ~/settings-meson.log; exit 1; }; fi && "
+        f"(ninja -C {b} > ~/settings-ninja.log 2>&1 || {{ echo '=== ninja error ==='; "
+        "grep -B2 -A8 -E 'Error|error:|FAILED:' ~/settings-ninja.log | head -40; exit 1; }) && "
+        # A fresh prefix each time: no files left from another branch.
+        f"rm -rf {p} && meson install -C {b} --no-rebuild --quiet >/dev/null && "
+        f"glib-compile-schemas {p}/share/glib-2.0/schemas && "
+        f"echo {shlex.quote(tree_id)} > ~/.turtle-settings-build-src"
     )
     ssh_run(name, remote, capture=False, check=True)
 
@@ -1045,6 +1083,8 @@ def cmd_test(
     with vm_lease(owner) as lease:
         target = lease.take(vm or "vm", wait_secs=wait_secs, note=f"test {' '.join(test_names)}")
         _prepare(target, src, do_sync=do_sync, do_build=do_build, clean=clean_build)
+        if do_build and any(needs_settings(spec) for _, spec, _ in resolved):
+            build_settings_vm(target, src, clean=clean_build)
 
         rid = datetime.now().strftime("%Y%m%d-%H%M%S")
         failed: List[str] = []
@@ -1113,7 +1153,7 @@ def cmd_suite(
     selected: List[TestSpec] = []
     skipped: Dict[str, List[str]] = {}
     for spec in specs.values():
-        if spec.name != "turtleSession" and spec.scope != "all":
+        if spec.scope not in ("all", "vm"):
             continue
         if spec.tier in allowed_tiers:
             selected.append(spec)
@@ -1145,8 +1185,14 @@ def cmd_suite(
         skip_note = f" (skipped {'; '.join(skip_parts)})" if skip_parts else ""
         step(f"preparing {', '.join(acquired)} for suite ({len(selected)} tests, {total_workers} slots){skip_note}")
 
+        # Settings builds before any test runs (on every VM: any may pick
+        # the test), so its compile never slows a running test down.
+        want_settings = do_build and any(needs_settings(spec) for spec in selected)
+
         def _prep(v: str) -> None:
             _prepare(v, src, do_sync=do_sync, do_build=do_build)
+            if want_settings:
+                build_settings_vm(v, src)
             _sweep_vm_tests(v)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(acquired)) as pool:

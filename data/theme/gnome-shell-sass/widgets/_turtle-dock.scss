@@ -86,6 +86,21 @@
           offset-y: -$pad;
         }
       }
+
+      // Below 48 px the running dots and their spacing shrink with the
+      // icons (2026-12-13: full-size dots looked too big on a small dock).
+      @if $size < 48 {
+        $d: $size / 48;
+        $dot: max(2px, round(5px * $d));
+
+        .app-grid-running-dot {
+          width: $dot;
+          height: $dot;
+          border-radius: $dot;
+        }
+
+        .turtle-running-dots { spacing: max(1px, round(3px * $d)); }
+      }
     }
   }
 }
@@ -127,7 +142,8 @@
   text-align: center;
 }
 
-// Windows on their monitor's current workspace.
+// Open (not minimized) windows on their monitor's current workspace;
+// minimized windows' titles are dimmed instead (dockApps.js).
 .turtle-window-picker-item.turtle-current .turtle-window-picker-title {
   font-weight: bold;
 }

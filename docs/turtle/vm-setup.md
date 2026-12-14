@@ -53,9 +53,10 @@ Inside the VM:
 ```sh
 sudo dnf -y upgrade
 sudo dnf -y install dnf-plugins-core
-sudo dnf -y builddep gnome-shell
+sudo dnf -y builddep gnome-shell gnome-control-center
 sudo dnf -y install gnome-shell mutter-devel mutter-tests python3-dbusmock \
-    nautilus gnome-text-editor sassc git rsync gdb
+    nautilus gnome-text-editor sassc git rsync gdb \
+    gnome-control-center blueprint-compiler
 sudo poweroff
 ```
 

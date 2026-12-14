@@ -52,4 +52,6 @@ void cc_keyboard_manager_reset_shortcut (CcKeyboardManager *self, CcKeyboardItem
 
 void cc_keyboard_manager_reset_global_shortcuts (CcKeyboardManager *self, const char *app_id);
 
+GSettings *cc_keyboard_manager_get_turtle_launchers (CcKeyboardManager *self);
+
 G_END_DECLS

@@ -119,6 +119,7 @@
     <file>ui/turtle/extensions/store.js</file>
     <file>ui/turtle/materialColor.js</file>
     <file>ui/turtle/dock.js</file>
+    <file>ui/turtle/appMenu.js</file>
     <file>ui/turtle/dockApps.js</file>
     <file>ui/turtle/dockMenu.js</file>
     <file>ui/turtle/dockDrop.js</file>
@@ -126,6 +127,8 @@
     <file>ui/turtle/dockPlaces.js</file>
     <file>ui/turtle/kineticScroll.js</file>
     <file>ui/turtle/spotlight.js</file>
+    <file>ui/turtle/launchers.js</file>
+    <file>ui/turtle/shortcuts.js</file>
     <file>ui/turtle/spotlightItems.js</file>
     <file>ui/turtle/panelLook.js</file>
     <file>ui/turtle/popupGrow.js</file>

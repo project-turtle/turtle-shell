@@ -867,6 +867,189 @@ async function testDrags(spotlight, input) {
     await Scripting.sleep(300);
 }
 
+// Right click on an app (list and grid): Pin to Dock / Unpin from Dock, Set
+// Shortcut…, Show Desktop File; recording a shortcut (shortcuts.js), which
+// then opens the app; a conflict; removing it; a command's shortcut.
+async function testMenus(spotlight, input) {
+    const now = () => GLib.get_monotonic_time();
+    const rightClick = async actor => {
+        input.pointer.notify_absolute_motion(now(), ...center(actor));
+        await Scripting.sleep(80);
+        input.pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+        await Scripting.sleep(40);
+        input.pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+        await waitFor(() => actor.menu?.isOpen, 'a right click to open the menu');
+    };
+    const labels = menu => menu._getMenuItems().map(i => i.label?.text).filter(t => t);
+    const favorites = AppFavorites.getAppFavorites();
+    // An app's shortcut is its Open launcher (launchers.js).
+    const launchers = Main.launchers;
+    const shortcuts = {
+        get: appId => launchers.getAccel(appId, 'open'),
+        set: (appId, accel) => launchers.set(appId, 'open', accel),
+    };
+    const id = `${TEST_ID}.desktop`;
+    const otherId = `${OTHER_ID}.desktop`;
+    if (favorites.isFavorite(id))
+        favorites.removeFavorite(id);
+    shortcuts.set(id, null);
+    shortcuts.set(otherId, null);
+    launchers.set(otherId, 'new-window', null);
+    await Scripting.sleep(200);
+    const row = () => spotlight._results.find(r => r.app?.get_id() === id);
+
+    await openWith(input, spotlight, Clutter.KEY_space, 'search');
+    // An open menu stays put (no jumping to the next result the pointer
+    // passes, as the top bar's menus do), and its result stays highlighted.
+    await input.type('turtle spotlight');
+    const otherRow = () => spotlight._results.find(r => r.app?.get_id() === otherId);
+    await waitFor(() => row() && otherRow(), 'both test apps to be found');
+    await rightClick(row());
+    // (its left end: the menu opens over the middle)
+    const [ox, oy] = otherRow().get_transformed_position();
+    input.pointer.notify_absolute_motion(now(), ox + 20, oy + otherRow().height / 2);
+    await Scripting.sleep(300);
+    check(!row().menu.actor.contains(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ox + 20, oy + otherRow().height / 2)),
+        'the pointer is on the other result, not the menu');
+    check(row().menu.isOpen && !otherRow().menu.isOpen,
+        'the menu stays on its result when the pointer moves to another');
+    check(row().has_style_pseudo_class('hover') && !otherRow().has_style_pseudo_class('hover'),
+        'its result keeps the hover background, the other doesn\'t take it');
+    await screenshot('menu-stays');
+    await input.tap(Clutter.KEY_Escape);
+    await waitFor(() => !row().menu.isOpen && spotlight.isOpen, 'Esc to close only the menu');
+    check(!row().has_style_pseudo_class('hover'), 'the highlight goes with the menu');
+    await input.type(' test');
+    await rightClick(row());
+    const menu = row().menu;
+    check(['Pin to Dock', 'Set Shortcut…', 'Show Desktop File'].every(l => labels(menu).includes(l)),
+        `the app menu (${labels(menu)})`);
+    await screenshot('app-menu');
+    await clickMenuItem(input, menu, 'Pin to Dock');
+    await waitFor(() => favorites.isFavorite(id), 'Pin to Dock to pin the app');
+    check(spotlight.isOpen, 'Spotlight stays open after pinning');
+    await rightClick(row());
+    check(labels(row().menu).includes('Unpin from Dock'), 'a pinned app\'s menu unpins it');
+    await clickMenuItem(input, row().menu, 'Unpin from Dock');
+    await waitFor(() => !favorites.isFavorite(id), 'Unpin from Dock to unpin the app');
+
+    // Set Shortcut…: shell shortcuts are off while it records.
+    await rightClick(row());
+    await clickMenuItem(input, row().menu, 'Set Shortcut…');
+    await waitFor(() => spotlight.capturing, 'Set Shortcut… to record a shortcut');
+    check(Main.actionMode === Shell.ActionMode.NONE, 'no shell shortcuts while recording');
+    check(spotlight._capturePanel.visible && !spotlight._scroll.visible, 'the recorder replaces the results');
+    await screenshot('recording');
+    await input.tap(Clutter.KEY_j);
+    check(spotlight.capturing && spotlight._captureHint.text.includes('Ctrl'),
+        `a key without Ctrl, Alt or Super isn't a shortcut (${spotlight._captureHint.text})`);
+    await input.tap(Clutter.KEY_space, [Clutter.KEY_Super_L]);
+    check(spotlight.capturing && spotlight._captureHint.text.includes('Spotlight'),
+        `Super+Space is Spotlight's: named as a conflict (${spotlight._captureHint.text})`);
+    await input.tap(Clutter.KEY_j, [Clutter.KEY_Super_L, Clutter.KEY_Shift_L]);
+    await waitFor(() => !spotlight.capturing, 'a shortcut to be recorded');
+    check(shortcuts.get(id) === '<Super><Shift>j', `the app's shortcut is Super+Shift+J (${shortcuts.get(id)})`);
+    check(Main.actionMode === Shell.ActionMode.POPUP && spotlight.isOpen, 'back to the results');
+    await waitFor(() => row()?.shortcut?.text === 'Super+Shift+J', 'the row to show its shortcut');
+    await screenshot('app-shortcut');
+
+    // A conflict: another app takes it, on Enter.
+    await clear(spotlight);
+    await input.type('turtle spotlight other');
+    const other = spotlight._results.find(r => r.app?.get_id() === otherId);
+    await rightClick(other);
+    await clickMenuItem(input, other.menu, 'Set Shortcut…');
+    await waitFor(() => spotlight.capturing, 'Set Shortcut… for the other app');
+    await input.tap(Clutter.KEY_j, [Clutter.KEY_Super_L, Clutter.KEY_Shift_L]);
+    check(spotlight.capturing && spotlight._captureHint.text.includes('Turtle Spotlight Test'),
+        `a shortcut in use names its owner (${spotlight._captureHint.text})`);
+    await screenshot('conflict');
+    await input.tap(Clutter.KEY_Return);
+    await waitFor(() => !spotlight.capturing, 'Enter to replace it');
+    check(shortcuts.get(otherId) === '<Super><Shift>j' && !shortcuts.get(id),
+        `Enter moves the shortcut over (${shortcuts.get(otherId)}, ${shortcuts.get(id)})`);
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+
+    // The shortcut opens the app.
+    const before = windowsOf(OTHER_ID).length;
+    await input.tap(Clutter.KEY_j, [Clutter.KEY_Super_L, Clutter.KEY_Shift_L]);
+    await waitFor(() => windowsOf(OTHER_ID).length > before, 'the shortcut to open the app', 15000);
+    check(true, 'the app shortcut opens the app');
+    await waitFor(() => windowsOf(OTHER_ID).includes(global.display.focus_window),
+        'the opened app to be focused');
+    check(true, 'and focuses it');
+
+    // Backspace removes it.
+    await openWith(input, spotlight, Clutter.KEY_space, 'search');
+    await input.type('turtle spotlight other');
+    const again = spotlight._results.find(r => r.app?.get_id() === otherId);
+    await rightClick(again);
+    check(labels(again.menu).includes('Change Shortcut…') && labels(again.menu).includes('Remove Shortcut'),
+        `with a shortcut: Change Shortcut… and Remove Shortcut (${labels(again.menu)})`);
+    await clickMenuItem(input, again.menu, 'Change Shortcut…');
+    await waitFor(() => spotlight.capturing, 'Change Shortcut… to record');
+    await input.tap(Clutter.KEY_BackSpace);
+    await waitFor(() => !spotlight.capturing, 'Backspace to end recording');
+    check(!shortcuts.get(otherId), 'Backspace removes the shortcut');
+    check(!launchers.find(otherId, 'open'), 'and its launcher (not a default one)');
+
+    // With an Open and a New Window launcher, the row shows the Open one;
+    // with only New Window, that one.
+    const rowShortcut = () => spotlight._results.find(r => r.app?.get_id() === otherId)?.shortcut?.text;
+    launchers.set(otherId, 'new-window', '<Super><Shift>k');
+    launchers.set(otherId, 'open', '<Super><Shift>j');
+    await waitFor(() => rowShortcut() === 'Super+Shift+J', 'the row to show the Open launcher\'s shortcut');
+    check(launchers.find(otherId, 'open') && launchers.find(otherId, 'new-window'),
+        'an app has both an Open and a New Window launcher');
+    launchers.set(otherId, 'open', null);
+    await waitFor(() => rowShortcut() === 'Super+Shift+K', 'the row to show the New Window one');
+    check(true, 'with only a New Window launcher, the row shows it');
+    launchers.set(otherId, 'new-window', null);
+    await waitFor(() => !rowShortcut(), 'the row to show none');
+
+    // In the grid too.
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+    await openWith(input, spotlight, Clutter.KEY_a, 'apps');
+    await input.type('turtle spotlight test');
+    const gridItem = spotlight._results.find(r => r.app?.get_id() === id);
+    await rightClick(gridItem);
+    check(labels(gridItem.menu).includes('Set Shortcut…'), 'a grid app has the menu too');
+    await screenshot('grid-menu');
+    gridItem.menu.close();
+    await Scripting.sleep(300);
+
+    // A command with a shortcut (Show Overview, a shell keybinding).
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+    await openWith(input, spotlight, Clutter.KEY_space, 'search');
+    await input.type('show overview');
+    const command = spotlight._results.find(r => r.item?.id === 'turtle:overview');
+    check(command?.item.binding.available, 'Show Overview has a shortcut to set');
+    const saved = command.item.binding.get();
+    await rightClick(command);
+    await clickMenuItem(input, command.menu, saved ? 'Change Shortcut…' : 'Set Shortcut…');
+    await waitFor(() => spotlight.capturing, 'Set Shortcut… for Show Overview');
+    await screenshot('command-recording');
+    // (the layout makes Ctrl+Alt+F9 a console switch; it's F9, mutter's
+    // switch-to-session-9)
+    await input.tap(Clutter.KEY_F9, [Clutter.KEY_Control_L, Clutter.KEY_Alt_L]);
+    check(spotlight.capturing && spotlight._captureKeys.text === 'Ctrl+Alt+F9' &&
+        spotlight._captureHint.text.startsWith('Already used by'),
+    `Ctrl+Alt+F9 is recorded as F9, and is in use (${spotlight._captureKeys.text}: ${spotlight._captureHint.text})`);
+    await input.tap(Clutter.KEY_o, [Clutter.KEY_Super_L, Clutter.KEY_Alt_L]);
+    await waitFor(() => !spotlight.capturing, 'Show Overview\'s shortcut to be recorded');
+    check(command.item.binding.get() === '<Super><Alt>o',
+        `Show Overview's shortcut is set in its own key (${command.item.binding.get()})`);
+    command.item.binding.set(saved);
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+    for (const w of windowsOf(OTHER_ID))
+        w.delete(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(300);
+}
+
 /** @returns {void} */
 export async function run() {
     /* eslint-disable no-await-in-loop */
@@ -1067,6 +1250,7 @@ export async function run() {
     await testViews(spotlight, input);
     await testClipboard(spotlight, input);
     await testDrags(spotlight, input);
+    await testMenus(spotlight, input);
 
     // Typing in the overview starts a Spotlight search.
     Main.overview.show();

@@ -98,8 +98,19 @@ RELOCATIONS = [
         'org.gnome.settings-daemon.plugins.media-keys',
         '/org/gnome/settings-daemon/plugins/media-keys/',
         {
-            'calculator': "['<Super>c']",
-            'home': "['<Super>e']",
+            # Launchers are Turtle Shell's own (org.gnome.shell.turtle
+            # launchers, js/ui/turtle/launchers.js, which has Super+C,
+            # Super+E and these keys): gsd-media-keys' are off.
+            'calculator': '[]',
+            'home': '[]',
+            'www': '[]',
+            'email': '[]',
+            'control-center': '[]',
+            'calculator-static': '[]',
+            'home-static': '[]',
+            'www-static': '[]',
+            'email-static': '[]',
+            'control-center-static': '[]',
             'logout': "['<Shift><Super>l']",
             'help': '[]',
             'magnifier': '[]',

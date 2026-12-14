@@ -131,6 +131,41 @@ template $CcKeyboardShortcutEditor: Adw.Dialog {
             notify::text => $command_entry_changed_cb(template);
           }
 
+          // turtle-shell: a Turtle launcher's app and action (in place of
+          // the name and command)
+          Adw.ComboRow launcher_app_row {
+            title: _("App");
+            visible: false;
+            enable-search: true;
+            notify::selected => $launcher_row_changed_cb(template);
+          }
+
+          Adw.ActionRow launcher_action_row {
+            title: _("Action");
+            visible: false;
+
+            [suffix]
+            Adw.ToggleGroup launcher_action_toggles {
+              valign: center;
+              homogeneous: true;
+              can-shrink: false;
+              active-name: "open";
+              notify::active => $launcher_row_changed_cb(template);
+
+              Adw.Toggle {
+                name: "open";
+                label: _("_Open");
+                use-underline: true;
+              }
+
+              Adw.Toggle {
+                name: "new-window";
+                label: _("_New Window");
+                use-underline: true;
+              }
+            }
+          }
+
           Adw.ActionRow shortcut_action_row {
             title: _("Shortcut");
             activatable: true;
@@ -161,6 +196,16 @@ template $CcKeyboardShortcutEditor: Adw.Dialog {
             styles [
               "destructive-action",
               "pill",
+            ]
+          }
+
+          Label launcher_exists_label {
+            visible: false;
+            justify: center;
+            wrap: true;
+
+            styles [
+              "error",
             ]
           }
 

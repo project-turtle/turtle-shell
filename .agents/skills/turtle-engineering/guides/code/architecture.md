@@ -31,6 +31,8 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/workspacePills.js` | Floating workspace indicator at the top of non-primary monitors |
 | `js/ui/turtle/panelLook.js` | Clear top bar with text shadow; solid black behind maximized/full-width-tiled windows; slides away for fullscreen |
 | `js/ui/turtle/spotlight.js` | Spotlight overlay replacing the app grid and overview search: Search (`Super+Space`), Apps (`Super+A`, 3-finger swipe down), Clipboard (`Super+V`) views; app drags |
+| `js/ui/turtle/launchers.js` | Launchers: shortcuts that open apps (Open / New Window, Home Folder, default browser/email); settings `launchers` in `org.gnome.shell.turtle`; grabbed by the shell (`Main.launchers`); Settings side in `turtle-settings/panels/keyboard/cc-turtle-launchers.c` |
+| `js/ui/turtle/shortcuts.js` | Spotlight's shortcut recorder helpers: accelerator from keys, validity, conflicts with every known keybinding and launcher |
 | `js/ui/turtle/spotlightItems.js` | Search's non-app items (system actions, commands, Settings pages), `matchTier()` ranking, accelerator labels |
 | `js/ui/turtle/clipboardHistory.js` | Clipboard history (`Meta.Selection`); settings `org.gnome.shell.turtle.clipboard`; saved under `$XDG_DATA_HOME/turtle-shell/clipboard/` (0600) |
 | `js/ui/turtle/kineticScroll.js` | Kinetic (inertial) touchpad scrolling for an `St.ScrollView` |

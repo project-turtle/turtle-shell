@@ -110,3 +110,25 @@ export function showRunningSettingsPage(page, args = [], {timestamp = 0, exe = n
     raiseAndShow(settings, page, args, eventTime(timestamp));
     return true;
 }
+
+/**
+ * Opens a Settings page (and subpage), raising a running Settings, or
+ * starting it with the page.
+ *
+ * @param {string} page - the page ('privacy', ...)
+ * @param {string[]} [args] - its arguments (a subpage: ['usage'])
+ * @param {number} [timestamp] - the triggering event's time
+ */
+export function openSettingsPage(page, args = [], timestamp = 0) {
+    // The binary the page's desktop file runs (Turtle's Settings).
+    const app = Shell.AppSystem.get_default().lookup_app(`gnome-${page}-panel.desktop`);
+    const exe = app?.app_info?.get_executable() || settingsExecutable();
+    if (showRunningSettingsPage(page, args, {timestamp, exe}))
+        return;
+    try {
+        GLib.spawn_async(null, [exe, page, ...args], null,
+            GLib.SpawnFlags.SEARCH_PATH, null);
+    } catch (e) {
+        console.warn(`turtle-settings: can't open the ${page} page: ${e.message}`);
+    }
+}

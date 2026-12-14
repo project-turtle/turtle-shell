@@ -16,6 +16,7 @@
     <key name="dock-hide-mode" type="s">
       <choices>
         <choice value="dodge-windows"/>
+        <choice value="dodge-active"/>
         <choice value="always-hide"/>
         <choice value="overview-only"/>
       </choices>
@@ -23,7 +24,8 @@
       <summary>Dock visibility</summary>
       <description>
         When the bottom dock hides: 'dodge-windows' hides only when covered by
-        a window (default), 'always-hide' hides on the desktop until revealed,
+        a window (default), 'dodge-active' hides only when covered by the
+        focused window, 'always-hide' hides on the desktop until revealed,
         or 'overview-only' shows the dock only in the overview.
       </description>
     </key>
@@ -103,6 +105,25 @@
       <description>
         Maximum icon size in logical pixels for the dock (24–64). Icons still
         shrink automatically if too many apps are open to fit across the screen.
+      </description>
+    </key>
+    <key name="dock-show-trash" type="b">
+      <default>true</default>
+      <summary>Show the trash in the dock</summary>
+      <description>
+        Whether the dock shows the trash at its end, after the pinned
+        folders and drives.
+      </description>
+    </key>
+    <key name="dock-folder-options" type="a{sa{sv}}">
+      <default>{}</default>
+      <summary>Options of the folders pinned to the dock</summary>
+      <description>
+        How each pinned folder's popup shows its files, keyed by its
+        dock-folders entry: "sort" ('newest' or 'alphabetical'), "limit"
+        (how many of the newest files it shows, 0 for all) and "view"
+        ('grid' or 'list'). A folder without an entry, or a missing option,
+        gets newest, 50 and grid.
       </description>
     </key>
     <key name="panel-hide-mode" type="s">
@@ -335,6 +356,23 @@
       <default>['&lt;Super&gt;v']</default>
       <summary>Clipboard history</summary>
       <description>Opens Spotlight's clipboard history.</description>
+    </key>
+    <key name="launchers" type="a(ssas)">
+      <default>[('org.gnome.Settings.desktop', 'open', ['XF86Tools']),
+                ('home-folder', 'open', ['&lt;Super&gt;e', 'XF86Explorer']),
+                ('web-browser', 'open', ['XF86WWW']),
+                ('org.gnome.Calculator.desktop', 'open', ['&lt;Super&gt;c', 'XF86Calculator']),
+                ('email', 'open', ['XF86Mail'])]</default>
+      <summary>Launchers</summary>
+      <description>
+        Keyboard shortcuts that open apps (Settings → Keyboard → Keyboard
+        Shortcuts → Launchers, and Spotlight's "Set Shortcut…"): a list of
+        (target, action, accelerators). The target is an app id (e.g.
+        org.gnome.Calculator.desktop), 'home-folder' (a new Files window at
+        the home folder), 'web-browser' or 'email' (the default app for
+        https: or mailto:). The action is 'open' (bring the app's last used
+        window forward, or start it) or 'new-window'.
+      </description>
     </key>
     <!-- Super+V opens the clipboard history, so the notification list
          opens with Super+N (and Super+M), and focusing the active

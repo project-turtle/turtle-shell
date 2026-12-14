@@ -30,4 +30,7 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE (CcKeyboardShortcutPage, cc_keyboard_shortcut_page, CC, KEYBOARD_SHORTCUT_PAGE, AdwNavigationPage);
 GtkWidget *cc_keyboard_shortcut_page_new (void);
 
+void cc_keyboard_shortcut_page_show_section (CcKeyboardShortcutPage *self, const char *section_id, gboolean add,
+                                             const char *launcher_target);
+
 G_END_DECLS

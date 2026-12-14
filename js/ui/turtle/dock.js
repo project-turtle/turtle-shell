@@ -11,6 +11,8 @@
 //    (PressureBarrier, like the hot corner) and while it is hovered. Where
 //    another monitor is below, the pointer crosses there instead (no
 //    barrier), and the dock doesn't slide onto that monitor.
+//    In 'dodge-active' (dock-hide-mode) only the focused window (or the
+//    window a focused dialog belongs to) pushes it away.
 //  - Over a fullscreen window it is slid away (and hidden), and only the
 //    edge push brings it back; then it keeps mutter compositing while shown
 //    (_syncFullscreen()).
@@ -33,6 +35,7 @@
 //    icons there at startup don't animate.
 //  - Scrolling over it switches the primary monitor's workspace, like
 //    scrolling over the workspace indicator (dock-scroll-workspaces).
+//  - Right-clicking an app opens Turtle's app menu (appMenu.js).
 //  - Its size (dock-icon-size) scales the whole dock, padding, corners and
 //    spacing too (_syncSizeClass()). Right-clicking Show Apps, a separator
 //    or the background opens the dock menu, and dragging a separator
@@ -51,6 +54,7 @@ import St from 'gi://St';
 import * as Dash from '../dash.js';
 import * as Layout from '../layout.js';
 import * as Main from '../main.js';
+import {DockAppMenu} from './appMenu.js';
 import * as Blur from './blur.js';
 import * as DockApps from './dockApps.js';
 import * as DockMenu from './dockMenu.js';
@@ -98,6 +102,8 @@ class Dock extends St.Bin {
 
         this.dash = new Dash.Dash();
         this.dash.animateOutsideOverview = true;
+        // Right-clicking an app: Turtle's app menu (appMenu.js).
+        this.dash.appMenuClass = DockAppMenu;
         this.dash.add_style_class_name('turtle-dock-dash');
         this.dash.set({reactive: true, track_hover: true});
         this.set_child(this.dash);
@@ -455,6 +461,7 @@ class Dock extends St.Bin {
         global.display.connectObject(
             'window-created', (display, window) => this._trackWindow(window),
             'restacked', queue,
+            'notify::focus-window', queue,
             'in-fullscreen-changed', queue,
             'workareas-changed', queue,
             this);
@@ -545,15 +552,26 @@ class Dock extends St.Bin {
         };
     }
 
+    // The windows 'dodge-active' dodges: the focused one and the windows
+    // it is a dialog of.
+    _activeWindows() {
+        const windows = new Set();
+        for (let w = global.display.focus_window; w && !windows.has(w); w = w.get_transient_for())
+            windows.add(w);
+        return windows;
+    }
+
     // Whether a window covers the dash on the primary monitor's (index)
-    // workspace ws.
+    // workspace ws (in 'dodge-active', the focused window only).
     _windowOverlapsDash(index, ws) {
         const dash = this._getDashRect();
         if (dash.width <= 0 || dash.height <= 0)
             return false;
 
+        const active = this._hideMode === 'dodge-active' ? this._activeWindows() : null;
         return global.display.list_all_windows().some(window => {
-            if (this._ignoredWindows.has(window) ||
+            if (active?.has(window) === false ||
+                this._ignoredWindows.has(window) ||
                 window.is_override_redirect() ||
                 !window.showing_on_its_workspace() ||
                 !SwitchProgress.isWindowOn(window, index, ws) ||

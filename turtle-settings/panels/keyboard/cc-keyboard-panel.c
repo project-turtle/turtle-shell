@@ -48,6 +48,11 @@ struct _CcKeyboardPanel {
     CcListRow *compose_row;
 
     AdwActionRow *common_shortcuts_row;
+
+    /* turtle-shell: "keyboard shortcuts SECTION [add [APP-ID]]" */
+    char *shortcuts_section;
+    gboolean shortcuts_add;
+    char *shortcuts_add_target;
 };
 
 CC_PANEL_REGISTER (CcKeyboardPanel, cc_keyboard_panel)
@@ -116,24 +121,51 @@ compose_row_activated (CcKeyboardPanel *self)
     show_modifier_page (self, &COMPOSE_MODIFIER);
 }
 
-static void
-keyboard_shortcuts_activated (CcKeyboardPanel *self)
+static AdwNavigationPage *
+open_shortcuts (CcKeyboardPanel *self)
 {
     AdwNavigationPage *page;
 
     page = ADW_NAVIGATION_PAGE (cc_keyboard_shortcut_page_new ());
     cc_panel_push_subpage (CC_PANEL (self), page);
+    return page;
 }
 
+static void
+keyboard_shortcuts_activated (CcKeyboardPanel *self)
+{
+    open_shortcuts (self);
+}
+
+/* "keyboard shortcuts [SECTION [add [APP-ID]]]" (turtle-shell: a section,
+ * e.g. turtle-launchers, its Add dialog, and the app a launcher starts on) */
 static gboolean
 open_shortcuts_idle (gpointer user_data)
 {
     CcKeyboardPanel *self = CC_KEYBOARD_PANEL (user_data);
+    AdwNavigationPage *page;
 
-    if (gtk_widget_get_root (GTK_WIDGET (self)) != NULL)
-        keyboard_shortcuts_activated (self);
+    if (gtk_widget_get_root (GTK_WIDGET (self)) != NULL) {
+        page = open_shortcuts (self);
+        if (self->shortcuts_section)
+            cc_keyboard_shortcut_page_show_section (CC_KEYBOARD_SHORTCUT_PAGE (page), self->shortcuts_section,
+                                                    self->shortcuts_add, self->shortcuts_add_target);
+    }
 
     return G_SOURCE_REMOVE;
+}
+
+static char *
+parameter_string (GVariant *parameters, gsize i)
+{
+    g_autoptr(GVariant) child = NULL;
+    g_autoptr(GVariant) inner = NULL;
+
+    if (g_variant_n_children (parameters) <= i)
+        return NULL;
+    child = g_variant_get_child_value (parameters, i);
+    inner = g_variant_get_variant (child);
+    return g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) ? g_variant_dup_string (inner, NULL) : NULL;
 }
 
 static void
@@ -149,6 +181,13 @@ cc_keyboard_panel_set_property (GObject *object, guint property_id, const GValue
             g_autoptr(GVariant) inner = g_variant_get_variant (first);
             if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) &&
                 g_strcmp0 (g_variant_get_string (inner, NULL), "shortcuts") == 0) {
+                g_autofree char *add = parameter_string (parameters, 2);
+
+                g_free (self->shortcuts_section);
+                self->shortcuts_section = parameter_string (parameters, 1);
+                self->shortcuts_add = g_strcmp0 (add, "add") == 0;
+                g_free (self->shortcuts_add_target);
+                self->shortcuts_add_target = parameter_string (parameters, 3);
                 g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, open_shortcuts_idle,
                                  g_object_ref (self), g_object_unref);
             }
@@ -174,6 +213,8 @@ cc_keyboard_panel_finalize (GObject *object)
 
     g_clear_object (&self->input_source_settings);
     g_clear_object (&self->keybindings_settings);
+    g_clear_pointer (&self->shortcuts_section, g_free);
+    g_clear_pointer (&self->shortcuts_add_target, g_free);
 
     G_OBJECT_CLASS (cc_keyboard_panel_parent_class)->finalize (object);
 }

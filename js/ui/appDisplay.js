@@ -3020,10 +3020,7 @@ export const AppIcon = GObject.registerClass({
         this.setForcedHighlight(true);
 
         if (!this._menu) {
-            this._menu = new AppMenu(this, this._popupMenuSide, {
-                favoritesSection: true,
-                showSingleWindows: true,
-            });
+            this._menu = this._createMenu();
             this._menu.setApp(this.app);
             this._menu.connect('open-state-changed', (menu, isPoppedUp) => {
                 if (!isPoppedUp)
@@ -3042,6 +3039,14 @@ export const AppIcon = GObject.registerClass({
         this.emit('sync-tooltip');
 
         return false;
+    }
+
+    // turtle-shell: the dock makes its own menu (dash.js DashIcon).
+    _createMenu() {
+        return new AppMenu(this, this._popupMenuSide, {
+            favoritesSection: true,
+            showSingleWindows: true,
+        });
     }
 
     _onMenuPoppedDown() {

@@ -7,7 +7,8 @@
 //    the stock look at 64 px, the spacing from 48 px); borders don't;
 //  - right-clicking Show Apps opens the dock menu; it sets the dock's
 //    visibility, and its Apps Button switch hides Show Apps (the menu is
-//    then on the separators), and shows it again;
+//    then on the separators), and shows it again; its Trash Icon switch
+//    hides and shows the trash;
 //  - dragging a separator up or down resizes the dock.
 
 import Clutter from 'gi://Clutter';
@@ -118,7 +119,7 @@ async function testMenu(settings) {
         'right-clicking Show Apps doesn\'t open the app grid');
     const labels = menu._getMenuItems().map(item => item.label?.text ?? '-');
     console.log(`dockMenu test: menu: ${labels.join(' | ')}`);
-    for (const label of ['Dock', 'Dodge Windows', 'Always Hide', 'Overview Only', 'Apps Button', 'Dock Settings…'])
+    for (const label of ['Dock', 'Dodge Windows', 'Dodge Active Window', 'Always Hide', 'Overview Only', 'Apps Button', 'Trash Icon', 'Dock Settings…'])
         check(menuItem(menu, label), `the menu has ${label}`);
     check(menuItem(menu, 'Dodge Windows')._ornament === PopupMenu.Ornament.DOT,
         'the current visibility is marked');
@@ -160,6 +161,30 @@ async function testMenu(settings) {
     await clickAt(actorCenter(menuItem(menu, 'Apps Button')));
     await waitFor(() => settings.get_boolean('dock-show-apps-button') &&
         dock.dash._showAppsIcon.visible, 'the switch to show Show Apps again');
+    menu.close();
+    await settle(300);
+
+    // The Trash Icon switch.
+    const {places} = dock.folders;
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await clickAt(actorCenter(showApps), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menu.isOpen, 'the dock menu to open for the trash');
+    check(menuItem(menu, 'Trash Icon')._switch.state, 'the Trash Icon switch is on');
+    await clickAt(actorCenter(menuItem(menu, 'Trash Icon')));
+    await waitFor(() => !settings.get_boolean('dock-show-trash') && !places.trashShown &&
+        !places.trash.get_parent().visible, 'the Trash Icon switch to hide the trash');
+    menu.close();
+    await settle(300);
+    await screenshot('no-trash');
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await clickAt(actorCenter(showApps), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menu.isOpen, 'the dock menu to open again for the trash');
+    check(!menuItem(menu, 'Trash Icon')._switch.state, 'the switch shows the trash is hidden');
+    await clickAt(actorCenter(menuItem(menu, 'Trash Icon')));
+    await waitFor(() => settings.get_boolean('dock-show-trash') && places.trashShown &&
+        places.trash.get_parent().visible, 'the switch to show the trash again');
     menu.close();
     await settle(300);
 }
@@ -260,7 +285,7 @@ export async function run() {
         await testMenu(settings);
         await testResize(settings);
     } finally {
-        for (const key of ['dock-icon-size', 'dock-hide-mode', 'dock-show-apps-button'])
+        for (const key of ['dock-icon-size', 'dock-hide-mode', 'dock-show-apps-button', 'dock-show-trash'])
             settings.reset(key);
         await Scripting.destroyTestWindows();
     }

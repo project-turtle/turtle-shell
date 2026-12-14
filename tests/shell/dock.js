@@ -270,6 +270,21 @@ export async function run() {
     await waitFor(() => isHidden(), 'dock to hide again when window is restored');
     check(isHidden(), 'dock hides again when the window is restored');
 
+    // 'dodge-active': only the focused window pushes it away.
+    turtleSettings.set_string('dock-hide-mode', 'dodge-active');
+    maximized.activate(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(300);
+    check(isHidden(), 'dodge-active: the focused maximized window hides the dock');
+    small.activate(global.display.get_current_time_roundtrip());
+    await waitFor(() => isShown(), 'dodge-active: the dock to show with the covering window unfocused');
+    check(isShown(), 'dodge-active: a covering window that isn\'t focused leaves the dock shown');
+    await screenshot('02c-dodge-active');
+    maximized.activate(global.display.get_current_time_roundtrip());
+    await waitFor(() => isHidden(), 'dodge-active: the dock to hide once the window is focused again');
+    turtleSettings.reset('dock-hide-mode');
+    await Scripting.sleep(300);
+    check(isHidden(), 'dodge-windows again: the dock stays hidden');
+
     // Overview: the dock shows, the overview dash is hidden, and the
     // workspaces stay clear of the dock.
     await showOverview();
@@ -747,12 +762,12 @@ async function testSeveralWindows(app, first) {
         .filter(c => c.has_style_class_name('turtle-window-picker-separator'));
     check(separators.length === 1 && picker._list.get_child_at_index(4) === separators[0],
         'a line parts the two workspaces\' windows');
-    const elsewhere = items.map(item => item.has_style_class_name('turtle-elsewhere'));
-    check(elsewhere.join() === 'false,true,false,false,true',
-        `the windows not on screen (minimized, other workspace) are marked (${elsewhere})`);
+    const minimized = items.map(item => item.has_style_class_name('turtle-minimized'));
+    check(minimized.join() === 'false,true,false,false,false',
+        `only the minimized window's title is dimmed (${minimized})`);
     const current = items.map(item => item.has_style_class_name('turtle-current'));
-    check(current.join() === 'true,true,true,true,false',
-        `the titles of this workspace's windows are bold (${current})`);
+    check(current.join() === 'true,false,true,true,false',
+        `the titles of this workspace's open windows are bold, not the minimized one's (${current})`);
     check(!picker.scrollView.hscrollbar_visible,
         'five windows fit: no scrollbar');
     check(dock.isShown, 'the dock stays shown under the picker');
@@ -813,6 +828,28 @@ async function testSeveralWindows(app, first) {
     await waitFor(() => !dock.apps.picker, 'the picker to close');
     await Scripting.sleep(300);
 
+    // Show Previews: a double click focuses the most recently used window
+    // (the picker the first click opened closes).
+    const recent = app.get_windows().find(w => windows.includes(w));
+    global.display.unset_input_focus(global.display.get_current_time_roundtrip());
+    await Scripting.sleep(200);
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await moveTo(...actorCenter(icon()), 8);
+    await Scripting.sleep(120);
+    for (let i = 0; i < 2; i++) {
+        button(true);
+        await Scripting.sleep(50);
+        button(false);
+        await Scripting.sleep(90);
+    }
+    await waitFor(() => global.display.focus_window === recent && !dock.apps.picker,
+        'Show Previews: a double click to focus the most recent window');
+    check(global.display.focus_window === recent && !dock.apps.picker,
+        `Show Previews: a double click focuses the most recent window (${recent.get_title()}), no picker`);
+    await Scripting.sleep(300);
+    check(!dock.apps.picker, 'the release of the double click doesn\'t open the picker again');
+
     // Focus Only: never a picker, even on the focused app.
     turtleSettings.set_string('dock-click-action', 'focus-only');
     target.activate(global.display.get_current_time_roundtrip());
@@ -826,12 +863,50 @@ async function testSeveralWindows(app, first) {
         'Focus Only: clicking the focused app keeps it focused, no picker');
     turtleSettings.reset('dock-click-action');
 
+    await testAppMenu(app, icon);
     await testScrollWorkspaces(icon);
 
     windows[2].unminimize();
     await Scripting.waitLeisure();
     await testDotCounts(app, windows, icon);
     await testPickerScroll(app, windows, icon);
+}
+
+// The dock's app menu (turtle/appMenu.js): open windows, Pin to Dock /
+// Unpin, an App Details submenu, "Quit N Windows".
+async function testAppMenu(app, icon) {
+    const dock = Main.dock;
+    dock.revealForDrag();
+    await waitFor(() => isShown(), 'the dock to show');
+    await moveTo(...actorCenter(icon()), 8);
+    await Scripting.sleep(120);
+    pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(60);
+    pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+    const menu = () => icon()._menu;
+    await waitFor(() => menu()?.isOpen, 'the app menu to open');
+    const labels = menu()._getMenuItems()
+        .filter(item => item.visible && item.label)
+        .map(item => item.label.text);
+    const n = appWindows(app).length;
+    check(menu().actor.has_style_class_name('turtle-dock-app-menu'), 'the dock uses Turtle\'s app menu');
+    check(labels.includes(`Quit ${n} Windows`), `Quit says how many windows (${labels})`);
+    check(!labels.includes('Pin to Dash') && !labels.includes('App Details…'),
+        `no stock Pin to Dash or App Details item (${labels})`);
+    // (The test windows' app may have no .desktop file, nor the VM Software.)
+    const submenu = menu()._detailsSubmenu.menu._getMenuItems()
+        .filter(i => i.visible).map(i => i.label.text);
+    const desktop = !!app.app_info?.get_filename();
+    check(submenu.includes('Show Desktop File') === desktop,
+        `Show Desktop File in App Details only with a .desktop file (${desktop}: ${submenu})`);
+    check(labels.includes('App Details') === submenu.length > 0,
+        `the App Details submenu shows when it has items (${submenu})`);
+    menu()._detailsSubmenu.setSubmenuShown(true);
+    await Scripting.sleep(300);
+    await screenshot('12b-app-menu');
+    menu().close();
+    await waitFor(() => !menu().isOpen, 'the app menu to close');
+    await Scripting.sleep(300);
 }
 
 // Wait until the app's dots are these opacities (255 or dimmed).

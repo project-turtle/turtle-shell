@@ -10,7 +10,9 @@
 //
 // Each item: {id, name, description (its tooltip), iconName | gicon, keywords (folded),
 // shortcut() (a label, or null), available(), activate()}. An item with
-// keepOpen activates with Spotlight still open (switching views).
+// keepOpen activates with Spotlight still open (switching views). Items
+// whose shortcut can be changed (Spotlight's "Set Shortcut…") have a
+// binding (shortcuts.js KeyBinding) that shortcut() shows.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -19,6 +21,7 @@ import Shell from 'gi://Shell';
 import * as Main from '../main.js';
 import * as SystemActions from '../../misc/systemActions.js';
 import * as DockPlaces from './dockPlaces.js';
+import {KeyBinding} from './shortcuts.js';
 import {
     openSettingsApp,
     settingsExecutable,
@@ -131,13 +134,22 @@ export function keybinding(schemaId, key) {
 
 // --- the items ---------------------------------------------------------
 
-const SYSTEM_SHORTCUTS = {
-    'lock-screen': () => keybinding(MEDIA_KEYS, 'screensaver'),
-    'logout': () => keybinding(MEDIA_KEYS, 'logout'),
-    'power-off': () => keybinding(MEDIA_KEYS, 'shutdown'),
-    'restart': () => keybinding(MEDIA_KEYS, 'reboot'),
-    'open-screenshot-ui': () => keybinding(SHELL_KEYBINDINGS, 'show-screenshot-ui'),
+// The settings keys of the system actions' shortcuts.
+const SYSTEM_BINDINGS = {
+    'lock-screen': [MEDIA_KEYS, 'screensaver'],
+    'logout': [MEDIA_KEYS, 'logout'],
+    'power-off': [MEDIA_KEYS, 'shutdown'],
+    'restart': [MEDIA_KEYS, 'reboot'],
+    'open-screenshot-ui': [SHELL_KEYBINDINGS, 'show-screenshot-ui'],
 };
+
+// An item's binding, and its shortcut() showing it.
+function withBinding(schemaId, key) {
+    return {
+        binding: new KeyBinding(schemaId, key),
+        shortcut: () => keybinding(schemaId, key),
+    };
+}
 
 // Settings pages (gnome-<id>-panel.desktop), shown when installed. Turtle
 // Shell's Desktop & Dock page is the "Desktop & Dock" command / panel.
@@ -235,7 +247,7 @@ export class Items {
             description: 'Clipboard history',
             iconName: 'edit-paste-symbolic',
             keywords: tokenize('clipboard history paste copy'),
-            shortcut: () => keybinding('org.gnome.shell.turtle', 'toggle-clipboard'),
+            ...withBinding('org.gnome.shell.turtle', 'toggle-clipboard'),
             available: () => !!spotlight.clipboard,
             keepOpen: true,
             activate: () => spotlight.setMode('clipboard'),
@@ -245,7 +257,7 @@ export class Items {
             description: 'All apps',
             iconName: 'view-app-grid-symbolic',
             keywords: tokenize('apps applications grid all programs launcher'),
-            shortcut: () => keybinding(SHELL_KEYBINDINGS, 'toggle-application-view'),
+            ...withBinding(SHELL_KEYBINDINGS, 'toggle-application-view'),
             available: () => true,
             keepOpen: true,
             activate: () => spotlight.setMode('apps'),
@@ -265,7 +277,7 @@ export class Items {
                 return actions.getIconName(id);
             },
             keywords: actions._actions.get(id).keywords,
-            shortcut: SYSTEM_SHORTCUTS[id] ?? (() => null),
+            ...SYSTEM_BINDINGS[id] ? withBinding(...SYSTEM_BINDINGS[id]) : {shortcut: () => null},
             available: () => !!actions._actions.get(id).available && !!actions.getName(id),
             activate: () => actions.activateAction(id),
         }));
@@ -314,6 +326,7 @@ export class Items {
             description: 'Turtle Shell',
             iconName: 'view-grid-symbolic',
             keywords: tokenize('overview activities workspaces windows'),
+            binding: new KeyBinding(SHELL_KEYBINDINGS, 'toggle-overview'),
             shortcut: () => keybinding(SHELL_KEYBINDINGS, 'toggle-overview') ??
                 formatAccelerator(lookupSettings('org.gnome.mutter')?.get_string('overlay-key')),
             available: () => Main.sessionMode.hasOverview,

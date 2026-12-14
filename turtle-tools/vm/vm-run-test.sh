@@ -16,6 +16,9 @@
 #   EXTRA_OPTS      extra flags for gnome-shell-test-tool (e.g. --hotplug)
 #   STRICT_LOG      1 to fail if shell log contains CRITICAL / JS ERROR / recursion (default: 1)
 #   CLEANUP_GLOBAL  1 to kill all gnome-shell/dbusmock processes globally before starting (default: 0)
+#   TURTLE_SETTINGS_APP  1 when the test starts Turtle Settings: ./turtle built it into
+#                   ~/settings-prefix, exported as TURTLE_SETTINGS_PREFIX
+#   GSETTINGS_BACKEND  default memory; keyfile shares settings with apps the test starts
 #
 # Usage: vm-run-test.sh <script.js> [extra args...]
 set -uo pipefail
@@ -151,7 +154,14 @@ export SHELL_BACKGROUND_IMAGE="$BG"
 export GNOME_SHELL_DATADIR="$B/data"
 export GNOME_SHELL_BUILDDIR="$B/src"
 export GNOME_SHELL_SESSION_MODE="$MODE"
-export GSETTINGS_BACKEND=memory
+export GSETTINGS_BACKEND=${GSETTINGS_BACKEND:-memory}
+if [ "${TURTLE_SETTINGS_APP:-0}" = "1" ]; then
+    [ -x "$HOME/settings-prefix/bin/gnome-control-center" ] || {
+        echo "vm-run-test.sh: Turtle Settings isn't built (./turtle vm test builds it for TURTLE_SETTINGS_APP=1 tests)" >&2
+        exit 2
+    }
+    export TURTLE_SETTINGS_PREFIX="$HOME/settings-prefix"
+fi
 export GSETTINGS_SCHEMA_DIR="$B/data"
 export GI_TYPELIB_PATH="$B/subprojects/gvc"
 export LD_LIBRARY_PATH="$B/src/st:$B/src:$B/subprojects/gvc"

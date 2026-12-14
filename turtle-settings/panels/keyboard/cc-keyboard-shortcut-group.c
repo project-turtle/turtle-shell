@@ -33,6 +33,7 @@
 #include "cc-keyboard-item.h"
 #include "cc-keyboard-shortcut-group.h"
 #include "cc-keyboard-shortcut-row.h"
+#include "cc-turtle-launchers.h"
 #include "cc-ui-util.h"
 
 struct _CcKeyboardShortcutGroup {
@@ -86,6 +87,9 @@ shortcut_group_row_activated_cb (CcKeyboardShortcutGroup *self, GtkListBoxRow *r
         cc_keyboard_shortcut_editor_set_mode (shortcut_editor, CC_SHORTCUT_EDITOR_EDIT);
     } else /* Add shortcut row */
     {
+        /* turtle-shell: Launchers' adds a launcher */
+        cc_keyboard_shortcut_editor_set_launcher (shortcut_editor,
+                                                  g_strcmp0 (self->section_id, CC_TURTLE_LAUNCHERS_SECTION_ID) == 0);
         cc_keyboard_shortcut_editor_set_item (shortcut_editor, NULL);
         cc_keyboard_shortcut_editor_set_mode (shortcut_editor, CC_SHORTCUT_EDITOR_CREATE);
     }
@@ -141,7 +145,10 @@ shortcut_group_row_new (gpointer item, gpointer user_data)
     if (GTK_IS_STRING_OBJECT (item)) {
         row = adw_button_row_new ();
         gtk_list_box_row_set_selectable (GTK_LIST_BOX_ROW (row), FALSE);
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("_Add Shortcut"));
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row),
+                                       g_strcmp0 (self->section_id, CC_TURTLE_LAUNCHERS_SECTION_ID) == 0
+                                           ? _("_Add Launcher")
+                                           : _("_Add Shortcut"));
         adw_preferences_row_set_use_underline (ADW_PREFERENCES_ROW (row), TRUE);
         adw_button_row_set_start_icon_name (ADW_BUTTON_ROW (row), "list-add-symbolic");
 
@@ -211,7 +218,8 @@ shortcut_group_set_list_model (CcKeyboardShortcutGroup *self, GListModel *shortc
      * to add more items.  We do this way instead of appending a
      * row to avoid some imperfections in the GUI.
      */
-    if (g_strcmp0 (self->section_id, "custom") == 0) {
+    if (g_strcmp0 (self->section_id, "custom") == 0
+        || g_strcmp0 (self->section_id, CC_TURTLE_LAUNCHERS_SECTION_ID) == 0) {
         g_autoptr(GListStore) add_shortcut = NULL;
         g_autoptr(GtkStringObject) str = NULL;
         GtkFlattenListModel *flat_model;

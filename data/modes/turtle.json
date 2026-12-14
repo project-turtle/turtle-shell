@@ -5,6 +5,7 @@
     "dockFileDrop": true,
     "dockFolders": true,
     "spotlight": true,
+    "launchers": true,
     "turtlePanel": true,
     "appIndicators": true,
     "blur": true,
