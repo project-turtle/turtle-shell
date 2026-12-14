@@ -5,16 +5,22 @@
 // so it costs no more to draw.
 //
 // The shape (quadAt()): the window's top and bottom edges stay horizontal
-// and each moves on its own, so the window becomes a trapezoid.
+// and each moves on its own, so the window becomes a trapezoid. It is one
+// continuous motion: every corner speeds up once and slows down once, with
+// no pause between "narrowing" and "sliding".
 //  - The edge facing the icon (the bottom one, with the dock at the bottom)
-//    leads: first it narrows toward the icon's column (`squeeze`), then it
-//    glides down into the icon.
+//    leads. It follows one curved path toward the icon: narrowing runs
+//    ahead of the glide down (`squeeze` bends the path), both driven by the
+//    same eased progress, so the narrowing hands over to the glide without
+//    stopping.
 //  - The far edge starts `lead` later and is dragged along behind,
 //    narrowing as it comes down and held back a little more on the way
 //    (`stretch`), so the window stretches out vertically.
-//  - The leading edge never gets narrower than `1 - taper` of the far one
-//    until the far one narrows too: a flat picture squeezed into a steep
-//    trapezoid looks like a sheet tilted far away (see below).
+//  - The leading edge is kept from getting much narrower than `1 - taper`
+//    of the far one (a soft limit, so it slows into it rather than hitting
+//    it): a flat picture squeezed into a steep trapezoid looks like a sheet
+//    tilted far away (see below). The limit lets go as the far edge
+//    arrives, so both end exactly on the icon.
 //  - The window fades out over the end (`fade-start`).
 // Unminimize plays the same thing backwards: the top comes out first.
 //
@@ -77,7 +83,12 @@ function _params() {
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const lerp = (a, b, t) => a + (b - a) * t;
-const easeInOut = x => x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+const easeInOut = x => (1 - Math.cos(Math.PI * x)) / 2;
+// A smooth max(x, 0) (softplus).
+const softplus = x => x > 0 ? x + Math.log1p(Math.exp(-x)) : Math.log1p(Math.exp(x));
+
+// How gently the taper limit takes hold, in units of horizontal progress.
+const TAPER_SOFTNESS = 0.15;
 
 /**
  * The window's shape at time `t` of a minimize (0: the window, 1: the icon).
@@ -92,38 +103,41 @@ export function quadAt(t, win, icon, params) {
     const {lead, squeeze, stretch, taper} = params;
     const down = icon.y + icon.height / 2 >= win.y + win.height / 2;
     const span = Math.max(1 - lead, 1e-3);
-    const slide = Math.max(1 - squeeze, 1e-3);
     const winCx = win.x + win.width / 2;
     const iconCx = icon.x + icon.width / 2;
+    // The path's bend: horizontal progress 1 - (1 - q)^n runs ahead,
+    // vertical progress q^n behind, for one eased progress q.
+    const n = 1 + 2 * squeeze;
 
-    // An edge at its own time `tau`: [center x, width, y].
-    const edge = (tau, y0, y1, trailing) => {
-        let v = easeInOut(clamp((tau - squeeze) / slide));
-        let h;
-        if (trailing) {
-            h = v;
-            v -= stretch * Math.sin(Math.PI * v);
-        } else {
-            h = easeInOut(clamp(tau / slide));
-        }
-        return [lerp(winCx, iconCx, h), lerp(win.width, icon.width, h), lerp(y0, y1, v)];
-    };
+    const leadQ = easeInOut(clamp(t / span));
+    const trailQ = easeInOut(clamp((t - lead) / span));
+    const trailH = 1 - (1 - trailQ) ** n;
+    const trailV = trailQ - stretch * Math.sin(Math.PI * trailQ);
+    let leadH = 1 - (1 - leadQ) ** n;
+    const leadV = leadQ ** n;
 
-    const top = edge(down ? clamp((t - lead) / span) : clamp(t / span),
-        win.y, icon.y, down);
-    const bottom = edge(down ? clamp(t / span) : clamp((t - lead) / span),
-        win.y + win.height, icon.y + icon.height, !down);
+    // Taper: the leading edge's width 1 - (1 - r) h (as a share of the
+    // window's) stays above (1 - taper) of the trailing edge's, i.e. its
+    // horizontal progress below `hMax`, softly; the limit lets go as the
+    // trailing edge arrives.
+    const r = Math.min(icon.width / win.width, 1 - 1e-3);
+    const cap = Math.min(taper, 0.95);
+    const hMax = (1 - (1 - cap) * (1 - (1 - r) * trailH)) / (1 - r);
+    const d = TAPER_SOFTNESS;
+    const capped = leadH - d * (softplus((leadH - hMax) / d) - softplus(-hMax / d));
+    leadH = lerp(capped, leadH, trailH ** 3);
 
+    const edgeAt = (h, v, y0, y1) =>
+        [lerp(winCx, iconCx, h), lerp(win.width, icon.width, h), lerp(y0, y1, v)];
+    const [topH, topV, bottomH, bottomV] = down
+        ? [trailH, trailV, leadH, leadV] : [leadH, leadV, trailH, trailV];
+    const top = edgeAt(topH, topV, win.y, icon.y);
+    const bottom = edgeAt(bottomH, bottomV, win.y + win.height, icon.y + icon.height);
+
+    // Keep the tilted plane within the camera's range (see matrixFor()).
     const [leading, trailing] = down ? [bottom, top] : [top, bottom];
-    const minWidth = Math.max(trailing[1] * (1 - Math.min(taper, 0.95)),
-        trailing[1] / MAX_EDGE_RATIO);
-    if (leading[1] < minWidth) {
-        // Wider, with its center on the same path toward the icon.
-        const k = win.width - icon.width > 1e-3
-            ? clamp((win.width - minWidth) / (win.width - icon.width)) : 1;
-        leading[0] = lerp(winCx, iconCx, k);
-        leading[1] = minWidth;
-    }
+    if (leading[1] < trailing[1] / MAX_EDGE_RATIO)
+        leading[1] = trailing[1] / MAX_EDGE_RATIO;
     if (trailing[1] < leading[1] / MAX_EDGE_RATIO)
         trailing[1] = leading[1] / MAX_EDGE_RATIO;
 

@@ -161,7 +161,7 @@ cc_turtle_minimize_push_page (CcPanel *panel)
                                  _("How far ahead the edge facing the dock starts"),
                                  0.0, 0.6, 0.01);
     cc_turtle_add_percent_scale (settings, shape, "squeeze", _("Narrowing First"),
-                                 _("How long each edge narrows before it slides"),
+                                 _("How far narrowing runs ahead of sliding down"),
                                  0.0, 0.8, 0.01);
     cc_turtle_add_percent_scale (settings, shape, "stretch", _("Stretch"),
                                  _("How far the far edge is held back, stretching the window"),

@@ -780,8 +780,8 @@
     <key name="squeeze" type="d">
       <range min="0" max="0.8"/>
       <default>0.35</default>
-      <summary>Narrowing before sliding</summary>
-      <description>Development setting. The share of each edge's own time spent narrowing toward the icon before it starts gliding to it.</description>
+      <summary>Narrowing ahead of sliding</summary>
+      <description>Development setting. How far each edge's narrowing toward the icon runs ahead of its glide to it (0: both together, in a straight line). It bends the path; the motion stays one continuous glide.</description>
     </key>
     <key name="stretch" type="d">
       <range min="0" max="0.3"/>
@@ -793,7 +793,7 @@
       <range min="0" max="0.95"/>
       <default>0.7</default>
       <summary>Taper</summary>
-      <description>Development setting. How much narrower than the far edge the leading edge may get (0.7: down to 30 % of its width). Steep tapers make the window look tilted far away.</description>
+      <description>Development setting. How much narrower than the far edge the leading edge may get (0.7: down to about 30 % of its width; a soft limit that lets go as the far edge arrives). Steep tapers make the window look tilted far away.</description>
     </key>
     <key name="fade-start" type="d">
       <range min="0" max="1"/>

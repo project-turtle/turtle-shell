@@ -3,7 +3,8 @@
 // turtle-shell: the genie minimize (js/ui/turtle/genie.js) in a headless
 // shell: its 3D transform lands the window's corners exactly on the
 // trapezoid through the stage camera, the edge facing the dock leads and
-// the window stretches, nothing is left behind on screen, it ends clean
+// the window stretches, it is one continuous motion (no corner stalls
+// half-way and starts again), nothing is left behind on screen, it ends clean
 // (also when interrupted), the slow-motion setting slows it, and 'scale'
 // brings back the stock animation. Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -69,6 +70,60 @@ function waitForSignal(object, signal, timeoutMs = 10000) {
 function edges(actor) {
     const [tl, tr, bl, br] = screenCorners(actor);
     return {top: [tl[0], tr[0], (tl[1] + tr[1]) / 2], bottom: [bl[0], br[0], (bl[1] + br[1]) / 2]};
+}
+
+// How often a speed profile falls well below its peak so far and then
+// picks up again: a corner that stops half-way and starts again (the
+// "narrow, stop, then slide" look) has a dip; one smooth glide has none.
+function speedDips(speeds) {
+    const peak = Math.max(...speeds);
+    let dips = 0, runMax = 0, low = false;
+    for (const s of speeds) {
+        if (!low) {
+            runMax = Math.max(runMax, s);
+            low = runMax > 0.2 * peak && s < 0.6 * runMax;
+        } else if (s > 0.8 * runMax) {
+            dips++;
+            runMax = s;
+            low = false;
+        }
+    }
+    return dips;
+}
+
+// quadAt()'s corners over a whole minimize: the dips in each corner's
+// speed, and the largest frame-to-frame change of a speed (relative to its
+// peak; a kink in the path shows as a jump).
+function quadSmoothness(win, icon, params, steps = 240) {
+    const quads = [];
+    for (let i = 0; i <= steps; i++)
+        quads.push(Genie.quadAt(i / steps, win, icon, params));
+    return [0, 1, 2, 3].map(c => {
+        const speeds = [];
+        for (let i = 0; i < steps; i++) {
+            speeds.push(Math.hypot(quads[i + 1][c][0] - quads[i][c][0],
+                quads[i + 1][c][1] - quads[i][c][1]) * steps);
+        }
+        const peak = Math.max(...speeds);
+        let jump = 0;
+        for (let i = 1; i < steps; i++)
+            jump = Math.max(jump, Math.abs(speeds[i] - speeds[i - 1]) / peak * steps);
+        return {dips: speedDips(speeds), jump};
+    });
+}
+
+// The speed of a drawn corner over the animation, from timed samples:
+// the distance it covered in each of `bins` equal slices of time.
+function binnedSpeeds(samples, pick, bins = 20) {
+    const t0 = samples[0].time, t1 = samples[samples.length - 1].time;
+    const speeds = new Array(bins).fill(0);
+    for (let i = 1; i < samples.length; i++) {
+        const [a, b] = [pick(samples[i - 1]), pick(samples[i])];
+        const bin = Math.min(bins - 1,
+            Math.floor((samples[i].time - t0) / Math.max(t1 - t0, 1) * bins));
+        speeds[bin] += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    return speeds;
 }
 
 function restingCleanly(actor, win) {
@@ -192,9 +247,26 @@ export async function run() {
         actor.set_transform(null);
         await settle(200);
 
+        // One continuous motion: every corner speeds up and slows down once,
+        // for this window and for some other shapes and places.
+        const layouts = [
+            ['this window', winRect, icon],
+            ['a maximized window', {x: monitor.x, y: monitor.y, width: monitor.width, height: monitor.height}, icon],
+            ['a window far from its icon', {x: monitor.x, y: monitor.y + 40,
+                width: Math.round(monitor.width * 0.4), height: Math.round(monitor.height * 0.5)},
+            {...icon, x: monitor.x + monitor.width - 3 * icon.width}],
+        ];
+        for (const [what, rect, target] of layouts) {
+            const corners = quadSmoothness(rect, target, params);
+            const summary = corners.map(c => `${c.dips}/${c.jump.toFixed(1)}`).join(' ');
+            check(corners.every(c => c.dips === 0 && c.jump < 15),
+                `${what}: one smooth glide, no corner stops half-way (dips/jump per corner: ${summary})`);
+        }
+
         // 2. A real minimize, in slow motion.
         settings.set_double('duration-scale', 8);
         const stop = startSampling(() => ({
+            time: GLib.get_monotonic_time() / 1000,
             transformed: actor.transform_set,
             scale: actor.scale_x,
             opacity: actor.opacity,
@@ -234,6 +306,14 @@ export async function run() {
         const tallest = Math.max(...samples.map(s => s.bottom[2] - s.top[2]));
         check(tallest > buffer.height * 1.02,
             `the window stretches vertically (to ${(tallest / buffer.height).toFixed(2)}x its height)`);
+        // On screen too: no corner stops half-way and starts again.
+        for (const [what, pick] of [['bottom-left', e => [e.bottom[0], e.bottom[2]]],
+            ['top-left', e => [e.top[0], e.top[2]]]]) {
+            const speeds = binnedSpeeds(samples, pick);
+            check(speedDips(speeds) === 0,
+                `the ${what} corner glides without stopping half-way ` +
+                `(speed per 5 %: ${speeds.map(v => Math.round(v)).join(' ')})`);
+        }
         const last = samples[samples.length - 1];
         const iconCx = icon.x + icon.width / 2;
         check(Math.abs((last.bottom[0] + last.bottom[1]) / 2 - iconCx) < icon.width,
