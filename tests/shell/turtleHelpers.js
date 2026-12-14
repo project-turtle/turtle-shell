@@ -23,6 +23,38 @@ export function actorCenter(actor) {
     return [x + w / 2, y + h / 2];
 }
 
+// Where an actor's four corners are drawn on the stage (top-left,
+// top-right, bottom-left, bottom-right), with its scale or any custom 3D
+// transform (the genie minimize, js/ui/turtle/genie.js) and the stage's
+// perspective applied.
+export function screenCorners(actor) {
+    return actor.get_abs_allocation_vertices().map(v => [v.x, v.y]);
+}
+
+// The bounding box of screenCorners().
+export function screenRect(actor) {
+    const corners = screenCorners(actor);
+    const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return {x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y};
+}
+
+// Follows how narrow a window actor gets on screen (its drawn width over
+// its own) from now on, whichever minimize animation runs; stop() returns
+// the smallest share seen.
+export function trackMinScreenScale(actor) {
+    let min = 1;
+    const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+        if (actor.visible && actor.width > 0)
+            min = Math.min(min, screenRect(actor).w / actor.width);
+        return GLib.SOURCE_CONTINUE;
+    });
+    return () => {
+        GLib.source_remove(id);
+        return min;
+    };
+}
+
 // Counts the shell's holds on mutter compositing (disable_unredirect(),
 // which keeps a window covering its monitor from being scanned out
 // directly) taken through global.compositor from now on. Mutter doesn't

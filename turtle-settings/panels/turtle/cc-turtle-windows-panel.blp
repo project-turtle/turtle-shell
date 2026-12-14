@@ -97,6 +97,24 @@ template $CcTurtleWindowsPanel: $CcPanel {
             subtitle: _("Restore open windows after logging in");
             use-underline: true;
           }
+
+          Adw.ActionRow minimize_animation_row {
+            visible: false;
+            title: _("_Minimize Animation");
+            subtitle: _("Development settings: genie effect, slow motion");
+            use-underline: true;
+            activatable: true;
+            activated => $on_minimize_animation_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
         }
 
         Adw.PreferencesGroup app_switcher_group {

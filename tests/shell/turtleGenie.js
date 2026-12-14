@@ -1,0 +1,312 @@
+/* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
+
+// turtle-shell: the genie minimize (js/ui/turtle/genie.js) in a headless
+// shell: its 3D transform lands the window's corners exactly on the
+// trapezoid through the stage camera, the edge facing the dock leads and
+// the window stretches, nothing is left behind on screen, it ends clean
+// (also when interrupted), the slow-motion setting slows it, and 'scale'
+// brings back the stock animation. Screenshots go to $TURTLE_SCREENSHOT_DIR.
+
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Graphene from 'gi://Graphene';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import * as Genie from 'resource:///org/gnome/shell/ui/turtle/genie.js';
+
+import {createTestHelpers, screenCorners, screenRect} from './turtleHelpers.js';
+
+export var METRICS = {};
+
+const SCHEMA = 'org.gnome.shell.turtle.minimize-animation';
+
+const {check, waitFor, settle, screenshot} = createTestHelpers('turtleGenie test', {
+    shotPrefix: 'genie',
+    waitLeisureBeforeShot: false,
+});
+
+const fmt = p => `${Math.round(p[0])},${Math.round(p[1])}`;
+
+async function pickColor(x, y) {
+    const [color] = await new Shell.Screenshot().pick_color(Math.round(x), Math.round(y));
+    return color;
+}
+
+const colorDistance = (a, b) =>
+    Math.abs(a.red - b.red) + Math.abs(a.green - b.green) + Math.abs(a.blue - b.blue);
+const colorStr = c => `rgb(${c.red}, ${c.green}, ${c.blue})`;
+
+function startSampling(sample) {
+    const samples = [];
+    const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+        samples.push(sample());
+        return GLib.SOURCE_CONTINUE;
+    });
+    return () => {
+        GLib.source_remove(id);
+        return samples;
+    };
+}
+
+function waitForSignal(object, signal, timeoutMs = 10000) {
+    return new Promise((resolve, reject) => {
+        const timeoutId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, timeoutMs, () => {
+            object.disconnect(id);
+            reject(new Error(`turtleGenie test failed: timed out waiting for '${signal}'`));
+        });
+        const id = object.connect(signal, () => {
+            GLib.source_remove(timeoutId);
+            object.disconnect(id);
+            resolve();
+        });
+    });
+}
+
+// Top and bottom edges of what is drawn: [left x, right x, y] each.
+function edges(actor) {
+    const [tl, tr, bl, br] = screenCorners(actor);
+    return {top: [tl[0], tr[0], (tl[1] + tr[1]) / 2], bottom: [bl[0], br[0], (bl[1] + br[1]) / 2]};
+}
+
+function restingCleanly(actor, win) {
+    const rect = win.get_buffer_rect();
+    const r = screenRect(actor);
+    return actor.visible && !actor.transform_set && actor.opacity === 255 &&
+        actor.scale_x === 1 && actor.scale_y === 1 &&
+        Math.abs(r.x - rect.x) <= 1 && Math.abs(r.y - rect.y) <= 1 &&
+        Math.abs(r.w - rect.width) <= 1 && Math.abs(r.h - rect.height) <= 1;
+}
+
+async function minimizeAndWait(win, actor) {
+    win.minimize();
+    await waitFor(() => Main.wm._minimizing.has(actor), 'the minimize animation to start');
+    await waitFor(() => !Main.wm._minimizing.has(actor), 'the minimize animation to end', 20000);
+    await waitFor(() => !actor.visible, 'the minimized window to hide');
+}
+
+async function unminimizeAndWait(win, actor) {
+    win.unminimize();
+    await waitFor(() => !Main.wm._unminimizing.has(actor) && restingCleanly(actor, win),
+        'the window to unminimize', 20000);
+}
+
+/** @returns {void} */
+export async function run() {
+    /* eslint-disable no-await-in-loop */
+    Scripting.disableHelperAutoExit();
+    if (Main.layoutManager._startingUp)
+        await waitForSignal(Main.layoutManager, 'startup-complete');
+    await Scripting.waitLeisure();
+    if (Main.overview.visible) {
+        const hidden = waitForSignal(Main.overview, 'hidden');
+        Main.overview.hide();
+        await hidden;
+    }
+
+    check(Gio.SettingsSchemaSource.get_default().lookup(SCHEMA, true) !== null,
+        `the ${SCHEMA} schema is installed`);
+    const settings = new Gio.Settings({schema_id: SCHEMA});
+    check(settings.get_string('effect') === 'genie', 'the genie is the default minimize');
+    check(settings.get_double('duration-scale') === 1, 'no slow motion by default');
+
+    const monitor = Main.layoutManager.primaryMonitor;
+    const W = Math.round(monitor.width * 0.5), H = Math.round(monitor.height * 0.45);
+    const X = monitor.x + Math.round((monitor.width - W) / 2), Y = monitor.y + 60;
+    // A spot the window's bottom-left corner will cover, and the desktop
+    // there before it does.
+    const corner = [X + 12, Y + H - 12];
+    const desktop = await pickColor(...corner);
+
+    try {
+        await Scripting.createTestWindow({width: W, height: H});
+        await Scripting.waitTestWindows();
+        await waitFor(() => global.get_window_actors()[0]?.meta_window.get_frame_rect().width > 0 &&
+            global.get_window_actors()[0].visible, 'the test window to map');
+        const actor = global.get_window_actors()[0];
+        const win = actor.meta_window;
+        win.move_frame(true, X, Y);
+        await waitFor(() => win.get_frame_rect().x === X && win.get_frame_rect().y === Y &&
+            actor.width > 0 && actor.x === win.get_buffer_rect().x, 'the window to move');
+        await settle(300);
+        const buffer = win.get_buffer_rect();
+        await screenshot('window');
+        const covered = await pickColor(...corner);
+        console.log(`turtleGenie test: buffer ${buffer.x},${buffer.y} ${buffer.width}x${buffer.height}, ` +
+            `frame ${win.get_frame_rect().x},${win.get_frame_rect().y}, actor ${actor.x},${actor.y} ` +
+            `${actor.width}x${actor.height} visible ${actor.visible} opacity ${actor.opacity}`);
+        check(colorDistance(covered, desktop) > 30,
+            `the window covers the desktop (${colorStr(covered)} over ${colorStr(desktop)})`);
+
+        const tracker = Shell.WindowTracker.get_default();
+        const app = tracker.get_window_app(win);
+        check(app !== null, 'the window has an app (and so a dock icon)');
+        const item = Main.dock.dash._box.get_children().find(c => c.child?._delegate?.app === app);
+        check(item !== undefined, 'its app is in the dock');
+        const iconRect = Main.dock.itemRect(item.child._delegate.icon.icon);
+        const icon = {x: iconRect.x, y: iconRect.y, width: iconRect.width, height: iconRect.height};
+        const params = {
+            lead: settings.get_double('lead'),
+            squeeze: settings.get_double('squeeze'),
+            stretch: settings.get_double('stretch'),
+            taper: settings.get_double('taper'),
+        };
+        const winRect = {x: buffer.x, y: buffer.y, width: actor.width, height: actor.height};
+
+        // 1. The math: a frozen frame shows exactly the trapezoid quadAt()
+        // asks for, through the real stage camera.
+        const matrix = new Graphene.Matrix();
+        const camera = Genie.stageCamera();
+        for (const t of [0.15, 0.35, 0.5, 0.65, 0.85]) {
+            const quad = Genie.quadAt(t, winRect, icon, params);
+            const floats = Genie.matrixFor(quad, actor.width, actor.height,
+                [buffer.x, buffer.y], camera);
+            check(floats !== null, `a transform exists at t=${t}`);
+            matrix.init_from_float(floats);
+            actor.set_transform(matrix);
+            const [tl, tr, bl, br] = screenCorners(actor);
+            const want = [quad[0], quad[1], quad[3], quad[2]];
+            const err = Math.max(...[tl, tr, bl, br].map((p, i) =>
+                Math.hypot(p[0] - want[i][0], p[1] - want[i][1])));
+            check(err < 1,
+                `t=${t}: the corners land on the trapezoid (${[tl, tr, br, bl].map(fmt).join(' ')}, ` +
+                `off by ${err.toFixed(2)} px)`);
+            if (t === 0.5) {
+                await settle(200);
+                await screenshot('frozen-mid');
+                // Drawn where it is now, and nowhere else.
+                const left = quad[3][0];
+                check(left > corner[0] + 10,
+                    `half-way, the bottom edge has narrowed past the window's corner (${Math.round(left)})`);
+                const there = await pickColor(...corner);
+                check(colorDistance(there, desktop) < 12,
+                    `the desktop shows where the window's corner was (${colorStr(there)} vs ${colorStr(desktop)})`);
+                const mid = [(quad[0][0] + quad[1][0]) / 2, (quad[0][1] + quad[3][1]) / 2];
+                const inside = await pickColor(...mid);
+                check(colorDistance(inside, covered) < 12,
+                    `the window shows inside the trapezoid (${colorStr(inside)})`);
+            }
+        }
+        actor.set_transform(null);
+        await settle(200);
+
+        // 2. A real minimize, in slow motion.
+        settings.set_double('duration-scale', 8);
+        const stop = startSampling(() => ({
+            transformed: actor.transform_set,
+            scale: actor.scale_x,
+            opacity: actor.opacity,
+            ...edges(actor),
+        }));
+        win.minimize();
+        await waitFor(() => Main.wm._minimizing.has(actor), 'the minimize animation to start');
+        const started = GLib.get_monotonic_time();
+        const total = 500 * 8 * St.Settings.get().slow_down_factor;
+        let shot = 0;
+        let trailChecked = false;
+        while (Main.wm._minimizing.has(actor)) {
+            const elapsed = (GLib.get_monotonic_time() - started) / 1000 / total;
+            if (shot < 4 && elapsed > [0.15, 0.35, 0.55, 0.75][shot]) {
+                shot++;
+                await screenshot(`minimizing-${shot}`);
+            }
+            const {bottom} = edges(actor);
+            if (!trailChecked && actor.opacity === 255 && bottom[0] > corner[0] + 30) {
+                // Nothing left behind where the window was a moment ago.
+                trailChecked = true;
+                const there = await pickColor(...corner);
+                check(colorDistance(there, desktop) < 12,
+                    `mid-minimize, no trail where the corner was (${colorStr(there)} vs ${colorStr(desktop)})`);
+            }
+            await Scripting.sleep(20);
+        }
+        const samples = stop().filter(s => s.transformed);
+        check(trailChecked, 'the corner was checked for trails mid-minimize');
+        check(samples.length > 20, `the genie ran (${samples.length} transformed frames)`);
+        check(samples.every(s => s.scale === 1), 'it never scales the actor');
+        const narrowed = (e, k) => e[1] - e[0] < W * k;
+        const bottomFirst = samples.findIndex(s => narrowed(s.bottom, 0.9));
+        const topFirst = samples.findIndex(s => narrowed(s.top, 0.9));
+        check(bottomFirst >= 0 && (topFirst < 0 || bottomFirst < topFirst),
+            `the edge facing the dock narrows first (sample ${bottomFirst} vs ${topFirst})`);
+        const tallest = Math.max(...samples.map(s => s.bottom[2] - s.top[2]));
+        check(tallest > buffer.height * 1.02,
+            `the window stretches vertically (to ${(tallest / buffer.height).toFixed(2)}x its height)`);
+        const last = samples[samples.length - 1];
+        const iconCx = icon.x + icon.width / 2;
+        check(Math.abs((last.bottom[0] + last.bottom[1]) / 2 - iconCx) < icon.width,
+            `it ends at the icon (${Math.round((last.bottom[0] + last.bottom[1]) / 2)} vs ${Math.round(iconCx)})`);
+        check(Math.min(...samples.map(s => s.opacity)) < 60, 'it fades out at the end');
+        check(win.minimized && !actor.visible, 'the window is minimized');
+        check(!actor.transform_set && actor.opacity === 255, 'and its actor is reset');
+        await settle(200);
+        const after = await pickColor(...corner);
+        check(colorDistance(after, desktop) < 12, `the desktop shows again (${colorStr(after)})`);
+        await screenshot('minimized');
+
+        // 3. Unminimize comes back out of the icon, top first.
+        const stopUn = startSampling(() => ({transformed: actor.transform_set, ...edges(actor)}));
+        win.unminimize();
+        let unshot = 0;
+        const unStarted = GLib.get_monotonic_time();
+        while (Main.wm._unminimizing.has(actor) || !restingCleanly(actor, win)) {
+            const elapsed = (GLib.get_monotonic_time() - unStarted) / 1000 / total;
+            if (unshot < 2 && elapsed > [0.3, 0.6][unshot]) {
+                unshot++;
+                await screenshot(`unminimizing-${unshot}`);
+            }
+            if (elapsed > 3)
+                check(false, 'the unminimize ends');
+            await Scripting.sleep(20);
+        }
+        const unSamples = stopUn().filter(s => s.transformed);
+        check(unSamples.length > 20, `the unminimize genie ran (${unSamples.length} frames)`);
+        const topOut = unSamples.findIndex(s => s.top[2] < icon.y - 100);
+        const bottomOut = unSamples.findIndex(s => s.bottom[2] < icon.y - 100);
+        check(topOut >= 0 && (bottomOut < 0 || topOut < bottomOut),
+            `the top edge comes out first (sample ${topOut} vs ${bottomOut})`);
+        check(restingCleanly(actor, win), 'unminimized, the window rests where it was, untransformed');
+        await screenshot('unminimized');
+
+        // 4. Interrupted half-way, it still ends clean.
+        settings.set_double('duration-scale', 4);
+        win.minimize();
+        await waitFor(() => Main.wm._minimizing.has(actor), 'the minimize animation to start');
+        await Scripting.sleep(500);
+        check(actor.transform_set, 'mid-minimize the actor is transformed');
+        win.unminimize();
+        await waitFor(() => !Main.wm._minimizing.has(actor) && !Main.wm._unminimizing.has(actor) &&
+            restingCleanly(actor, win), 'the interrupted window to settle', 20000);
+        check(restingCleanly(actor, win), 'an interrupted minimize ends clean');
+
+        // 5. Slow motion slows it down.
+        const timeIt = async scale => {
+            settings.set_double('duration-scale', scale);
+            const t0 = GLib.get_monotonic_time();
+            await minimizeAndWait(win, actor);
+            const ms = (GLib.get_monotonic_time() - t0) / 1000;
+            await unminimizeAndWait(win, actor);
+            return ms;
+        };
+        const normal = await timeIt(1);
+        const slow = await timeIt(3);
+        check(slow > normal * 2,
+            `duration-scale 3 makes it about 3x slower (${Math.round(normal)} -> ${Math.round(slow)} ms)`);
+
+        // 6. 'scale' is the stock animation: no transform, the actor scales.
+        settings.set_double('duration-scale', 1);
+        settings.set_string('effect', 'scale');
+        const stopScale = startSampling(() => ({transformed: actor.transform_set, scale: actor.scale_x}));
+        await minimizeAndWait(win, actor);
+        const scaleSamples = stopScale();
+        check(scaleSamples.every(s => !s.transformed), 'with effect \'scale\' no transform is set');
+        check(Math.min(...scaleSamples.map(s => s.scale)) < 0.5, 'and the window scales down');
+        await unminimizeAndWait(win, actor);
+        check(restingCleanly(actor, win), 'and unminimizes clean');
+    } finally {
+        for (const key of settings.settings_schema.list_keys())
+            settings.reset(key);
+    }
+}

@@ -23,6 +23,7 @@ import * as WorkspaceAnimation from './workspaceAnimation.js';
 
 import * as Main from './main.js';
 import * as Spotlight from './turtle/spotlight.js';
+import * as Genie from './turtle/genie.js';
 
 export const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
 
@@ -1185,7 +1186,10 @@ export class WindowManager {
         // into it even when it fills the monitor, maximized or fullscreen.
         const [success, geom] = actor.meta_window.get_icon_geometry();
         const fadeOnly = !success && actor.meta_window.is_monitor_sized();
-        if (fadeOnly || !useMotion) {
+        if (success && useMotion &&
+            Genie.minimize(actor, geom, () => this._minimizeWindowDone(shellwm, actor))) {
+            // turtle-shell: sucked into the dock icon (turtle/genie.js).
+        } else if (fadeOnly || !useMotion) {
             actor.ease({
                 opacity: 0,
                 duration: MINIMIZE_WINDOW_ANIMATION_TIME,
@@ -1228,6 +1232,7 @@ export class WindowManager {
 
     _minimizeWindowDone(shellwm, actor) {
         if (this._minimizing.delete(actor)) {
+            Genie.stop(actor);
             actor.remove_all_transitions();
             actor.set_scale(1.0, 1.0);
             actor.set_opacity(255);
@@ -1256,7 +1261,10 @@ export class WindowManager {
         // turtle-shell: grows out of its dock icon (see _minimizeWindow()).
         const [success, geom] = actor.meta_window.get_icon_geometry();
         const fadeOnly = !success && actor.meta_window.is_monitor_sized();
-        if (fadeOnly || !useMotion) {
+        if (success && useMotion &&
+            Genie.unminimize(actor, geom, () => this._unminimizeWindowDone(shellwm, actor))) {
+            // turtle-shell: comes out of the dock icon (turtle/genie.js).
+        } else if (fadeOnly || !useMotion) {
             actor.opacity = 0;
             actor.set_scale(1.0, 1.0);
             actor.ease({
@@ -1302,6 +1310,7 @@ export class WindowManager {
 
     _unminimizeWindowDone(shellwm, actor) {
         if (this._unminimizing.delete(actor)) {
+            Genie.stop(actor);
             actor.remove_all_transitions();
             actor.set_scale(1.0, 1.0);
             actor.set_opacity(255);
