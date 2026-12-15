@@ -56,6 +56,9 @@ void                        st_theme_context_get_accent_color (StThemeContext   
                                                                CoglColor                  *color,
                                                                CoglColor                  *fg_color);
 
+void st_theme_context_set_accent_color_override (StThemeContext  *context,
+                                                 const CoglColor *color);
+
 StThemeNode *               st_theme_context_get_root_node    (StThemeContext             *context);
 
 StThemeNode *               st_theme_context_intern_node      (StThemeContext             *context,

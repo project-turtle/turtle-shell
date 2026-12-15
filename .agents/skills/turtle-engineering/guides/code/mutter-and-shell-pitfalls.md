@@ -84,6 +84,7 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 26. **Checking `metaWindow.is_hidden()` is not enough.** A stuck Mutter workspace switch updates bookkeeping without repainting. Always verify `actor.visible` (`painted()`) and inspect screenshots.
     - **Processes a test starts inherit `G_DEBUG=fatal-warnings`**, so their first harmless warning kills them (xdg-desktop-portal exits silently right after "Document portal fuse mount point unknown"). Give helper processes `G_DEBUG=''` (`turtleAppTintPortal`).
     - **GTK uses the Settings portal only when the bus can start it** (`environment_has_portals()`: `org.freedesktop.portal.Desktop` in `ListActivatableNames`). The test bus can't, so a test app ignores a portal the test started itself unless it runs with `GDK_DEBUG=portals`. libadwaita has its own portal connection and doesn't check this.
+    - **Files (Nautilus) ignores portal reduced-motion and contrast on Wayland.** It is also GNOME's file chooser, built with libgxdp, which `g_settings_bind()`s GTK's `gtk-interface-reduced-motion` and `-contrast` to the saved GNOME settings; an app-set value beats portal updates in GtkSettings. It only does this when `XDG_SESSION_TYPE=wayland`, so a test must set that on Files to reproduce a session (`turtleAppTintFiles`).
 
 ## Chrome rendering
 
