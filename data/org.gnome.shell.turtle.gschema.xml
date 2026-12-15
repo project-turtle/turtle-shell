@@ -498,6 +498,17 @@
         manual blur background color.
       </description>
     </key>
+    <key name="apps" type="b">
+      <default>true</default>
+      <summary>Tint apps with the same colors</summary>
+      <description>
+        When enabled (and enabled is on), GTK4/libadwaita apps get the exact
+        accent and tinted window, sidebar, header bar, popover and dialog
+        colors, live. Turtle Shell writes them to
+        ~/.config/gtk-4.0/turtle-colors.css, imports it from gtk.css, and sets
+        org.gnome.desktop.interface accent-color to the nearest GNOME accent.
+      </description>
+    </key>
     <key name="color-source" type="s">
       <choices>
         <choice value="wallpaper"/>

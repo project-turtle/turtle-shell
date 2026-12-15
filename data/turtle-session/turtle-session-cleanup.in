@@ -55,4 +55,11 @@ if command -v systemctl >/dev/null 2>&1; then
             ;;
     esac
 fi
+# App colors (js/ui/turtle/appTint.js): gtk.css imports turtle-colors.css in
+# every session, so blank it until the next Turtle login rewrites it.
+colors="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0/turtle-colors.css"
+if [ -s "$colors" ] && [ ! -L "$colors" ]; then
+    printf '/* Turtle Shell app colors: off outside the Turtle session. */\n' > "$colors.tmp" &&
+        mv -f "$colors.tmp" "$colors"
+fi
 exit 0

@@ -82,6 +82,8 @@ Hard-won lessons from building and testing Turtle Shell. Check here before debug
 24. **`PerfHelper` auto-exits after 30 s idle.** Any test taking >30 s fails at shutdown with "Failed to exit helper" unless it calls `Scripting.disableHelperAutoExit()` at startup.
 25. **Stale builds from old mtimes.** ninja rebuilds an output only if an input is newer. A file synced with the host's mtime (`rsync -a`) can be older than the last build's outputs (another branch built in between, an edit reverted), so ninja keeps the old JS bundle or compiled schema. `./turtle` syncs VMs and the laptop with `--checksum --no-times` (changed files get a fresh mtime), and reconfigures a VM build that last built another tree. Never edit files in a VM's `~/gnome-shell` by hand; use `./turtle vm negative-test` for "without the fix" runs.
 26. **Checking `metaWindow.is_hidden()` is not enough.** A stuck Mutter workspace switch updates bookkeeping without repainting. Always verify `actor.visible` (`painted()`) and inspect screenshots.
+    - **Processes a test starts inherit `G_DEBUG=fatal-warnings`**, so their first harmless warning kills them (xdg-desktop-portal exits silently right after "Document portal fuse mount point unknown"). Give helper processes `G_DEBUG=''` (`turtleAppTintPortal`).
+    - **GTK uses the Settings portal only when the bus can start it** (`environment_has_portals()`: `org.freedesktop.portal.Desktop` in `ListActivatableNames`). The test bus can't, so a test app ignores a portal the test started itself unless it runs with `GDK_DEBUG=portals`. libadwaita has its own portal connection and doesn't check this.
 
 ## Chrome rendering
 

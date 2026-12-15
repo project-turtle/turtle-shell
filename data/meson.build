@@ -196,6 +196,18 @@ install_data(
   install_dir: turtle_session_dir,
 )
 
+# turtle-shell: Turtle's xdg-desktop-portal Settings backend (the shell owns
+# its D-Bus name, js/ui/turtle/settingsPortal.js) and the portal config that
+# puts it ahead of GNOME's. Copied into session-data by
+# assemble-session-data.sh: xdg-desktop-portal finds both through the Turtle
+# session's XDG_DATA_DIRS, so stock GNOME never sees them.
+install_data('xdg-desktop-portal/turtle.portal',
+  install_dir: join_paths(datadir, 'xdg-desktop-portal', 'portals'),
+)
+install_data('xdg-desktop-portal/turtle-portals.conf',
+  install_dir: join_paths(datadir, 'xdg-desktop-portal'),
+)
+
 data_resources_targets = []
 foreach resource : data_resources
   name = resource.get('name')

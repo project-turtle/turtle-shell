@@ -110,6 +110,8 @@
     <file>ui/turtle/controls/registry.js</file>
     <file>ui/turtle/controls/views.js</file>
     <file>ui/turtle/dynamicColors.js</file>
+    <file>ui/turtle/appTint.js</file>
+    <file>ui/turtle/settingsPortal.js</file>
     <file>ui/turtle/extensions/context.js</file>
     <file>ui/turtle/extensions/dbus.js</file>
     <file>ui/turtle/extensions/installer.js</file>

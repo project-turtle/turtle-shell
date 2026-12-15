@@ -196,6 +196,14 @@ shell_tests = [
     'name': 'touchpadSpeed',
   },
   {
+    'name': 'turtleAppTint',
+    'env': {'TURTLE_APP_TINT': '1'},
+  },
+  {
+    'name': 'turtleAppTintPortal',
+    'env': {'TURTLE_APP_TINT': '1', 'GSETTINGS_BACKEND': 'keyfile'},
+  },
+  {
     'name': 'turtleBackgroundClick',
     'env': {'TURTLE_BACKGROUND_CLICK': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },

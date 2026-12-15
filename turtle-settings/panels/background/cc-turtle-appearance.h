@@ -19,4 +19,8 @@ CcTurtleAppearance *cc_turtle_appearance_attach (CcPanel             *panel,
                                                  AdwPreferencesPage  *page,
                                                  AdwPreferencesGroup *appearance_group);
 
+/* Hidden while the shell sets the accent for app tinting. */
+void cc_turtle_appearance_set_accent_group (CcTurtleAppearance *self,
+                                            GtkWidget          *accent_group);
+
 G_END_DECLS
