@@ -29,6 +29,7 @@ import * as PromiseUtils from './promiseUtils.js';
 import * as SettingsManager from './settingsManager.js';
 import * as Util from './util.js';
 import * as DBusMenu from './dbusMenu.js';
+import {TrayIconShadow} from '../trayIconShadow.js';
 
 const DEFAULT_ICON_SIZE = Panel.PANEL_ICON_SIZE || 16;
 
@@ -127,7 +128,9 @@ class IndicatorBaseStatusIcon extends PanelMenu.Button {
         this._monitorIconEffects();
 
         if (this._icon) {
-            this._box.add_child(this._icon);
+            // turtle-shell: with the clear bar's round shadow behind it
+            // (../trayIconShadow.js)
+            this._box.add_child(new TrayIconShadow(this._icon));
             const id = this._icon.connect('destroy', () => {
                 this._icon.disconnect(id);
                 this._icon = null;

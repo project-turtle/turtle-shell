@@ -148,7 +148,23 @@ $panel_transition_duration: 250ms; // same as the overview transition duration
         background-color: $transparent_panel_fg_color;
         box-shadow: $turtle_panel_shadow;
       }
+
+      // app indicator (tray) icons: a plain round shadow behind each one
+      // instead of the icon's shape (js/ui/turtle/trayIconShadow.js)
+      .turtle-tray-icon StIcon { icon-shadow: none; }
+
+      .turtle-tray-icon-shadow {
+        background-gradient-direction: radial;
+        background-gradient-start: transparentize(black, 0.5);
+        background-gradient-end: transparentize(black, 1);
+      }
     }
+  }
+
+  // its size, centered on the icon (shown on the clear bar only)
+  .turtle-tray-icon-shadow {
+    width: 28px;
+    height: 28px;
   }
 
   // turtle-shell: the 'shadow' top bar style (panel-style,
