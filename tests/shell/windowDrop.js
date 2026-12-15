@@ -40,6 +40,15 @@ app.run([]);
 const display = global.display;
 let vws, drop, pointer, keyboard;
 
+Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
+
+async function pickColor(x, y) {
+    const [color] = await new Shell.Screenshot().pick_color(Math.round(x), Math.round(y));
+    return color;
+}
+
+const colorStr = c => `rgb(${c.red}, ${c.green}, ${c.blue})`;
+
 const {check, waitFor, settle, screenshot} = createTestHelpers('drop test', {
     shotPrefix: 'drop',
     pollMs: 10,
@@ -853,9 +862,10 @@ async function testIconDesktopDrop(window) {
     await settle(300);
 }
 
-// Dim Background Windows: a window dragged out of the picker isn't dimmed
-// while dragged (its copy paints its effects), and is again once the drag
-// is cancelled.
+// Dim Background Windows: the picker shows a dimmed window undimmed (the
+// window itself stays dimmed); a window dragged out of the picker isn't
+// dimmed while dragged (its copy paints its effects), and is again once the
+// drag is cancelled.
 async function testDragUndimmed(window) {
     const dock = Main.dock;
     const m0 = Main.layoutManager.primaryMonitor;
@@ -882,6 +892,25 @@ async function testDragUndimmed(window) {
     await settle(300);
     const item = picker.items.find(i => i.metaWindow === window);
     const [x, y] = center(item._clone);
+
+    // The preview looks the same with the dim on as with it off.
+    check(dimmed() && bc.dimLevel(window) > 0.9, 'with the picker open, the window is dimmed');
+    const dimmedPreview = await pickColor(x, y);
+    await screenshot('picker-undimmed-preview');
+    settings.set_boolean('dim-background-windows', false);
+    await waitFor(() => !dimmed() && bc.dimLevel(window) === 0, 'the dim to turn off');
+    await settle(400);
+    const plainPreview = await pickColor(x, y);
+    const brightness = c => c.red + c.green + c.blue;
+    check(brightness(plainPreview) > 300 &&
+        Math.abs(brightness(dimmedPreview) - brightness(plainPreview)) <= 9,
+    `the preview isn't darkened by the dim (${colorStr(dimmedPreview)} dimmed, ` +
+        `${colorStr(plainPreview)} not)`);
+    settings.set_boolean('dim-background-windows', true);
+    await waitFor(() => dimmed() && bc.dimLevel(window) > 0.9, 'the window to be dimmed again');
+    await settle(300);
+    check(picker.isOpen, 'the picker is still open');
+
     await moveTo(x, y, 6);
     await Scripting.sleep(150);
     button(Clutter.ButtonState.PRESSED);

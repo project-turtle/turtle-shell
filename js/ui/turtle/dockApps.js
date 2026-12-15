@@ -30,7 +30,10 @@
 //    were opened (never by recent use). A thin line parts the groups.
 //    Titles: windows on their monitor's current workspace bold, others
 //    regular; minimized windows' titles regular and dimmed, wherever they
-//    are (2026-12-13). The previews keep their size; past
+//    are (2026-12-13), and their previews translucent (2026-12-15). The
+//    previews show windows as they are, never darkened by Dim Background
+//    Windows (backgroundClick.js) while the windows themselves are
+//    (2026-12-15). The previews keep their size; past
 //    the monitor's width the list scrolls sideways (the wheel too, and a
 //    touchpad flick glides on, kineticScroll.js), with an overlay
 //    scrollbar that shows only while it scrolls, and opens scrolled to the
@@ -99,6 +102,7 @@ import * as Main from '../main.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as PopupGrow from './popupGrow.js';
 import * as SwitchProgress from './switchProgress.js';
+import {UndimmedClone} from './backgroundClick.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import {topLimit} from './windowDrop.js';
 
@@ -113,8 +117,9 @@ const PREVIEW_HEIGHT = 110;
 const PICKER_MARGIN = 48;
 // A wheel click glides the list this long.
 const WHEEL_SCROLL_TIME = 200; // ms
-// The title of a minimized window.
+// The title and preview of a minimized window.
 const MINIMIZED_TITLE_OPACITY = 120;
+const MINIMIZED_PREVIEW_OPACITY = 110;
 const CLOSE_FADE_TIME = 100;
 
 // An icon asking for attention jumps this much of its height above where
@@ -574,7 +579,8 @@ class PickerItem extends St.Button {
         });
         previewBox.add_child(this._frameClip);
         if (actor) {
-            this._clone = new Clutter.Clone({
+            // Not darkened by Dim Background Windows (see the top).
+            this._clone = new UndimmedClone({
                 source: actor,
                 x: Math.round((buffer.x - frame.x) * fit),
                 y: Math.round((buffer.y - frame.y) * fit),
@@ -633,9 +639,10 @@ class PickerItem extends St.Button {
             this.remove_style_class_name('turtle-current');
     }
 
-    // Whether the window is minimized (dims the title).
+    // Whether the window is minimized (dims the title and the preview).
     setMinimized(minimized) {
         this._title.opacity = minimized ? MINIMIZED_TITLE_OPACITY : 255;
+        this._frameClip.opacity = minimized ? MINIMIZED_PREVIEW_OPACITY : 255;
         if (minimized)
             this.add_style_class_name('turtle-minimized');
         else
