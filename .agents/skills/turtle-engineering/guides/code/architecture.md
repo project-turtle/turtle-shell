@@ -23,6 +23,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/dockDrop.js` | Shell side of dock file drops with the drop helper |
 | `js/ui/turtle/dockFolders.js` | Pinned folders on the dock: pin slot, reorder, menu, Nautilus `FileOperations2` copy/move, popup placement |
 | `js/ui/turtle/dockPlaces.js` | Mounted drives and the trash after the pinned folders: open/raise in Files, eject, trash full/empty, drag-to-trash unpins |
+| `js/ui/turtle/genie.js` | **Genie minimize**: the window is sucked into its dock icon (and back out) as one trapezoid, edge facing the dock first; only the actor's transform (an affine 3D tilt the stage camera projects onto the trapezoid) and opacity; hooked from `windowManager.js` `_minimizeWindow()`/`_unminimizeWindow()`; development settings `org.gnome.shell.turtle.minimize-animation` (Window Management → Minimize Animation) |
 | `js/ui/turtle/popupGrow.js` | Dock popups (folder popups, window picker) grow out of and shrink into their icon |
 | `js/ui/turtle/virtualWorkspaces.js` | Per-monitor workspace engine: visible windows on Mutter workspace `0` (`STAGE`), hidden ones parked on `1` (`PARK`); monitor identity across hotplug; empty-middle cleanup (`holdCompaction()` during drags); insert at index; `launchOn()`; `renumbered` and `window-moved` signals; per-monitor swipe |
 | `js/ui/turtle/switchProgress.js` | What chrome (top bar look, dock) follows 1:1: a monitor's workspace switch and the overview's progress |

@@ -37,6 +37,7 @@ blueprints = custom_target(
 sources = files(
   'cc-turtle-choice-row.c',
   'cc-turtle-extensions-page.c',
+  'cc-turtle-minimize-page.c',
   'cc-turtle-panel.c',
   'cc-turtle-pip-page.c',
   'cc-turtle-spotlight-panel.c',

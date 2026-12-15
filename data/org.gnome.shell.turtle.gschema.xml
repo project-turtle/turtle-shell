@@ -764,4 +764,54 @@
       <description>Development setting. In the overview a PiP is never wider or taller than this share of its monitor's width and height.</description>
     </key>
   </schema>
+  <!-- turtle-shell: the genie minimize (js/ui/turtle/genie.js). Development
+       settings (Turtle Settings → Window Management → Minimize Animation)
+       for tuning it; read at the start of each animation. -->
+  <schema id="org.gnome.shell.turtle.minimize-animation" path="/org/gnome/shell/turtle/minimize-animation/">
+    <key name="effect" type="s">
+      <choices>
+        <choice value="genie"/>
+        <choice value="scale"/>
+      </choices>
+      <default>'genie'</default>
+      <summary>Minimize animation</summary>
+      <description>Development setting. 'genie': windows are sucked into their dock icon, bottom first, and come back out of it top first. 'scale': they shrink into it evenly (the stock animation). Windows without a dock icon always use the stock animation.</description>
+    </key>
+    <key name="duration" type="i">
+      <range min="100" max="2000"/>
+      <default>350</default>
+      <summary>Genie duration</summary>
+      <description>Development setting. How long a genie minimize or unminimize takes, in milliseconds (Settings moves it in steps of 50).</description>
+    </key>
+    <key name="lead" type="d">
+      <range min="0" max="0.6"/>
+      <default>0.2</default>
+      <summary>Head start of the leading edge</summary>
+      <description>Development setting. The share of the animation by which the window's edge facing the dock icon starts ahead of the far edge, which is dragged along behind it.</description>
+    </key>
+    <key name="squeeze" type="d">
+      <range min="0" max="0.8"/>
+      <default>0.6</default>
+      <summary>Narrowing ahead of sliding</summary>
+      <description>Development setting. How far each edge's narrowing toward the icon runs ahead of its glide to it (0: both together, in a straight line). It bends the path; the motion stays one continuous glide.</description>
+    </key>
+    <key name="stretch" type="d">
+      <range min="0" max="0.3"/>
+      <default>0.0</default>
+      <summary>Vertical stretch</summary>
+      <description>Development setting. How much further the far edge is held back mid-way (a share of its way to the icon), stretching the window vertically.</description>
+    </key>
+    <key name="taper" type="d">
+      <range min="0" max="0.95"/>
+      <default>0.95</default>
+      <summary>Taper</summary>
+      <description>Development setting. How much narrower than the far edge the leading edge may get (0.7: down to about 30 % of its width; a soft limit that lets go as the far edge arrives). Steep tapers make the window look tilted far away.</description>
+    </key>
+    <key name="fade-start" type="d">
+      <range min="0" max="1"/>
+      <default>0.3</default>
+      <summary>Fade start</summary>
+      <description>Development setting. The share of a genie minimize after which the window fades out (1: no fade).</description>
+    </key>
+  </schema>
 </schemalist>

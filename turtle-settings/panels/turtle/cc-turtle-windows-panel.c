@@ -4,7 +4,8 @@
  * style: Clicking Background Windows (Click Through / Bring Forward / When
  * Covered, Dim Background Windows and its development subpage), Dragging
  * Files (Drag Without Bringing Forward, Bring Forward While Dragging), Edge Tiling
- * and Reopen Windows, the App Switcher (merged from Multitasking) and Quick
+ * and Reopen Windows, Minimize Animation (development subpage,
+ * cc-turtle-minimize-page.c), the App Switcher (merged from Multitasking) and Quick
  * Workspace Scroll, and Picture-in-Picture. Turtle Shell has no hot corner.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -12,6 +13,7 @@
 
 #include "cc-turtle-windows-panel.h"
 #include "cc-turtle-choice-row.h"
+#include "cc-turtle-minimize-page.h"
 #include "cc-turtle-pip-page.h"
 #include "cc-turtle-resources.h"
 
@@ -56,6 +58,7 @@ struct _CcTurtleWindowsPanel {
 
     GtkSwitch *edge_tiling_switch;
     AdwSwitchRow *save_restore_row;
+    AdwActionRow *minimize_animation_row;
 
     AdwPreferencesGroup *app_switcher_group;
     CcTurtleChoiceRow *app_switcher_row;
@@ -397,6 +400,14 @@ check_session_supports_save_restore (CcTurtleWindowsPanel *self)
         query_supports_restore_cb, self);
 }
 
+/* ---- Minimize animation (development) ----------------------------------- */
+
+static void
+on_minimize_animation_activated (CcTurtleWindowsPanel *self)
+{
+    cc_turtle_minimize_push_page (CC_PANEL (self));
+}
+
 /* ---- Picture-in-Picture ------------------------------------------------- */
 
 static void
@@ -461,6 +472,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, bring_forward_dragging_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, edge_tiling_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, save_restore_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, minimize_animation_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, app_switcher_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, quick_workspace_scroll_row);
@@ -470,6 +482,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
 
     gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed);
     gtk_widget_class_bind_template_callback (widget_class, on_pip_advanced_activated);
+    gtk_widget_class_bind_template_callback (widget_class, on_minimize_animation_activated);
     gtk_widget_class_bind_template_callback (widget_class, on_dim_advanced_activated);
 }
 
@@ -525,4 +538,6 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
     setup_background_windows (self);
     setup_dragging (self);
     setup_pip (self);
+    gtk_widget_set_visible (GTK_WIDGET (self->minimize_animation_row),
+                            cc_turtle_minimize_schema_exists ());
 }

@@ -12,7 +12,9 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {actorCenter, createTestHelpers, now, trackUnredirect} from './turtleHelpers.js';
+import {
+    actorCenter, createTestHelpers, now, screenRect, trackMinScreenScale, trackUnredirect,
+} from './turtleHelpers.js';
 import {appWindows} from 'resource:///org/gnome/shell/ui/turtle/dockApps.js';
 
 export var METRICS = {};
@@ -573,11 +575,11 @@ async function testMinimizeIntoIcon(win, app) {
     const startCenter = [actor.x + actor.width / 2, actor.y + actor.height / 2];
     const distance = ([x, y]) => Math.hypot(x - iconCenter[0], y - iconCenter[1]);
 
-    const stop = startSampling(() => ({
-        scale: actor.scale_x,
-        center: [actor.x + actor.width * actor.scale_x / 2,
-            actor.y + actor.height * actor.scale_y / 2],
-    }));
+    // Where it is drawn, whether it scales or bends (turtle/genie.js).
+    const stop = startSampling(() => {
+        const r = screenRect(actor);
+        return {scale: r.w / actor.width, center: [r.x + r.w / 2, r.y + r.h / 2]};
+    });
     win.minimize();
     const [ok, geom] = win.get_icon_geometry();
     check(ok, 'the minimizing window has an icon geometry');
@@ -606,35 +608,32 @@ async function testMinimizeIntoIcon(win, app) {
     // only fades it.
     win.unminimize();
     await waitFor(() => !Main.wm._unminimizing.has(actor) && actor.visible &&
-        actor.scale_x === 1, 'the window to unminimize');
+        actor.scale_x === 1 && !actor.transform_set, 'the window to unminimize');
     win.is_monitor_sized = () => true;
-    let minScale = 1;
-    const scaleId = actor.connect('notify::scale-x',
-        () => (minScale = Math.min(minScale, actor.scale_x)));
+    let track = trackMinScreenScale(actor);
     win.minimize();
     await waitFor(() => !actor.visible, 'the screen-sized window to minimize');
-    actor.disconnect(scaleId);
+    let minScale = track();
     delete win.is_monitor_sized;
     check(minScale < 0.5, `a screen-sized window shrinks into the icon too (to ${minScale.toFixed(2)})`);
 
     // A fullscreen window too, and it grows back out of the icon.
     win.unminimize();
     await waitFor(() => !Main.wm._unminimizing.has(actor) && actor.visible &&
-        actor.scale_x === 1, 'the window to unminimize');
+        actor.scale_x === 1 && !actor.transform_set, 'the window to unminimize');
     win.make_fullscreen();
     await waitFor(() => win.is_fullscreen(), 'the window to go fullscreen');
     await Scripting.sleep(300);
-    minScale = 1;
-    const fullId = actor.connect('notify::scale-x',
-        () => (minScale = Math.min(minScale, actor.scale_x)));
+    track = trackMinScreenScale(actor);
     win.minimize();
     await waitFor(() => win.minimized && !actor.visible, 'the fullscreen window to minimize');
+    minScale = track();
     check(minScale < 0.5, `a fullscreen window shrinks into its icon (to ${minScale.toFixed(2)})`);
-    minScale = 1;
+    track = trackMinScreenScale(actor);
     win.unminimize();
     await waitFor(() => Main.wm._unminimizing.has(actor), 'the unminimize animation to start');
     await waitFor(() => !Main.wm._unminimizing.has(actor), 'the unminimize animation to end');
-    actor.disconnect(fullId);
+    minScale = track();
     check(minScale < 0.5, `and grows back out of it (from ${minScale.toFixed(2)})`);
     win.unmake_fullscreen();
     await waitFor(() => !win.is_fullscreen(), 'the window to leave fullscreen');
