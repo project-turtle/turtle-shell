@@ -2,7 +2,7 @@
  *
  * Minimize Animation, a development subpage of the Window Management page
  * (org.gnome.shell.turtle.minimize-animation, js/ui/turtle/genie.js in
- * Turtle Shell): genie or stock, its duration, a slow-motion factor and the
+ * Turtle Shell): genie or stock, its duration (in steps of 50 ms) and the
  * genie's shape. Every row applies to the next minimize.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -23,16 +23,25 @@ format_ms (GtkScale *scale, double value, gpointer data)
     return g_strdup_printf ("%.0f ms", value);
 }
 
-static char *
-format_times (GtkScale *scale, double value, gpointer data)
+/* Dragging or clicking the scale lands on a multiple of its step. */
+static gboolean
+on_snapped_change_value (GtkRange *range, GtkScrollType scroll, double value, gpointer data)
 {
-    return g_strdup_printf ("%.2f×", value);
+    GtkAdjustment *adjustment = gtk_range_get_adjustment (range);
+    double step = gtk_adjustment_get_step_increment (adjustment);
+
+    /* Rounded to the nearest step (the values here are never negative). */
+    value = CLAMP ((double) (gint64) (value / step + 0.5) * step,
+                   gtk_adjustment_get_lower (adjustment),
+                   gtk_adjustment_get_upper (adjustment));
+    gtk_range_set_value (range, value);
+    return TRUE;
 }
 
 static GtkWidget *
 add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
            const char *title, const char *subtitle,
-           double lower, double upper, double step, int digits,
+           double lower, double upper, double step, int digits, gboolean snap,
            GtkScaleFormatValueFunc format)
 {
     GtkWidget *row = adw_action_row_new ();
@@ -46,6 +55,8 @@ add_scale (GSettings *settings, AdwPreferencesGroup *group, const char *key,
     gtk_scale_set_value_pos (GTK_SCALE (scale), GTK_POS_LEFT);
     gtk_scale_set_format_value_func (GTK_SCALE (scale), format, NULL, NULL);
     gtk_range_set_round_digits (GTK_RANGE (scale), digits);
+    if (snap)
+        g_signal_connect (scale, "change-value", G_CALLBACK (on_snapped_change_value), NULL);
     gtk_widget_set_size_request (scale, 220, -1);
     gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), scale);
@@ -151,10 +162,7 @@ cc_turtle_minimize_push_page (CcPanel *panel)
     group = new_group (page, _("Timing"), NULL);
     add_scale (settings, group, "duration", _("Duration"),
                _("How long minimizing and unminimizing take"),
-               100, 2000, 10, 0, format_ms);
-    add_scale (settings, group, "duration-scale", _("Slow Motion"),
-               _("Multiplies the duration, to watch it slowly"),
-               0.25, 20, 0.25, 2, format_times);
+               100, 2000, 50, 0, TRUE, format_ms);
 
     shape = new_group (page, _("Shape"), NULL);
     cc_turtle_add_percent_scale (settings, shape, "lead", _("Head Start"),

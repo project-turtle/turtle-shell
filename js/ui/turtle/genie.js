@@ -72,7 +72,7 @@ function _params() {
     if (!settings || settings.get_string('effect') !== 'genie')
         return null;
     return {
-        duration: settings.get_int('duration') * settings.get_double('duration-scale'),
+        duration: settings.get_int('duration'),
         lead: settings.get_double('lead'),
         squeeze: settings.get_double('squeeze'),
         stretch: settings.get_double('stretch'),

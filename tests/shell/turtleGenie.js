@@ -5,7 +5,7 @@
 // trapezoid through the stage camera, the edge facing the dock leads and
 // the window stretches, it is one continuous motion (no corner stalls
 // half-way and starts again), nothing is left behind on screen, it ends clean
-// (also when interrupted), the slow-motion setting slows it, and 'scale'
+// (also when interrupted), the duration setting sets its length, and 'scale'
 // brings back the stock animation. Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
 import Gio from 'gi://Gio';
@@ -165,7 +165,7 @@ export async function run() {
         `the ${SCHEMA} schema is installed`);
     const settings = new Gio.Settings({schema_id: SCHEMA});
     check(settings.get_string('effect') === 'genie', 'the genie is the default minimize');
-    check(settings.get_double('duration-scale') === 1, 'no slow motion by default');
+    check(settings.get_int('duration') === 350, 'it takes 350 ms by default');
 
     const monitor = Main.layoutManager.primaryMonitor;
     const W = Math.round(monitor.width * 0.5), H = Math.round(monitor.height * 0.45);
@@ -189,6 +189,8 @@ export async function run() {
         const buffer = win.get_buffer_rect();
         await screenshot('window');
         const covered = await pickColor(...corner);
+        // The window's own center, before any transform.
+        const centerColor = await pickColor(buffer.x + buffer.width / 2, buffer.y + buffer.height / 2);
         console.log(`turtleGenie test: buffer ${buffer.x},${buffer.y} ${buffer.width}x${buffer.height}, ` +
             `frame ${win.get_frame_rect().x},${win.get_frame_rect().y}, actor ${actor.x},${actor.y} ` +
             `${actor.width}x${actor.height} visible ${actor.visible} opacity ${actor.opacity}`);
@@ -238,10 +240,14 @@ export async function run() {
                 const there = await pickColor(...corner);
                 check(colorDistance(there, desktop) < 12,
                     `the desktop shows where the window's corner was (${colorStr(there)} vs ${colorStr(desktop)})`);
-                const mid = [(quad[0][0] + quad[1][0]) / 2, (quad[0][1] + quad[3][1]) / 2];
-                const inside = await pickColor(...mid);
-                check(colorDistance(inside, covered) < 12,
-                    `the window shows inside the trapezoid (${colorStr(inside)})`);
+                // The window's center shows where the transform puts it.
+                const center = actor.apply_transform_to_point(new Graphene.Point3D({
+                    x: actor.width / 2, y: actor.height / 2, z: 0,
+                }));
+                const inside = await pickColor(center.x, center.y);
+                check(colorDistance(inside, centerColor) < 12,
+                    `the window's center shows inside the trapezoid at ${fmt([center.x, center.y])} ` +
+                    `(${colorStr(inside)} vs ${colorStr(centerColor)})`);
             }
         }
         actor.set_transform(null);
@@ -263,8 +269,9 @@ export async function run() {
                 `${what}: one smooth glide, no corner stops half-way (dips/jump per corner: ${summary})`);
         }
 
-        // 2. A real minimize, in slow motion.
-        settings.set_double('duration-scale', 8);
+        // 2. A real minimize, slowed down to the longest duration.
+        const SLOW = 2000;
+        settings.set_int('duration', SLOW);
         const stop = startSampling(() => ({
             time: GLib.get_monotonic_time() / 1000,
             transformed: actor.transform_set,
@@ -275,7 +282,7 @@ export async function run() {
         win.minimize();
         await waitFor(() => Main.wm._minimizing.has(actor), 'the minimize animation to start');
         const started = GLib.get_monotonic_time();
-        const total = 500 * 8 * St.Settings.get().slow_down_factor;
+        const total = SLOW * St.Settings.get().slow_down_factor;
         let shot = 0;
         let trailChecked = false;
         while (Main.wm._minimizing.has(actor)) {
@@ -304,8 +311,14 @@ export async function run() {
         check(bottomFirst >= 0 && (topFirst < 0 || bottomFirst < topFirst),
             `the edge facing the dock narrows first (sample ${bottomFirst} vs ${topFirst})`);
         const tallest = Math.max(...samples.map(s => s.bottom[2] - s.top[2]));
-        check(tallest > buffer.height * 1.02,
-            `the window stretches vertically (to ${(tallest / buffer.height).toFixed(2)}x its height)`);
+        if (params.stretch > 0) {
+            check(tallest > buffer.height * 1.02,
+                `the window stretches vertically (to ${(tallest / buffer.height).toFixed(2)}x its height)`);
+        } else {
+            // Stretch 0 (the default): only the head start stretches it, barely.
+            check(tallest < buffer.height * 1.1,
+                `with no stretch the window keeps about its height (${(tallest / buffer.height).toFixed(2)}x)`);
+        }
         // On screen too: no corner stops half-way and starts again.
         for (const [what, pick] of [['bottom-left', e => [e.bottom[0], e.bottom[2]]],
             ['top-left', e => [e.top[0], e.top[2]]]]) {
@@ -351,7 +364,6 @@ export async function run() {
         await screenshot('unminimized');
 
         // 4. Interrupted half-way, it still ends clean.
-        settings.set_double('duration-scale', 4);
         win.minimize();
         await waitFor(() => Main.wm._minimizing.has(actor), 'the minimize animation to start');
         await Scripting.sleep(500);
@@ -361,22 +373,22 @@ export async function run() {
             restingCleanly(actor, win), 'the interrupted window to settle', 20000);
         check(restingCleanly(actor, win), 'an interrupted minimize ends clean');
 
-        // 5. Slow motion slows it down.
-        const timeIt = async scale => {
-            settings.set_double('duration-scale', scale);
+        // 5. The duration setting sets how long it takes.
+        const timeIt = async duration => {
+            settings.set_int('duration', duration);
             const t0 = GLib.get_monotonic_time();
             await minimizeAndWait(win, actor);
             const ms = (GLib.get_monotonic_time() - t0) / 1000;
             await unminimizeAndWait(win, actor);
             return ms;
         };
-        const normal = await timeIt(1);
-        const slow = await timeIt(3);
-        check(slow > normal * 2,
-            `duration-scale 3 makes it about 3x slower (${Math.round(normal)} -> ${Math.round(slow)} ms)`);
+        const quick = await timeIt(200);
+        const slow = await timeIt(1000);
+        check(slow > quick * 3,
+            `a 1000 ms duration takes about 5x as long as 200 ms (${Math.round(quick)} -> ${Math.round(slow)} ms)`);
 
         // 6. 'scale' is the stock animation: no transform, the actor scales.
-        settings.set_double('duration-scale', 1);
+        settings.reset('duration');
         settings.set_string('effect', 'scale');
         const stopScale = startSampling(() => ({transformed: actor.transform_set, scale: actor.scale_x}));
         await minimizeAndWait(win, actor);
