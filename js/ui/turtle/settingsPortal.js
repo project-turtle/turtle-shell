@@ -128,7 +128,7 @@ export class SettingsPortal {
     }
 
     _emit(key, value) {
-        this._impl.emit_signal('SettingChanged',
+        this._impl?.emit_signal('SettingChanged',
             new GLib.Variant('(ssv)', [APPEARANCE, key, value]));
     }
 
