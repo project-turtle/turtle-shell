@@ -53,17 +53,18 @@
 //    below it (2026-12-14). It is never dimmed while dragged (Dim
 //    Background Windows, backgroundClick.js).
 //  - Dragging an app icon on the desktop (not in the overview; 2026-12-14)
-//    pops out its most recently used window that isn't on its monitor's
-//    current workspace (never one already there, minimized or not): over
+//    pops out its most recently used window that is minimized or isn't on
+//    its monitor's current workspace (never one shown there): over
 //    the dock it stays the icon (reorder, pin, the trash: stock), over the
 //    desktop it grows into the window under the pointer, held near the
 //    middle of its top edge (and stopped by the top bar, as above), and
 //    over the strip it is a mini window. Dropped on the desktop (or the
 //    bar) or the strip, the window moves there as from the picker (so a
-//    single window on another workspace can be brought over); let go as
-//    the icon or a mini window off a target, the drag is cancelled. Apps with no window elsewhere, and the overview, keep the
-//    stock drag (in the overview, a new window where it is dropped; on the
-//    desktop it only reorders on the dock).
+//    single window on another workspace, or a minimized one, can be
+//    brought over); let go as the icon or a mini window off a target, the
+//    drag is cancelled. Apps with no such window, and the overview, keep
+//    the stock drag (in the overview, a new window where it is dropped;
+//    on the desktop it only reorders on the dock).
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
 //  - Double click ('show-previews'): the second click closes the picker
@@ -1467,16 +1468,16 @@ export class DockApps {
     }
 
     // An app icon dragged on the desktop: its most recently used window
-    // on another workspace pops out of it (see the top). Returns DND's
-    // actor, or null for the stock drag (in the overview, or an app with
-    // no window elsewhere).
+    // that is minimized or on another workspace pops out of it (see the
+    // top). Returns DND's actor, or null for the stock drag (in the
+    // overview, or an app with no such window).
     _iconDragActor(icon, stockActor) {
         if (Main.overview.visible || this._iconDrag || !icon._draggable)
             return null;
         const {app} = icon;
         const windows = appWindows(app);
         const window = app.get_windows().find(w => windows.includes(w) &&
-            !onCurrentWorkspace(w));
+            (w.minimized || !onCurrentWorkspace(w)));
         if (!window?.get_compositor_private())
             return null;
         const [width, height] = icon.get_size();

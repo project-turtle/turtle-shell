@@ -804,16 +804,44 @@ async function testIconDesktopDrop(window) {
         !('windowDrag' in icon), 'the icon drag is cleaned up');
     await screenshot('icon-dropped-desktop');
 
-    // Its window is on this workspace now, shown or minimized: nothing pops
-    // out (the stock drag).
+    // Its window is shown on this workspace now: nothing pops out (the
+    // stock drag).
     check(dock.apps._iconDragActor(icon, () => null) === null && !dock.apps._iconDrag,
-        'with its window on this workspace, nothing pops out');
+        'with its window shown on this workspace, nothing pops out');
+
+    // Minimized on this workspace, it pops out, and dropped it unminimizes
+    // where it shows.
     window.minimize();
+    await waitFor(() => window.minimized && !actor.visible, 'the window to minimize', 3000);
+    await settle(300);
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await settle(300);
+    const [ix, iy] = center(icon);
+    await moveTo(ix, iy, 6);
+    await Scripting.sleep(150);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(300);
+    await moveTo(ix + 24, iy - 4, 8);
+    await waitFor(() => dock.apps._iconDrag, 'the minimized window\'s drag to start', 2000);
+    const minCopy = dock.apps._iconDrag.copy;
+    check(minCopy.window === window, 'minimized on this workspace, it pops out');
+    await moveTo(...target, 20);
+    await waitFor(() => minCopy.grown, 'the minimized window to pop out', 2000);
+    await settle(400);
+    [cw, ch] = minCopy.clone.get_transformed_size();
+    check(near(cw, actor.width, 2) && near(ch, actor.height, 2),
+        `over the desktop it is the whole window (${Math.round(cw)}x${Math.round(ch)})`);
+    await screenshot('icon-drag-minimized');
+    const minExpected = minCopy.grownFrame();
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => !window.minimized && vws.isWindowShown(window), 'the window to unminimize', 3000);
     await settle(500);
-    check(dock.apps._iconDragActor(icon, () => null) === null && !dock.apps._iconDrag,
-        'nor with it minimized on this workspace');
-    window.unminimize();
-    await settle(500);
+    const minFrame = window.get_frame_rect();
+    check(near(minFrame.x, minExpected.x, 2) && near(minFrame.y, minExpected.y, 2) &&
+        display.focus_window === window && actor.opacity === 255 && !dock.apps._iconDrag,
+    `dropped, it unminimizes where it showed (${minFrame.x},${minFrame.y} vs ` +
+        `${minExpected.x},${minExpected.y}), focused`);
 
     // In the overview the icon drags as stock (a new window where dropped).
     Main.overview.show();
