@@ -477,8 +477,10 @@ on_seam_advanced_activated (CcTurtleWindowsPanel *self)
                    0, 800, 1, 0);
     add_seam_spin (self->settings, group, "seam-growth", _("Growth Multiplier"),
                    _("Pixels of width per pixel the workspaces move"), 0.01, 10, 0.05, 2);
-    add_seam_easing (self->settings, group, "seam-growth-easing", _("Growth Easing"),
-                     _("The curve of growing and shrinking"));
+    add_seam_easing (self->settings, group, "seam-start-easing", _("Start Easing"),
+                     _("The curve of growing, out of the edge and on while sliding"));
+    add_seam_easing (self->settings, group, "seam-end-easing", _("End Easing"),
+                     _("The curve of shrinking, back down and into the far edge"));
 
     group = add_dim_group (page, _("Motion"), NULL);
     add_seam_easing (self->settings, group, "seam-slide-easing", _("Slide Easing"),

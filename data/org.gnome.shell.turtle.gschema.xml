@@ -146,7 +146,7 @@
         workspaces move (before easing).
       </description>
     </key>
-    <key name="seam-growth-easing" type="s">
+    <key name="seam-start-easing" type="s">
       <choices>
         <choice value="linear"/>
         <choice value="ease-in-quad"/>
@@ -158,9 +158,29 @@
         <choice value="ease-in-out-sine"/>
       </choices>
       <default>'ease-in-out-sine'</default>
-      <summary>Seam growth easing</summary>
+      <summary>Seam start easing</summary>
       <description>
-        Development setting. The curve of the seam's growth and shrinking.
+        Development setting. The curve of the seam's growing: out of the edge
+        at the start of a switch, and on to the sliding width.
+      </description>
+    </key>
+    <key name="seam-end-easing" type="s">
+      <choices>
+        <choice value="linear"/>
+        <choice value="ease-in-quad"/>
+        <choice value="ease-out-quad"/>
+        <choice value="ease-in-out-quad"/>
+        <choice value="ease-in-cubic"/>
+        <choice value="ease-out-cubic"/>
+        <choice value="ease-in-out-cubic"/>
+        <choice value="ease-in-out-sine"/>
+      </choices>
+      <default>'ease-in-out-sine'</default>
+      <summary>Seam end easing</summary>
+      <description>
+        Development setting. The curve of the seam's shrinking, forward in
+        time: back to the stuck width, and into the far edge at the end of a
+        switch.
       </description>
     </key>
     <key name="seam-slide-easing" type="s">

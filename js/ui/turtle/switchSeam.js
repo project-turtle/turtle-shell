@@ -7,12 +7,16 @@
 // Its path, for one boundary crossing the monitor (s: how far the
 // workspaces have moved, 0..width):
 //  - it grows out of the edge the next workspace comes from, stuck to it:
-//    growth × s, eased, up to the stuck width;
-//  - then (a quarter of the way at the latest) it lets go and slides across to the far edge (slide easing). It
-//    doesn't follow the real boundary exactly: it starts behind it, meets it
-//    halfway and arrives ahead of it. While sliding it grows on, from the
-//    stuck width up to the sliding width, and back down before the far edge;
-//  - there it sticks again and shrinks into the edge, mirroring the start.
+//    growth × s, eased (start easing), up to the stuck width;
+//  - then (a quarter of the way at the latest) it lets go and slides across
+//    to the far edge (slide easing). It doesn't follow the real boundary
+//    exactly: it starts behind it, meets it halfway and arrives ahead of it.
+//    While sliding it grows on, from the stuck width up to the sliding width,
+//    and back down before the far edge;
+//  - there it sticks again and shrinks into the edge.
+// Growing uses the start easing, shrinking the end easing (forward in time:
+// ease-in shrinks slowly at first). Its width is the smaller of the two, so
+// different easings never make it jump.
 // With seam-wallpaper-follows (and wallpaper-slide on) the two wallpaper
 // copies meet at the seam's middle instead of at the real boundary.
 //
@@ -54,7 +58,8 @@ export function readOptions(slideWallpaper) {
         stuckWidth: settings.get_int('seam-stuck-width'),
         slidingWidth: settings.get_int('seam-sliding-width'),
         growth: settings.get_double('seam-growth'),
-        growthEasing: EASINGS[settings.get_string('seam-growth-easing')] ?? EASINGS.linear,
+        startEasing: EASINGS[settings.get_string('seam-start-easing')] ?? EASINGS.linear,
+        endEasing: EASINGS[settings.get_string('seam-end-easing')] ?? EASINGS.linear,
         slideEasing: EASINGS[settings.get_string('seam-slide-easing')] ?? EASINGS.linear,
         opacity: settings.get_double('seam-opacity'),
         color: ok ? color : new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255}),
@@ -63,11 +68,20 @@ export function readOptions(slideWallpaper) {
 }
 
 // Grows from `from` to `to` over a distance d (px) moved.
-function grow(d, from, to, options) {
-    if (to <= from || options.growth <= 0)
+function grow(d, from, to, growth, ease) {
+    if (to <= from || growth <= 0)
         return from;
-    const t = Math.min(options.growth * Math.max(d, 0) / (to - from), 1);
-    return from + (to - from) * options.growthEasing(t);
+    const t = Math.min(growth * Math.max(d, 0) / (to - from), 1);
+    return from + (to - from) * ease(t);
+}
+
+// Its width d px from an edge, s0 where it lets go of the edge.
+function widthFrom(d, s0, options, ease) {
+    const stuck = Math.max(options.stuckWidth, 0);
+    if (d <= s0)
+        return grow(d, 0, stuck, options.growth, ease);
+    const w0 = grow(s0, 0, stuck, options.growth, ease);
+    return grow(d - s0, w0, Math.max(options.slidingWidth, w0), options.growth, ease);
 }
 
 /**
@@ -81,24 +95,22 @@ function grow(d, from, to, options) {
  */
 export function geometry(s, width, options) {
     const stuck = Math.max(options.stuckWidth, 0);
-    const growStuck = d => grow(d, 0, stuck, options);
     // Where it lets go of the edge: at the stuck width, or a quarter of the
     // way at the latest so there is always a slide (it lets go narrower).
     const latest = width * LET_GO_BY;
     const s0 = options.growth > 0 ? Math.min(stuck / options.growth, latest) : latest;
-    const w0 = growStuck(s0);
-    if (s <= s0) {
-        const w = growStuck(s);
-        return {left: width - w, width: w};
-    }
-    if (s >= width - s0) {
-        const w = growStuck(width - s);
-        return {left: 0, width: w};
-    }
-    const u = options.slideEasing((s - s0) / (width - 2 * s0));
-    const middle = width - w0 / 2 + (w0 - width) * u;
-    const w = grow(Math.min(s - s0, width - s0 - s), w0, Math.max(options.slidingWidth, w0), options);
-    return {left: middle - w / 2, width: w};
+    // Shrinking, forward in time, is growing backwards from the far edge.
+    const shrinkEasing = t => 1 - options.endEasing(1 - t);
+    const w = Math.min(
+        widthFrom(s, s0, options, options.startEasing),
+        widthFrom(width - s, s0, options, shrinkEasing));
+    // 0 while stuck to the right edge, 1 once stuck to the left one.
+    let u = 0;
+    if (s >= width - s0)
+        u = 1;
+    else if (s > s0)
+        u = options.slideEasing((s - s0) / (width - 2 * s0));
+    return {left: (width - w) * (1 - u), width: w};
 }
 
 export class Seam {

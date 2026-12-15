@@ -298,7 +298,8 @@ function testSeamGeometry() {
     const W = 1000;
     const options = {
         stuckWidth: 60, slidingWidth: 100, growth: 0.5,
-        growthEasing: SwitchSeam.EASINGS.linear, slideEasing: SwitchSeam.EASINGS.linear,
+        startEasing: SwitchSeam.EASINGS.linear, endEasing: SwitchSeam.EASINGS.linear,
+        slideEasing: SwitchSeam.EASINGS.linear,
     };
     const at = s => SwitchSeam.geometry(s, W, options);
     const near = (a, b) => Math.abs(a - b) < 0.01;
@@ -326,6 +327,27 @@ function testSeamGeometry() {
         const b = SwitchSeam.geometry(s + 0.1, W, slow);
         check(Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1,
             `seam: no jump at ${s} (${a.left},${a.width} / ${b.left},${b.width})`);
+    }
+    // Separate start and end easings: each end follows its own curve
+    // (the end one forward in time), and nothing jumps in between.
+    const mixed = {
+        ...options, startEasing: SwitchSeam.EASINGS['ease-out-cubic'],
+        endEasing: SwitchSeam.EASINGS['ease-in-quad'],
+    };
+    g = SwitchSeam.geometry(60, W, mixed);
+    check(near(g.width, 60 * 0.875) && near(g.left + g.width, W),
+        `seam: grows with the start easing (${g.left}, ${g.width})`);
+    g = SwitchSeam.geometry(940, W, mixed);
+    check(near(g.width, 45) && near(g.left, 0), `seam: shrinks with the end easing (${g.left}, ${g.width})`);
+    for (const config of [mixed, {...slow, startEasing: mixed.startEasing, endEasing: mixed.endEasing}]) {
+        let prev = SwitchSeam.geometry(0, W, config);
+        let worst = 0;
+        for (let s = 1; s <= W; s++) {
+            const next = SwitchSeam.geometry(s, W, config);
+            worst = Math.max(worst, Math.abs(next.left - prev.left), Math.abs(next.width - prev.width));
+            prev = next;
+        }
+        check(worst < 4 && near(prev.width, 0), `seam: no jump with mixed easings (worst ${worst.toFixed(2)} px a step)`);
     }
 }
 
