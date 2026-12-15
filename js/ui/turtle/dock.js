@@ -37,9 +37,12 @@
 //    scrolling over the workspace indicator (dock-scroll-workspaces).
 //  - Right-clicking an app opens Turtle's app menu (appMenu.js).
 //  - Its size (dock-icon-size) scales the whole dock, padding, corners and
-//    spacing too (_syncSizeClass()). Right-clicking Show Apps, a separator
-//    or the background opens the dock menu, and dragging a separator
-//    resizes the dock (dockMenu.js). dock-show-apps-button hides Show Apps.
+//    spacing too (_syncSizeClass()). Too full for its size, the icons
+//    shrink to fit and the dock looks like a dock made for their size,
+//    whatever dock-icon-size is (Dash._fitStyle()).
+//  - Right-clicking Show Apps, a separator or the background opens the
+//    dock menu, and dragging a separator resizes the dock (dockMenu.js).
+//    dock-show-apps-button hides Show Apps.
 //  - Pinned folders (dockFolders.js) sit in a section after Show Apps,
 //    followed by mounted drives and the trash (dockPlaces.js).
 
@@ -78,6 +81,9 @@ const PRESSURE_THRESHOLDS = {
 };
 const PRESSURE_TIMEOUT = 1000; // ms
 const DEFAULT_ICON_SIZE = 48;
+// The smallest .turtle-dock-size-N, for a full dock (below the smallest
+// dock-icon-size, DockMenu.MIN_ICON_SIZE).
+const MIN_STYLE_SIZE = 16;
 
 // Windows the dock gets out of the way of.
 const DODGE_WINDOW_TYPES = [
@@ -140,6 +146,8 @@ class Dock extends St.Bin {
         this._clickAction = 'show-previews';
         this._scrollWorkspaces = true;
         this._sizeClass = null;
+        // Styled for the size its icons fit at (see _syncSizeClass()).
+        this.dash.setStyleForSize(size => this._syncSizeClass(size));
         this._settings = null;
         this._setupSettings();
         // Scrolling over it switches workspaces, as over the workspace
@@ -756,7 +764,6 @@ class Dock extends St.Bin {
             )
         );
         this.width = monitor.width;
-        this._syncSizeClass();
         this.dash.setMaxSize(monitor.width, maxHeight);
         this.dash.setMaxIconSize(this._iconSize);
         this._updatePosition();
@@ -765,11 +772,12 @@ class Dock extends St.Bin {
 
     // The whole dock scales with its icon size: padding, radii and spacing
     // come from .turtle-dock-size-N (_turtle-dock.scss), N the icon size
-    // setting (not the size icons shrink to when too many to fit, which
-    // would feed back into the spacing they're fitted with).
-    _syncSizeClass() {
-        const size = Math.max(DockMenu.MIN_ICON_SIZE, Math.min(DockMenu.MAX_ICON_SIZE,
-            Math.round(this._iconSize / 2) * 2));
+    // setting, or when the dock is too full for that, the largest smaller
+    // size whose padding and spacing leave room for icons that big
+    // (picked by the dash, Dash._fitStyle()), down to 16.
+    _syncSizeClass(size) {
+        size = Math.max(MIN_STYLE_SIZE, Math.min(DockMenu.MAX_ICON_SIZE,
+            Math.round(size / 2) * 2));
         const name = `turtle-dock-size-${size}`;
         if (name === this._sizeClass)
             return;

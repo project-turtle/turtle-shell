@@ -422,10 +422,16 @@ class FolderSection extends St.BoxLayout {
         return this.get_children().filter(child => items.has(child) && !child.animatingOut);
     }
 
-    // The folder icons (not the pin slot), then the drives and the trash
-    // (for the dash's icon size).
+    // The folder icons, the pin slot while shown, then the drives and the
+    // trash (for the dash's icon size).
     getIconItems() {
-        return [...this.getFolderItems(), ...this.places.getIconItems()];
+        const slot = this._pinSlot && !this._pinSlot.animatingOut ? [this._pinSlot] : [];
+        return [...this.getFolderItems(), ...slot, ...this.places.getIconItems()];
+    }
+
+    // The width of the rest (for the dash's icon size): the separator.
+    getFixedWidth() {
+        return this.visible ? this._separator.get_preferred_width(-1)[1] : 0;
     }
 
     // For dockDrop.js; see Dock.getDropTargets().
@@ -463,6 +469,8 @@ class FolderSection extends St.BoxLayout {
                 this.insert_child_below(this._pinSlot, this.places);
                 this._syncVisibility();
                 this._pinSlot.show(true);
+                // A full dock makes room for it.
+                this._dash.queueIconSizeUpdate();
             }
         } else if (this._pinSlot && !this._pinSlotHideId) {
             this._pinSlotHideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
@@ -481,6 +489,7 @@ class FolderSection extends St.BoxLayout {
         this._pinSlot = null;
         slot.animateOutAndDestroy();
         slot.connect('destroy', () => this._syncVisibility());
+        this._dash.queueIconSizeUpdate();
     }
 
     /**
