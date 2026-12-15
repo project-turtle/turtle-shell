@@ -8,11 +8,19 @@
 
 #include "cc-turtle-appearance.h"
 
+#include <errno.h>
+#include <string.h>
 #include <glib/gi18n.h>
 
 #define TURTLE_SCHEMA "org.gnome.shell.turtle"
 #define TURTLE_BLUR_SCHEMA "org.gnome.shell.turtle.blur"
 #define TURTLE_TINT_SCHEMA "org.gnome.shell.turtle.tint"
+
+/* Flatpak apps read GTK 4 user CSS from their own config folder; this
+ * override makes Flatpak bind-mount ~/.config/gtk-4.0 there (read-only), so
+ * they get Turtle's app colors (js/ui/turtle/appTint.js). */
+#define FLATPAK_GTK4_FILESYSTEM "xdg-config/gtk-4.0"
+#define FLATPAK_GTK4_FILESYSTEM_RO FLATPAK_GTK4_FILESYSTEM ":ro"
 
 static const char *const TINT_INTENSITIES[] = {
     "monochrome",
@@ -84,6 +92,9 @@ struct _CcTurtleAppearance {
     GtkWidget *tint_hue_preview;
     SwatchData tint_hue_swatch;
     AdwComboRow *tint_intensity_row;
+    GtkWidget *tint_apps_row;
+    GtkWidget *tint_flatpak_row;
+    GtkWidget *accent_group; /* weak: the panel's stock Accent Color group */
 };
 
 G_DEFINE_FINAL_TYPE (CcTurtleAppearance, cc_turtle_appearance, G_TYPE_OBJECT)
@@ -430,11 +441,97 @@ on_tint_intensity_changed (CcTurtleAppearance *self)
         g_settings_set_string (self->tint_settings, "intensity", TINT_INTENSITIES[idx]);
 }
 
+/* ---- Flatpak access to the app colors ------------------------------------ */
+
+static char *
+flatpak_global_override_path (void)
+{
+    const char *user_dir = g_getenv ("FLATPAK_USER_DIR");
+
+    if (user_dir != NULL && *user_dir != '\0')
+        return g_build_filename (user_dir, "overrides", "global", NULL);
+    return g_build_filename (g_get_user_data_dir (), "flatpak", "overrides", "global", NULL);
+}
+
+/* "xdg-config/gtk-4.0", optionally with a ":ro"/":rw"/":create" mode. */
+static gboolean
+is_gtk4_filesystem (const char *entry)
+{
+    return g_str_has_prefix (entry, FLATPAK_GTK4_FILESYSTEM) &&
+           (entry[strlen (FLATPAK_GTK4_FILESYSTEM)] == '\0' ||
+            entry[strlen (FLATPAK_GTK4_FILESYSTEM)] == ':');
+}
+
+static gboolean
+flatpak_gtk4_access_get (void)
+{
+    g_autoptr(GKeyFile) keyfile = g_key_file_new ();
+    g_autofree char *path = flatpak_global_override_path ();
+    g_auto(GStrv) filesystems = NULL;
+
+    if (!g_key_file_load_from_file (keyfile, path, G_KEY_FILE_KEEP_COMMENTS, NULL))
+        return FALSE;
+    filesystems = g_key_file_get_string_list (keyfile, "Context", "filesystems", NULL, NULL);
+    for (guint i = 0; filesystems != NULL && filesystems[i] != NULL; i++) {
+        if (is_gtk4_filesystem (filesystems[i]))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* Same file and format as `flatpak override --user --filesystem=...`. Turning
+ * it off removes the entry (and any "!" denial), rather than adding a denial
+ * that would also override apps that ask for it themselves. */
+static void
+flatpak_gtk4_access_set (gboolean allowed)
+{
+    g_autoptr(GKeyFile) keyfile = g_key_file_new ();
+    g_autoptr(GError) error = NULL;
+    g_autofree char *path = flatpak_global_override_path ();
+    g_autofree char *dir = g_path_get_dirname (path);
+    g_auto(GStrv) filesystems = NULL;
+    g_autoptr(GPtrArray) kept = g_ptr_array_new ();
+
+    g_key_file_load_from_file (keyfile, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
+    filesystems = g_key_file_get_string_list (keyfile, "Context", "filesystems", NULL, NULL);
+    for (guint i = 0; filesystems != NULL && filesystems[i] != NULL; i++) {
+        const char *entry = filesystems[i];
+
+        if (is_gtk4_filesystem (entry) ||
+            (entry[0] == '!' && is_gtk4_filesystem (entry + 1)))
+            continue;
+        g_ptr_array_add (kept, (gpointer) entry);
+    }
+    if (allowed)
+        g_ptr_array_add (kept, (gpointer) FLATPAK_GTK4_FILESYSTEM_RO);
+
+    if (kept->len > 0)
+        g_key_file_set_string_list (keyfile, "Context", "filesystems",
+                                    (const char * const *) kept->pdata, kept->len);
+    else
+        g_key_file_remove_key (keyfile, "Context", "filesystems", NULL);
+
+    if (g_mkdir_with_parents (dir, 0755) != 0 ||
+        !g_key_file_save_to_file (keyfile, path, &error))
+        g_warning ("Could not update %s: %s", path,
+                   error != NULL ? error->message : g_strerror (errno));
+}
+
+static void
+on_tint_flatpak_toggled (CcTurtleAppearance *self)
+{
+    gboolean wanted = adw_switch_row_get_active (ADW_SWITCH_ROW (self->tint_flatpak_row));
+
+    if (wanted != flatpak_gtk4_access_get ())
+        flatpak_gtk4_access_set (wanted);
+}
+
 static void
 sync_tint_visibility (CcTurtleAppearance *self)
 {
     gboolean on = self->tint_settings != NULL &&
                   g_settings_get_boolean (self->tint_settings, "enabled");
+    gboolean apps = on && g_settings_get_boolean (self->tint_settings, "apps");
 
     if (self->tint_swatch_row != NULL)
         gtk_widget_set_visible (self->tint_swatch_row, on);
@@ -442,6 +539,14 @@ sync_tint_visibility (CcTurtleAppearance *self)
         gtk_widget_set_visible (self->tint_hue_row, on);
     if (self->tint_intensity_row != NULL)
         gtk_widget_set_visible (GTK_WIDGET (self->tint_intensity_row), on);
+    if (self->tint_apps_row != NULL)
+        gtk_widget_set_visible (self->tint_apps_row, on);
+    if (self->tint_flatpak_row != NULL)
+        gtk_widget_set_visible (self->tint_flatpak_row, apps);
+    /* The shell picks the GNOME accent nearest to the tint while it tints
+     * apps, so the stock picker would only be overridden. */
+    if (self->accent_group != NULL)
+        gtk_widget_set_visible (self->accent_group, !apps);
 }
 
 static void
@@ -456,7 +561,7 @@ on_tint_setting_changed (GSettings *settings, const char *key, CcTurtleAppearanc
         sync_tint_hue (self);
     } else if (g_strcmp0 (key, "intensity") == 0) {
         sync_tint_intensity (self);
-    } else if (g_strcmp0 (key, "enabled") == 0) {
+    } else if (g_strcmp0 (key, "enabled") == 0 || g_strcmp0 (key, "apps") == 0) {
         sync_tint_visibility (self);
     }
 }
@@ -791,6 +896,24 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
                                      G_CONNECT_SWAPPED);
             adw_preferences_group_add (group, GTK_WIDGET (self->tint_intensity_row));
 
+            if (g_settings_schema_has_key (tint_schema, "apps")) {
+                self->tint_apps_row = add_settings_switch (self->tint_settings, group, "apps",
+                                                           _("Tint Apps"),
+                                                           _("Accent and window colors in GTK 4 apps. Also sets the accent color"));
+
+                self->tint_flatpak_row = adw_switch_row_new ();
+                adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_flatpak_row),
+                                               _("Tint Flatpak Apps"));
+                adw_action_row_set_subtitle (ADW_ACTION_ROW (self->tint_flatpak_row),
+                                             _("Lets Flatpak apps read GTK 4 settings. Open Flatpak apps need a restart"));
+                adw_switch_row_set_active (ADW_SWITCH_ROW (self->tint_flatpak_row),
+                                           flatpak_gtk4_access_get ());
+                g_signal_connect_object (self->tint_flatpak_row, "notify::active",
+                                         G_CALLBACK (on_tint_flatpak_toggled), self,
+                                         G_CONNECT_SWAPPED);
+                adw_preferences_group_add (group, self->tint_flatpak_row);
+            }
+
             sync_tint_intensity (self);
             sync_tint_hue (self);
             rebuild_tint_swatches (self);
@@ -822,4 +945,14 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
     }
 
     return self;
+}
+
+void
+cc_turtle_appearance_set_accent_group (CcTurtleAppearance *self,
+                                       GtkWidget          *accent_group)
+{
+    g_return_if_fail (CC_IS_TURTLE_APPEARANCE (self));
+
+    self->accent_group = accent_group;
+    sync_tint_visibility (self);
 }

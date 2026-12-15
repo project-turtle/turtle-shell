@@ -13,5 +13,6 @@
     "shakeToLocate": true,
     "backgroundClick": true,
     "pip": true,
+    "appTint": true,
     "showWelcomeDialog": false
 }

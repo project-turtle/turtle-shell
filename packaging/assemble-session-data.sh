@@ -84,3 +84,13 @@ if [ -f "$P/share/applications/org.gnome.Shell.Turtle.Extensions.desktop" ]; the
     cp "$P/share/applications/org.gnome.Shell.Turtle.Extensions.desktop" "$SD/applications/"
 fi
 update-desktop-database -q "$SD/applications"
+
+# 7. Turtle's portal Settings backend and turtle-portals.conf (app colors,
+#    js/ui/turtle/settingsPortal.js). xdg-desktop-portal reads portals and
+#    configs from $XDG_DATA_DIRS/xdg-desktop-portal/, so only the Turtle
+#    session sees them.
+if [ -f "$P/share/xdg-desktop-portal/turtle-portals.conf" ]; then
+    mkdir -p "$SD/xdg-desktop-portal/portals"
+    cp "$P/share/xdg-desktop-portal/turtle-portals.conf" "$SD/xdg-desktop-portal/"
+    cp "$P/share/xdg-desktop-portal/portals/turtle.portal" "$SD/xdg-desktop-portal/portals/"
+fi

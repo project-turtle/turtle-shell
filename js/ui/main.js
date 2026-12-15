@@ -27,6 +27,7 @@ import * as ShakeToLocate from './turtle/shakeToLocate.js';
 import * as BackgroundClick from './turtle/backgroundClick.js';
 import * as DragHover from './turtle/dragHover.js';
 import * as Pip from './turtle/pip.js';
+import * as AppTint from './turtle/appTint.js';
 import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
 import * as WindowDrop from './turtle/windowDrop.js';
 import * as WorkspacePills from './turtle/workspacePills.js';
@@ -91,6 +92,7 @@ export let shakeToLocate = null;
 export let backgroundClick = null;
 export let dragHover = null;
 export let pip = null;
+export let appTint = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -491,6 +493,18 @@ async function _initializeUI() {
             pip = new Pip.PipManager();
         } catch (e) {
             logError(e, 'turtle-pip: disabled');
+        }
+    }
+
+    // turtle-shell: tint GTK4/libadwaita apps with the wallpaper colors.
+    // TURTLE_APP_TINT=1 turns it on in other modes (tests). Never fatal.
+    if (AppTint.isEnabled()) {
+        try {
+            if (!AppTint.isAvailable())
+                throw new Error('the org.gnome.shell.turtle.tint schema has no apps key');
+            appTint = AppTint.enable();
+        } catch (e) {
+            logError(e, 'turtle-app-tint: disabled');
         }
     }
 

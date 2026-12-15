@@ -523,4 +523,8 @@ cc_background_panel_init (CcBackgroundPanel *self)
 
     self->turtle_appearance = cc_turtle_appearance_attach (CC_PANEL (self), self->page,
                                                            self->shell_appearance_group);
+    if (self->turtle_appearance != NULL)
+        cc_turtle_appearance_set_accent_group (self->turtle_appearance,
+                                               gtk_widget_get_ancestor (self->accent_box,
+                                                                        ADW_TYPE_PREFERENCES_GROUP));
 }

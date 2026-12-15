@@ -1017,3 +1017,128 @@ export function buildShellPalette(seedArgb, params = {}) {
         control: argbFromHct(hct.hue, chromas.variant, 92),
     };
 }
+
+// ---- App colors (js/ui/turtle/appTint.js) --------------------------------
+
+// libadwaita 1.10's opaque surface colors (src/stylesheet/_colors.scss), by
+// CSS variable. Translucent ones (dark cards, the dark active toggle) are
+// left alone: they pick up the tinted surface below them.
+const ADW_SURFACES = {
+    light: {
+        'window-bg-color': '#fafafb',
+        'view-bg-color': '#ffffff',
+        'headerbar-bg-color': '#ffffff',
+        'headerbar-backdrop-color': '#fafafb',
+        'sidebar-bg-color': '#ebebed',
+        'sidebar-backdrop-color': '#f2f2f4',
+        'secondary-sidebar-bg-color': '#f3f3f5',
+        'secondary-sidebar-backdrop-color': '#f6f6fa',
+        'card-bg-color': '#ffffff',
+        'dialog-bg-color': '#fafafb',
+        'popover-bg-color': '#ffffff',
+        'thumbnail-bg-color': '#ffffff',
+        'overview-bg-color': '#f3f3f5',
+        'active-toggle-bg-color': '#ffffff',
+    },
+    dark: {
+        'window-bg-color': '#222226',
+        'view-bg-color': '#1d1d20',
+        'headerbar-bg-color': '#2e2e32',
+        'headerbar-backdrop-color': '#222226',
+        'sidebar-bg-color': '#2e2e32',
+        'sidebar-backdrop-color': '#28282c',
+        'secondary-sidebar-bg-color': '#28282c',
+        'secondary-sidebar-backdrop-color': '#252529',
+        'dialog-bg-color': '#36363a',
+        'popover-bg-color': '#36363a',
+        'thumbnail-bg-color': '#39393d',
+        'overview-bg-color': '#28282c',
+    },
+};
+
+// Accent tone: white text on it stays readable (about 4.5:1), like
+// libadwaita's own accents, which use white text in light and dark styles.
+const APP_ACCENT_TONE = 50;
+
+/**
+ * Computes the app colors for libadwaita apps: the accent, and each stock
+ * surface color re-hued to the seed at the same lightness (tone), so
+ * libadwaita's light/dark hierarchy is kept. Light surfaces are 1 tone darker
+ * so that white surfaces can carry a tint too.
+ *
+ * @param {number} seedArgb
+ * @param {object} [params]
+ * @param {string} [params.intensity='soft']
+ * @returns {{
+ *   accent: number,
+ *   light: Object<string, number>,
+ *   dark: Object<string, number>,
+ * }} ARGB colors; light/dark are keyed by libadwaita CSS variable name
+ */
+export function buildAppPalette(seedArgb, params = {}) {
+    const hct = hctFromArgb(seedArgb);
+    const chromas = intensityChromas(params.intensity ?? 'soft', hct.chroma);
+    const surfaces = (stock, toneShift) => Object.fromEntries(
+        Object.entries(stock).map(([name, hex]) => {
+            const tone = clamp(lstarFromArgb(argbFromHex(hex)) + toneShift, 0, 100);
+            return [name, argbFromHct(hct.hue, chromas.surface, tone)];
+        }));
+
+    return {
+        accent: argbFromHct(hct.hue, chromas.primary, APP_ACCENT_TONE),
+        light: surfaces(ADW_SURFACES.light, -1),
+        dark: surfaces(ADW_SURFACES.dark, 0),
+    };
+}
+
+// sRGB [0..255] -> OKLCH (L 0..1, C, H degrees), as libadwaita's
+// adw_rgb_to_oklch() (src/adw-color-utils.c).
+function oklchFromArgb(argb) {
+    const lin = c => linearized(c) / 100.0;
+    const r = lin(redFromArgb(argb));
+    const g = lin(greenFromArgb(argb));
+    const b = lin(blueFromArgb(argb));
+
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+
+    const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+
+    return {l: L, c: Math.hypot(A, B), h: sanitizeDegrees(Math.atan2(B, A) * 180.0 / Math.PI)};
+}
+
+/**
+ * The GNOME accent color (org.gnome.desktop.interface accent-color) closest
+ * to a color, with libadwaita's own rule (adw_accent_color_nearest_from_rgba()
+ * in src/adw-accent-color.c), so the shell, GTK and libadwaita agree.
+ *
+ * @param {number} argb
+ * @returns {string} 'blue', 'teal', 'green', 'yellow', 'orange', 'red',
+ *   'pink', 'purple' or 'slate'
+ */
+export function nearestGnomeAccent(argb) {
+    const {c, h} = oklchFromArgb(argb);
+
+    if (c < 0.04)
+        return 'slate';
+    if (h > 345)
+        return 'pink';
+    if (h > 280)
+        return 'purple';
+    if (h > 230)
+        return 'blue';
+    if (h > 175)
+        return 'teal';
+    if (h > 115)
+        return 'green';
+    if (h > 75.5)
+        return 'yellow';
+    if (h > 35)
+        return 'orange';
+    if (h > 10)
+        return 'red';
+    return 'pink';
+}
