@@ -625,7 +625,8 @@ async function testTagAlong(M, O) {
     vws.switchMonitor(0, 1, {animate: true});
     await Scripting.sleep(120);
     const overlay = Main.layoutManager.uiGroup.get_children().find(a => a.name === 'turtle-vws-switch');
-    const groups = overlay?.get_first_child()?.get_children() ?? [];
+    const groups = overlay?.get_children().find(c => c.name === 'turtle-vws-switch-strip')
+        ?.get_children() ?? [];
     const clones = groups.map(g => g.get_children().find(c => c.source === actor));
     check(groups.length >= 2 && clones.every(Boolean), 'every workspace has the tag-along window');
     const mClone = groups[0]?.get_children().find(c => c.source === M.get_compositor_private());

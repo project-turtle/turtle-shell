@@ -27,6 +27,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/popupGrow.js` | Dock popups (folder popups, window picker) grow out of and shrink into their icon |
 | `js/ui/turtle/virtualWorkspaces.js` | Per-monitor workspace engine: visible windows on Mutter workspace `0` (`STAGE`), hidden ones parked on `1` (`PARK`); monitor identity across hotplug; empty-middle cleanup (`holdCompaction()` during drags); insert at index; `launchOn()`; `renumbered` and `window-moved` signals; per-monitor swipe |
 | `js/ui/turtle/switchProgress.js` | What chrome (top bar look, dock) follows 1:1: a monitor's workspace switch and the overview's progress |
+| `js/ui/turtle/switchSeam.js` | The **seam**: the bar where two workspaces meet during a desktop switch (grows stuck to an edge, lets go and slides, shrinks into the far edge); keys `seam`, `seam-width`, tint `seam-tint` |
 | `js/ui/turtle/workspaceStrip.js` | Per-monitor row of live workspace thumbnails (overview and drag drop strip); the strip is the DnD target (`targetAt()`: a thumbnail, or a gap → new workspace) |
 | `js/ui/turtle/windowDrop.js` | During window drags: drops the strip below the indicator/pill after 150 ms hover, shrinks the window clone to the cursor, undoes unwanted top-edge maximize, skips mid-screen edge resistance |
 | `js/ui/turtle/workspacePills.js` | Floating workspace indicator at the top of non-primary monitors |

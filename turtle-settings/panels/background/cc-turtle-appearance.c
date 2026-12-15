@@ -629,6 +629,14 @@ on_dev_tuning_activated (CcTurtleAppearance *self)
         add_settings_switch (self->tint_settings, group, "tint-popup-controls",
                              _("Tint Popup Controls"),
                              _("Tint buttons and cards inside blurred popups"));
+        {
+            g_autoptr(GSettingsSchema) tint_schema = NULL;
+
+            g_object_get (self->tint_settings, "settings-schema", &tint_schema, NULL);
+            if (g_settings_schema_has_key (tint_schema, "seam-tint"))
+                add_settings_switch (self->tint_settings, group, "seam-tint", _("Tint Seam"),
+                                     _("Color the bar between sliding workspaces instead of black"));
+        }
 
         g_signal_connect_object (self->tint_settings, "changed",
                                  G_CALLBACK (on_dev_tuning_setting_changed), nav_page, 0);

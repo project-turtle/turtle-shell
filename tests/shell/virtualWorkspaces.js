@@ -5,6 +5,7 @@
 // TURTLE_PER_MONITOR_WORKSPACES=1 (set by tests/meson.build).
 
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -13,6 +14,9 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import * as DynamicColors from 'resource:///org/gnome/shell/ui/turtle/dynamicColors.js';
+import * as SwitchSeam from 'resource:///org/gnome/shell/ui/turtle/switchSeam.js';
 
 import {createTestHelpers} from './turtleHelpers.js';
 
@@ -258,6 +262,102 @@ async function testGuards() {
     realSwitches = 0;
 }
 
+// The running switch overlay: one still wallpaper under the sliding strip
+// (wallpaper-slide off), or a copy per workspace moving with it (on); and
+// the seam above the windows (seam: whether it should be there; color: its
+// expected color, black by default).
+function checkWallpaper(slide, what, {seam: drawn = true, color = null} = {}) {
+    const overlay = Main.layoutManager.uiGroup.get_children()
+        .find(a => a.name === 'turtle-vws-switch');
+    if (!overlay) {
+        check(false, `the switch overlay is up to check its wallpaper ${what}`);
+        return;
+    }
+    const isWallpaper = a => a instanceof Meta.BackgroundGroup;
+    const children = overlay.get_children();
+    const named = name => children.find(a => a.name === name);
+    const strip = named('turtle-vws-switch-strip');
+    const wallpapers = named('turtle-vws-switch-wallpapers');
+    const seam = named('turtle-vws-switch-seam');
+    const still = children.filter(isWallpaper).length;
+    const groups = strip?.get_children() ?? [];
+    const copies = wallpapers?.get_children().filter(isWallpaper).length ?? 0;
+    if (slide) {
+        check(still === 0 && groups.length > 1 && copies === groups.length,
+            `each workspace slides on its own wallpaper ${what} (still ${still}, copies ${copies}/${groups.length})`);
+        const offset = (wallpapers?.translation_x ?? NaN) - strip.translation_x;
+        check(offset === 0, `the wallpapers move with the windows ${what} (${offset})`);
+    } else {
+        check(isWallpaper(children[0]) && still === 1 && groups.length > 1 && !wallpapers,
+            `one still wallpaper under the sliding windows ${what} (still ${still}, copies ${copies})`);
+    }
+    if (!drawn) {
+        check(!seam, `no seam ${what}`);
+        return;
+    }
+    check(seam?.visible && seam.width > 1 && children.indexOf(seam) > children.indexOf(strip),
+        `the seam is drawn over the windows ${what} (${seam?.visible}, ${Math.round(seam?.width)} px)`);
+    const rgb = c => c ? `${c.red},${c.green},${c.blue},${c.alpha}` : 'none';
+    const expected = color ?? new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255});
+    check(rgb(seam?.background_color) === rgb(expected),
+        `the seam's color ${what} (${rgb(seam?.background_color)}, expected ${rgb(expected)})`);
+}
+
+// The seam's path (switchSeam.js geometry()) across a 1000 px monitor.
+function testSeamGeometry() {
+    const W = 1000;
+    const at = s => SwitchSeam.geometry(s, W, 120);
+    const near = (a, b) => Math.abs(a - b) < 0.01;
+    let g = at(0);
+    check(near(g.width, 0), `seam: nothing at rest (${g.width})`);
+    g = at(60);
+    check(near(g.width, 60) && near(g.left + g.width, W), `seam: grows stuck to the right edge (${g.left}, ${g.width})`);
+    g = at(120);
+    check(near(g.width, 120) && near(g.left + g.width, W), `seam: lets go at its width (${g.left}, ${g.width})`);
+    g = at(150);
+    check(near(g.width, 120) && g.left + g.width / 2 > W - 150,
+        `seam: slides behind the real boundary at first (${g.left}, ${g.width})`);
+    g = at(500);
+    check(near(g.width, 120) && near(g.left + g.width / 2, 500),
+        `seam: on the real boundary halfway (${g.left}, ${g.width})`);
+    g = at(800);
+    check(g.left + g.width / 2 < W - 800, `seam: ahead of the real boundary later (${g.left}, ${g.width})`);
+    g = at(940);
+    check(near(g.left, 0) && near(g.width, 60), `seam: shrinks stuck to the left edge (${g.left}, ${g.width})`);
+    // The same path whichever way the switch goes: mirrored, it's itself.
+    const mirrored = [60, 150, 333, 800, 940].every(s => {
+        const a = at(s);
+        const b = at(W - s);
+        return near(b.width, a.width) && near(b.left, W - a.left - a.width);
+    });
+    check(mirrored, 'seam: the same path in both directions');
+    // A seam too wide for the monitor lets go a quarter of the way anyway
+    // (narrower), and nothing jumps.
+    g = SwitchSeam.geometry(250, W, 400);
+    check(near(g.width, 250) && near(g.left, 750), `seam: a wide one lets go a quarter of the way (${g.left}, ${g.width})`);
+    for (const size of [120, 400]) {
+        let prev = SwitchSeam.geometry(0, W, size);
+        let worst = 0;
+        for (let s = 1; s <= W; s++) {
+            const next = SwitchSeam.geometry(s, W, size);
+            worst = Math.max(worst, Math.abs(next.left - prev.left), Math.abs(next.width - prev.width));
+            prev = next;
+        }
+        check(worst < 4 && near(prev.width, 0), `seam: no jump at ${size} px (worst ${worst.toFixed(2)} px a step)`);
+    }
+    // The seam actor follows the strip's progress (in workspaces).
+    const parent = new Clutter.Actor();
+    const seam = new SwitchSeam.Seam(parent, W, 100, 120);
+    seam.update(0.06, 3);
+    check(seam.actor.visible && near(seam.actor.x, 940) && near(seam.actor.width, 60),
+        `seam: placed for the progress (${seam.actor.x}, ${seam.actor.width})`);
+    seam.update(1.5, 3);
+    check(near(seam.actor.x + seam.actor.width / 2, 500), `seam: between any two workspaces (${seam.actor.x})`);
+    seam.update(1, 3);
+    check(!seam.actor.visible, 'seam: hidden on a workspace');
+    parent.destroy();
+}
+
 async function testAnimationAndSwipe() {
     const B = find('B');
     const C = find('C');
@@ -265,6 +365,7 @@ async function testAnimationAndSwipe() {
     await Scripting.sleep(100);
     check(Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'),
         'the switch animation runs on its own overlay');
+    checkWallpaper(false, 'by default');
     const mid = dots(1)?.[0];
     check(mid > 0.01 && mid < 0.99, `the dots move with the animation (${mid})`);
     await Scripting.sleep(400);
@@ -273,6 +374,40 @@ async function testAnimationAndSwipe() {
     check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'the animated switch commits');
     checkDots(1, 0, 'the dots end on the new workspace');
     check(!Main.layoutManager.uiGroup.get_children().some(a => a.name === 'turtle-vws-switch'), 'the overlay is gone');
+
+    // wallpaper-slide on: each workspace slides on its own wallpaper.
+    const turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    turtleSettings.set_boolean('wallpaper-slide', true);
+    vws.switchMonitor(1, 1, {animate: true});
+    await Scripting.sleep(100);
+    checkWallpaper(true, 'with wallpaper-slide on');
+    await Scripting.sleep(400);
+    await settle();
+    // The seam off: none drawn.
+    turtleSettings.set_boolean('seam', false);
+    vws.switchMonitor(1, 0, {animate: true});
+    await Scripting.sleep(100);
+    checkWallpaper(true, 'with the seam off', {seam: false});
+    await Scripting.sleep(400);
+    await settle();
+    turtleSettings.reset('seam');
+    // seam-tint: the tinted overview color instead of black.
+    const tintSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
+    tintSettings.set_boolean('seam-tint', true);
+    // Started by blur.js in a real session; headless, start it here.
+    const tinted = DynamicColors.enable()?.getShellColors()?.seam ?? null;
+    check(tinted && !(tinted.red === 0 && tinted.green === 0 && tinted.blue === 0),
+        `the shell has a tinted seam color (${tinted ? `${tinted.red},${tinted.green},${tinted.blue}` : 'none'})`);
+    vws.switchMonitor(1, 1, {animate: true});
+    await Scripting.sleep(100);
+    checkWallpaper(true, 'with seam-tint on', {color: tinted});
+    await Scripting.sleep(400);
+    await settle();
+    tintSettings.reset('seam-tint');
+    turtleSettings.reset('wallpaper-slide');
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'back on m1 workspace 0');
 
     // Super + touchpad (finger) scroll drives the same swipe tracker as the
     // 3-finger gesture. Swipe left on monitor 1 -> next workspace.
@@ -560,6 +695,7 @@ export async function run() {
     await testSwitching();
     await testActivation();
     await testGuards();
+    testSeamGeometry();
     await testAnimationAndSwipe();
     await testCompaction();
     await testInsert();

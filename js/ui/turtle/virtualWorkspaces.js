@@ -78,6 +78,7 @@ import * as Background from '../background.js';
 import * as Main from '../main.js';
 import * as Signals from '../../misc/signals.js';
 import * as SwipeTracker from '../swipeTracker.js';
+import * as SwitchSeam from './switchSeam.js';
 
 const STAGE_INDEX = 0;
 const PARK_INDEX = 1;
@@ -411,6 +412,13 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     get quickScroll() {
         this._turtleSettings ??= new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
         return this._turtleSettings.get_boolean('quick-workspace-scroll');
+    }
+
+    // Whether the wallpaper slides along with the windows when switching
+    // workspaces on the desktop (wallpaper-slide).
+    get slideWallpaper() {
+        this._turtleSettings ??= new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+        return this._turtleSettings.get_boolean('wallpaper-slide');
     }
 
     // The monitor under the pointer.
@@ -1495,10 +1503,13 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
     // An overlay above the window group, clipped to one monitor, holding
     // clones of the windows of every virtual workspace of that monitor laid
-    // out side by side, each workspace on its own copy of the wallpaper (so
-    // the wallpaper slides too, as in stock GNOME). The real windows of the
-    // current workspace are hidden meanwhile; other monitors keep running
-    // live.
+    // out side by side. With wallpaper-slide on, each workspace sits on its
+    // own copy of the wallpaper (so the wallpaper slides too, as in stock
+    // GNOME); off (the default), one still wallpaper lies under the sliding
+    // windows. A seam (switchSeam.js) is drawn where two workspaces meet.
+    // The real windows of the current workspace are hidden meanwhile; other
+    // monitors keep running live. The overview's switches don't use this
+    // overlay.
     //
     // A tag-along window (isTagAlongWindow()) stays put while the
     // workspaces slide under it, at its place in the stack: every workspace
@@ -1516,9 +1527,50 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             clip_to_allocation: true,
             reactive: false,
         });
-        const strip = new Clutter.Actor();
+        const bgManagers = [];
+        const addWallpaper = (parent, x = 0) => {
+            const background = new Meta.BackgroundGroup({
+                x,
+                width: geometry.width,
+                height: geometry.height,
+            });
+            parent.add_child(background);
+            bgManagers.push(new Background.BackgroundManager({
+                container: background,
+                monitorIndex: monitor,
+                controlPosition: false,
+            }));
+        };
+        const count = this.getCount(monitor);
+        const slideWallpaper = this.slideWallpaper;
+        // The wallpaper: still, or one copy per workspace side by side,
+        // moving with the windows.
+        let wallpapers = null;
+        if (slideWallpaper) {
+            wallpapers = new Clutter.Actor({name: 'turtle-vws-switch-wallpapers'});
+            container.add_child(wallpapers);
+            for (let ws = 0; ws < count; ws++)
+                addWallpaper(wallpapers, ws * geometry.width);
+        } else {
+            addWallpaper(container);
+        }
+        const strip = new Clutter.Actor({name: 'turtle-vws-switch-strip'});
         container.add_child(strip);
-        strip.connect('notify::translation-x', () => this.emit('progress', monitor));
+        const seam = this._turtleSettings.get_boolean('seam')
+            ? new SwitchSeam.Seam(container, geometry.width, geometry.height,
+                this._turtleSettings.get_int('seam-width'))
+            : null;
+        const follow = () => {
+            const x = strip.translation_x;
+            seam?.update(-x / geometry.width, count);
+            if (wallpapers)
+                wallpapers.translation_x = x;
+        };
+        strip.connect('notify::translation-x', () => {
+            follow();
+            this.emit('progress', monitor);
+        });
+        follow();
         Main.layoutManager.uiGroup.insert_child_above(container, global.window_group);
         // mutter scans a window covering the monitor (fullscreen) out
         // directly, skipping the stage, so the overlay wouldn't be drawn
@@ -1526,9 +1578,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // keep it compositing while the overlay is up.
         global.compositor.disable_unredirect();
 
-        const count = this.getCount(monitor);
-        const bgManagers = [];
-        // One per workspace: its wallpaper, then its windows bottom to top.
+        // One per workspace: its windows bottom to top.
         const workspaces = [];
         for (let ws = 0; ws < count; ws++) {
             const group = new Clutter.Actor({
@@ -1539,16 +1589,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             });
             strip.add_child(group);
             workspaces.push(group);
-            const background = new Meta.BackgroundGroup({
-                width: geometry.width,
-                height: geometry.height,
-            });
-            group.add_child(background);
-            bgManagers.push(new Background.BackgroundManager({
-                container: background,
-                monitorIndex: monitor,
-                controlPosition: false,
-            }));
         }
         const roots = new Set(this._rootsOn(monitor));
         const hiddenActors = [];

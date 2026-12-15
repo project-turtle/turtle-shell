@@ -89,6 +89,36 @@
         away and the slide follows to the newest workspace.
       </description>
     </key>
+    <key name="wallpaper-slide" type="b">
+      <default>false</default>
+      <summary>Slide the wallpaper when switching workspaces</summary>
+      <description>
+        With this on, switching workspaces on the desktop slides each
+        workspace in on its own copy of the wallpaper, as in stock GNOME.
+        Off (the default), the wallpaper stays still and only the windows
+        slide over it. Switches in the overview are not affected.
+      </description>
+    </key>
+    <!-- The seam (js/ui/turtle/switchSeam.js): a bar drawn where two
+         workspaces meet during a desktop switch. -->
+    <key name="seam" type="b">
+      <default>true</default>
+      <summary>Draw a seam between sliding workspaces</summary>
+      <description>
+        While switching workspaces on the desktop, a bar grows out of the
+        edge the next workspace comes from, slides across and shrinks into
+        the far edge. The workspaces still sit right next to each other: it
+        is drawn over their edges. Drawn whether or not the wallpaper slides.
+      </description>
+    </key>
+    <key name="seam-width" type="i">
+      <range min="0" max="400"/>
+      <default>120</default>
+      <summary>Seam width</summary>
+      <description>
+        The seam's width in pixels, reached once it has grown out of the edge.
+      </description>
+    </key>
     <key name="dock-show-apps-button" type="b">
       <default>true</default>
       <summary>Show the Apps button in the dock</summary>
@@ -569,6 +599,15 @@
     <key name="tint-popup-controls" type="b">
       <default>true</default>
       <summary>Tint translucent controls inside popups</summary>
+    </key>
+    <key name="seam-tint" type="b">
+      <default>false</default>
+      <summary>Tint the workspace switch seam</summary>
+      <description>
+        Development tuning: color the seam drawn between sliding workspaces
+        (org.gnome.shell.turtle seam) with the tinted overview color instead
+        of black.
+      </description>
     </key>
   </schema>
   <!-- turtle-shell: app indicator / tray icons in the top bar
