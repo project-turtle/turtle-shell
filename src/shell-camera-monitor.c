@@ -83,6 +83,9 @@ delayed_disable_state (gpointer data)
 {
   ShellCameraMonitor *monitor = SHELL_CAMERA_MONITOR (data);
 
+  /* Turtle: the one-shot source is gone; don't let a later
+   * g_clear_handle_id() remove it again ("Source ID … not found"). */
+  monitor->delayed_disable_id = 0;
   monitor->cameras_in_use = FALSE;
   g_object_notify_by_pspec (G_OBJECT (monitor),
                             obj_props[PROP_CAMERAS_IN_USE]);
