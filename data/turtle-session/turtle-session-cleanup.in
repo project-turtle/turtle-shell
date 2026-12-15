@@ -7,6 +7,20 @@ SESSION_DATA="$PREFIX/session-data"
 RT_DATA="${XDG_RUNTIME_DIR:-/tmp/turtle-shell-$(id -u)}/turtle-shell/keybinding-data"
 SESSION_BIN="$PREFIX/session-bin"
 
+# Reduced motion (js/ui/turtle/appTint.js): the shell flips the saved setting
+# for a moment to refresh Files' colors, writing the user's value here first.
+# If the shell stopped mid-flip (crash), put the user's value back.
+restore="${XDG_STATE_HOME:-$HOME/.local/state}/turtle-shell/reduced-motion-restore"
+if [ -f "$restore" ]; then
+    value=$(cat "$restore" 2>/dev/null)
+    case "$value" in
+        reduce|no-preference)
+            gsettings set org.gnome.desktop.a11y.interface reduced-motion "$value" 2>/dev/null || true
+            ;;
+    esac
+    rm -f "$restore"
+fi
+
 if command -v systemctl >/dev/null 2>&1; then
     cur=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_DATA_DIRS=//p')
     case ":$cur:" in

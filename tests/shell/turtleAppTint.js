@@ -13,14 +13,20 @@
 //    reduced-motion pulse (opposite, then the real value) after each
 //    rewrite, without changing the saved setting; no pulse when nothing
 //    changed;
-//  - GNOME's accent setting is set to the nearest of its 9 accents;
+//  - GNOME's accent setting is set to the nearest of its 9 accents, and the
+//    shell's own theme accent is the exact one;
+//  - while Files runs (faked here; the real app in turtleAppTintFiles), each
+//    rewrite also flips the saved reduced-motion setting and back, with the
+//    user's value in the restore file during the flip; an unfinished flip
+//    (restore file left behind) is put back;
 //  - turning it off blanks the file (the window goes back to stock),
-//    removes the @import line and hands the accent back.
+//    removes the @import line and hands the accent back (portal and shell).
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -41,6 +47,16 @@ const BUS_NAME = 'org.freedesktop.impl.portal.desktop.turtle';
 const OBJECT_PATH = '/org/freedesktop/portal/desktop';
 const IMPL_IFACE = 'org.freedesktop.impl.portal.Settings';
 const STOCK_DARK_WINDOW = '#222226';
+// St's accent presets (src/st/st-theme-context.c), as libadwaita's.
+const GNOME_ACCENTS = {
+    blue: '#3584e4', teal: '#2190a4', green: '#3a944a', yellow: '#c88800', orange: '#ed5b00',
+    red: '#e62d42', pink: '#d56199', purple: '#9141ac', slate: '#6f8396',
+};
+
+function shellAccent() {
+    const [color] = St.ThemeContext.get_for_stage(global.stage).get_accent_color();
+    return color;
+}
 
 // A libadwaita window with nothing but its window background, driven over
 // stdin: "dark"/"light" force the color scheme, which makes GTK re-parse
@@ -209,6 +225,8 @@ export async function run() {
             `portal backend: NotFound for other keys (${JSON.stringify(read)})`);
         check(iface.get_string('accent-color') === nearestGnomeAccent(p.accent),
             `GNOME accent is the nearest one (${iface.get_string('accent-color')})`);
+        check(close(shellAccent(), hexFromArgb(p.accent), 0),
+            `shell accent is the exact one ${hexFromArgb(p.accent)} (${colorStr(shellAccent())})`);
 
         // --- 3. A real libadwaita window draws the colors ------------------
         const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-app-tint-client.js']);
@@ -288,6 +306,41 @@ export async function run() {
         check(close(c, hexFromArgb(p.light['window-bg-color'])),
             `re-parsed window has the new color ${hexFromArgb(p.light['window-bg-color'])} (${colorStr(c)})`);
 
+        check(close(shellAccent(), hexFromArgb(p.accent), 0),
+            `shell accent follows the new hue ${hexFromArgb(p.accent)} (${colorStr(shellAccent())})`);
+
+        // --- 4b. Files running: the saved setting flips and comes back -----
+        const restorePath = AppTint.reducedMotionRestorePath();
+        const saved = a11y.get_string('reduced-motion');
+        const flipped = saved === 'reduce' ? 'no-preference' : 'reduce';
+        const seen = [];
+        let restoreDuringFlip = null;
+        const a11yId = a11y.connect('changed::reduced-motion', () => {
+            const v = a11y.get_string('reduced-motion');
+            seen.push(v);
+            if (v === flipped)
+                restoreDuringFlip = loadText(Gio.File.new_for_path(restorePath));
+        });
+        tint._filesRunning = true;
+        settings.set_int('custom-hue', 120);
+        await tint.flush();
+        tint._filesRunning = false;
+        await settle(200);
+        a11y.disconnect(a11yId);
+        check(JSON.stringify(seen) === JSON.stringify([flipped, saved]),
+            `Files running: saved reduced-motion flipped and back (${JSON.stringify(seen)})`);
+        check(restoreDuringFlip === saved, `the user's value waits in the restore file mid-flip (${restoreDuringFlip})`);
+        check(a11y.get_string('reduced-motion') === saved && !GLib.file_test(restorePath, GLib.FileTest.EXISTS),
+            'after the flip: user\'s value, no restore file');
+
+        // An unfinished flip (shell stopped mid-flip) is put back.
+        GLib.mkdir_with_parents(GLib.path_get_dirname(restorePath), 0o755);
+        GLib.file_set_contents(restorePath, saved);
+        a11y.set_string('reduced-motion', flipped);
+        tint._recoverReducedMotion();
+        check(a11y.get_string('reduced-motion') === saved && !GLib.file_test(restorePath, GLib.FileTest.EXISTS),
+            `unfinished flip put back to ${saved}`);
+
         // --- 5. Same colors: no rewrite, no pulse ---------------------------
         pulses.length = 0;
         settings.set_int('dock-tone', settings.get_int('dock-tone') === 14 ? 15 : 14);
@@ -303,6 +356,8 @@ export async function run() {
         read = await readPortal('org.freedesktop.appearance', 'accent-color');
         check(read.error === 'org.freedesktop.portal.Error.NotFound',
             `off: portal backend hands the accent back (${JSON.stringify(read)})`);
+        check(close(shellAccent(), GNOME_ACCENTS[iface.get_string('accent-color')], 0),
+            `off: shell accent is GNOME's ${iface.get_string('accent-color')} again (${colorStr(shellAccent())})`);
         await send('dark');
         c = await sample();
         check(close(c, STOCK_DARK_WINDOW), `off: stock dark window (${colorStr(c)})`);

@@ -13,10 +13,19 @@
 //    sends a reduced-motion "pulse" through the portal only, so open GTK 4.22+
 //    apps reload it within a frame. Older GTK ignores the rules (they are all
 //    inside @media blocks it can't parse) and keeps stock colors.
-//  - Accent in code and the shell: the portal also gives apps the exact
-//    accent (Firefox uses it; libadwaita rounds it to its 9 accents), and
-//    GNOME's accent setting is set to the nearest of the 9 (the shell's own
-//    accent, and apps when Turtle's backend isn't running).
+//  - Files (Nautilus) ignores that pulse: it is also GNOME's file chooser, and
+//    the helper library for that (libgxdp) ties GTK's reduced-motion to the
+//    saved GNOME setting instead of the portal. While Files runs, Turtle also
+//    flips the saved setting (org.gnome.desktop.a11y.interface
+//    reduced-motion) for FLIP_MS and back. The user's value is written to
+//    $XDG_STATE_HOME/turtle-shell/reduced-motion-restore first; if the shell
+//    stops mid-flip, the next start and the session's cleanup script put it
+//    back.
+//  - Accent: the portal also gives apps the exact accent (Firefox uses it;
+//    libadwaita rounds it to its 9 accents), the shell's own theme uses the
+//    exact accent too (St.ThemeContext accent override), and GNOME's accent
+//    setting is set to the nearest of the 9 (for apps when Turtle's backend
+//    isn't running).
 //  - Flatpak apps see the file only with read access to xdg-config/gtk-4.0
 //    (a switch in Turtle Settings). Snap apps can't; they stay untinted.
 //
@@ -24,8 +33,10 @@
 // removes the @import line. The session's cleanup script also blanks the
 // file at logout, so a stock GNOME session on the same account stays stock.
 
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import St from 'gi://St';
 
 import * as Main from '../main.js';
 import * as DynamicColors from './dynamicColors.js';
@@ -41,6 +52,14 @@ import {
 
 const TINT_SCHEMA = 'org.gnome.shell.turtle.tint';
 const INTERFACE_SCHEMA = 'org.gnome.desktop.interface';
+const A11Y_SCHEMA = 'org.gnome.desktop.a11y.interface';
+
+// Files, which reads reduced-motion from the saved setting (see above).
+const FILES_BUS_NAME = 'org.gnome.Nautilus';
+// How long the saved reduced-motion setting stays flipped: long enough for
+// Files to read the flipped value before it changes back.
+const FLIP_MS = 300;
+const REDUCED_MOTION_VALUES = ['no-preference', 'reduce'];
 
 export const COLORS_FILE_NAME = 'turtle-colors.css';
 export const IMPORT_LINE = `@import url("${COLORS_FILE_NAME}");`;
@@ -88,6 +107,11 @@ export function isEnabled() {
 export function isAvailable() {
     const schema = Gio.SettingsSchemaSource.get_default()?.lookup(TINT_SCHEMA, true);
     return !!schema?.has_key('apps');
+}
+
+/** @returns {string} where the user's reduced-motion value waits mid-flip */
+export function reducedMotionRestorePath() {
+    return GLib.build_filenamev([GLib.get_user_state_dir(), 'turtle-shell', 'reduced-motion-restore']);
 }
 
 /** @returns {AppTint|null} */
@@ -188,9 +212,23 @@ class AppTint {
         this._colors = DynamicColors.enable();
         this._portal = new SettingsPortal();
 
+        this._a11ySettings = new Gio.Settings({schema_id: A11Y_SCHEMA});
+        this._restoreFile = Gio.File.new_for_path(reducedMotionRestorePath());
+
         this._writeId = 0;
         this._writing = null;
         this._dirty = false;
+        this._flipId = 0;
+        this._flipSaved = null;
+        this._flipResolve = null;
+
+        this._recoverReducedMotion();
+
+        this._filesRunning = false;
+        this._filesWatchId = Gio.bus_watch_name_on_connection(Gio.DBus.session,
+            FILES_BUS_NAME, Gio.BusNameWatcherFlags.NONE,
+            () => (this._filesRunning = true),
+            () => (this._filesRunning = false));
 
         this._colors?.connectObject('changed', () => this._queueWrite(), this);
         this._settings.connectObject('changed::apps', () => this._queueWrite(), this);
@@ -259,12 +297,14 @@ class AppTint {
             });
             css = cssForPalette(palette);
             this._portal.setAccent(rgbFromArgb(palette.accent));
+            this._setShellAccent(palette.accent);
 
             const accent = nearestGnomeAccent(palette.accent);
             if (this._interfaceSettings.get_string('accent-color') !== accent)
                 this._interfaceSettings.set_string('accent-color', accent);
         } else {
             this._portal.setAccent(null);
+            this._setShellAccent(null);
         }
 
         const old = await loadText(this._colorsFile);
@@ -277,9 +317,96 @@ class AppTint {
         if (old !== css) {
             await saveText(this._colorsFile, css);
             this._portal.pulseReducedMotion();
+            if (this._filesRunning)
+                await this._flipReducedMotion();
         }
         if (!active)
             await this._setImport(false);
+    }
+
+    /** @param {number|null} argb - the exact accent, or null for GNOME's */
+    _setShellAccent(argb) {
+        const color = argb === null ? null : new Cogl.Color({
+            red: redFromArgb(argb),
+            green: greenFromArgb(argb),
+            blue: blueFromArgb(argb),
+            alpha: 255,
+        });
+        St.ThemeContext.get_for_stage(global.stage).set_accent_color_override(color);
+    }
+
+    // Flips the saved reduced-motion setting and back, so Files re-reads its
+    // CSS (see the top of this file).
+    async _flipReducedMotion() {
+        const saved = this._a11ySettings.get_string('reduced-motion');
+        if (!REDUCED_MOTION_VALUES.includes(saved))
+            return;
+        try {
+            // Written before the flip: the way back if the shell stops mid-flip.
+            await saveText(this._restoreFile, saved);
+        } catch (e) {
+            logError(e, 'turtle-app-tint: not refreshing Files');
+            return;
+        }
+
+        this._flipSaved = saved;
+        this._a11ySettings.set_string('reduced-motion',
+            saved === 'reduce' ? 'no-preference' : 'reduce');
+        await new Promise(resolve => {
+            this._flipId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FLIP_MS, () => {
+                this._flipId = 0;
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            });
+            this._flipResolve = resolve;
+        });
+        this._endFlip();
+    }
+
+    _endFlip() {
+        if (this._flipId) {
+            GLib.source_remove(this._flipId);
+            this._flipId = 0;
+            this._flipResolve?.();
+        }
+        this._flipResolve = null;
+        if (this._flipSaved === null)
+            return;
+        this._putBackReducedMotion(this._flipSaved);
+        this._flipSaved = null;
+    }
+
+    _putBackReducedMotion(saved) {
+        if (this._a11ySettings.get_string('reduced-motion') !== saved)
+            this._a11ySettings.set_string('reduced-motion', saved);
+        // Saved for sure before the way back is removed.
+        Gio.Settings.sync();
+        try {
+            this._restoreFile.delete(null);
+        } catch (e) {
+            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                logError(e, 'turtle-app-tint: could not remove the reduced-motion restore file');
+        }
+    }
+
+    // A flip the shell didn't finish (it crashed or was killed): put the
+    // user's setting back.
+    _recoverReducedMotion() {
+        let saved;
+        try {
+            const [, bytes] = this._restoreFile.load_contents(null);
+            saved = new TextDecoder().decode(bytes).trim();
+        } catch (e) {
+            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                logError(e, 'turtle-app-tint: could not read the reduced-motion restore file');
+            return;
+        }
+        if (REDUCED_MOTION_VALUES.includes(saved)) {
+            console.log(`turtle-app-tint: putting reduced-motion back to ${saved} after an unfinished refresh`);
+            this._putBackReducedMotion(saved);
+        } else {
+            this._putBackReducedMotion(this._a11ySettings.get_string('reduced-motion'));
+        }
     }
 
     async _setImport(wanted) {
@@ -307,8 +434,14 @@ class AppTint {
             GLib.source_remove(this._writeId);
             this._writeId = 0;
         }
+        this._endFlip();
+        if (this._filesWatchId) {
+            Gio.bus_unwatch_name(this._filesWatchId);
+            this._filesWatchId = 0;
+        }
         this._colors?.disconnectObject(this);
         this._settings.disconnectObject(this);
+        this._setShellAccent(null);
         this._portal.destroy();
         manager = null;
     }

@@ -49,6 +49,10 @@ struct _StThemeContext {
   CoglColor accent_color;
   CoglColor accent_fg_color;
 
+  /* turtle-shell: an exact accent (appTint.js) instead of GNOME's preset */
+  gboolean has_accent_override;
+  CoglColor accent_override;
+
   StThemeNode *root_node;
   StTheme *theme;
 
@@ -295,6 +299,9 @@ update_accent_colors (StThemeContext *context)
       break;
     }
 
+  if (context->has_accent_override)
+    context->accent_color = context->accent_override;
+
   cogl_color_from_string (&context->accent_fg_color, ACCENT_FG_COLOR);
 
   st_theme_context_changed (context);
@@ -512,6 +519,35 @@ st_theme_context_get_accent_color (StThemeContext *context,
 
   if (fg_color)
     memcpy (fg_color, &context->accent_fg_color, sizeof (CoglColor));
+}
+
+/**
+ * st_theme_context_set_accent_color_override:
+ * @context: a #StThemeContext
+ * @color: (nullable): the exact accent color, or %NULL to use the system
+ *   accent setting again
+ *
+ * turtle-shell: makes the theme's accent color (-st-accent-color) an exact
+ * color instead of one of the system accent presets, so the shell matches
+ * the accent Turtle gives apps.
+ */
+void
+st_theme_context_set_accent_color_override (StThemeContext  *context,
+                                            const CoglColor *color)
+{
+  g_return_if_fail (ST_IS_THEME_CONTEXT (context));
+
+  if (color == NULL && !context->has_accent_override)
+    return;
+  if (color != NULL && context->has_accent_override &&
+      cogl_color_equal (color, &context->accent_override))
+    return;
+
+  context->has_accent_override = color != NULL;
+  if (color != NULL)
+    context->accent_override = *color;
+
+  update_accent_colors (context);
 }
 
 /**
