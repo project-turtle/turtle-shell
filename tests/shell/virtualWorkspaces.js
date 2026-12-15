@@ -5,6 +5,7 @@
 // TURTLE_PER_MONITOR_WORKSPACES=1 (set by tests/meson.build).
 
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -349,6 +350,26 @@ function testSeamGeometry() {
         }
         check(worst < 4 && near(prev.width, 0), `seam: no jump with mixed easings (worst ${worst.toFixed(2)} px a step)`);
     }
+    // The start easing plays where the switch starts, whichever way it goes:
+    // forward (from workspace 0) at the right edge, back (from workspace 1)
+    // at the left edge.
+    const parent = new Clutter.Actor();
+    const seam = new SwitchSeam.Seam(parent, W, 100, {...mixed, opacity: 1, color: new Cogl.Color()});
+    const place = (origin, progress) => {
+        seam.setOrigin(origin);
+        seam.update(progress, 3);
+        return `${seam.actor.x}, ${seam.actor.width}`;
+    };
+    for (const [origin, progress, left, width, what] of [
+        [0, 0.06, W - 52.5, 52.5, 'forward: grows with the start easing at the right edge'],
+        [0, 0.94, 0, 45, 'forward: shrinks with the end easing at the left edge'],
+        [1, 0.94, 0, 52.5, 'back: grows with the start easing at the left edge'],
+        [1, 0.06, W - 45, 45, 'back: shrinks with the end easing at the right edge'],
+    ]) {
+        const at = place(origin, progress);
+        check(near(seam.actor.x, left) && near(seam.actor.width, width), `seam: ${what} (${at})`);
+    }
+    parent.destroy();
 }
 
 async function testAnimationAndSwipe() {

@@ -1651,7 +1651,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 y: actor.y - geometry.y,
             }));
         }
-        return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
+        return {monitor, container, strip, seam, count, hiddenActors, bgManagers, width: geometry.width};
     }
 
     _destroyAnimation() {
@@ -1687,6 +1687,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _setProgress(data, progress) {
+        // The first progress is where the switch starts from: the seam grows
+        // out of the edge facing away from it.
+        if (data.origin === undefined) {
+            data.origin = progress;
+            data.seam?.setOrigin(progress);
+        }
         data.progress = progress;
         data.strip.translation_x = -progress * data.width;
     }

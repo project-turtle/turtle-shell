@@ -5,7 +5,8 @@
 // each other, the seam is drawn over their edges.
 //
 // Its path, for one boundary crossing the monitor (s: how far the
-// workspaces have moved, 0..width):
+// workspaces have moved, 0..width), here for a switch to the next workspace
+// (it comes in from the right; mirrored for the previous one):
 //  - it grows out of the edge the next workspace comes from, stuck to it:
 //    growth × s, eased (start easing), up to the stuck width;
 //  - then (a quarter of the way at the latest) it lets go and slides across
@@ -123,6 +124,7 @@ export class Seam {
     constructor(parent, width, height, options) {
         this._width = width;
         this._options = options;
+        this._origin = 0;
         this.actor = new Clutter.Actor({
             name: 'turtle-vws-switch-seam',
             height,
@@ -132,6 +134,17 @@ export class Seam {
             reactive: false,
         });
         parent.add_child(this.actor);
+    }
+
+    /**
+     * Sets the workspace the switch starts from (its progress). Boundaries
+     * past it are crossed going forward (the seam starts at the right
+     * edge), the ones before it going back (it starts at the left edge).
+     *
+     * @param {number} progress
+     */
+    setOrigin(progress) {
+        this._origin = progress;
     }
 
     /**
@@ -149,11 +162,16 @@ export class Seam {
             this.actor.hide();
             return 0;
         }
-        const s = frac * this._width;
-        const {left, width} = geometry(s, this._width, this._options);
+        const W = this._width;
+        // The boundary between workspaces k and k + 1, s px from the right.
+        const s = frac * W;
+        const forward = Math.round(this._origin) <= k;
+        let {left, width} = geometry(forward ? s : W - s, W, this._options);
+        if (!forward)
+            left = W - left - width;
         this.actor.set_position(left, 0);
         this.actor.width = width;
         this.actor.visible = width > 0.01;
-        return width > 0.01 ? left + width / 2 - (this._width - s) : 0;
+        return width > 0.01 ? left + width / 2 - (W - s) : 0;
     }
 }
