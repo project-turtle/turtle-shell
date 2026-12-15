@@ -690,7 +690,7 @@ async function testPickerDesktopDrop(window) {
     await screenshot('picker-drag-high');
 
     // Dropped there: placed where the copy shows it, below the bar.
-    const expected = item.grownFrame();
+    const expected = item.windowDrag.grownFrame();
     button(Clutter.ButtonState.RELEASED);
     await waitFor(() => vws.isWindowShown(window), 'the dropped window to show', 3000);
     await settle(500);
@@ -705,6 +705,98 @@ async function testPickerDesktopDrop(window) {
     check(actor.opacity === 255 && !drop.dragging && !dock.apps._picker,
         'the window shows again, the drag and the picker are gone');
     await screenshot('picker-dropped-desktop');
+}
+
+// Outside the overview, dragging the app's dock icon pops its (only) window
+// out of it: the icon over the dock, the window itself over the desktop;
+// dropped there, it comes over from its workspace. In the overview the
+// icon drags as stock.
+async function testIconDesktopDrop(window) {
+    const primary = Main.layoutManager.primaryIndex;
+    const m0 = Main.layoutManager.primaryMonitor;
+    const dock = Main.dock;
+    const actor = window.get_compositor_private();
+    const active = vws.getActive(primary);
+    vws.moveWindowTo(window, primary, vws.getCount(primary) - 1);
+    await settle(500);
+    const app = Shell.WindowTracker.get_default().get_window_app(window);
+    check(!vws.isWindowShown(window) && vws.getActive(primary) === active &&
+        app.get_windows().filter(w => w.get_title() === TITLE).length === 1,
+    'the app\'s one window is on another workspace');
+
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await settle(300);
+    const icon = dock.getAppItems().find(i => i.app === app)?.icon;
+    check(icon, 'the test app is in the dock');
+
+    // Picked up: still the icon, over the dock.
+    const [x, y] = center(icon);
+    await moveTo(x, y, 6);
+    await Scripting.sleep(150);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(300);
+    await moveTo(x + 24, y - 4, 8);
+    await waitFor(() => dock.apps._iconDrag, 'the icon drag to start', 2000);
+    await settle(300);
+    const copy = dock.apps._iconDrag.copy;
+    check(copy.window === window && icon.metaWindow === window && !copy.grown &&
+        copy.clone.opacity === 0 && copy.box.get_child_at_index(0).opacity === 255,
+    `over the dock it is still the icon (copy opacity ${copy.clone.opacity})`);
+    await screenshot('icon-drag-dock');
+
+    // Onto the desktop: the window grows out of it under the pointer.
+    const target = [m0.x + m0.width / 2 - 60, m0.y + m0.height / 2 - 60];
+    await moveTo(...target, 20);
+    await waitFor(() => copy.grown, 'the window to pop out over the desktop', 2000);
+    await settle(400);
+    let [cw, ch] = copy.clone.get_transformed_size();
+    check(near(cw, actor.width, 2) && near(ch, actor.height, 2) && copy.clone.opacity === 255 &&
+        actor.opacity === 0,
+    `over the desktop the window pops out at full size (${Math.round(cw)}x${Math.round(ch)} ` +
+        `vs ${actor.width}x${actor.height}), the real one hidden`);
+    const [cx, cy] = copy.clone.get_transformed_position();
+    const f = window.get_frame_rect(), b = window.get_buffer_rect();
+    check(near(target[0], cx + f.x - b.x + f.width / 2, 3) && target[1] > cy + f.y - b.y &&
+        target[1] < cy + f.y - b.y + 40,
+    'held by the middle of its top edge');
+    await screenshot('icon-drag-grown');
+
+    // Back over the dock: the icon again.
+    const dash = dock.dashRect;
+    await moveTo(dash.x + dash.width / 2, dash.y + dash.height / 2, 15);
+    await waitFor(() => !copy.grown, 'the window to go back into the icon', 2000);
+    await settle(400);
+    check(copy.clone.opacity === 0 && actor.opacity === 255,
+        'back over the dock it is the icon again, the real window not hidden');
+
+    // Out again and dropped: the window comes over, placed where it shows.
+    await moveTo(...target, 20);
+    await waitFor(() => copy.grown, 'the window to pop out again', 2000);
+    await settle(300);
+    const expected = copy.grownFrame();
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => vws.isWindowShown(window), 'the dropped window to show', 3000);
+    await settle(500);
+    const frame = window.get_frame_rect();
+    check(expected && near(frame.x, expected.x, 2) && near(frame.y, expected.y, 2),
+        `dropped on the desktop, the window is where it showed (${frame.x},${frame.y} vs ` +
+        `${expected?.x},${expected?.y})`);
+    check(vws.getWorkspaceOf(window) === active && vws.getActive(primary) === active &&
+        display.focus_window === window && actor.opacity === 255,
+    'it came over to the current workspace (no switch), focused and shown');
+    check(!dock.apps._iconDrag && !drop.dragging && !('metaWindow' in icon) &&
+        !('windowDrag' in icon), 'the icon drag is cleaned up');
+    await screenshot('icon-dropped-desktop');
+
+    // In the overview the icon drags as stock (a new window where dropped).
+    Main.overview.show();
+    await waitFor(() => Main.overview.visible, 'the overview to open');
+    check(dock.apps._iconDragActor(icon, () => null) === null && !dock.apps._iconDrag,
+        'in the overview the icon drag is stock');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'the overview to close');
+    await settle(300);
 }
 
 // A window moved by its titlebar onto the dock minimizes into its icon, and
@@ -963,6 +1055,7 @@ export async function run() {
     await testGapDrop(window);
     await testPickerDrop(window);
     await testPickerDesktopDrop(window);
+    await testIconDesktopDrop(window);
     await testDockDrop(window);
 
     for (const w of clientWindows())

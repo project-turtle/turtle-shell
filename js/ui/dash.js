@@ -57,6 +57,13 @@ class DashIcon extends AppDisplay.AppIcon {
             super.activate(button);
     }
 
+    // turtle-shell: the dock may drag something else out of the icon (see
+    // setDragActorHandler()).
+    getDragActor() {
+        return this._dash?._dragActorHandler?.(this, () => super.getDragActor()) ??
+            super.getDragActor();
+    }
+
     // Disable scale-n-fade methods used during DND by parent
     scaleAndFade() {
     }
@@ -640,6 +647,13 @@ export const Dash = GObject.registerClass({
     // returning true skips the stock activation.
     setActivateHandler(handler) {
         this._activateHandler = handler;
+    }
+
+    // turtle-shell: handler(icon, stockActor) may return the actor dragged
+    // out of an app icon (stockActor() makes the stock one); null for the
+    // stock drag.
+    setDragActorHandler(handler) {
+        this._dragActorHandler = handler;
     }
 
     refreshRunningStyle() {
