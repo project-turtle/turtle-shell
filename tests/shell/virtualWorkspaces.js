@@ -15,6 +15,7 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
+import * as DynamicColors from 'resource:///org/gnome/shell/ui/turtle/dynamicColors.js';
 import * as SwitchSeam from 'resource:///org/gnome/shell/ui/turtle/switchSeam.js';
 
 import {createTestHelpers} from './turtleHelpers.js';
@@ -263,8 +264,9 @@ async function testGuards() {
 
 // The running switch overlay: one still wallpaper under the sliding strip
 // (wallpaper-slide off), or a copy per workspace moving with it (on); and
-// the seam above the windows. follows: seam-wallpaper-follows is on.
-function checkWallpaper(slide, what, follows = false) {
+// the seam above the windows (seam: whether it should be there; color: its
+// expected color, black by default).
+function checkWallpaper(slide, what, {seam: drawn = true, color = null} = {}) {
     const overlay = Main.layoutManager.uiGroup.get_children()
         .find(a => a.name === 'turtle-vws-switch');
     if (!overlay) {
@@ -284,91 +286,75 @@ function checkWallpaper(slide, what, follows = false) {
         check(still === 0 && groups.length > 1 && copies === groups.length,
             `each workspace slides on its own wallpaper ${what} (still ${still}, copies ${copies}/${groups.length})`);
         const offset = (wallpapers?.translation_x ?? NaN) - strip.translation_x;
-        check(follows ? Math.abs(offset) > 1 : offset === 0,
-            `the wallpapers move ${follows ? 'with the seam' : 'with the windows'} ${what} (${offset})`);
+        check(offset === 0, `the wallpapers move with the windows ${what} (${offset})`);
     } else {
         check(isWallpaper(children[0]) && still === 1 && groups.length > 1 && !wallpapers,
             `one still wallpaper under the sliding windows ${what} (still ${still}, copies ${copies})`);
     }
+    if (!drawn) {
+        check(!seam, `no seam ${what}`);
+        return;
+    }
     check(seam?.visible && seam.width > 1 && children.indexOf(seam) > children.indexOf(strip),
         `the seam is drawn over the windows ${what} (${seam?.visible}, ${Math.round(seam?.width)} px)`);
+    const rgb = c => c ? `${c.red},${c.green},${c.blue},${c.alpha}` : 'none';
+    const expected = color ?? new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255});
+    check(rgb(seam?.background_color) === rgb(expected),
+        `the seam's color ${what} (${rgb(seam?.background_color)}, expected ${rgb(expected)})`);
 }
 
 // The seam's path (switchSeam.js geometry()) across a 1000 px monitor.
 function testSeamGeometry() {
     const W = 1000;
-    const options = {
-        stuckWidth: 60, slidingWidth: 100, growth: 0.5,
-        startEasing: SwitchSeam.EASINGS.linear, endEasing: SwitchSeam.EASINGS.linear,
-        slideEasing: SwitchSeam.EASINGS.linear,
-    };
-    const at = s => SwitchSeam.geometry(s, W, options);
+    const at = s => SwitchSeam.geometry(s, W, 120);
     const near = (a, b) => Math.abs(a - b) < 0.01;
     let g = at(0);
     check(near(g.width, 0), `seam: nothing at rest (${g.width})`);
     g = at(60);
-    check(near(g.width, 30) && near(g.left + g.width, W), `seam: grows stuck to the right edge (${g.left}, ${g.width})`);
+    check(near(g.width, 60) && near(g.left + g.width, W), `seam: grows stuck to the right edge (${g.left}, ${g.width})`);
     g = at(120);
-    check(near(g.width, 60) && near(g.left + g.width, W), `seam: lets go at the stuck width (${g.left}, ${g.width})`);
-    g = at(500);
-    check(near(g.width, 100) && near(g.left + g.width / 2, 500),
-        `seam: at the sliding width, on the real boundary halfway (${g.left}, ${g.width})`);
+    check(near(g.width, 120) && near(g.left + g.width, W), `seam: lets go at its width (${g.left}, ${g.width})`);
     g = at(150);
-    check(g.width > 60 && g.width < 100 && g.left + g.width / 2 > W - 150,
-        `seam: grows on while sliding, behind the real boundary (${g.left}, ${g.width})`);
+    check(near(g.width, 120) && g.left + g.width / 2 > W - 150,
+        `seam: slides behind the real boundary at first (${g.left}, ${g.width})`);
+    g = at(500);
+    check(near(g.width, 120) && near(g.left + g.width / 2, 500),
+        `seam: on the real boundary halfway (${g.left}, ${g.width})`);
     g = at(800);
     check(g.left + g.width / 2 < W - 800, `seam: ahead of the real boundary later (${g.left}, ${g.width})`);
     g = at(940);
-    check(near(g.left, 0) && near(g.width, 30), `seam: shrinks stuck to the left edge (${g.left}, ${g.width})`);
-    // A stuck width it can't reach soon: it lets go a quarter of the way
-    // anyway, and sticks to the far edge as smoothly.
-    const slow = {...options, stuckWidth: 400, slidingWidth: 400, growth: 0.1};
-    for (const s of [250, 750]) {
-        const a = SwitchSeam.geometry(s - 0.1, W, slow);
-        const b = SwitchSeam.geometry(s + 0.1, W, slow);
-        check(Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1,
-            `seam: no jump at ${s} (${a.left},${a.width} / ${b.left},${b.width})`);
-    }
-    // Separate start and end easings: each end follows its own curve
-    // (the end one forward in time), and nothing jumps in between.
-    const mixed = {
-        ...options, startEasing: SwitchSeam.EASINGS['ease-out-cubic'],
-        endEasing: SwitchSeam.EASINGS['ease-in-quad'],
-    };
-    g = SwitchSeam.geometry(60, W, mixed);
-    check(near(g.width, 60 * 0.875) && near(g.left + g.width, W),
-        `seam: grows with the start easing (${g.left}, ${g.width})`);
-    g = SwitchSeam.geometry(940, W, mixed);
-    check(near(g.width, 45) && near(g.left, 0), `seam: shrinks with the end easing (${g.left}, ${g.width})`);
-    for (const config of [mixed, {...slow, startEasing: mixed.startEasing, endEasing: mixed.endEasing}]) {
-        let prev = SwitchSeam.geometry(0, W, config);
+    check(near(g.left, 0) && near(g.width, 60), `seam: shrinks stuck to the left edge (${g.left}, ${g.width})`);
+    // The same path whichever way the switch goes: mirrored, it's itself.
+    const mirrored = [60, 150, 333, 800, 940].every(s => {
+        const a = at(s);
+        const b = at(W - s);
+        return near(b.width, a.width) && near(b.left, W - a.left - a.width);
+    });
+    check(mirrored, 'seam: the same path in both directions');
+    // A seam too wide for the monitor lets go a quarter of the way anyway
+    // (narrower), and nothing jumps.
+    g = SwitchSeam.geometry(250, W, 400);
+    check(near(g.width, 250) && near(g.left, 750), `seam: a wide one lets go a quarter of the way (${g.left}, ${g.width})`);
+    for (const size of [120, 400]) {
+        let prev = SwitchSeam.geometry(0, W, size);
         let worst = 0;
         for (let s = 1; s <= W; s++) {
-            const next = SwitchSeam.geometry(s, W, config);
+            const next = SwitchSeam.geometry(s, W, size);
             worst = Math.max(worst, Math.abs(next.left - prev.left), Math.abs(next.width - prev.width));
             prev = next;
         }
-        check(worst < 4 && near(prev.width, 0), `seam: no jump with mixed easings (worst ${worst.toFixed(2)} px a step)`);
+        check(worst < 4 && near(prev.width, 0), `seam: no jump at ${size} px (worst ${worst.toFixed(2)} px a step)`);
     }
-    // The start easing plays where the switch starts, whichever way it goes:
-    // forward (from workspace 0) at the right edge, back (from workspace 1)
-    // at the left edge.
+    // The seam actor follows the strip's progress (in workspaces).
     const parent = new Clutter.Actor();
-    const seam = new SwitchSeam.Seam(parent, W, 100, {...mixed, opacity: 1, color: new Cogl.Color()});
-    const place = (origin, progress) => {
-        seam.setOrigin(origin);
-        seam.update(progress, 3);
-        return `${seam.actor.x}, ${seam.actor.width}`;
-    };
-    for (const [origin, progress, left, width, what] of [
-        [0, 0.06, W - 52.5, 52.5, 'forward: grows with the start easing at the right edge'],
-        [0, 0.94, 0, 45, 'forward: shrinks with the end easing at the left edge'],
-        [1, 0.94, 0, 52.5, 'back: grows with the start easing at the left edge'],
-        [1, 0.06, W - 45, 45, 'back: shrinks with the end easing at the right edge'],
-    ]) {
-        const at = place(origin, progress);
-        check(near(seam.actor.x, left) && near(seam.actor.width, width), `seam: ${what} (${at})`);
-    }
+    const seam = new SwitchSeam.Seam(parent, W, 100, 120);
+    seam.update(0.06, 3);
+    check(seam.actor.visible && near(seam.actor.x, 940) && near(seam.actor.width, 60),
+        `seam: placed for the progress (${seam.actor.x}, ${seam.actor.width})`);
+    seam.update(1.5, 3);
+    check(near(seam.actor.x + seam.actor.width / 2, 500), `seam: between any two workspaces (${seam.actor.x})`);
+    seam.update(1, 3);
+    check(!seam.actor.visible, 'seam: hidden on a workspace');
     parent.destroy();
 }
 
@@ -397,16 +383,27 @@ async function testAnimationAndSwipe() {
     checkWallpaper(true, 'with wallpaper-slide on');
     await Scripting.sleep(400);
     await settle();
-    // seam-wallpaper-follows: the wallpapers meet at the seam's middle.
-    turtleSettings.set_boolean('seam-wallpaper-follows', true);
+    // The seam off: none drawn.
+    turtleSettings.set_boolean('seam', false);
     vws.switchMonitor(1, 0, {animate: true});
     await Scripting.sleep(100);
-    checkWallpaper(true, 'with seam-wallpaper-follows on', true);
+    checkWallpaper(true, 'with the seam off', {seam: false});
     await Scripting.sleep(400);
     await settle();
-    turtleSettings.reset('seam-wallpaper-follows');
-    vws.switchMonitor(1, 1, {animate: false});
+    turtleSettings.reset('seam');
+    // seam-tint: the tinted overview color instead of black.
+    const tintSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
+    tintSettings.set_boolean('seam-tint', true);
+    // Started by blur.js in a real session; headless, start it here.
+    const tinted = DynamicColors.enable()?.getShellColors()?.seam ?? null;
+    check(tinted && !(tinted.red === 0 && tinted.green === 0 && tinted.blue === 0),
+        `the shell has a tinted seam color (${tinted ? `${tinted.red},${tinted.green},${tinted.blue}` : 'none'})`);
+    vws.switchMonitor(1, 1, {animate: true});
+    await Scripting.sleep(100);
+    checkWallpaper(true, 'with seam-tint on', {color: tinted});
+    await Scripting.sleep(400);
     await settle();
+    tintSettings.reset('seam-tint');
     turtleSettings.reset('wallpaper-slide');
     vws.switchMonitor(1, 0, {animate: false});
     await settle();

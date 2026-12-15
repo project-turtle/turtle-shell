@@ -117,21 +117,17 @@ template $CcTurtleWindowsPanel: $CcPanel {
             use-underline: true;
           }
 
-          Adw.ActionRow seam_advanced_row {
-            title: _("S_eam Look");
-            subtitle: _("Development settings: the bar between sliding workspaces");
+          Adw.SwitchRow seam_row {
+            title: _("S_eam");
+            subtitle: _("Draw a bar where two workspaces meet while they slide");
             use-underline: true;
-            activatable: true;
-            activated => $on_seam_advanced_activated(template);
+          }
 
-            [suffix]
-            Image {
-              icon-name: "go-next-symbolic";
-
-              styles [
-                "dim-label",
-              ]
-            }
+          Adw.SpinRow seam_width_row {
+            title: _("Seam Widt_h");
+            subtitle: _("Pixels");
+            use-underline: true;
+            adjustment: seam_width_adjustment;
           }
         }
 
@@ -177,4 +173,12 @@ template $CcTurtleWindowsPanel: $CcPanel {
       };
     };
   };
+}
+
+Adjustment seam_width_adjustment {
+  lower: 0.0;
+  upper: 400.0;
+  step-increment: 1.0;
+  page-increment: 10.0;
+  value: 120.0;
 }

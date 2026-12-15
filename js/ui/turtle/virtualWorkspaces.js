@@ -1544,7 +1544,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const count = this.getCount(monitor);
         const slideWallpaper = this.slideWallpaper;
         // The wallpaper: still, or one copy per workspace side by side,
-        // moving with the windows (or with the seam's middle).
+        // moving with the windows.
         let wallpapers = null;
         if (slideWallpaper) {
             wallpapers = new Clutter.Actor({name: 'turtle-vws-switch-wallpapers'});
@@ -1556,15 +1556,15 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         const strip = new Clutter.Actor({name: 'turtle-vws-switch-strip'});
         container.add_child(strip);
-        const seamOptions = SwitchSeam.readOptions(slideWallpaper);
-        const seam = seamOptions
-            ? new SwitchSeam.Seam(container, geometry.width, geometry.height, seamOptions)
+        const seam = this._turtleSettings.get_boolean('seam')
+            ? new SwitchSeam.Seam(container, geometry.width, geometry.height,
+                this._turtleSettings.get_int('seam-width'))
             : null;
         const follow = () => {
             const x = strip.translation_x;
-            const offset = seam?.update(-x / geometry.width, count) ?? 0;
+            seam?.update(-x / geometry.width, count);
             if (wallpapers)
-                wallpapers.translation_x = x + (seamOptions?.wallpaperFollows ? offset : 0);
+                wallpapers.translation_x = x;
         };
         strip.connect('notify::translation-x', () => {
             follow();
@@ -1651,7 +1651,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 y: actor.y - geometry.y,
             }));
         }
-        return {monitor, container, strip, seam, count, hiddenActors, bgManagers, width: geometry.width};
+        return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
     }
 
     _destroyAnimation() {
@@ -1687,12 +1687,6 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _setProgress(data, progress) {
-        // The first progress is where the switch starts from: the seam grows
-        // out of the edge facing away from it.
-        if (data.origin === undefined) {
-            data.origin = progress;
-            data.seam?.setOrigin(progress);
-        }
         data.progress = progress;
         data.strip.translation_x = -progress * data.width;
     }

@@ -220,6 +220,7 @@ class DynamicColorsManager extends Signals.EventEmitter {
      *   popup: Cogl.Color,
      *   border: Cogl.Color|null,
      *   overview: Cogl.Color,
+     *   seam: Cogl.Color,
      *   controlRgb: {r: number, g: number, b: number}|null,
      * }|null}
      */
@@ -236,6 +237,8 @@ class DynamicColorsManager extends Signals.EventEmitter {
             popup: coglColorFromArgb(p.popup),
             border: s.get_boolean('tint-border') ? coglColorFromArgb(p.border) : null,
             overview: coglColorFromArgb(p.overview, Math.round(overviewOpacity * 255)),
+            // The workspace switch seam (switchSeam.js, seam-tint): opaque.
+            seam: coglColorFromArgb(p.overview),
             controlRgb: s.get_boolean('tint-popup-controls')
                 ? rgbFromArgb(p.control)
                 : null,
