@@ -45,21 +45,23 @@
 //    was) for the desktop, outside the overview, it grows into the window
 //    itself under the pointer (the real one hides meanwhile), and dropped
 //    there the window is placed where it shows (maximized and fullscreen
-//    windows stay so, on that monitor); back over the dock, the bar or the
-//    strip it shrinks again. Dropped while shrunken anywhere but on a
-//    target (the strip), the drag is cancelled: the window stays put. Grown, the top bar stops it, as it stops a
-//    window moved by its titlebar.
+//    windows stay so, on that monitor); back over the dock or the strip it
+//    shrinks again. Dropped while shrunken anywhere but on a target (the
+//    strip), the drag is cancelled: the window stays put. Grown, the top
+//    bar stops it, as it stops a window moved by its titlebar: it stays
+//    grown with the pointer over the bar, and dropped there it is placed
+//    below it (2026-12-14). It is never dimmed while dragged (Dim
+//    Background Windows, backgroundClick.js).
 //  - Dragging an app icon on the desktop (not in the overview; 2026-12-14)
 //    pops out its most recently used window that isn't on its monitor's
 //    current workspace (never one already there, minimized or not): over
 //    the dock it stays the icon (reorder, pin, the trash: stock), over the
 //    desktop it grows into the window under the pointer, held near the
-//    middle of its top edge, and elsewhere (the bar, the strip) it is a
-//    mini window. Dropped on the desktop or the strip, the window moves
-//    there as from the picker (so a single window on another workspace
-//    can be brought over); let go as the icon or a mini window off a
-//    target, the drag is
-//    cancelled. Apps with no window elsewhere, and the overview, keep the
+//    middle of its top edge (and stopped by the top bar, as above), and
+//    over the strip it is a mini window. Dropped on the desktop (or the
+//    bar) or the strip, the window moves there as from the picker (so a
+//    single window on another workspace can be brought over); let go as
+//    the icon or a mini window off a target, the drag is cancelled. Apps with no window elsewhere, and the overview, keep the
 //    stock drag (in the overview, a new window where it is dropped; on the
 //    desktop it only reorders on the dock).
 //  - The picker grows out of the icon and shrinks back into it, like the
@@ -177,7 +179,18 @@ class DesktopDropTarget extends St.Widget {
             height: global.stage.height,
         });
         this._delegate = this;
+        this._aboveChrome = false;
         Main.layoutManager.uiGroup.insert_child_above(this, global.window_group);
+    }
+
+    // Above the chrome too (it draws nothing; only what DND picks changes),
+    // or just above the windows.
+    setAboveChrome(above) {
+        if (this._aboveChrome === above)
+            return;
+        this._aboveChrome = above;
+        const group = Main.layoutManager.uiGroup;
+        group.set_child_above_sibling(this, above ? null : global.window_group);
     }
 
     // A window's copy still shrunken (over the dock, or where the picker
@@ -241,17 +254,59 @@ class DesktopDropTarget extends St.Widget {
     }
 });
 
-// Where a window dragged out of the dock is (DND's motion event; see the
-// top): 'home' over the dock down to the screen's edge (or other rects in
-// homes, like where the picker was), 'grown' over the desktop outside the
-// overview with no workspace strip down, else 'small'.
-function dragPlace({targetActor, x, y}, desktop, homes) {
+// What a window dragged out of the dock is with the pointer at x, y (see
+// the top): 'home' over the dock down to the screen's edge (or other rects
+// in homes, like where the picker was); 'small' with a workspace strip down
+// (or in the overview); else 'grown', over the top bar too, which stops it
+// as it stops a window moved by its titlebar.
+function dragPlace(x, y, homes) {
     if (homes.some(r => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height))
         return 'home';
-    if (targetActor === desktop && !Main.overview.visible &&
-        (Main.windowDrop?.stripMonitor ?? -1) < 0)
-        return 'grown';
-    return 'small';
+    if (Main.overview.visible || (Main.windowDrop?.stripMonitor ?? -1) >= 0)
+        return 'small';
+    return 'grown';
+}
+
+// Drives a WindowDragCopy through its drag (copy() returns it once DND has
+// made it): its state where the pointer is (dragPlace()), also as a strip
+// drops or goes away under a pointer at rest. While the copy is the window
+// itself the desktop's drop target is above the chrome, so a drop over the
+// top bar lands on the desktop like anywhere else.
+class WindowDragFollower {
+    constructor(copy, homes) {
+        this._copy = copy;
+        this._homes = homes;
+        this._at = null;
+        this.desktop = new DesktopDropTarget();
+        this._monitor = {
+            dragMotion: event => {
+                this._at = [event.x, event.y];
+                this._update();
+                return DND.DragMotionResult.CONTINUE;
+            },
+        };
+        DND.addDragMonitor(this._monitor);
+        Main.windowDrop?.connectObject(
+            'strip-shown', () => this._update(),
+            'strip-hidden', () => this._update(),
+            this);
+    }
+
+    _update() {
+        const copy = this._copy();
+        if (!copy || !this._at)
+            return;
+        const [x, y] = this._at;
+        const state = dragPlace(x, y, this._homes);
+        copy.setState(state, x, y);
+        this.desktop.setAboveChrome(state === 'grown');
+    }
+
+    destroy() {
+        DND.removeDragMonitor(this._monitor);
+        Main.windowDrop?.disconnectObject(this);
+        this.desktop.destroy();
+    }
 }
 
 // A window dragged out of the dock: a window picker preview, or an app
@@ -300,6 +355,8 @@ class WindowDragCopy {
         this._state = null;
         this._hidden = null; // the real window's opacity while hidden
         this._landed = false;
+        // The copy paints the window's effects: no dim (backgroundClick.js).
+        Main.backgroundClick?.keepUndimmed(window, true);
     }
 
     // Whether the copy is the window itself (over the desktop).
@@ -464,6 +521,7 @@ class WindowDragCopy {
     ended() {
         if (!this._landed)
             this._hideWindow(false);
+        Main.backgroundClick?.keepUndimmed(this.window, false);
     }
 }
 
@@ -613,13 +671,6 @@ class PickerItem extends St.Button {
     // The drag's copy of the window (DesktopDropTarget), while dragged.
     get windowDrag() {
         return this._drag;
-    }
-
-    // While dragged (the pointer at x, y): whether the copy is the window
-    // itself under the pointer (over the desktop) or shrunken and
-    // translucent.
-    setGrown(grown, x, y) {
-        this._drag?.setState(grown ? 'grown' : 'small', x, y);
     }
 
     // Whether the copy is the window itself (over the desktop), not
@@ -811,22 +862,14 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
 
     dragBegin(item) {
         this._dragging = item;
-        this._desktopTarget = new DesktopDropTarget();
-        // (DND makes the drag's actor after this)
-        Main.windowDrop?.beginShellDrag(item.metaWindow, () => item.dragActor);
         // Where the copy stays shrunken: the picker, and the dock down to
         // the screen's edge.
         const [x, y] = this.actor.get_transformed_position();
         const [width, height] = this.actor.get_transformed_size();
-        const homes = [{x, y, width, height}, this._dockApps.dockHome()];
-        this._dragMonitor = {
-            dragMotion: event => {
-                item.setGrown(dragPlace(event, this._desktopTarget, homes) === 'grown',
-                    event.x, event.y);
-                return DND.DragMotionResult.CONTINUE;
-            },
-        };
-        DND.addDragMonitor(this._dragMonitor);
+        // (DND makes the drag's actor after this)
+        this._follower = new WindowDragFollower(() => item.windowDrag,
+            [{x, y, width, height}, this._dockApps.dockHome()]);
+        Main.windowDrop?.beginShellDrag(item.metaWindow, () => item.dragActor);
         this.close({fadeOnly: true});
     }
 
@@ -834,12 +877,10 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         if (this._dragging !== item)
             return;
         this._dragging = null;
-        DND.removeDragMonitor(this._dragMonitor);
-        this._dragMonitor = null;
         item.dragEnded();
         Main.windowDrop?.endShellDrag(dropped);
-        this._desktopTarget?.destroy();
-        this._desktopTarget = null;
+        this._follower?.destroy();
+        this._follower = null;
         this._maybeDestroy();
     }
 
@@ -1450,15 +1491,7 @@ export class DockApps {
                 y: frame.y - buffer.y + Math.min(ICON_DRAG_GRAB_Y, frame.height / 2),
             },
         });
-        const desktop = new DesktopDropTarget();
-        const homes = [this.dockHome()];
-        const dragMonitor = {
-            dragMotion: event => {
-                copy.setState(dragPlace(event, desktop, homes), event.x, event.y);
-                return DND.DragMotionResult.CONTINUE;
-            },
-        };
-        DND.addDragMonitor(dragMonitor);
+        const follower = new WindowDragFollower(() => copy, [this.dockHome()]);
         // What the workspace strip and the desktop take (dropItem(),
         // workspaceStrip.js; DesktopDropTarget).
         icon.metaWindow = window;
@@ -1471,12 +1504,11 @@ export class DockApps {
             'drag-cancelled', () => copy.cancel(),
             'drag-end', (_draggable, _time, dropped) => {
                 draggable.disconnectObject(drag);
-                DND.removeDragMonitor(dragMonitor);
                 copy.ended();
                 delete icon.metaWindow;
                 delete icon.windowDrag;
                 Main.windowDrop?.endShellDrag(dropped);
-                desktop.destroy();
+                follower.destroy();
                 this._iconDrag = null;
             },
             drag);

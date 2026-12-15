@@ -166,7 +166,7 @@ shell_tests = [
   },
   {
     'name': 'windowDrop',
-    'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+    'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_BACKGROUND_CLICK': '1'},
   },
   {
     'name': 'monitorLayouts',

@@ -770,18 +770,33 @@ async function testIconDesktopDrop(window) {
     check(copy.clone.opacity === 0 && actor.opacity === 255,
         'back over the dock it is the icon again, the real window not hidden');
 
-    // Out again and dropped: the window comes over, placed where it shows.
+    // Out again, then straight up into the top bar (away from the
+    // indicator): still the window, stopped below the bar.
     await moveTo(...target, 20);
     await waitFor(() => copy.grown, 'the window to pop out again', 2000);
     await settle(300);
+    const area = Main.layoutManager.getWorkAreaForMonitor(primary);
+    const indicator = rect(Main.panel.statusArea.workspaceIndicator);
+    const bar = rect(Main.layoutManager.panelBox);
+    const inBar = [indicator.x - 150, bar.y + bar.h / 2];
+    await moveTo(...inBar, 15);
+    await settle(400);
+    const copyTop = () => copy.clone.get_transformed_position()[1] + f.y - b.y;
+    check(copy.grown && drop.stripMonitor === -1 && near(copyTop(), area.y, 2),
+        `over the top bar it is still the window, stopped at the bar (top at ` +
+        `${Math.round(copyTop())}, the bar's bottom ${area.y}; grown ${copy.grown})`);
+    await screenshot('icon-drag-bar');
+
+    // Dropped there: the window comes over, placed where it shows.
     const expected = copy.grownFrame();
     button(Clutter.ButtonState.RELEASED);
     await waitFor(() => vws.isWindowShown(window), 'the dropped window to show', 3000);
     await settle(500);
     const frame = window.get_frame_rect();
-    check(expected && near(frame.x, expected.x, 2) && near(frame.y, expected.y, 2),
-        `dropped on the desktop, the window is where it showed (${frame.x},${frame.y} vs ` +
-        `${expected?.x},${expected?.y})`);
+    check(expected && near(frame.x, expected.x, 2) && near(frame.y, expected.y, 2) &&
+        frame.y >= area.y,
+    `dropped over the top bar, the window is where it showed, below the bar ` +
+        `(${frame.x},${frame.y} vs ${expected?.x},${expected?.y})`);
     check(vws.getWorkspaceOf(window) === active && vws.getActive(primary) === active &&
         display.focus_window === window && actor.opacity === 255,
     'it came over to the current workspace (no switch), focused and shown');
@@ -808,6 +823,61 @@ async function testIconDesktopDrop(window) {
     Main.overview.hide();
     await waitFor(() => !Main.overview.visible, 'the overview to close');
     await settle(300);
+}
+
+// Dim Background Windows: a window dragged out of the picker isn't dimmed
+// while dragged (its copy paints its effects), and is again once the drag
+// is cancelled.
+async function testDragUndimmed(window) {
+    const dock = Main.dock;
+    const m0 = Main.layoutManager.primaryMonitor;
+    const bc = Main.backgroundClick;
+    check(bc, 'background clicks are on');
+    const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    settings.set_string('background-click', 'bring-forward');
+    settings.set_boolean('dim-background-windows', true);
+    const other = await startClient(globalThis.turtleDropDir);
+    other.move_frame(true, m0.x + 500, m0.y + 120);
+    Main.activateWindow(other);
+    await settle(600);
+    const dimmed = () => bc.dimmedWindows().includes(window);
+    check(vws.isWindowShown(window) && dimmed() && bc.dimLevel(window) > 0.9,
+        'the other window focused, the window is dimmed');
+
+    const app = Shell.WindowTracker.get_default().get_window_app(window);
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await settle(300);
+    const icon = dock.getAppItems().find(i => i.app === app)?.icon;
+    const picker = dock.apps.openPicker(icon);
+    await waitFor(() => picker.actor.visible && picker.actor.opacity === 255, 'the picker');
+    await settle(300);
+    const item = picker.items.find(i => i.metaWindow === window);
+    const [x, y] = center(item._clone);
+    await moveTo(x, y, 6);
+    await Scripting.sleep(150);
+    button(Clutter.ButtonState.PRESSED);
+    await Scripting.sleep(100);
+    await moveTo(x + 10, y - 20, 6);
+    await waitFor(() => drop.dragging && !picker.isOpen, 'the picker drag to start', 2000);
+    await moveTo(m0.x + m0.width / 2, m0.y + m0.height / 2, 20);
+    await waitFor(() => item.grown, 'the copy to grow', 2000);
+    await settle(500);
+    check(!dimmed() && bc.dimLevel(window) === 0,
+        `dragged, the window isn't dimmed (level ${bc.dimLevel(window)})`);
+    await screenshot('drag-undimmed');
+
+    await key(Clutter.KEY_Escape);
+    button(Clutter.ButtonState.RELEASED);
+    await waitFor(() => !drop.dragging && !dock.apps._picker, 'the drag to be cancelled', 3000);
+    await settle(600);
+    check(dimmed(), 'the drag cancelled, it is dimmed again');
+
+    other.delete(display.get_current_time_roundtrip());
+    settings.reset('background-click');
+    settings.reset('dim-background-windows');
+    await waitFor(() => !clientWindows().includes(other), 'the other window to close', 5000);
+    await settle(500);
 }
 
 // A window moved by its titlebar onto the dock minimizes into its icon, and
@@ -1067,6 +1137,7 @@ export async function run() {
     await testPickerDrop(window);
     await testPickerDesktopDrop(window);
     await testIconDesktopDrop(window);
+    await testDragUndimmed(window);
     await testDockDrop(window);
 
     for (const w of clientWindows())

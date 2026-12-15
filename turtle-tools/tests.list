@@ -23,7 +23,7 @@ launchers             | all | user   | 1 | 120 | -         | TURTLE_LAUNCHERS=1 
 virtualWorkspaces     | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 overviewWorkspaces    | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1                  | core
 turtlePanel           | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1                      | core
-windowDrop            | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1                      | core
+windowDrop            | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_BACKGROUND_CLICK=1 | core
 monitorLayouts        | all | user   | 1 | 150 | -         | TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1                      | core
 turtleSettings        | all | user   | 1 | 150 | -         | TURTLE_BLUR=1 TURTLE_PANEL=1 TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_SPOTLIGHT=1 | core
 appIndicators         | all | user   | 1 | 120 | -         | TURTLE_APP_INDICATORS=1 TURTLE_PANEL=1                              | core
