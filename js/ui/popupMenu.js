@@ -1604,6 +1604,11 @@ export class PopupMenuManager {
                 'popup-manager-motion-controller', Clutter.EventPhase.CAPTURE,
                 this._motionController);
 
+            // Turtle: remember where the pointer is, see _checkHoveredMenu()
+            const backend = global.stage.context.get_backend();
+            this._hoverState =
+                this._hoveredState(backend.get_pointer_sprite(global.stage));
+
             if (!this._keyFocusId) {
                 this._keyFocusId =
                     global.stage.connect('notify::key-focus', () => {
@@ -1653,14 +1658,29 @@ export class PopupMenuManager {
         return Clutter.EVENT_PROPAGATE;
     }
 
-    _checkHoveredMenu(sprite) {
+    _hoveredState(sprite) {
         const {x, y} = sprite.get_coords();
         const targetActor =
               global.stage.get_actor_at_pos(Clutter.PickMode.ALL, x, y);
-        const hoveredMenu = this._findMenuForSource(targetActor);
+        return {x, y, menu: this._findMenuForSource(targetActor)};
+    }
 
-        if (hoveredMenu && hoveredMenu !== this.activeMenu)
-            this._changeMenu(hoveredMenu);
+    _checkHoveredMenu(sprite) {
+        // Turtle: switch only when the pointer moves onto another menu's
+        // button. A button that appears or resizes (like the camera-in-use
+        // icon) shifts the bar under a still pointer, and Clutter sends an
+        // enter event for that too; switching then closes the menu that
+        // caused the shift, which shifts the bar back, in a loop.
+        const last = this._hoverState;
+        const hovered = this._hoveredState(sprite);
+        this._hoverState = hovered;
+
+        const moved = !last || hovered.x !== last.x || hovered.y !== last.y;
+        if (!moved || hovered.menu === last?.menu)
+            return;
+
+        if (hovered.menu && hovered.menu !== this.activeMenu)
+            this._changeMenu(hovered.menu);
     }
 
     _findMenuForSource(source) {
