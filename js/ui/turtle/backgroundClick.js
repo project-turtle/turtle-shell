@@ -113,11 +113,41 @@ export function isAvailable() {
     return KEYS.every(k => !!schema?.has_key(k));
 }
 
+// How many UndimmedClones are painting now (their windows' dim effects
+// stand aside meanwhile).
+let undimmedPaints = 0;
+
+/**
+ * A clone of a window actor that paints it without its dim (the dock's
+ * window picker previews, js/ui/turtle/dockApps.js), while the window
+ * itself stays dimmed. Other clones (the overview, a workspace switch)
+ * paint the dim as usual.
+ */
+export const UndimmedClone = GObject.registerClass(
+class UndimmedClone extends Clutter.Clone {
+    vfunc_paint(paintContext) {
+        undimmedPaints++;
+        try {
+            super.vfunc_paint(paintContext);
+        } finally {
+            undimmedPaints--;
+        }
+    }
+});
+
 // Tints and darkens what it paints (each 0..1, already times the dim
 // level). One shader for both, so a dimmed window costs one offscreen pass
 // (two with blur).
 const DimEffect = GObject.registerClass(
 class DimEffect extends Clutter.ShaderEffect {
+    // Painted by an UndimmedClone: the window as is. (The bypass drops the
+    // cached offscreen image; the window's next own paint redraws it.)
+    vfunc_paint(node, paintContext, flags) {
+        if (undimmedPaints > 0)
+            flags |= Clutter.EffectPaintFlags.BYPASS_EFFECT;
+        super.vfunc_paint(node, paintContext, flags);
+    }
+
     vfunc_get_static_snippet() {
         return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
             'uniform float turtle_darkness;\n' +

@@ -781,6 +781,9 @@ async function testSeveralWindows(app, first) {
     const minimized = items.map(item => item.has_style_class_name('turtle-minimized'));
     check(minimized.join() === 'false,true,false,false,false',
         `only the minimized window's title is dimmed (${minimized})`);
+    const previewOpacity = items.map(item => item._frameClip.opacity);
+    check(previewOpacity[1] < 128 && previewOpacity.every((o, i) => i === 1 || o === 255),
+        `only the minimized window's preview is translucent (${previewOpacity})`);
     const current = items.map(item => item.has_style_class_name('turtle-current'));
     check(current.join() === 'true,false,true,true,false',
         `the titles of this workspace's open windows are bold, not the minimized one's (${current})`);
