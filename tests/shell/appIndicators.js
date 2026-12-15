@@ -6,12 +6,15 @@
 // right click opens its menu and clicking an item reaches the app, that a
 // double click activates the app, that a Passive status hides the icon, that
 // the icons are hidden on the lock screen, and that the icon goes away with
-// the app. Run with TURTLE_APP_INDICATORS=1 TURTLE_PANEL=1
+// the app. A second tray app sends its icon as raw pixels only (IconPixmap,
+// like Sunshine or Trayscale); both icons get the clear bar's round shadow
+// (js/ui/turtle/trayIconShadow.js) instead of St's icon-shadow. Run with TURTLE_APP_INDICATORS=1 TURTLE_PANEL=1
 // (tests/meson.build). Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -22,6 +25,7 @@ export var METRICS = {};
 
 const ITEM_ID = 'turtle-indicator-test';
 const ITEM_TITLE = 'Turtle Indicator Test';
+const PIXMAP_TITLE = 'Turtle Pixmap Indicator Test';
 
 // The tray app: commands on stdin ("passive", "active", "quit"), what the
 // shell asks of it on stdout ("activate", "clicked:<id>", ...).
@@ -29,6 +33,7 @@ const CLIENT = `
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
+import System from 'system';
 
 const SNI_XML = \`<node><interface name="org.kde.StatusNotifierItem">
   <property name="Category" type="s" access="read"/>
@@ -36,6 +41,7 @@ const SNI_XML = \`<node><interface name="org.kde.StatusNotifierItem">
   <property name="Title" type="s" access="read"/>
   <property name="Status" type="s" access="read"/>
   <property name="IconName" type="s" access="read"/>
+  <property name="IconPixmap" type="a(iiay)" access="read"/>
   <property name="Menu" type="o" access="read"/>
   <property name="ItemIsMenu" type="b" access="read"/>
   <method name="Activate"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
@@ -91,16 +97,31 @@ const props = id => Object.fromEntries(Object.entries(ITEMS[id]).map(([k, v]) =>
 }));
 const node = id => [id, props(id), []];
 
+// "pixmap": an item with only an IconPixmap (a white ring), no IconName.
+const pixmapOnly = System.programArgs[0] === 'pixmap';
+function ring(size) {
+    const data = new Uint8Array(size * size * 4); // ARGB, network byte order
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2);
+            if (r <= size / 2 - 1 && r >= size / 2 - 4)
+                data.set([255, 255, 255, 255], (y * size + x) * 4);
+        }
+    }
+    return [size, size, data];
+}
+
 let status = 'Active';
 const say = text => print(text);
 const loop = new GLib.MainLoop(null, false);
 
 const item = {
     Category: 'ApplicationStatus',
-    Id: '${ITEM_ID}',
-    Title: '${ITEM_TITLE}',
+    Id: pixmapOnly ? '${ITEM_ID}-pixmap' : '${ITEM_ID}',
+    Title: pixmapOnly ? '${PIXMAP_TITLE}' : '${ITEM_TITLE}',
     get Status() { return status; },
-    IconName: 'dialog-information-symbolic',
+    IconName: pixmapOnly ? '' : 'dialog-information-symbolic',
+    IconPixmap: pixmapOnly ? [ring(16), ring(32)] : [],
     Menu: '/MenuBar',
     ItemIsMenu: false,
     Activate(x, y) { say('activate'); },
@@ -213,10 +234,10 @@ class Input {
 }
 
 class Client {
-    constructor(dir) {
+    constructor(dir, ...args) {
         GLib.file_set_contents(`${dir}/indicator-client.js`, CLIENT);
         this.lines = [];
-        this.proc = Gio.Subprocess.new(['gjs', '-m', `${dir}/indicator-client.js`],
+        this.proc = Gio.Subprocess.new(['gjs', '-m', `${dir}/indicator-client.js`, ...args],
             Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
         this._stdin = this.proc.get_stdin_pipe();
         this._stdout = new Gio.DataInputStream({base_stream: this.proc.get_stdout_pipe()});
@@ -250,6 +271,44 @@ class Client {
 
 const visible = actor => actor.visible && actor.mapped && actor.opacity > 0;
 
+const boxCenter = actor => {
+    const [x, y] = actor.get_transformed_position();
+    const [w, h] = actor.get_transformed_size();
+    return [x + w / 2, y + h / 2];
+};
+
+// The round shadow behind a tray icon: there, the size the theme gives it,
+// centered on the icon, taking no room, and the icon's own icon-shadow off.
+function checkShadow(icon, what) {
+    const iconActor = icon.icon;
+    const wrapper = iconActor.get_parent();
+    check(wrapper?.has_style_class_name('turtle-tray-icon'),
+        `${what}: the icon is wrapped for its shadow`);
+    const shadow = wrapper.get_children().find(
+        c => c.has_style_class_name('turtle-tray-icon-shadow'));
+    check(shadow && visible(shadow), `${what}: its shadow shows`);
+    check(wrapper.get_child_at_index(0) === shadow, `${what}: the shadow is below the icon`);
+
+    const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+    const [w, h] = shadow.get_size();
+    check(Math.abs(w - 28 * scaleFactor) < 1 && Math.abs(h - 28 * scaleFactor) < 1,
+        `${what}: the shadow is 28px (${w}×${h})`);
+    check(w > iconActor.width, `${what}: the shadow is wider than the icon (${w} > ${iconActor.width})`);
+    const [sx, sy] = boxCenter(shadow);
+    const [ix, iy] = boxCenter(iconActor);
+    check(Math.abs(sx - ix) <= 1 && Math.abs(sy - iy) <= 1,
+        `${what}: the shadow is centered on the icon (${sx},${sy} vs ${ix},${iy})`);
+    check(Math.abs(wrapper.width - iconActor.width) < 1,
+        `${what}: the shadow takes no room (${wrapper.width} vs ${iconActor.width})`);
+
+    const clear = Main.panel.has_style_class_name('turtle-clear');
+    check(clear, 'the top bar is clear');
+    const [type] = shadow.get_theme_node().get_background_gradient();
+    check(type === St.GradientType.RADIAL, `${what}: the shadow is a radial gradient (${type})`);
+    check(!iconActor.get_theme_node().get_shadow('icon-shadow'),
+        `${what}: the icon has no icon-shadow of its own`);
+}
+
 export async function run() {
     /* eslint-disable no-await-in-loop */
     if (Main.layoutManager._startingUp) {
@@ -276,12 +335,18 @@ export async function run() {
 
     const dir = GLib.dir_make_tmp('turtle-indicators-XXXXXX');
     const client = new Client(dir);
+    const pixmapClient = new Client(dir, 'pixmap');
     try {
-        await waitFor(() => client.said('registered'), 'the app to register its item', 10000);
-        await waitFor(() => indicators.icons.length === 1 && indicators.icons[0].visible,
-            'its icon to show', 10000);
-        const [icon] = indicators.icons;
-        await waitFor(() => icon.mapped && icon.width > 0, 'the icon to be laid out');
+        await waitFor(() => client.said('registered') && pixmapClient.said('registered'),
+            'the apps to register their items', 10000);
+        await waitFor(() => indicators.icons.length === 2 && indicators.icons.every(i => i.visible),
+            'their icons to show', 10000);
+        const named = i => i.accessible_name || i.accessibleName;
+        const icon = indicators.icons.find(i => named(i) === ITEM_TITLE);
+        const pixmapIcon = indicators.icons.find(i => named(i) === PIXMAP_TITLE);
+        check(icon && pixmapIcon, `the icons are named after their items (${indicators.icons.map(named)})`);
+        await waitFor(() => [icon, pixmapIcon].every(i => i.mapped && i.width > 0),
+            'the icons to be laid out');
         await settle(300);
 
         // In the right side of the top bar, before the system menu.
@@ -296,6 +361,12 @@ export async function run() {
         const iconActor = icon.icon;
         await waitFor(() => iconActor?.gicon || iconActor?.icon_name,
             'the icon to load its image');
+        // The raw pixels are drawn as the icon's own content (no gicon).
+        await waitFor(() => pixmapIcon.icon?.content, 'the pixmap icon to load its image');
+        check(!pixmapIcon.icon.gicon, 'the pixmap icon has no gicon');
+        await settle(300);
+        checkShadow(icon, 'named icon');
+        checkShadow(pixmapIcon, 'pixmap icon');
         await screenshot('icon');
 
         // A right click opens its menu; clicking an item reaches the app.
@@ -341,10 +412,16 @@ export async function run() {
 
         // The icon goes away with the app.
         client.send('quit');
-        await waitFor(() => indicators.icons.length === 0, 'the icon to go away with the app', 10000);
+        await waitFor(() => indicators.icons.length === 1, 'the icon to go away with the app', 10000);
+        let shadowGone = false;
+        pixmapIcon.icon.get_parent().connect('destroy', () => (shadowGone = true));
+        pixmapClient.send('quit');
+        await waitFor(() => indicators.icons.length === 0, 'the pixmap icon to go away with its app', 10000);
+        await waitFor(() => shadowGone, 'its shadow to go with it');
         await screenshot('gone');
     } finally {
         client.proc.force_exit();
+        pixmapClient.proc.force_exit();
         GLib.unlink(`${dir}/indicator-client.js`);
         GLib.rmdir(dir);
     }
