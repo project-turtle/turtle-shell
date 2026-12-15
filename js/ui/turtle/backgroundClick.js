@@ -166,6 +166,8 @@ export class BackgroundClick {
         this._tracking = false;
         this._dimLaterId = 0;
         this._dimmed = new Set();
+        // Windows kept undimmed (keepUndimmed()).
+        this._undimmed = new Set();
         // actor -> {effect, level (0 = normal, 1 = dimmed), timeline}
         this._dimStates = new Map();
 
@@ -476,6 +478,23 @@ export class BackgroundClick {
         return state ? state.level * this._overviewFactor : 0;
     }
 
+    /**
+     * Keeps a window from being dimmed while keep is true (a window dragged
+     * out of the dock: its copies paint its effects, js/ui/turtle/dockApps.js).
+     *
+     * @param {Meta.Window} window
+     * @param {boolean} keep
+     */
+    keepUndimmed(window, keep) {
+        if (keep === this._undimmed.has(window))
+            return;
+        if (keep)
+            this._undimmed.add(window);
+        else
+            this._undimmed.delete(window);
+        this._queueDimUpdate();
+    }
+
     _updateWaiting() {
         if (!this._dim) {
             this._updateDim([]);
@@ -535,6 +554,8 @@ export class BackgroundClick {
     _updateDim(waiting) {
         const want = new Set();
         for (const window of waiting) {
+            if (this._undimmed.has(window))
+                continue;
             const actor = window.get_compositor_private();
             // A parent of an attached modal dialog is dimmed already.
             if (!actor || actor.get_effect(STOCK_DIMMER_NAME)?.enabled)
