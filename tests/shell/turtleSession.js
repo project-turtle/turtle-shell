@@ -17,6 +17,7 @@ import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
 import {actorCenter, createTestHelpers, now} from './turtleHelpers.js';
@@ -616,6 +617,77 @@ async function testShakeOverApp(files) {
     check(global.display.focus_window === focus, 'shaking doesn\'t change the focus');
 }
 
+// 7h. Clicking an app's notification brings up its window even when the app
+// drops the click's activation token (Chromium, Electron apps): its late
+// request for the focus, refused by mutter, raises it instead of bouncing
+// its dock icon. A request from another app's window doesn't.
+async function testNotificationRaisesWindow(files) {
+    const appSystem = Shell.AppSystem.get_default();
+    const filesApp = appSystem.lookup_app(`${FILES}.desktop`);
+    const editorApp = appSystem.lookup_app(`${EDITOR}.desktop`);
+    files.activate(global.display.get_current_time_roundtrip());
+    await waitFor(() => painted(files) && files.has_focus(), 'Files to be shown and focused');
+    const monitor = vws.getMonitorOf(files);
+    const home = vws.getWorkspaceOf(files);
+    // Only the notification may count, not the click rule.
+    const handler = Main.windowAttentionHandler;
+    const clickWindow = handler.clickActivationWindow;
+    handler.clickActivationWindow = 0;
+
+    // Posts a notification from app; the first click on it makes Files ask
+    // for the focus a little later with an old timestamp, as an app that
+    // dropped the token does (mutter flags it instead).
+    const clickNotification = async (app, label) => {
+        vws.switchMonitor(monitor, vws.getCount(monitor) - 1, {animate: false});
+        await waitFor(() => notPainted(files), `Files hidden before the ${label} notification`);
+        await settle(500);
+        const source = new MessageTray.Source({
+            title: app.get_name(),
+            icon: app.get_icon(),
+            policy: MessageTray.NotificationPolicy.newForApp(app),
+        });
+        source.app = app; // like FdoNotificationDaemonSource
+        Main.messageTray.add(source);
+        const notification = new MessageTray.Notification({
+            source,
+            title: app.get_name(),
+            body: `A ${label} notification`,
+        });
+        notification.connect('activated', () => {
+            const stale = (global.display.get_last_user_time() - 5000) >>> 0;
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+                files.activate(stale);
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        source.addNotification(notification);
+        const banner = () => Main.messageTray._banner;
+        await waitFor(() => banner()?.mapped && Main.messageTray._bannerBin.opacity === 255,
+            `the ${label} notification banner`);
+        await settle(400);
+        await screenshot(`notification-${label}`);
+        await click(...actorCenter(banner()));
+        await waitFor(() => painted(files) || files.demands_attention,
+            `Files to ask for the focus after the ${label} notification`, 5000);
+        await settle(800);
+        dumpState(`after the ${label} notification`);
+    };
+
+    await clickNotification(editorApp, 'other-app');
+    check(!painted(files) && files.demands_attention && Main.dock.apps.hasAttention(filesApp),
+        'after another app\'s notification, Files\' request only marks its dock icon');
+    files.unset_demands_attention();
+    await settle(300);
+
+    await clickNotification(filesApp, 'own-app');
+    check(painted(files) && files.has_focus() && vws.getActive(monitor) === home,
+        'after its own notification, Files\' late request reveals and focuses it');
+    check(!files.demands_attention && !Main.dock.apps.hasAttention(filesApp) && !attentionSourceOf(files),
+        'no dock mark and no "is ready" for it');
+    await screenshot('notification-raised');
+    handler.clickActivationWindow = clickWindow;
+}
+
 function launchWithToken(argv) {
     // As a launcher (or another app) does: the app gets an activation token
     // and presents its existing window with it.
@@ -937,6 +1009,7 @@ export async function run() {
     await testAppDropStaysQuiet(files);
     await testSettingsFromDesktopMenu(files);
     await testShakeOverApp(files);
+    await testNotificationRaisesWindow(files);
 
     // 8. Drag a file from Files onto Text Editor's dock icon.
     const dropFile = GLib.build_filenamev([GLib.get_home_dir(), 'turtle-drop.txt']);

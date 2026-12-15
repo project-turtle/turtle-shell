@@ -757,6 +757,9 @@ class NotificationMessage extends Message {
     }
 
     vfunc_clicked() {
+        // turtle-shell: the app's window may ask for the focus next
+        // (windowAttentionHandler.js).
+        Main.windowAttentionHandler?.noteNotificationActivated(this.notification);
         this.notification?.activate();
     }
 
@@ -783,7 +786,11 @@ class NotificationMessage extends Message {
             label: action.label,
         });
 
-        button.connect('clicked', () => action.activate());
+        button.connect('clicked', () => {
+            // turtle-shell: see vfunc_clicked()
+            Main.windowAttentionHandler?.noteNotificationActivated(this.notification);
+            action.activate();
+        });
 
         this._actions.set(action, button);
         this._buttonBox.add_child(button);
