@@ -49,6 +49,16 @@
 //    strip it shrinks again. Dropped while shrunken anywhere but on a
 //    target (the strip), the drag is cancelled: the window stays put. Grown, the top bar stops it, as it stops a
 //    window moved by its titlebar.
+//  - Dragging an app icon on the desktop (not in the overview; 2026-12-14)
+//    pops its most recently used window out of it: over the dock it stays
+//    the icon (reorder, pin, the trash: stock), over the desktop it grows
+//    into the window under the pointer, held near the middle of its top
+//    edge, and elsewhere (the bar, the strip) it is a mini window. Dropped
+//    on the desktop or the strip, the window moves there as from the
+//    picker (so a single window on another workspace can be brought
+//    over); let go as the icon or a mini window off a target, the drag is
+//    cancelled. Apps without windows, and the overview, keep the stock
+//    drag (a new window where it is dropped).
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
 //  - Double click ('show-previews'): the second click closes the picker
@@ -107,6 +117,10 @@ const BOUNCE_HEIGHT = 0.6;
 const BOUNCE_UP_TIME = 220; // ms
 const BOUNCE_DOWN_TIME = 260; // ms
 
+// A window dragged out of its app icon is held this far below its top
+// edge (the middle of a header bar).
+const ICON_DRAG_GRAB_Y = 20;
+
 // A dragged window, as when it is dragged onto a workspace indicator
 // (windowDrop.js) or out of an overview thumbnail.
 const DRAG_MAX_SIZE = 256;
@@ -134,8 +148,9 @@ export function appWindows(app) {
 }
 
 // Where the windows of the drag are dropped outside any other target: the
-// desktop of a monitor. Only there during a drag from the picker (or of an
-// app out of Spotlight, which opens a new window there), between the
+// desktop of a monitor. Only there during a drag from the picker or of a
+// dock icon on the desktop (or of an app out of Spotlight, which opens a
+// new window there), between the
 // windows and the chrome (the dock, the bar and the strip stay on top).
 export const DesktopDropTarget = GObject.registerClass(
 class DesktopDropTarget extends St.Widget {
@@ -155,7 +170,7 @@ class DesktopDropTarget extends St.Widget {
     // A window's copy still shrunken (over the dock, or where the picker
     // was) isn't a drop here: let go there, the drag is cancelled.
     _takes(source) {
-        return !(source instanceof PickerItem) || source.grown;
+        return !('windowDrag' in source) || !!source.windowDrag?.grown;
     }
 
     handleDragOver(source) {
@@ -192,7 +207,7 @@ class DesktopDropTarget extends St.Widget {
             return false;
         }
         // Where the drag's copy shows it, if it grew into the window.
-        const frame = source.grownFrame?.() ?? null;
+        const frame = source.windowDrag?.grownFrame() ?? null;
         if (vws)
             vws.moveWindowTo(window, monitor, vws.getActive(monitor));
         else if (monitor >= 0 && window.get_monitor() !== monitor)
@@ -205,13 +220,239 @@ class DesktopDropTarget extends St.Widget {
             `${placed ? ` at ${frame.x},${frame.y}` : ''}`);
         // The copy settles into the window, which shows without its own
         // animation.
-        source.land?.();
+        source.windowDrag?.land();
         if (window.minimized)
             Main.wm.skipNextEffect(actor);
         Main.activateWindow(window);
         return true;
     }
 });
+
+// Where a window dragged out of the dock is (DND's motion event; see the
+// top): 'home' over the dock down to the screen's edge (or other rects in
+// homes, like where the picker was), 'grown' over the desktop outside the
+// overview with no workspace strip down, else 'small'.
+function dragPlace({targetActor, x, y}, desktop, homes) {
+    if (homes.some(r => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height))
+        return 'home';
+    if (targetActor === desktop && !Main.overview.visible &&
+        (Main.windowDrop?.stripMonitor ?? -1) < 0)
+        return 'grown';
+    return 'small';
+}
+
+// A window dragged out of the dock: a window picker preview, or an app
+// icon dragged on the desktop (see the top). DND's actor is a box the size
+// of what is dragged; the copy in it (the window's actor at full size,
+// scaled) can grow past it. Its states (setState()):
+//  - 'grown': the window itself under the pointer (over the desktop); the
+//    real window hides meanwhile.
+//  - 'small': a translucent mini window, at most DRAG_MAX_SIZE.
+//  - 'home': back in its app icon (the copy gone, the icon showing); for a
+//    preview, the same as 'small'.
+class WindowDragCopy {
+    // width, height: the box's; scale: the copy's at first (a preview's).
+    // icon: the stock drag actor of an app icon, shown in the box until the
+    // window pops out of it (the copy starts hidden in it), held at grab
+    // (a point of the window's buffer); else null, and the window is held
+    // where the pointer took the preview.
+    constructor(window, {width, height, scale = 1, icon = null, grab = null}) {
+        this.window = window;
+        const actor = window.get_compositor_private();
+        this._actor = actor;
+        this._icon = icon;
+        const size = Math.max(actor.width, actor.height, 1);
+        // (hidden in the icon, the icon's size)
+        this._scale = icon ? Math.min(width, height) / size : scale;
+        this.small = Math.min(icon ? 1 : scale, DRAG_MAX_SIZE / size);
+        this.clone = new Clutter.Clone({
+            source: actor,
+            width: actor.width,
+            height: actor.height,
+            scale_x: this._scale,
+            scale_y: this._scale,
+            opacity: icon ? 0 : 255,
+        });
+        this.box = new Clutter.Actor({width, height});
+        if (icon) {
+            icon.set_size(width, height);
+            this.box.add_child(icon);
+        }
+        this.box.add_child(this.clone);
+        this.box.connect('notify::x', () => this._keepBelowTop());
+        this.box.connect('notify::y', () => this._keepBelowTop());
+        this.clone.connect('notify::scale-y', () => this._keepBelowTop());
+        this.grabbed = grab; // the point of the window under the pointer
+        this._placed = false;
+        this._state = null;
+        this._hidden = null; // the real window's opacity while hidden
+        this._landed = false;
+    }
+
+    // Whether the copy is the window itself (over the desktop).
+    get grown() {
+        return this._state === 'grown';
+    }
+
+    // While dragged, the pointer at x, y (see the class).
+    setState(state, x, y) {
+        if (state === 'home' && !this._icon)
+            state = 'small';
+        if (this._state === state || this._landed)
+            return;
+        const {clone} = this;
+        if (!this._placed) {
+            // DND keeps the box at a fixed offset from the pointer; the
+            // copy scales about the window's point there.
+            const gx = x - this.box.x;
+            const gy = y - this.box.y;
+            this.grabbed ??= {x: gx / this._scale, y: gy / this._scale};
+            clone.set_pivot_point(this.grabbed.x / Math.max(this._actor.width, 1),
+                this.grabbed.y / Math.max(this._actor.height, 1));
+            clone.set_position(gx - this.grabbed.x, gy - this.grabbed.y);
+            this._placed = true;
+        }
+        this._state = state;
+        const grown = state === 'grown';
+        this._hideWindow(grown);
+        const scale = {grown: 1, small: this.small, home: this._scale}[state];
+        const opacity = {grown: 255, small: DRAG_OPACITY, home: 0}[state];
+        clone.ease({
+            scale_x: scale,
+            scale_y: scale,
+            opacity,
+            // (growing, _keepBelowTop() moves it)
+            ...grown ? {} : {translation_y: 0},
+            duration: DRAG_GROW_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        this._icon?.ease({
+            opacity: state === 'home' ? 255 : 0,
+            duration: DRAG_GROW_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    // The top bar (or the screen's top edge) stops the grown copy, as it
+    // stops a window moved by its titlebar (topLimit(), windowDrop.js): the
+    // copy moves down from where the pointer holds it. Runs as the drag
+    // moves and as the copy grows.
+    _keepBelowTop() {
+        if (!this.grown)
+            return;
+        const {clone} = this;
+        const frame = this.window.get_frame_rect();
+        const buffer = this.window.get_buffer_rect();
+        const corner = (x, y) => clone.apply_relative_transform_to_point(null,
+            new Graphene.Point3D({x, y, z: 0}));
+        const left = corner(frame.x - buffer.x, frame.y - buffer.y);
+        const right = corner(frame.x - buffer.x + frame.width, frame.y - buffer.y);
+        // (where it would be at the pointer)
+        const top = left.y - clone.translation_y;
+        const limit = topLimit({x: left.x, y: top, width: right.x - left.x, height: 1});
+        const shift = Math.max(0, Math.ceil(limit - top));
+        if (shift !== clone.translation_y)
+            clone.translation_y = shift;
+    }
+
+    // The real window hides while the copy is it.
+    _hideWindow(hide) {
+        if ((this._hidden !== null) === hide)
+            return;
+        if (hide) {
+            this._hidden = this._actor.opacity;
+            this._actor.opacity = 0;
+        } else {
+            if (this._actor.get_stage())
+                this._actor.opacity = this._hidden;
+            this._hidden = null;
+        }
+    }
+
+    // Where the copy shows the window's frame, if it grew into it.
+    grownFrame() {
+        if (!this.grown || !this.grabbed)
+            return null;
+        // (the copy's place at full size)
+        const frame = this.window.get_frame_rect();
+        const buffer = this.window.get_buffer_rect();
+        const {clone} = this;
+        const x = Math.round(this.box.x + clone.x + frame.x - buffer.x);
+        const y = Math.round(this.box.y + clone.y + clone.translation_y + frame.y - buffer.y);
+        // (mutter doesn't keep it below the bar: dropped mid-grow)
+        return {x, y: Math.max(y, topLimit({x, y, width: frame.width, height: frame.height}))};
+    }
+
+    // Dropped on the desktop: the copy settles into the window where it
+    // ends up (the window shows when it's there).
+    land() {
+        if (this._landed)
+            return;
+        this._landed = true;
+        const {clone} = this;
+        const actor = this._actor;
+        const hidden = this._hidden ?? actor.opacity;
+        this._hidden = null;
+        actor.opacity = 0;
+        const [x, y] = clone.get_transformed_position();
+        const [width] = clone.get_transformed_size();
+        const scale = clone.width > 0 ? width / clone.width : 1;
+        const copy = new Clutter.Clone({
+            source: actor,
+            width: clone.width,
+            height: clone.height,
+            x,
+            y,
+            scale_x: scale,
+            scale_y: scale,
+            opacity: clone.opacity,
+        });
+        Main.layoutManager.uiGroup.add_child(copy);
+        const buffer = this.window.get_buffer_rect();
+        copy.ease({
+            x: buffer.x,
+            y: buffer.y,
+            scale_x: 1,
+            scale_y: 1,
+            opacity: 255,
+            duration: DRAG_LAND_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onStopped: () => {
+                if (actor.get_stage())
+                    actor.opacity = hidden;
+                copy.destroy();
+            },
+        });
+    }
+
+    // Esc or a drop nowhere: the copy goes back where it came from (the
+    // preview, or into the icon) as DND moves the box back.
+    cancel() {
+        if (this._landed)
+            return;
+        this._hideWindow(false);
+        this._state = null;
+        this.clone.ease({
+            scale_x: this._scale,
+            scale_y: this._scale,
+            translation_y: 0,
+            opacity: this._icon ? 0 : 255,
+            duration: DRAG_GROW_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        this._icon?.ease({
+            opacity: 255,
+            duration: DRAG_GROW_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    // The drag ended (after its animations).
+    ended() {
+        if (!this._landed)
+            this._hideWindow(false);
+    }
+}
 
 // A window in the picker: its preview and title, and a close button on
 // hover. Click to focus it; drag it elsewhere (see the top).
@@ -343,10 +584,7 @@ class PickerItem extends St.Button {
         });
     }
 
-    // DND: the whole window, at the preview's size, shrinking to
-    // DRAG_MAX_SIZE (if bigger) and turning translucent. The DND actor is a
-    // box the preview's size; the copy in it (the window's actor, at full
-    // size, scaled) can grow past it, into the window (setGrown()).
+    // DND: the whole window, at the preview's size (WindowDragCopy).
     getDragActor() {
         const actor = this.metaWindow.get_compositor_private();
         if (!actor)
@@ -354,96 +592,21 @@ class PickerItem extends St.Button {
         const [width, height] = this._clone?.get_transformed_size() ??
             [actor.width * this._previewScale, actor.height * this._previewScale];
         const scale = actor.width > 0 ? width / actor.width : this._previewScale;
-        const clone = new Clutter.Clone({
-            source: actor,
-            width: actor.width,
-            height: actor.height,
-            scale_x: scale,
-            scale_y: scale,
-        });
-        this.dragActor = new Clutter.Actor({width, height});
-        this.dragActor.add_child(clone);
-        this.dragActor.connect('notify::x', () => this._keepBelowTop());
-        this.dragActor.connect('notify::y', () => this._keepBelowTop());
-        clone.connect('notify::scale-y', () => this._keepBelowTop());
-        this._drag = {
-            actor,
-            clone,
-            scale, // the preview's
-            small: Math.min(scale, DRAG_MAX_SIZE / Math.max(actor.width, actor.height, 1)),
-            grabbed: null, // the point of the window under the pointer
-            grown: null,
-            hidden: null, // the real window's opacity while hidden
-        };
+        this._drag = new WindowDragCopy(this.metaWindow, {width, height, scale});
+        this.dragActor = this._drag.box;
         return this.dragActor;
+    }
+
+    // The drag's copy of the window (DesktopDropTarget), while dragged.
+    get windowDrag() {
+        return this._drag;
     }
 
     // While dragged (the pointer at x, y): whether the copy is the window
     // itself under the pointer (over the desktop) or shrunken and
     // translucent.
     setGrown(grown, x, y) {
-        const drag = this._drag;
-        if (!drag || drag.grown === grown || !this.dragActor)
-            return;
-        if (!drag.grabbed) {
-            // DND keeps the box at a fixed offset from the pointer; the
-            // copy scales about the window's point there.
-            const gx = x - this.dragActor.x;
-            const gy = y - this.dragActor.y;
-            drag.grabbed = {x: gx / drag.scale, y: gy / drag.scale};
-            drag.clone.set_pivot_point(drag.grabbed.x / Math.max(drag.actor.width, 1),
-                drag.grabbed.y / Math.max(drag.actor.height, 1));
-            drag.clone.set_position(gx - drag.grabbed.x, gy - drag.grabbed.y);
-        }
-        drag.grown = grown;
-        this._hideWindow(grown);
-        drag.clone.ease({
-            scale_x: grown ? 1 : drag.small,
-            scale_y: grown ? 1 : drag.small,
-            opacity: grown ? 255 : DRAG_OPACITY,
-            // (growing, _keepBelowTop() moves it)
-            ...grown ? {} : {translation_y: 0},
-            duration: DRAG_GROW_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
-    }
-
-    // The top bar (or the screen's top edge) stops the grown copy, as it
-    // stops a window moved by its titlebar (topLimit(), windowDrop.js): the
-    // copy moves down from where the pointer holds it. Runs as the drag
-    // moves and as the copy grows.
-    _keepBelowTop() {
-        const drag = this._drag;
-        if (!drag?.grown || !this.dragActor)
-            return;
-        const {clone} = drag;
-        const frame = this.metaWindow.get_frame_rect();
-        const buffer = this.metaWindow.get_buffer_rect();
-        const corner = (x, y) => clone.apply_relative_transform_to_point(null,
-            new Graphene.Point3D({x, y, z: 0}));
-        const left = corner(frame.x - buffer.x, frame.y - buffer.y);
-        const right = corner(frame.x - buffer.x + frame.width, frame.y - buffer.y);
-        // (where it would be at the pointer)
-        const top = left.y - clone.translation_y;
-        const limit = topLimit({x: left.x, y: top, width: right.x - left.x, height: 1});
-        const shift = Math.max(0, Math.ceil(limit - top));
-        if (shift !== clone.translation_y)
-            clone.translation_y = shift;
-    }
-
-    // The real window hides while the copy is it.
-    _hideWindow(hide) {
-        const drag = this._drag;
-        if (!drag || (drag.hidden !== null) === hide)
-            return;
-        if (hide) {
-            drag.hidden = drag.actor.opacity;
-            drag.actor.opacity = 0;
-        } else {
-            if (drag.actor.get_stage())
-                drag.actor.opacity = drag.hidden;
-            drag.hidden = null;
-        }
+        this._drag?.setState(grown ? 'grown' : 'small', x, y);
     }
 
     // Whether the copy is the window itself (over the desktop), not
@@ -452,82 +615,14 @@ class PickerItem extends St.Button {
         return !!this._drag?.grown;
     }
 
-    // Where the copy shows the window's frame, if it grew into it.
-    grownFrame() {
-        const drag = this._drag;
-        if (!drag?.grown || !drag.grabbed || !this.dragActor)
-            return null;
-        // (the copy's place at full size)
-        const frame = this.metaWindow.get_frame_rect();
-        const buffer = this.metaWindow.get_buffer_rect();
-        const x = Math.round(this.dragActor.x + drag.clone.x + frame.x - buffer.x);
-        const y = Math.round(this.dragActor.y + drag.clone.y + drag.clone.translation_y +
-            frame.y - buffer.y);
-        // (mutter doesn't keep it below the bar: dropped mid-grow)
-        return {x, y: Math.max(y, topLimit({x, y, width: frame.width, height: frame.height}))};
-    }
-
-    // Dropped on the desktop: the copy settles into the window where it
-    // ends up (the window shows when it's there).
-    land() {
-        const drag = this._drag;
-        if (!drag)
-            return;
-        this._drag = null;
-        const {actor, clone} = drag;
-        const hidden = drag.hidden ?? actor.opacity;
-        actor.opacity = 0;
-        const [x, y] = clone.get_transformed_position();
-        const [width] = clone.get_transformed_size();
-        const scale = clone.width > 0 ? width / clone.width : 1;
-        const copy = new Clutter.Clone({
-            source: actor,
-            width: clone.width,
-            height: clone.height,
-            x,
-            y,
-            scale_x: scale,
-            scale_y: scale,
-            opacity: clone.opacity,
-        });
-        Main.layoutManager.uiGroup.add_child(copy);
-        const buffer = this.metaWindow.get_buffer_rect();
-        copy.ease({
-            x: buffer.x,
-            y: buffer.y,
-            scale_x: 1,
-            scale_y: 1,
-            opacity: 255,
-            duration: DRAG_LAND_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onStopped: () => {
-                if (actor.get_stage())
-                    actor.opacity = hidden;
-                copy.destroy();
-            },
-        });
-    }
-
     // Esc or a drop nowhere: the copy goes back into the preview.
     _dragCancelled() {
-        const drag = this._drag;
-        if (!drag)
-            return;
-        this._hideWindow(false);
-        drag.grown = null;
-        drag.clone.ease({
-            scale_x: drag.scale,
-            scale_y: drag.scale,
-            translation_y: 0,
-            opacity: 255,
-            duration: DRAG_GROW_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
+        this._drag?.cancel();
     }
 
     // The drag ended (after its animations).
     dragEnded() {
-        this._hideWindow(false);
+        this._drag?.ended();
         this._drag = null;
     }
 
@@ -710,28 +805,16 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         // the screen's edge.
         const [x, y] = this.actor.get_transformed_position();
         const [width, height] = this.actor.get_transformed_size();
-        const dash = this._dockApps.dock.dashRect;
-        const monitor = Main.layoutManager.primaryMonitor;
-        this._dragHome = [
-            {x, y, width, height},
-            {...dash, height: Math.max(dash.height, monitor.y + monitor.height - dash.y)},
-        ];
+        const homes = [{x, y, width, height}, this._dockApps.dockHome()];
         this._dragMonitor = {
             dragMotion: event => {
-                item.setGrown(this._growsAt(event), event.x, event.y);
+                item.setGrown(dragPlace(event, this._desktopTarget, homes) === 'grown',
+                    event.x, event.y);
                 return DND.DragMotionResult.CONTINUE;
             },
         };
         DND.addDragMonitor(this._dragMonitor);
         this.close({fadeOnly: true});
-    }
-
-    // Whether the dragged copy grows into the window (see the top).
-    _growsAt({targetActor, x, y}) {
-        return targetActor === this._desktopTarget && !Main.overview.visible &&
-            (Main.windowDrop?.stripMonitor ?? -1) < 0 &&
-            !this._dragHome.some(r => x >= r.x && x < r.x + r.width &&
-                y >= r.y && y < r.y + r.height);
     }
 
     dragEnd(item, dropped) {
@@ -967,6 +1050,8 @@ export class DockApps {
             () => dock.dash.refreshRunningStyle(), this);
         dock.dash.setRunningStyle(icon => this._style(icon));
         dock.dash.setActivateHandler((icon, button) => this._onActivate(icon, button));
+        this._iconDrag = null; // see _iconDragActor()
+        dock.dash.setDragActorHandler((icon, stock) => this._iconDragActor(icon, stock));
         // The icons may have moved since the windows were minimized.
         const updateMinimized = () => global.display.list_all_windows()
             .filter(w => w.minimized).forEach(w => this.updateIconGeometry(w));
@@ -1326,6 +1411,70 @@ export class DockApps {
         console.log(`turtle-dock: picker for ${icon.app.get_id()} ` +
             `(${this._picker.items.length} windows)`);
         return this._picker;
+    }
+
+    // The dock down to the screen's edge (dragPlace()).
+    dockHome() {
+        const dash = this.dock.dashRect;
+        const monitor = Main.layoutManager.primaryMonitor;
+        return {...dash, height: Math.max(dash.height, monitor.y + monitor.height - dash.y)};
+    }
+
+    // An app icon dragged on the desktop: its most recently used window
+    // pops out of it (see the top). Returns DND's actor, or null for the
+    // stock drag (in the overview, or an app without windows).
+    _iconDragActor(icon, stockActor) {
+        if (Main.overview.visible || this._iconDrag || !icon._draggable)
+            return null;
+        const {app} = icon;
+        const windows = appWindows(app);
+        const window = app.get_windows().find(w => windows.includes(w));
+        if (!window?.get_compositor_private())
+            return null;
+        const [width, height] = icon.get_size();
+        const frame = window.get_frame_rect();
+        const buffer = window.get_buffer_rect();
+        const copy = new WindowDragCopy(window, {
+            width,
+            height,
+            icon: stockActor(),
+            grab: {
+                x: frame.x - buffer.x + frame.width / 2,
+                y: frame.y - buffer.y + Math.min(ICON_DRAG_GRAB_Y, frame.height / 2),
+            },
+        });
+        const desktop = new DesktopDropTarget();
+        const homes = [this.dockHome()];
+        const dragMonitor = {
+            dragMotion: event => {
+                copy.setState(dragPlace(event, desktop, homes), event.x, event.y);
+                return DND.DragMotionResult.CONTINUE;
+            },
+        };
+        DND.addDragMonitor(dragMonitor);
+        // What the workspace strip and the desktop take (dropItem(),
+        // workspaceStrip.js; DesktopDropTarget).
+        icon.metaWindow = window;
+        icon.windowDrag = copy;
+        Main.windowDrop?.beginShellDrag(window, () => copy.box);
+        const drag = {icon, copy};
+        this._iconDrag = drag;
+        const draggable = icon._draggable;
+        draggable.connectObject(
+            'drag-cancelled', () => copy.cancel(),
+            'drag-end', (_draggable, _time, dropped) => {
+                draggable.disconnectObject(drag);
+                DND.removeDragMonitor(dragMonitor);
+                copy.ended();
+                delete icon.metaWindow;
+                delete icon.windowDrag;
+                Main.windowDrop?.endShellDrag(dropped);
+                desktop.destroy();
+                this._iconDrag = null;
+            },
+            drag);
+        console.log(`turtle-dock: dragging ${window.get_title()} out of ${app.get_id()}`);
+        return copy.box;
     }
 
     pickerDestroyed(picker) {
