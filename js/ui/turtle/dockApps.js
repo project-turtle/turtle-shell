@@ -50,15 +50,18 @@
 //    target (the strip), the drag is cancelled: the window stays put. Grown, the top bar stops it, as it stops a
 //    window moved by its titlebar.
 //  - Dragging an app icon on the desktop (not in the overview; 2026-12-14)
-//    pops its most recently used window out of it: over the dock it stays
-//    the icon (reorder, pin, the trash: stock), over the desktop it grows
-//    into the window under the pointer, held near the middle of its top
-//    edge, and elsewhere (the bar, the strip) it is a mini window. Dropped
-//    on the desktop or the strip, the window moves there as from the
-//    picker (so a single window on another workspace can be brought
-//    over); let go as the icon or a mini window off a target, the drag is
-//    cancelled. Apps without windows, and the overview, keep the stock
-//    drag (a new window where it is dropped).
+//    pops out its most recently used window that isn't on its monitor's
+//    current workspace (never one already there, minimized or not): over
+//    the dock it stays the icon (reorder, pin, the trash: stock), over the
+//    desktop it grows into the window under the pointer, held near the
+//    middle of its top edge, and elsewhere (the bar, the strip) it is a
+//    mini window. Dropped on the desktop or the strip, the window moves
+//    there as from the picker (so a single window on another workspace
+//    can be brought over); let go as the icon or a mini window off a
+//    target, the drag is
+//    cancelled. Apps with no window elsewhere, and the overview, keep the
+//    stock drag (in the overview, a new window where it is dropped; on the
+//    desktop it only reorders on the dock).
 //  - The picker grows out of the icon and shrinks back into it, like the
 //    folder popups (popupGrow.js).
 //  - Double click ('show-previews'): the second click closes the picker
@@ -145,6 +148,16 @@ export function appWindows(app) {
             WINDOW_TYPES.includes(w.get_window_type()) &&
             !Main.pip?.isPip(w))
         .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
+}
+
+// Whether the window is on its monitor's current workspace (minimized or
+// not; tag-along windows always are).
+function onCurrentWorkspace(window) {
+    const vws = Main.virtualWorkspaces;
+    if (!vws)
+        return window.located_on_workspace(global.workspace_manager.get_active_workspace());
+    const ws = vws.getWorkspaceOf(window);
+    return ws === undefined || ws === vws.getActive(window.get_monitor());
 }
 
 // Where the windows of the drag are dropped outside any other target: the
@@ -962,14 +975,6 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
     }
 
     // Whether the window is on its monitor's current workspace.
-    _isCurrent(window) {
-        const vws = Main.virtualWorkspaces;
-        if (!vws)
-            return window.located_on_workspace(global.workspace_manager.get_active_workspace());
-        const ws = vws.getWorkspaceOf(window);
-        return ws === undefined || ws === vws.getActive(window.get_monitor());
-    }
-
     // One item per window, grouped by workspace, at most as wide as the
     // monitor (scrolling past it).
     _sync() {
@@ -1010,7 +1015,7 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         }
         for (const item of this.items) {
             const {minimized} = item.metaWindow;
-            item.current = this._isCurrent(item.metaWindow);
+            item.current = onCurrentWorkspace(item.metaWindow);
             item.setCurrent(item.current && !minimized);
             item.setMinimized(minimized);
         }
@@ -1421,14 +1426,16 @@ export class DockApps {
     }
 
     // An app icon dragged on the desktop: its most recently used window
-    // pops out of it (see the top). Returns DND's actor, or null for the
-    // stock drag (in the overview, or an app without windows).
+    // on another workspace pops out of it (see the top). Returns DND's
+    // actor, or null for the stock drag (in the overview, or an app with
+    // no window elsewhere).
     _iconDragActor(icon, stockActor) {
         if (Main.overview.visible || this._iconDrag || !icon._draggable)
             return null;
         const {app} = icon;
         const windows = appWindows(app);
-        const window = app.get_windows().find(w => windows.includes(w));
+        const window = app.get_windows().find(w => windows.includes(w) &&
+            !onCurrentWorkspace(w));
         if (!window?.get_compositor_private())
             return null;
         const [width, height] = icon.get_size();

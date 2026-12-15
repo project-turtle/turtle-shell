@@ -709,8 +709,8 @@ async function testPickerDesktopDrop(window) {
 
 // Outside the overview, dragging the app's dock icon pops its (only) window
 // out of it: the icon over the dock, the window itself over the desktop;
-// dropped there, it comes over from its workspace. In the overview the
-// icon drags as stock.
+// dropped there, it comes over from its workspace. A window already on this
+// workspace doesn't pop out, and in the overview the icon drags as stock.
 async function testIconDesktopDrop(window) {
     const primary = Main.layoutManager.primaryIndex;
     const m0 = Main.layoutManager.primaryMonitor;
@@ -788,6 +788,17 @@ async function testIconDesktopDrop(window) {
     check(!dock.apps._iconDrag && !drop.dragging && !('metaWindow' in icon) &&
         !('windowDrag' in icon), 'the icon drag is cleaned up');
     await screenshot('icon-dropped-desktop');
+
+    // Its window is on this workspace now, shown or minimized: nothing pops
+    // out (the stock drag).
+    check(dock.apps._iconDragActor(icon, () => null) === null && !dock.apps._iconDrag,
+        'with its window on this workspace, nothing pops out');
+    window.minimize();
+    await settle(500);
+    check(dock.apps._iconDragActor(icon, () => null) === null && !dock.apps._iconDrag,
+        'nor with it minimized on this workspace');
+    window.unminimize();
+    await settle(500);
 
     // In the overview the icon drags as stock (a new window where dropped).
     Main.overview.show();
