@@ -76,6 +76,11 @@ StScrollBar > .hhandle:active {
 .switcher-list .item-box:selected {
     background-color: rgba(255, 255, 255, 0.13) !important;
 }
+/* turtle-shell: the app whose windows are listed below it (Super+\`, or
+   Down in the app switcher) */
+.switcher-list .item-box:highlighted {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
 .popup-sub-menu {
     background: transparent !important;
     border-color: transparent;
@@ -521,6 +526,40 @@ StScrollBar > .hhandle:active {
 .popup-menu-item:open,
 .popup-menu-item:checked {
     background-color: rgba(255, 255, 255, 0.19) !important;
+}
+/* turtle-shell: the window picker's windows (js/ui/turtle/dockApps.js) */
+.turtle-window-picker-item:hover,
+.turtle-window-picker-item:focus {
+    background-color: rgba(255, 255, 255, 0.13) !important;
+}
+.turtle-window-picker-item:active {
+    background-color: rgba(255, 255, 255, 0.19) !important;
+}
+/* turtle-shell: plain buttons in menus and quick settings (e.g. an
+   extension's choices). Not !important, so a more specific rule of the
+   extension's own (its :checked color) still wins. */
+.popup-menu-content .button {
+    color: rgba(255, 255, 255, 0.9);
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: transparent;
+    box-shadow: none;
+}
+.popup-menu-content .button:hover,
+.popup-menu-content .button:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+.popup-menu-content .button:focus {
+    box-shadow: inset 0 0 0 2px st-transparentize(st-mix(-st-accent-color, rgba(255, 255, 255, 0.9), 60%), 0.2);
+}
+.popup-menu-content .button:checked {
+    background-color: rgba(255, 255, 255, 0.19);
+}
+.popup-menu-content .button:active {
+    background-color: rgba(255, 255, 255, 0.3);
+}
+.popup-menu-content .button:insensitive {
+    color: rgba(255, 255, 255, 0.35);
+    background-color: rgba(255, 255, 255, 0.05);
 }
 /* turtle-shell: the screenshot UI's panel (js/ui/screenshot.js) */
 .screenshot-ui-panel {
