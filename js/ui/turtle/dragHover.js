@@ -1,5 +1,5 @@
-// turtle-shell: Bring Forward While Dragging. Settings → Window Management
-// → Dragging Files; keys in org.gnome.shell.turtle:
+// turtle-shell: Raise on Hover (Bring Forward While Dragging). Settings →
+// Windows → Dragging Files; keys in org.gnome.shell.turtle:
 //
 // - `bring-forward-while-dragging` (on by default): while a file is dragged
 //   (any Wayland drag-and-drop), holding it over a window for a moment

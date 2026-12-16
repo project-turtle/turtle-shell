@@ -85,6 +85,7 @@ sources = common_sources + files(
   'cc-split-row.c',
   'cc-texture-utils.c',
   'cc-content-row.c',
+  'cc-turtle-rows.c',
   'cc-ui-util.c',
   'cc-util.c',
   'cc-scaler.c'

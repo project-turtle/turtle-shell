@@ -1,19 +1,22 @@
-// turtle-shell: Bring Forward (macOS style). Settings → Window Management →
-// Clicking Background Windows; keys in org.gnome.shell.turtle:
+// turtle-shell: Bring Forward (macOS style). Settings → Windows →
+// Background Windows; keys in org.gnome.shell.turtle:
 //
 // - `background-click`: 'click-through' (default, stock: the click focuses
 //   the window and goes in at once), 'bring-forward' (the first left click on
 //   a window that isn't focused only brings it to the front; the next one
 //   goes in) or 'when-covered' (that only while another window overlaps it,
 //   so side-by-side/tiled windows take clicks right away).
-// - `dim-background-windows` (Dim Background Windows): slightly darken the
+// - `dim-background-windows` (Dim Background Windows): darken or tint the
 //   windows whose next click would only bring them forward ("waiting"
-//   windows). How: `dim-darkness`, `dim-tint`, `dim-tint-color` and
-//   `dim-blur` (a slight blur, on or off) (development settings). The dim
+//   windows). How (Settings → Appearance → Shell Appearance → Advanced →
+//   Background Window Dimming): `dim-style` 'darken' (darker by
+//   `dim-darkness`) or 'tint' (blended by `dim-opacity` toward the wallpaper
+//   palette's color at `dim-tone`, even with shell tinting off), plus
+//   `dim-blur` (a slight blur, on or off). The dim
 //   fades out and in 1:1 with the overview (its state adjustment), and
 //   windows parked on other workspaces already have the look they will
 //   have once shown, so a workspace switch slides them in dimmed.
-// - `drag-without-bringing-forward` (Drag Without Bringing Forward): a left
+// - `drag-without-bringing-forward` (Drag From Background): a left
 //   press on a window that isn't focused doesn't focus or raise it yet; it
 //   comes forward on the release, or as soon as it is clear the press
 //   doesn't drag a file out (about a quarter second past the drag threshold
@@ -51,12 +54,13 @@ import * as SwitchProgress from './switchProgress.js';
 const SCHEMA = 'org.gnome.shell.turtle';
 const KEY_MODE = 'background-click';
 const KEY_DIM = 'dim-background-windows';
+const KEY_STYLE = 'dim-style';
 const KEY_DARKNESS = 'dim-darkness';
-const KEY_TINT = 'dim-tint';
-const KEY_TINT_COLOR = 'dim-tint-color';
+const KEY_TONE = 'dim-tone';
+const KEY_OPACITY = 'dim-opacity';
 const KEY_BLUR = 'dim-blur';
 const KEY_DRAG = 'drag-without-bringing-forward';
-const LOOK_KEYS = [KEY_DARKNESS, KEY_TINT, KEY_TINT_COLOR, KEY_BLUR];
+const LOOK_KEYS = [KEY_STYLE, KEY_DARKNESS, KEY_TONE, KEY_OPACITY, KEY_BLUR];
 const KEYS = [KEY_MODE, KEY_DIM, KEY_DRAG, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
@@ -64,6 +68,12 @@ export const Mode = {
     CLICK_THROUGH: 'click-through',
     BRING_FORWARD: 'bring-forward',
     WHEN_COVERED: 'when-covered',
+};
+
+// dim-style values.
+export const DimStyle = {
+    DARKEN: 'darken',
+    TINT: 'tint',
 };
 
 // Dim Background Windows: how fast. How dark is a setting (the stock
@@ -172,8 +182,6 @@ class DimEffect extends Clutter.ShaderEffect {
     }
 });
 
-const coglRgb = c => [c.red / 255, c.green / 255, c.blue / 255];
-
 const isShown = w => !w.minimized && !!w.get_compositor_private()?.visible &&
     w.located_on_workspace(global.workspace_manager.get_active_workspace());
 
@@ -236,44 +244,40 @@ export class BackgroundClick {
     }
 
     /**
-     * @returns {{darkness: number, tint: number, tintColor: number[],
-     *   blur: number}} how dimmed windows look (blur radius in logical
-     *   pixels, tintColor [r, g, b] 0..1)
+     * How dimmed windows look. 'darken': darker by dim-darkness, no tint;
+     * 'tint': blended by dim-opacity toward the wallpaper color at dim-tone
+     * (dim-darkness unused).
+     *
+     * @returns {{style: string, darkness: number, tint: number,
+     *   tintColor: number[], blur: number}} (blur radius in logical pixels,
+     *   tintColor [r, g, b] 0..1)
      */
     get dimLook() {
-        this._dimLook ??= {
-            darkness: this._settings.get_double(KEY_DARKNESS),
-            tint: this._settings.get_double(KEY_TINT),
-            tintColor: this._tintColor(),
-            blur: this._settings.get_boolean(KEY_BLUR) ? BLUR_RADIUS : 0,
-        };
+        if (!this._dimLook) {
+            const tinted = this._settings.get_string(KEY_STYLE) === DimStyle.TINT;
+            this._dimLook = {
+                style: tinted ? DimStyle.TINT : DimStyle.DARKEN,
+                darkness: tinted ? 0 : this._settings.get_double(KEY_DARKNESS),
+                tint: tinted ? this._settings.get_double(KEY_OPACITY) : 0,
+                tintColor: tinted ? this._tintColor() : [0, 0, 0],
+                blur: this._settings.get_boolean(KEY_BLUR) ? BLUR_RADIUS : 0,
+            };
+        }
         return this._dimLook;
     }
 
-    // dim-tint-color: 'wallpaper', 'accent' or a CSS color.
+    // The wallpaper palette's color at dim-tone, whether or not shell
+    // tinting is enabled; follows wallpaper and palette changes.
     _tintColor() {
-        const value = this._settings.get_string(KEY_TINT_COLOR).trim();
-        const themeContext = St.ThemeContext.get_for_stage(global.stage);
-        if (!this._watchingAccent) {
-            this._watchingAccent = true;
-            themeContext.connectObject('changed', () => this._applyDimLook(true), this);
+        const colors = DynamicColors.enable();
+        if (!colors)
+            return [0, 0, 0];
+        if (!this._watchingWallpaper) {
+            this._watchingWallpaper = true;
+            colors.connectObject('changed', () => this._applyDimLook(true), this);
         }
-        if (value === 'wallpaper' && this._settings.get_double(KEY_TINT) > 0) {
-            const colors = DynamicColors.enable();
-            if (colors && !this._watchingWallpaper) {
-                this._watchingWallpaper = true;
-                colors.connectObject('changed', () => this._applyDimLook(true), this);
-            }
-            const argb = colors?.activeSeed;
-            if (argb !== undefined)
-                return [(argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff].map(v => v / 255);
-        } else if (value !== 'accent' && value !== 'wallpaper') {
-            const [ok, color] = Cogl.Color.from_string(value);
-            if (ok)
-                return coglRgb(color);
-        }
-        const [accent] = themeContext.get_accent_color();
-        return coglRgb(accent);
+        const argb = colors.toneColor(this._settings.get_int(KEY_TONE));
+        return [(argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff].map(v => v / 255);
     }
 
     _sync() {
@@ -603,10 +607,10 @@ export class BackgroundClick {
         }
     }
 
-    // The development settings (or the tint's source colors) changed:
+    // The dim look settings (or the tint's source colors) changed:
     // dimmed windows take the new look.
     _applyDimLook(onlyIfTinted = false) {
-        if (onlyIfTinted && !(this._dimLook?.tint > 0))
+        if (onlyIfTinted && this._dimLook?.style !== DimStyle.TINT)
             return;
         this._dimLook = null;
         this._paintAllDims();
@@ -755,7 +759,6 @@ export class BackgroundClick {
         this._dimmed.clear();
         this._settings.disconnectObject(this);
         this._wmSettings.disconnectObject(this);
-        St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         DynamicColors.getManager()?.disconnectObject(this);
     }
 }

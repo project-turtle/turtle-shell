@@ -1,6 +1,7 @@
 /* cc-turtle-spotlight-panel.c
  *
- * Spotlight panel: Spotlight's keyboard shortcut and Clipboard History.
+ * Spotlight panel: Spotlight's keyboard shortcut and Clipboard History (an
+ * expander row: its switch turns the history on, its rows tune it).
  * Spotlight's three-finger swipe down is on the Touchpad page
  * (cc-mouse-panel.c).
  *
@@ -32,7 +33,7 @@ struct _CcTurtleSpotlightPanel {
     GtkShortcutLabel *spotlight_shortcut_label;
 
     AdwPreferencesGroup *clipboard_group;
-    AdwSwitchRow *clipboard_enabled_row;
+    AdwExpanderRow *clipboard_enabled_row;
     AdwSwitchRow *clipboard_images_row;
     AdwSpinRow *clipboard_max_items_row;
     AdwSwitchRow *clipboard_persist_row;
@@ -99,18 +100,6 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtleSpotlightPanel
 /* ---- Clipboard History -------------------------------------------------- */
 
 static void
-sync_clipboard_visibility (CcTurtleSpotlightPanel *self)
-{
-    gboolean on = self->clipboard_settings != NULL &&
-                  g_settings_get_boolean (self->clipboard_settings, "enabled");
-
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_images_row), on);
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_max_items_row), on);
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_persist_row), on);
-    gtk_widget_set_visible (GTK_WIDGET (self->clipboard_shortcut_row), on);
-}
-
-static void
 setup_clipboard (CcTurtleSpotlightPanel *self)
 {
     GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
@@ -124,9 +113,11 @@ setup_clipboard (CcTurtleSpotlightPanel *self)
     }
 
     self->clipboard_settings = g_settings_new (TURTLE_CLIPBOARD_SCHEMA);
+    /* The expander's switch: off collapses and disables its rows. */
     g_settings_bind (self->clipboard_settings, "enabled",
-                     self->clipboard_enabled_row, "active",
+                     self->clipboard_enabled_row, "enable-expansion",
                      G_SETTINGS_BIND_DEFAULT);
+    adw_expander_row_set_expanded (self->clipboard_enabled_row, FALSE);
     g_settings_bind (self->clipboard_settings, "save-images",
                      self->clipboard_images_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
@@ -137,10 +128,6 @@ setup_clipboard (CcTurtleSpotlightPanel *self)
                      self->clipboard_persist_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
 
-    g_signal_connect_object (self->clipboard_settings, "changed::enabled",
-                             G_CALLBACK (sync_clipboard_visibility), self,
-                             G_CONNECT_SWAPPED);
-    sync_clipboard_visibility (self);
     sync_shortcut (self, self->clipboard_shortcut_label, "toggle-clipboard");
 }
 
@@ -151,8 +138,11 @@ show_clipboard_idle (gpointer data)
 {
     CcTurtleSpotlightPanel *self = CC_TURTLE_SPOTLIGHT_PANEL (data);
 
-    if (gtk_widget_get_visible (GTK_WIDGET (self->clipboard_group)))
+    if (gtk_widget_get_visible (GTK_WIDGET (self->clipboard_group))) {
+        if (adw_expander_row_get_enable_expansion (self->clipboard_enabled_row))
+            adw_expander_row_set_expanded (self->clipboard_enabled_row, TRUE);
         gtk_widget_grab_focus (GTK_WIDGET (self->clipboard_enabled_row));
+    }
     return G_SOURCE_REMOVE;
 }
 

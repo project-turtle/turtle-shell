@@ -13,7 +13,7 @@ G_BEGIN_DECLS
 /* Whether the running shell has org.gnome.shell.turtle.pip. */
 gboolean cc_turtle_pip_schema_exists (void);
 
-/* Opens Picture-in-Picture's Advanced subpage (window titles, development). */
+/* Opens Picture-in-Picture's Advanced subpage (window titles, overview size). */
 void cc_turtle_pip_push_advanced_page (CcPanel *panel);
 
 /* Adds a slider row for a 0..1 setting, showing a percentage. */

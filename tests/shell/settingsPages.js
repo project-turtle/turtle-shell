@@ -1,0 +1,249 @@
+// turtle-shell: looks at Turtle Settings' reorganized pages (Appearance and
+// its Shell Appearance → Advanced hub, Desktop & Dock, Windows, Workspaces,
+// Spotlight, Extensions, Mouse & Touchpad; .agents/skills/turtle-design/
+// guides/settings.md). Settings built in the VM ($TURTLE_SETTINGS_PREFIX,
+// TURTLE_SETTINGS_APP=1) runs in the headless shell, sharing its settings
+// (GSETTINGS_BACKEND=keyfile). Each page is opened from the command line
+// (the Windows and Workspaces pages' Advanced links open
+// "background shell-advanced dimming|seam" the same way), its expanders
+// opened with their mnemonics, scrolled, and photographed. Settings must
+// print no GTK, Adwaita or GLib warnings, and settings changed in the shell
+// must show up (rows hidden and shown).
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import {createTestHelpers} from './turtleHelpers.js';
+
+export var METRICS = {};
+
+const ROOT = '/tmp/turtle-settings-pages-test';
+
+const {check, waitFor, screenshot} = createTestHelpers('settingsPages test', {
+    shotPrefix: 'spages',
+    pollMs: 50,
+});
+
+const logs = [];
+
+function startSettings(args) {
+    const prefix = GLib.getenv('TURTLE_SETTINGS_PREFIX');
+    const launcher = new Gio.SubprocessLauncher({
+        flags: Gio.SubprocessFlags.STDERR_MERGE,
+    });
+    GLib.mkdir_with_parents(ROOT, 0o755);
+    // (Settings' own warnings mustn't abort it; they are checked below)
+    launcher.unsetenv('G_DEBUG');
+    launcher.setenv('XDG_DATA_DIRS',
+        `${prefix}/share:${GLib.getenv('XDG_DATA_DIRS') ?? '/usr/share'}`, true);
+    launcher.setenv('GSETTINGS_SCHEMA_DIR',
+        `${prefix}/share/glib-2.0/schemas:${GLib.getenv('GSETTINGS_SCHEMA_DIR') ?? ''}`, true);
+    launcher.setenv('XDG_CURRENT_DESKTOP', 'GNOME', true);
+    launcher.setenv('GTK_IM_MODULE', 'simple', true);
+    const log = `${ROOT}/settings-${args.join('-')}.log`;
+    logs.push(log);
+    launcher.set_stdout_file_path(log);
+    return launcher.spawnv([`${prefix}/bin/gnome-control-center`, ...args]);
+}
+
+const settingsWindow = () => global.display.list_all_windows()
+    .find(w => w.get_gtk_application_id() === 'org.gnome.Settings');
+
+class Input {
+    constructor() {
+        const seat = global.stage.context.get_backend().get_default_seat();
+        this.keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        this.pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    }
+
+    async key(keyval, pressed) {
+        this.keyboard.notify_keyval(GLib.get_monotonic_time(), keyval,
+            pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+        await Scripting.sleep(15);
+    }
+
+    async tap(keyval, modifiers = []) {
+        for (const m of modifiers)
+            await this.key(m, true); // eslint-disable-line no-await-in-loop
+        await this.key(keyval, true);
+        await this.key(keyval, false);
+        for (const m of [...modifiers].reverse())
+            await this.key(m, false); // eslint-disable-line no-await-in-loop
+        await Scripting.sleep(300);
+    }
+
+    async moveTo(x, y) {
+        // A few moves first, or the first scrolls are lost.
+        for (let i = 0; i < 4; i++) {
+            this.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + i, y + i);
+            await Scripting.sleep(60); // eslint-disable-line no-await-in-loop
+        }
+        await Scripting.sleep(300);
+    }
+
+    async scroll(steps) {
+        for (let i = 0; i < steps; i++) {
+            this.pointer.notify_discrete_scroll(GLib.get_monotonic_time(),
+                Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
+            await Scripting.sleep(40); // eslint-disable-line no-await-in-loop
+        }
+        await Scripting.sleep(500);
+    }
+}
+
+async function stopSettings(proc) {
+    proc.force_exit();
+    await waitFor(() => !settingsWindow(), 'Settings to close');
+    await Scripting.sleep(300);
+}
+
+/**
+ * Opens a page, presses `mnemonics` (Alt+key, to open expanders) and takes
+ * screenshots, scrolling down `scrolls` times between them.
+ *
+ * @param {Input} input
+ * @param {string[]} args
+ * @param {string} name
+ * @param {object} [options]
+ * @param {number[]} [options.mnemonics] keyvals pressed with Alt
+ * @param {number} [options.scrolls] screenshots after the first
+ * @param {Function} [options.before] run before the first screenshot
+ */
+async function photograph(input, args, name, {mnemonics = [], scrolls = 1, before = null} = {}) {
+    const proc = startSettings(args);
+    await waitFor(() => settingsWindow(), `Settings to open (${args.join(' ')})`, 20000);
+    const win = settingsWindow();
+    win.maximize();
+    await Scripting.sleep(2500);
+    await before?.();
+    for (const keyval of mnemonics) {
+        await input.tap(keyval, [Clutter.KEY_Alt_L]); // eslint-disable-line no-await-in-loop
+        await Scripting.sleep(300); // eslint-disable-line no-await-in-loop
+    }
+    await screenshot(name);
+    if (scrolls > 0) {
+        const rect = win.get_frame_rect();
+        // Over the page's empty margin, right of the sidebar (over a row,
+        // scrolling would move its slider).
+        await input.moveTo(rect.x + 330, rect.y + rect.height * 0.6);
+        for (let i = 1; i <= scrolls; i++) {
+            await input.scroll(6); // eslint-disable-line no-await-in-loop
+            await screenshot(`${name}-${i}`); // eslint-disable-line no-await-in-loop
+        }
+    }
+    await stopSettings(proc);
+}
+
+/** @returns {void} */
+export async function run() {
+    /* eslint-disable no-await-in-loop */
+    if (Main.layoutManager._startingUp) {
+        await new Promise(resolve => {
+            const id = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(id);
+                resolve();
+            });
+        });
+    }
+    await Scripting.disableHelperAutoExit();
+    check(GLib.getenv('TURTLE_SETTINGS_PREFIX'), 'Turtle Settings is built');
+    if (Main.overview.visible) {
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'the overview to hide');
+    }
+    // (no banners over the pages)
+    Main.messageTray.bannerBlocked = true;
+
+    const turtle = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    const tint = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
+    const blur = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.blur'});
+    check(blur.get_int('dock-blur-radius') === 30 && Math.abs(blur.get_double('dock-border-opacity') - 0.2) < 1e-9 &&
+        tint.get_int('overview-tone') === 14 && tint.get_int('seam-tone') === 14,
+    'new defaults: blur radius 30 px, border 20 %, overview tone 14, seam tone 14');
+
+    const input = new Input();
+
+    // Appearance: Shell Appearance (Transparency & Blur, Dynamic Tinting
+    // opened, Advanced at its end). Seed sample wallpaper swatches so the
+    // Color row shows wallpaper dots | divider | Monochrome | Custom, and
+    // verify Custom reveals Custom Hue while Monochrome hides Intensity.
+    tint.set_strv('extracted-seeds', ['#7f9a12', '#9fb3cf', '#8c6964', '#5c7c7b']);
+    tint.set_string('color-source', 'wallpaper');
+    await photograph(input, ['background'], 'appearance', {
+        mnemonics: [Clutter.KEY_y],
+        scrolls: 2,
+    });
+    tint.set_string('color-source', 'custom');
+    await photograph(input, ['background'], 'appearance-custom', {
+        mnemonics: [Clutter.KEY_y],
+        scrolls: 1,
+    });
+    tint.set_string('color-source', 'monochrome');
+    await photograph(input, ['background'], 'appearance-monochrome', {
+        mnemonics: [Clutter.KEY_y],
+        scrolls: 1,
+    });
+    tint.reset('color-source');
+    tint.reset('extracted-seeds');
+
+    // Shell Appearance → Advanced: Live Blur, Border and Drop Shadow opened.
+    await photograph(input, ['background', 'shell-advanced'], 'advanced', {
+        mnemonics: [Clutter.KEY_l, Clutter.KEY_b, Clutter.KEY_d],
+        scrolls: 3,
+    });
+
+    // The Windows and Workspaces pages' links: straight to their group.
+    // Wallpaper Tint shows Tone and Opacity instead of Darkness.
+    turtle.set_string('dim-style', 'tint');
+    await photograph(input, ['background', 'shell-advanced', 'dimming'], 'advanced-dimming', {scrolls: 0});
+    turtle.reset('dim-style');
+    tint.set_boolean('seam-tint', true);
+    await photograph(input, ['background', 'shell-advanced', 'seam'], 'advanced-seam', {scrolls: 0});
+
+    // Windows: with Bring Forward and dimming on, Dimming Style and its
+    // Advanced link show; with Click Through all three hide.
+    turtle.set_string('background-click', 'bring-forward');
+    turtle.set_boolean('dim-background-windows', true);
+    await photograph(input, ['windows'], 'windows', {
+        scrolls: 3,
+        before: async () => {
+            await screenshot('windows-bring-forward');
+            turtle.set_string('background-click', 'click-through');
+            await Scripting.sleep(1500);
+            await screenshot('windows-click-through');
+            turtle.set_string('background-click', 'bring-forward');
+            await Scripting.sleep(1500);
+        },
+    });
+    turtle.reset('background-click');
+    turtle.reset('dim-background-windows');
+
+    // Workspaces: the Seam opened (Width, Style, Tone with Wallpaper Tint,
+    // Advanced).
+    await photograph(input, ['workspaces'], 'workspaces', {mnemonics: [Clutter.KEY_e], scrolls: 1});
+    tint.reset('seam-tint');
+
+    await photograph(input, ['turtle'], 'desktop-dock', {scrolls: 2});
+    // Clipboard History opened.
+    await photograph(input, ['spotlight'], 'spotlight', {mnemonics: [Clutter.KEY_c], scrolls: 0});
+    await photograph(input, ['spotlight', 'clipboard'], 'spotlight-clipboard', {scrolls: 0});
+    await photograph(input, ['extensions'], 'extensions', {scrolls: 1});
+    await photograph(input, ['mouse'], 'mouse', {scrolls: 1});
+    await photograph(input, ['mouse', 'touchpad'], 'touchpad', {scrolls: 1});
+
+    // No GTK, Adwaita, Blueprint or GLib warnings from Settings.
+    const bad = /(Gtk|Adwaita|Adw|GLib|GLib-GObject|Gdk|GLib-GIO|cc-[a-z-]+)-(WARNING|CRITICAL)|Gtk-WARNING|CRITICAL/;
+    for (const path of logs) {
+        const [ok, bytes] = GLib.file_get_contents(path);
+        const text = ok ? new TextDecoder().decode(bytes) : '';
+        const lines = text.split('\n').filter(l => bad.test(l) &&
+            // (the VM has no NetworkManager or ModemManager)
+            !/NetworkManager|ModemManager|nm-|libnm|polkit|colord|cups|wwan|bluetooth/i.test(l));
+        check(lines.length === 0,
+            `${GLib.path_get_basename(path)}: no warnings (${lines.slice(0, 3).join(' | ') || 'none'})`);
+    }
+}

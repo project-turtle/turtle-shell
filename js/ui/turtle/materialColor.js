@@ -986,10 +986,11 @@ export function swatchFromSeed(seedArgb) {
  * @param {number} [params.dockTone=14] - HCT tone for the dock background
  * @param {number} [params.popupTone=14] - HCT tone for blurred popups
  * @param {number} [params.borderTone=80] - HCT tone for dock/popup borders
- * @param {number} [params.overviewTone=8] - HCT tone for the overview scrim
+ * @param {number} [params.overviewTone=14] - HCT tone for the overview scrim
  * @returns {{
  *   seed: number,
  *   hue: number,
+ *   surfaceChroma: number,
  *   dock: number,
  *   popup: number,
  *   border: number,
@@ -1002,7 +1003,7 @@ export function buildShellPalette(seedArgb, params = {}) {
     const dockTone = clamp(params.dockTone ?? 14, 0, 100);
     const popupTone = clamp(params.popupTone ?? 14, 0, 100);
     const borderTone = clamp(params.borderTone ?? 80, 0, 100);
-    const overviewTone = clamp(params.overviewTone ?? 8, 0, 100);
+    const overviewTone = clamp(params.overviewTone ?? 14, 0, 100);
 
     const hct = hctFromArgb(seedArgb);
     const chromas = intensityChromas(intensity, hct.chroma);
@@ -1010,12 +1011,26 @@ export function buildShellPalette(seedArgb, params = {}) {
     return {
         seed: seedArgb,
         hue: hct.hue,
+        surfaceChroma: chromas.surface,
         dock: argbFromHct(hct.hue, chromas.surface, dockTone),
         popup: argbFromHct(hct.hue, chromas.surface, popupTone),
         border: argbFromHct(hct.hue, chromas.variant, borderTone),
         overview: argbFromHct(hct.hue, chromas.surface, overviewTone),
         control: argbFromHct(hct.hue, chromas.variant, 92),
     };
+}
+
+/**
+ * The palette's surface color at any tone: the color of the tinted surfaces
+ * (same hue and chroma), lighter or darker. Used for the wallpaper tint of
+ * dimmed windows (dim-tone) and the workspace seam (seam-tone).
+ *
+ * @param {object} palette from buildShellPalette()
+ * @param {number} tone HCT tone (0..100)
+ * @returns {number} ARGB integer
+ */
+export function surfaceAtTone(palette, tone) {
+    return argbFromHct(palette.hue, palette.surfaceChroma, clamp(tone, 0, 100));
 }
 
 // ---- App colors (js/ui/turtle/appTint.js) --------------------------------

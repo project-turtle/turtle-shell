@@ -5,6 +5,7 @@
     <file preprocess="xml-stripblanks">cc-turtle-panel.ui</file>
     <file preprocess="xml-stripblanks">cc-turtle-spotlight-panel.ui</file>
     <file preprocess="xml-stripblanks">cc-turtle-windows-panel.ui</file>
+    <file preprocess="xml-stripblanks">cc-turtle-workspaces-panel.ui</file>
     <file>assets/click-through@2x.webm</file>
     <file>assets/bring-forward@2x.webm</file>
     <file>assets/when-covered@2x.webm</file>
@@ -12,6 +13,12 @@
     <file>assets/edge-tiling@2x.webm</file>
     <file>assets/switcher-all@2x.webm</file>
     <file>assets/switcher-current@2x.webm</file>
+    <file>assets/drag-background@2x.webm</file>
+    <file>assets/raise-hover@2x.webm</file>
+    <file>assets/minimize-genie@2x.webm</file>
+    <file>assets/minimize-scale@2x.webm</file>
+    <file>assets/slide-wallpaper@2x.webm</file>
+    <file>assets/drag-minimize@2x.webm</file>
     <file>assets/pip.svg</file>
   </gresource>
 </gresources>

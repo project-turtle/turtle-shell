@@ -34,9 +34,9 @@
 // onto the trapezoid (matrixFor()). The picture inside therefore looks
 // like a tilted sheet rather than a linear stretch.
 //
-// Settings: org.gnome.shell.turtle.minimize-animation (development
-// settings, Turtle Settings → Window Management → Minimize Animation, read
-// at the start of each animation). Hooked from windowManager.js's
+// Settings: org.gnome.shell.turtle.minimize-animation (Turtle Settings →
+// Windows → Minimize: Genie / Scale and its Advanced subpage, read at the
+// start of each animation). Hooked from windowManager.js's
 // _minimizeWindow()/_unminimizeWindow() for windows with a dock icon.
 
 import Clutter from 'gi://Clutter';

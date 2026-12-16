@@ -390,6 +390,7 @@ static const gchar *const panel_order[] = {
     "background",
     "turtle",
     "windows",
+    "workspaces",
 
     "separator",
 

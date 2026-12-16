@@ -142,16 +142,23 @@ export async function run() {
     await settle(200);
     await screenshot('warm-soft');
 
-    // --- 2. Android 17 intensities: monochrome < neutral < soft < bright < bold
+    // --- 2. Monochrome color-source & intensities: neutral < soft < bright < bold
     const spreads = {};
-    for (const intensity of ['monochrome', 'neutral', 'soft', 'bright', 'bold']) {
+    tintSettings.set_string('color-source', 'monochrome');
+    await settle(250);
+    const monoColor = dockBg.get_theme_node().get_background_color();
+    spreads.monochrome = chromaSpread(monoColor);
+    console.log(`turtleTint: warm color-source=monochrome dock=${colorStr(monoColor)} spread=${spreads.monochrome}`);
+    check(spreads.monochrome === 0, `monochrome is pure gray (spread=${spreads.monochrome})`);
+
+    tintSettings.set_string('color-source', 'wallpaper');
+    for (const intensity of ['neutral', 'soft', 'bright', 'bold']) {
         tintSettings.set_string('intensity', intensity);
         await settle(250);
         const c = dockBg.get_theme_node().get_background_color();
         spreads[intensity] = chromaSpread(c);
         console.log(`turtleTint: warm intensity=${intensity} dock=${colorStr(c)} spread=${spreads[intensity]}`);
     }
-    check(spreads.monochrome === 0, `monochrome is pure gray (spread=${spreads.monochrome})`);
     check(spreads.soft > spreads.neutral,
         `soft (${spreads.soft}) is more tinted than neutral (${spreads.neutral})`);
     check(spreads.bright > spreads.soft,
@@ -288,7 +295,7 @@ export async function run() {
 
     // Raise overview-tone -> overview scrim brightens independently.
     const baseOverview = getOverviewTintColor();
-    tintSettings.set_int('overview-tone', 24);
+    tintSettings.set_int('overview-tone', 30);
     await waitFor(() => {
         const ov = getOverviewTintColor();
         return ov && ov.blue > baseOverview.blue + 25;

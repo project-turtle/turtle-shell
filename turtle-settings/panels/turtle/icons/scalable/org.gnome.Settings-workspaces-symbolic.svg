@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Turtle Settings' Workspaces page: two workspaces side by side (the
+     current one filled), filled paths so every symbolic loader (GTK, St)
+     colors it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16px" height="16px" viewBox="0 0 16 16">
+    <path fill="#222222" fill-rule="evenodd" d="M 2.5 2 H 4.5 A 2.5 2.5 0 0 1 7 4.5 V 11.5 A 2.5 2.5 0 0 1 4.5 14 H 2.5 A 2.5 2.5 0 0 1 0 11.5 V 4.5 A 2.5 2.5 0 0 1 2.5 2 Z M 2.5 4 A 0.5 0.5 0 0 0 2 4.5 V 11.5 A 0.5 0.5 0 0 0 2.5 12 H 4.5 A 0.5 0.5 0 0 0 5 11.5 V 4.5 A 0.5 0.5 0 0 0 4.5 4 Z"/>
+    <path fill="#222222" d="M 11.5 2 H 13.5 A 2.5 2.5 0 0 1 16 4.5 V 11.5 A 2.5 2.5 0 0 1 13.5 14 H 11.5 A 2.5 2.5 0 0 1 9 11.5 V 4.5 A 2.5 2.5 0 0 1 11.5 2 Z"/>
+</svg>

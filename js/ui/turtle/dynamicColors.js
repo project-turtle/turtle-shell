@@ -28,6 +28,7 @@ import {
     hexFromArgb,
     redFromArgb,
     seedFromHue,
+    surfaceAtTone,
     swatchFromSeed,
 } from './materialColor.js';
 
@@ -206,6 +207,13 @@ class DynamicColorsManager extends Signals.EventEmitter {
         return this._rawSeeds[idx] ?? FALLBACK_SEED;
     }
 
+    /** @returns {string} active intensity preset ('monochrome' when color-source is 'monochrome') */
+    get effectiveIntensity() {
+        if (this._settings.get_string('color-source') === 'monochrome')
+            return 'monochrome';
+        return this._settings.get_string('intensity');
+    }
+
     /** @returns {object|null} last computed HCT shell palette */
     get palette() {
         return this._palette;
@@ -220,7 +228,6 @@ class DynamicColorsManager extends Signals.EventEmitter {
      *   popup: Cogl.Color,
      *   border: Cogl.Color|null,
      *   overview: Cogl.Color,
-     *   seam: Cogl.Color,
      *   controlRgb: {r: number, g: number, b: number}|null,
      * }|null}
      */
@@ -237,12 +244,32 @@ class DynamicColorsManager extends Signals.EventEmitter {
             popup: coglColorFromArgb(p.popup),
             border: s.get_boolean('tint-border') ? coglColorFromArgb(p.border) : null,
             overview: coglColorFromArgb(p.overview, Math.round(overviewOpacity * 255)),
-            // The workspace switch seam (switchSeam.js, seam-tint): opaque.
-            seam: coglColorFromArgb(p.overview),
             controlRgb: s.get_boolean('tint-popup-controls')
                 ? rgbFromArgb(p.control)
                 : null,
         };
+    }
+
+    /**
+     * The wallpaper palette's surface color at `tone`, whether or not shell
+     * tinting is enabled: the "Wallpaper Tint" of dimmed background windows
+     * (backgroundClick.js, dim-tone) and of the workspace switch seam
+     * (switchSeam.js, seam-tone). Follows the chosen wallpaper color (or
+     * custom color) and intensity; 'changed' fires when it may differ.
+     *
+     * @param {number} tone HCT tone (0..100)
+     * @returns {number} opaque ARGB integer
+     */
+    toneColor(tone) {
+        return surfaceAtTone(this._palette, tone);
+    }
+
+    /**
+     * @param {number} tone HCT tone (0..100)
+     * @returns {Cogl.Color} toneColor() as an opaque Cogl.Color
+     */
+    toneCoglColor(tone) {
+        return coglColorFromArgb(this.toneColor(tone));
     }
 
     _watchPrimaryBackground() {
@@ -438,7 +465,7 @@ class DynamicColorsManager extends Signals.EventEmitter {
     _recomputePalette(notify) {
         const s = this._settings;
         this._palette = buildShellPalette(this.activeSeed, {
-            intensity: s.get_string('intensity'),
+            intensity: this.effectiveIntensity,
             dockTone: s.get_int('dock-tone'),
             popupTone: s.get_int('popup-tone'),
             borderTone: s.get_int('border-tone'),

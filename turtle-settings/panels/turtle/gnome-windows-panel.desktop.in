@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Window Management
-Comment=Configure window behavior, background window clicks, and picture-in-picture
+Name=Windows
+Comment=Configure background windows, dragging files, minimizing, tiling, and picture-in-picture
 Exec=gnome-control-center windows
 Icon=org.gnome.Settings-windows-symbolic
 Terminal=false
@@ -9,4 +9,4 @@ NoDisplay=true
 StartupNotify=true
 Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
 OnlyShowIn=Turtle;GNOME;
-Keywords=Windows;Window;Multitasking;Drag;Dragging;Drop;File;Files;Spring;Loaded;Edge;Tiling;Tile;Tiled;Snap;Maximize;App;Switcher;Alt;Tab;Workspaces;Workspace;Scroll;Quick;Reopen;Restore;Background;Click;Clicks;First;Bring;Forward;Front;Focus;Raise;Covered;Overlap;Dim;Darken;Hover;Pause;Through;macOS;Picture;PiP;Video;Popout;Float;Floating;Tag;Along;
+Keywords=Windows;Window;Management;Drag;Dragging;Drop;File;Files;Spring;Loaded;Edge;Tiling;Tile;Tiled;Snap;Maximize;Minimize;Genie;Scale;Animation;Reopen;Restore;Background;Click;Clicks;First;Bring;Forward;Front;Focus;Raise;Covered;Overlap;Dim;Darken;Tint;Hover;Through;macOS;Picture;PiP;Video;Popout;Float;Floating;Tag;Along;

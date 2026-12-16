@@ -10,6 +10,33 @@ template $CcTurtlePanel: $CcPanel {
       Adw.PreferencesGroup {
         title: _("Dock");
 
+        Adw.ActionRow dock_icon_size_row {
+          title: _("_Icon Size");
+          use-underline: true;
+          activatable-widget: dock_icon_size_scale;
+
+          [suffix]
+          Box {
+            spacing: 12;
+            valign: center;
+
+            Scale dock_icon_size_scale {
+              orientation: horizontal;
+              width-request: 160;
+              draw-value: false;
+              round-digits: 0;
+              adjustment: dock_icon_size_adjustment;
+              value-changed => $on_dock_icon_size_changed(template);
+            }
+
+            Label dock_icon_size_label {
+              width-chars: 5;
+              xalign: 1;
+              styles ["dim-label", "numeric"]
+            }
+          }
+        }
+
         Adw.ComboRow dock_hide_mode_row {
           title: _("_Visibility");
           use-underline: true;
@@ -27,7 +54,7 @@ template $CcTurtlePanel: $CcPanel {
         }
 
         Adw.ActionRow dock_reveal_row {
-          title: _("_Edge Reveal");
+          title: _("_Reveal Sensitivity");
           use-underline: true;
           activatable-widget: dock_reveal_scale;
 
@@ -60,12 +87,24 @@ template $CcTurtlePanel: $CcPanel {
           model: StringList {
             strings [
               _("Show Previews"),
-              _("Focus First"),
-              _("Focus Only"),
+              _("Focus, Then Previews"),
+              _("Focus Last Window"),
             ]
           };
 
           notify::selected => $on_dock_click_action_changed(template);
+        }
+
+        $CcIllustratedRow dock_drop_minimize_row {
+          title: _("Drag to _Minimize");
+          use-underline: true;
+          subtitle: _("Drop a window on the dock to minimize it");
+          resource: "/org/gnome/control-center/turtle/assets/drag-minimize@2x.webm";
+          activatable-widget: "dock_drop_minimize_switch";
+
+          Switch dock_drop_minimize_switch {
+            valign: center;
+          }
         }
 
         Adw.SwitchRow dock_scroll_workspaces_row {
@@ -73,49 +112,14 @@ template $CcTurtlePanel: $CcPanel {
           use-underline: true;
         }
 
-        Adw.SwitchRow dock_drop_minimize_row {
-          title: _("Drag to _Minimize");
-          subtitle: _("Drop a window on the dock to minimize it");
-          use-underline: true;
-        }
-
         Adw.SwitchRow dock_show_apps_button_row {
           title: _("_Apps Button");
-          subtitle: _("Show the app grid button in the dock");
           use-underline: true;
         }
 
         Adw.SwitchRow dock_show_trash_row {
-          title: _("_Trash Icon");
-          subtitle: _("Show the trash at the end of the dock");
+          title: _("_Trash");
           use-underline: true;
-        }
-
-        Adw.ActionRow dock_icon_size_row {
-          title: _("_Icon Size");
-          use-underline: true;
-          activatable-widget: dock_icon_size_scale;
-
-          [suffix]
-          Box {
-            spacing: 12;
-            valign: center;
-
-            Scale dock_icon_size_scale {
-              orientation: horizontal;
-              width-request: 160;
-              draw-value: false;
-              round-digits: 0;
-              adjustment: dock_icon_size_adjustment;
-              value-changed => $on_dock_icon_size_changed(template);
-            }
-
-            Label dock_icon_size_label {
-              width-chars: 5;
-              xalign: 1;
-              styles ["dim-label", "numeric"]
-            }
-          }
         }
       }
 
@@ -123,14 +127,14 @@ template $CcTurtlePanel: $CcPanel {
         title: _("Top Bar");
 
         Adw.ComboRow panel_hide_mode_row {
-          title: _("_Auto-Hide");
+          title: _("Visi_bility");
           use-underline: true;
 
           model: StringList {
             strings [
-              _("Fullscreen"),
-              _("Maximized"),
-              _("Maximized & Tiled"),
+              _("In Fullscreen"),
+              _("For Maximized Windows"),
+              _("For Maximized &amp; Tiled"),
             ]
           };
 
@@ -138,20 +142,20 @@ template $CcTurtlePanel: $CcPanel {
         }
 
         Adw.SwitchRow panel_fullscreen_reveal_row {
-          title: _("_Reveal in Fullscreen");
-          subtitle: _("Push the top edge to show over fullscreen windows");
+          title: _("Reveal in _Fullscreen");
+          subtitle: _("Push the top edge to show the top bar over fullscreen windows");
           use-underline: true;
           notify::active => $on_panel_fullscreen_reveal_changed(template);
         }
 
         Adw.ComboRow panel_edge_reveal_row {
-          title: _("_Edge Reveal");
+          title: _("Reveal at Top _Edge");
           use-underline: true;
 
           model: StringList {
             strings [
-              _("Never"),
-              _("Except Fullscreen"),
+              _("Off"),
+              _("Windowed Only"),
               _("Always"),
             ]
           };
