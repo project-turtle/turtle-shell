@@ -533,6 +533,12 @@ export const IconGridLayout = GObject.registerClass({
         if (this._pages.length === 0)
             this._appendPage();
 
+        // turtle-shell: a page past the end (a saved position on a page
+        // that has since gone, when every app on an earlier page was
+        // pinned or removed) goes on a new last page. Upstream threw after
+        // half-adding the item, which broke the grid for later changes.
+        pageIndex = Math.min(pageIndex, this._pages.length);
+
         // Append a new page if necessary
         if (pageIndex === this._pages.length)
             this._appendPage();

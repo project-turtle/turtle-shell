@@ -18,6 +18,7 @@
 dock                  | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 dockAttention         | all | user   | 1 | 120 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core
 dockMenu              | all | user   | 1 | 150 | -         | TURTLE_BLUR=1                                                       | core
+dockFull              | all | user   | 1 | 150 | -         | -                                                                   | core
 spotlight             | all | user   | 1 | 120 | -         | TURTLE_SPOTLIGHT=1 TURTLE_LAUNCHERS=1                               | core
 launchers             | all | user   | 1 | 120 | -         | TURTLE_LAUNCHERS=1                                                  | core
 virtualWorkspaces     | all | user   | 1 | 150 | -         | TURTLE_PER_MONITOR_WORKSPACES=1                                     | core

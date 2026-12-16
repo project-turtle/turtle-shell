@@ -11,7 +11,8 @@
 //  - Dragging a separator (the one between pinned and running apps, and
 //    the one before the folders and the trash) up makes the dock bigger,
 //    down smaller, like macOS: dock-icon-size follows the pointer 1:1, in
-//    even sizes from 24 to 64. The pointer shows the resize cursor over
+//    even sizes from 24 to 64, starting from the size shown (smaller on a
+//    dock too full for its size). The pointer shows the resize cursor over
 //    them. Each separator is a Dash.DashSeparator (dash.separatorHook).
 
 import Clutter from 'gi://Clutter';
@@ -165,7 +166,10 @@ export class DockMenu {
     _beginResize(separator) {
         this._menu.close();
         this._resize = {
-            startSize: this._settings.get_int('dock-icon-size'),
+            // From the size shown: smaller than the setting when the dock
+            // is too full for it, and then 1:1 with the pointer too.
+            startSize: Math.min(this._settings.get_int('dock-icon-size'),
+                resizedIconSize(this._dash.iconSize, 0)),
             grab: global.stage.grab(separator),
             stageCursor: global.stage.cursor_type,
         };

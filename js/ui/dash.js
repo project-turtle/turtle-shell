@@ -503,6 +503,12 @@ export const Dash = GObject.registerClass({
         };
         DND.addDragMonitor(this._dragMonitor);
 
+        // turtle-shell: a full dash makes room for the drag placeholder
+        // once, rather than each time it comes and goes (which moves the
+        // icons under the pointer, and the placeholder with them).
+        this._dragReserve = true;
+        this._adjustIconSize();
+
         if (this._box.get_n_children() === 0) {
             this._emptyDropTarget = new EmptyDropTargetItem();
             this._box.insert_child_at_index(this._emptyDropTarget, 0);
@@ -527,6 +533,10 @@ export const Dash = GObject.registerClass({
         this._clearEmptyDropTarget();
         this._showAppsIcon.setDragApp(null);
         DND.removeDragMonitor(this._dragMonitor);
+        // turtle-shell: the room goes with the redisplay that adds a
+        // dropped app (in the same frame), so the icons don't grow first.
+        this._dragReserve = false;
+        this._queueRedisplay();
     }
 
     _onItemDragMotion(dragEvent) {
@@ -606,8 +616,9 @@ export const Dash = GObject.registerClass({
     }
 
     // turtle-shell: a section after Show Apps (the dock's pinned folders).
-    // Its getIconItems() are DashItemContainers sized like the app icons;
-    // call hookUpLabel() for each, and queueIconSizeUpdate() when they change.
+    // Its getIconItems() are DashItemContainers sized like the app icons,
+    // and getFixedWidth() the width of the rest of it; call hookUpLabel()
+    // for each, and queueIconSizeUpdate() when they change.
     setTrailingSection(section) {
         this._trailingSection = section;
         section.connectObject('destroy', () => {
@@ -757,46 +768,20 @@ export const Dash = GObject.registerClass({
         if (this._maxWidth === -1 || this._maxHeight === -1)
             return;
 
-        const themeNode = this.get_theme_node();
-        const maxAllocation = new Clutter.ActorBox({
-            x1: 0,
-            y1: 0,
-            x2: this._maxWidth,
-            y2: 42, /* whatever */
-        });
-        const maxContent = themeNode.get_content_box(maxAllocation);
-        let availWidth = maxContent.x2 - maxContent.x1;
-        const spacing = themeNode.get_length('spacing');
-
-        const firstButton = iconChildren[0].child;
-        const firstIcon = firstButton._delegate.icon;
-
-        // Enforce valid spacings during the size request
-        firstIcon.icon.ensure_style();
-        const [, , iconWidth, iconHeight] = firstIcon.icon.get_preferred_size();
-        const [, , buttonWidth, buttonHeight] = firstButton.get_preferred_size();
-
-        // Subtract icon padding and box spacing from the available width
-        availWidth -= iconChildren.length * (buttonWidth - iconWidth) +
-                       (iconChildren.length - 1) * spacing;
-
-        let availHeight = this._maxHeight;
-        availHeight -= this.margin_top + this.margin_bottom;
-        availHeight -= this._background.get_theme_node().get_vertical_padding();
-        availHeight -= themeNode.get_vertical_padding();
-        availHeight -= buttonHeight - iconHeight;
-
-        const maxIconSize = Math.min(availWidth / iconChildren.length, availHeight);
-
         const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const iconSizes = baseIconSizes.map(s => s * scaleFactor);
 
         let newIconSize = baseIconSizes[0];
         if (this._maxIconSize > 0) {
-            const availLogical = Math.floor(maxIconSize / scaleFactor);
+            // turtle-shell: styled for the size that fits (_fitStyle()),
+            // in even sizes, so a full dash changes size half as often as
+            // apps open and close.
+            const availLogical = Math.floor(
+                this._fitStyle(iconChildren) / scaleFactor / 2) * 2;
             newIconSize = Math.max(baseIconSizes[0],
                 Math.min(this._maxIconSize, availLogical));
         } else {
+            const maxIconSize = this._fitIconSize(iconChildren);
             for (let i = 0; i < iconSizes.length; i++) {
                 if (iconSizes[i] <= maxIconSize)
                     newIconSize = baseIconSizes[i];
@@ -847,6 +832,115 @@ export const Dash = GObject.registerClass({
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
         }
+        // turtle-shell: a drag placeholder takes an icon's place
+        this._dragPlaceholder?.child.set_size(this.iconSize, this.iconSize / 2);
+    }
+
+    // turtle-shell: the largest icon size (physical px) that fits in the
+    // dash's maximum size with its current style. Upstream counted only
+    // the icons, so the separators and the background's side padding
+    // made a full dash wider than its maximum and the icons' box clipped
+    // its last icon. During an item drag, the drag placeholder counts as
+    // an icon.
+    _fitIconSize(iconChildren) {
+        const themeNode = this.get_theme_node();
+        const maxAllocation = new Clutter.ActorBox({
+            x1: 0,
+            y1: 0,
+            x2: this._maxWidth,
+            y2: 42, /* whatever */
+        });
+        const maxContent = themeNode.get_content_box(maxAllocation);
+        let availWidth = maxContent.x2 - maxContent.x1;
+        const spacing = themeNode.get_length('spacing');
+
+        const firstButton = iconChildren[0].child;
+        const firstIcon = firstButton._delegate.icon;
+
+        // Enforce valid spacings during the size request
+        // turtle-shell: the button's margins too (only applied when its
+        // style is recomputed, which waits while the dash is unmapped)
+        firstButton.ensure_style();
+        firstIcon.icon.ensure_style();
+        const [, , iconWidth, iconHeight] = firstIcon.icon.get_preferred_size();
+        const [, , buttonWidth, buttonHeight] = firstButton.get_preferred_size();
+
+        const nIcons = iconChildren.length + (this._dragReserve ? 1 : 0);
+
+        // Subtract icon padding and box spacing from the available width
+        availWidth -= nIcons * (buttonWidth - iconWidth) +
+                       (nIcons - 1) * spacing;
+
+        // turtle-shell: and everything else in the row
+        const bg = this._background.get_theme_node();
+        availWidth -= bg.get_horizontal_padding() +
+            bg.get_border_width(St.Side.LEFT) + bg.get_border_width(St.Side.RIGHT);
+        if (this._separator && !this._separator.animatingOut)
+            availWidth -= this._separator.child.get_preferred_width(-1)[1];
+        availWidth -= this._trailingSection?.getFixedWidth() ?? 0;
+
+        let availHeight = this._maxHeight;
+        availHeight -= this.margin_top + this.margin_bottom;
+        availHeight -= this._background.get_theme_node().get_vertical_padding();
+        availHeight -= themeNode.get_vertical_padding();
+        availHeight -= buttonHeight - iconHeight;
+
+        return Math.min(availWidth / nIcons, availHeight);
+    }
+
+    // turtle-shell: with setStyleForSize(), a dash too full for its
+    // maximum icon size is styled like a dash made for smaller icons
+    // (the dock's padding and spacing scale with its size), which leaves
+    // more room for them: the largest even size from the smallest icon
+    // size up whose style fits icons that big (the smallest when none
+    // does). Returns _fitIconSize() with that style.
+    _fitStyle(iconChildren) {
+        const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const fit = () => this._fitIconSize(iconChildren);
+        if (!this._styleForSize)
+            return fit();
+
+        const even = size => Math.round(size / 2) * 2;
+        const min = baseIconSizes[0];
+        const max = Math.max(min, even(this._maxIconSize));
+        const fits = size => {
+            if (size !== this._styledSize) {
+                this._styledSize = size;
+                this._styleForSize(size);
+            }
+            return fit() >= Math.min(size, this._maxIconSize) * scaleFactor;
+        };
+
+        // Usually it fits as it is.
+        const current = Math.max(min, Math.min(max, this._styledSize ?? max));
+        let lo, hi; // lo fits (or is the smallest), hi doesn't
+        if (fits(current)) {
+            if (current === max || fits(max))
+                return fit();
+            [lo, hi] = [current, max];
+        } else {
+            if (current === min || !fits(min))
+                return fit();
+            [lo, hi] = [min, current];
+        }
+        while (hi - lo > 2) {
+            const mid = even((lo + hi) / 2);
+            if (fits(mid))
+                lo = mid;
+            else
+                hi = mid;
+        }
+        fits(lo);
+        return fit();
+    }
+
+    // turtle-shell: styleForSize(size) restyles the dash for icons of
+    // size logical px (the dock's size classes); _adjustIconSize() then
+    // picks the style (_fitStyle()). Null: always the same style.
+    setStyleForSize(styleForSize) {
+        this._styleForSize = styleForSize;
+        this._styledSize = null;
+        this._adjustIconSize();
     }
 
     _redisplay() {
@@ -998,6 +1092,8 @@ export const Dash = GObject.registerClass({
                 this.separatorHook?.(this._separator.child);
                 this._box.add_child(this._separator);
                 this._separator.show(animate);
+                // turtle-shell: it takes room from the icons too
+                this._adjustIconSize();
             }
             let pos = nFavorites;
             let itemsBeforeSeparator = 0;
@@ -1019,6 +1115,7 @@ export const Dash = GObject.registerClass({
             else
                 this._separator.destroy();
             this._separator = null;
+            this._adjustIconSize(); // turtle-shell: its room back
         }
 
         // Workaround for https://bugzilla.gnome.org/show_bug.cgi?id=692744

@@ -128,6 +128,9 @@ shell_tests = [
     'env': {'TURTLE_BLUR': '1'},
   },
   {
+    'name': 'dockFull',
+  },
+  {
     'name': 'dockPlaces',
     'env': {'MESA_SHADER_CACHE_DISABLE': '1'},
     'timeout': 120,

@@ -38,8 +38,9 @@
 // radii and the distance from the screen edge follow the icon size from
 // the stock dash's at 64 px; the spacing between icons from 48 px. Border
 // widths and the separator line stay as they are. Whole pixels (St rounds
-// lengths anyway).
-@for $i from 12 through 32 {
+// lengths anyway). Sizes below 24 (the smallest dock-icon-size) are for a
+// dock too full for its size.
+@for $i from 8 through 32 {
   $size: $i * 2;
   $f: $size / 64;   // padding and radii
   $g: $size / 48;   // spacing
