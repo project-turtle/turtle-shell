@@ -1,6 +1,6 @@
 /* cc-turtle-appearance.h
  *
- * Turtle Shell appearance controls (Transparency & Blur, Dynamic Tinting,
+ * Turtle Shell appearance controls (unified Color group, Transparency & Blur,
  * and the Advanced subpage) attached to the Appearance panel.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -17,9 +17,11 @@ G_DECLARE_FINAL_TYPE (CcTurtleAppearance, cc_turtle_appearance, CC, TURTLE_APPEA
 
 CcTurtleAppearance *cc_turtle_appearance_attach (CcPanel             *panel,
                                                  AdwPreferencesPage  *page,
+                                                 AdwPreferencesGroup *color_group,
                                                  AdwPreferencesGroup *appearance_group);
 
-/* Hidden while the shell sets the accent for app tinting. */
+/* Stock GNOME Accent Color group, hidden when Turtle's unified Color group
+ * is shown. */
 void cc_turtle_appearance_set_accent_group (CcTurtleAppearance *self,
                                             GtkWidget          *accent_group);
 

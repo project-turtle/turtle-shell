@@ -72,8 +72,8 @@ if [ -x "$P/bin/gnome-control-center" ]; then
             -e "s|^OnlyShowIn=GNOME;|OnlyShowIn=Turtle;|" \
             "$df" > "$out"
     done
-    # Turtle's own panel icons (Desktop & Dock, Window Management).
-    for icon in turtle windows; do
+    # Turtle's own panel icons (Desktop & Dock, Windows, Workspaces).
+    for icon in turtle windows workspaces; do
         svg="$P/share/icons/hicolor/scalable/apps/org.gnome.Settings-$icon-symbolic.svg"
         [ -f "$svg" ] && cp "$svg" "$SD/icons/hicolor/scalable/apps/"
     done

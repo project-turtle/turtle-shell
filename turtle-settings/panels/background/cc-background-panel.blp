@@ -116,7 +116,7 @@ template $CcBackgroundPanel: $CcPanel {
             }
           }
 
-          Adw.PreferencesGroup {
+          Adw.PreferencesGroup accent_group {
             title: _("Accent Color");
 
             Adw.PreferencesRow {
@@ -131,6 +131,11 @@ template $CcBackgroundPanel: $CcPanel {
                 halign: center;
               }
             }
+          }
+
+          Adw.PreferencesGroup color_group {
+            title: _("Color");
+            visible: false;
           }
 
           Adw.PreferencesGroup shell_appearance_group {

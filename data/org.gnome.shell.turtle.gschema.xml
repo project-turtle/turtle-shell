@@ -504,36 +504,48 @@
   <schema id="org.gnome.shell.turtle.tint" path="/org/gnome/shell/turtle/tint/">
     <key name="enabled" type="b">
       <default>true</default>
-      <summary>Tint blurred shell surfaces with Material 3 colors</summary>
+      <summary>Tint surfaces to match the chosen color</summary>
       <description>
-        When enabled, drives dock, popup, Spotlight, banner, folder popup, and
-        overview background colors from the Material 3 palette instead of the
-        manual blur background color.
+        When enabled, drives dock, popup, Spotlight, banner, folder popup,
+        overview, and (when apps is enabled) GTK 4 / libadwaita app background
+        colors from the Material 3 palette instead of the manual blur
+        background color. When off, the chosen color is used for the accent
+        only.
       </description>
     </key>
     <key name="apps" type="b">
       <default>true</default>
-      <summary>Tint apps with the same colors</summary>
+      <summary>Tint app backgrounds along with shell surfaces</summary>
       <description>
-        When enabled (and enabled is on), GTK4/libadwaita apps get the exact
-        accent and tinted window, sidebar, header bar, popover and dialog
-        colors, live. Turtle Shell writes them to
-        ~/.config/gtk-4.0/turtle-colors.css, imports it from gtk.css, and sets
-        org.gnome.desktop.interface accent-color to the nearest GNOME accent.
+        When enabled (and enabled is on), GTK 4 / libadwaita app window,
+        sidebar, header bar, popover, and dialog backgrounds are tinted along
+        with the shell. When off, surface tinting applies to the shell only.
+      </description>
+    </key>
+    <key name="app-css" type="b">
+      <default>true</default>
+      <summary>Manage GTK 4 user stylesheet for app colors</summary>
+      <description>
+        When enabled, Turtle Shell writes ~/.config/gtk-4.0/turtle-colors.css
+        and imports it from gtk.css so GTK 4 / libadwaita apps display exact
+        wallpaper or custom accents and (when enabled and apps are on) tinted
+        app backgrounds. Turn off to leave gtk.css untouched; apps then fall
+        back to the nearest GNOME accent and stock backgrounds.
       </description>
     </key>
     <key name="color-source" type="s">
       <choices>
         <choice value="wallpaper"/>
-        <choice value="monochrome"/>
+        <choice value="gnome"/>
         <choice value="custom"/>
       </choices>
       <default>'wallpaper'</default>
-      <summary>Global hue source</summary>
+      <summary>Active accent and tint color source</summary>
       <description>
-        Whether the shell tint color comes from an extracted wallpaper color
-        ('wallpaper'), neutral grayscale ('monochrome'), or the custom hue
-        slider ('custom').
+        Whether the desktop color comes from an extracted wallpaper swatch
+        ('wallpaper'), the stock GNOME accent color in
+        org.gnome.desktop.interface ('gnome'), or the custom hue slider
+        ('custom').
       </description>
     </key>
     <key name="extracted-seeds" type="as">
@@ -573,7 +585,7 @@
       <description>
         Android 17 palette intensity preset, from least to most colorful:
         'neutral', 'soft' (TonalSpot), 'bright' (Vibrant), or 'bold'
-        (Fidelity). Ignored when color-source is 'monochrome'.
+        (Fidelity).
       </description>
     </key>
     <key name="dock-tone" type="i">

@@ -30,7 +30,7 @@ const {check, waitFor, screenshot} = createTestHelpers('settingsPages test', {
 
 const logs = [];
 
-function startSettings(args) {
+function startSettings(args, name) {
     const prefix = GLib.getenv('TURTLE_SETTINGS_PREFIX');
     const launcher = new Gio.SubprocessLauncher({
         flags: Gio.SubprocessFlags.STDERR_MERGE,
@@ -44,7 +44,11 @@ function startSettings(args) {
         `${prefix}/share/glib-2.0/schemas:${GLib.getenv('GSETTINGS_SCHEMA_DIR') ?? ''}`, true);
     launcher.setenv('XDG_CURRENT_DESKTOP', 'GNOME', true);
     launcher.setenv('GTK_IM_MODULE', 'simple', true);
-    const log = `${ROOT}/settings-${args.join('-')}.log`;
+    launcher.setenv('FLATPAK_USER_DIR', `${ROOT}/flatpak`, true);
+    const log = `${ROOT}/settings-${name ?? args.join('-')}.log`;
+    try {
+        Gio.File.new_for_path(log).delete(null);
+    } catch {}
     logs.push(log);
     launcher.set_stdout_file_path(log);
     return launcher.spawnv([`${prefix}/bin/gnome-control-center`, ...args]);
@@ -114,7 +118,7 @@ async function stopSettings(proc) {
  * @param {Function} [options.before] run before the first screenshot
  */
 async function photograph(input, args, name, {mnemonics = [], scrolls = 1, before = null} = {}) {
-    const proc = startSettings(args);
+    const proc = startSettings(args, name);
     await waitFor(() => settingsWindow(), `Settings to open (${args.join(' ')})`, 20000);
     const win = settingsWindow();
     win.maximize();
@@ -167,27 +171,58 @@ export async function run() {
 
     const input = new Input();
 
-    // Appearance: Shell Appearance (Transparency & Blur, Dynamic Tinting
-    // opened, Advanced at its end). Seed sample wallpaper swatches so the
-    // Color row shows wallpaper dots | divider | Monochrome | Custom, and
-    // verify Custom reveals Custom Hue while Monochrome hides Intensity.
+    // Clean any leftover Flatpak override from an earlier run in this VM.
+    try {
+        Gio.File.new_for_path(`${ROOT}/flatpak/overrides/global`).delete(null);
+    } catch {}
+
+    // Appearance: unified Color group (Wallpaper | GNOME | Custom swatches in
+    // one row, conditional Custom Hue, 3-step illustrated Apply Color To
+    // cards, conditional Intensity slider, conditional Flatpak Enable button +
+    // restart dialog) and Shell Appearance.
+    const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
     tint.set_strv('extracted-seeds', ['#7f9a12', '#9fb3cf', '#8c6964', '#5c7c7b']);
     tint.set_string('color-source', 'wallpaper');
+    tint.set_boolean('enabled', true);
+    tint.set_boolean('apps', true);
     await photograph(input, ['background'], 'appearance', {
-        mnemonics: [Clutter.KEY_y],
         scrolls: 2,
     });
-    tint.set_string('color-source', 'custom');
-    await photograph(input, ['background'], 'appearance-custom', {
-        mnemonics: [Clutter.KEY_y],
+    // Dark mode preview of the 3-step illustrations + Flatpak prompt.
+    iface.set_string('color-scheme', 'prefer-dark');
+    await photograph(input, ['background'], 'appearance-dark', {
         scrolls: 1,
     });
-    tint.set_string('color-source', 'monochrome');
-    await photograph(input, ['background'], 'appearance-monochrome', {
-        mnemonics: [Clutter.KEY_y],
+    iface.reset('color-scheme');
+    // Accent Only hides Intensity & Flatpak Apps rows.
+    tint.set_boolean('enabled', false);
+    await photograph(input, ['background'], 'appearance-accent-only', {
+        scrolls: 1,
+    });
+    // Custom Hue + Shell & Apps + clicking Enable (Alt+E) shows Flatpak restart dialog.
+    tint.set_string('color-source', 'custom');
+    tint.set_boolean('enabled', true);
+    tint.set_boolean('apps', true);
+    await photograph(input, ['background'], 'appearance-custom', {
+        scrolls: 1,
+    });
+    await photograph(input, ['background'], 'appearance-flatpak-dialog', {
+        mnemonics: [Clutter.KEY_e],
+        scrolls: 0,
+    });
+    // Verify the Flatpak override file was written by clicking Enable.
+    check(GLib.file_test(`${ROOT}/flatpak/overrides/global`, GLib.FileTest.EXISTS),
+        'clicking Enable writes Flatpak global override');
+    // GNOME preset + Shell only.
+    tint.set_string('color-source', 'gnome');
+    tint.set_boolean('enabled', true);
+    tint.set_boolean('apps', false);
+    await photograph(input, ['background'], 'appearance-gnome', {
         scrolls: 1,
     });
     tint.reset('color-source');
+    tint.reset('enabled');
+    tint.reset('apps');
     tint.reset('extracted-seeds');
 
     // Shell Appearance → Advanced: Live Blur, Border and Drop Shadow opened.

@@ -189,21 +189,34 @@ export async function run() {
 
     let proc = null;
     try {
-        // --- 1. Off: nothing of ours in gtk.css, the user's CSS kept -------
-        settings.set_boolean('apps', false);
+        // --- 1. GNOME preset + Tint Surfaces off: nothing in gtk.css, user's CSS kept
+        settings.set_boolean('enabled', false);
+        settings.set_string('color-source', 'gnome');
         await tint.flush();
         check(!(loadText(gtkCss) ?? '').includes('turtle-colors.css'), 'off: no @import in gtk.css');
         GLib.mkdir_with_parents(dir, 0o755);
         GLib.file_set_contents(gtkCss.get_path(), userCss);
 
+        // --- 1b. Accent-only mode (custom color, Tint Surfaces off) ---------
         settings.set_string('color-source', 'custom');
         settings.set_int('custom-hue', 30);
         settings.set_string('intensity', 'soft');
-        settings.set_boolean('apps', true);
+        settings.set_boolean('app-css', true);
         await tint.flush();
 
         let p = palette();
-        const css = loadText(colorsCss) ?? '';
+        let css = loadText(colorsCss) ?? '';
+        check(css.includes(`--accent-bg-color: ${hexFromArgb(p.accent)};`) &&
+            !css.includes('--window-bg-color:'),
+        `accent-only: turtle-colors.css sets exact accent ${hexFromArgb(p.accent)} without surface tint`);
+
+        // --- 1c. Full mode (Tint Surfaces on, Shell & Apps) -----------------
+        settings.set_boolean('enabled', true);
+        settings.set_boolean('apps', true);
+        await tint.flush();
+
+        p = palette();
+        css = loadText(colorsCss) ?? '';
         check(loadText(gtkCss) === `${AppTint.IMPORT_LINE}\n${userCss}`,
             'on: gtk.css starts with the @import and keeps the user\'s CSS');
         check(css.includes(`--accent-bg-color: ${hexFromArgb(p.accent)};`) &&
@@ -348,24 +361,48 @@ export async function run() {
         await settle(300);
         check(pulses.length === 0, 'no pulse when the app colors did not change');
 
-        // --- 6. Off again ---------------------------------------------------
-        settings.set_boolean('apps', false);
+        // --- 6. GNOME preset with surfaces on: surfaces-only CSS, native GNOME accent
+        settings.set_string('color-source', 'gnome');
+        iface.set_string('accent-color', 'purple');
         await tint.flush();
-        check(!(loadText(colorsCss) ?? '').includes('--window-bg-color'), 'off: turtle-colors.css is blank');
-        check(loadText(gtkCss) === userCss, 'off: @import removed, the user\'s CSS kept');
+        const gnomeCss = loadText(colorsCss) ?? '';
+        check(!gnomeCss.includes('--accent-bg-color:') && gnomeCss.includes('--window-bg-color:'),
+            'gnome preset + apps: turtle-colors.css tints surfaces without overriding GNOME accent');
+        read = await readPortal('org.freedesktop.appearance', 'accent-color');
+        check(read.error === 'org.freedesktop.portal.Error.NotFound',
+            `gnome preset: portal backend hands accent back (${JSON.stringify(read)})`);
+        check(close(shellAccent(), GNOME_ACCENTS.purple, 0),
+            `gnome preset: shell accent is GNOME purple (${colorStr(shellAccent())})`);
+
+        // --- 7. GTK 4 stylesheet override off: gtk.css clean, stock window, custom shell accent kept
+        settings.set_string('color-source', 'custom');
+        settings.set_int('custom-hue', 120);
+        settings.set_boolean('app-css', false);
+        await tint.flush();
+        p = palette();
+        check(!(loadText(colorsCss) ?? '').includes('--window-bg-color'), 'app-css off: turtle-colors.css is blank');
+        check(loadText(gtkCss) === userCss, 'app-css off: @import removed, the user\'s CSS kept');
+        check(close(shellAccent(), hexFromArgb(p.accent), 0),
+            `app-css off: shell accent still uses exact custom color ${hexFromArgb(p.accent)} (${colorStr(shellAccent())})`);
+        await send('dark');
+        c = await sample();
+        check(close(c, STOCK_DARK_WINDOW), `app-css off: stock dark window (${colorStr(c)})`);
+
+        // --- 8. GNOME preset + surfaces off: shell accent back to GNOME's ---
+        settings.set_string('color-source', 'gnome');
+        settings.set_boolean('enabled', false);
+        await tint.flush();
         read = await readPortal('org.freedesktop.appearance', 'accent-color');
         check(read.error === 'org.freedesktop.portal.Error.NotFound',
             `off: portal backend hands the accent back (${JSON.stringify(read)})`);
         check(close(shellAccent(), GNOME_ACCENTS[iface.get_string('accent-color')], 0),
             `off: shell accent is GNOME's ${iface.get_string('accent-color')} again (${colorStr(shellAccent())})`);
-        await send('dark');
-        c = await sample();
-        check(close(c, STOCK_DARK_WINDOW), `off: stock dark window (${colorStr(c)})`);
     } finally {
         Gio.DBus.session.signal_unsubscribe(signalId);
         proc?.force_exit();
-        for (const key of ['apps', 'color-source', 'custom-hue', 'intensity', 'dock-tone'])
+        for (const key of ['enabled', 'apps', 'app-css', 'color-source', 'custom-hue', 'intensity', 'dock-tone'])
             settings.reset(key);
+        iface.reset('accent-color');
         await tint.flush();
         try {
             gtkCss.delete(null);
