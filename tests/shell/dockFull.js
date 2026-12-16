@@ -9,7 +9,11 @@
 //  - full, it looks the same whatever dock-icon-size is: styled like a
 //    dock made for the size its icons shrink to;
 //  - not full, it keeps the style of its size;
-//  - dragging a separator of a full dock resizes it from the size shown.
+//  - its icons shrink in even sizes (fewer size changes as apps come and
+//    go);
+//  - dragging a separator of a full dock resizes it from the size shown;
+//  - pinning most of the app grid's apps doesn't break the grid
+//    (iconGrid.js _addItemToPage(): an app saved on a page that has gone).
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -30,9 +34,7 @@ const {check, waitFor, settle, screenshot} = createTestHelpers('dockFull test', 
     waitLeisureBeforeShot: true,
 });
 
-// (More pinned at once than about 45 trips the hidden app grid,
-// iconGrid.js moveItem(), in a headless shell.)
-const N_APPS = 45;
+const N_APPS = 70; // for the app grid; the dock tests pin up to 45
 const ICONS = [
     'text-x-generic', 'folder', 'user-trash', 'applications-system',
     'preferences-system', 'utilities-terminal', 'accessories-calculator',
@@ -123,8 +125,21 @@ async function testFull(settings) {
         l.pillWidth === looks[64].pillWidth && l.pillHeight === looks[64].pillHeight);
     check(same, 'full, the dock looks the same at every size setting');
     const styled = Number(looks[64].sizeClass.split('-').pop());
-    check(styled <= looks[64].iconSize && looks[64].iconSize < styled + 2,
+    check(styled === looks[64].iconSize,
         `it is styled for the size its icons shrink to (${looks[64].sizeClass}, ${looks[64].iconSize})`);
+}
+
+// As apps are pinned one by one, a full dock's icons shrink in even sizes.
+async function testEvenSizes(settings) {
+    const sizes = [];
+    for (let n = 25; n <= 45; n++) {
+        const l = await setDock(settings, 48, n);
+        checkNothingCut(l, `${n} apps`);
+        sizes.push(l.iconSize);
+    }
+    const changes = sizes.filter((size, i) => i > 0 && size !== sizes[i - 1]).length;
+    console.log(`dockFull test: icon sizes for 25..45 apps: ${sizes.join(' ')} (${changes} changes)`);
+    check(sizes.every(size => size % 2 === 0), 'a full dock\'s icons shrink in even sizes');
 }
 
 async function testRunningApp(settings) {
@@ -139,6 +154,32 @@ async function testRunningApp(settings) {
     console.log(`dockFull test: with a running app: ${describe(l)}`);
     await screenshot('running-app');
     checkNothingCut(l, 'with a running app and its separator');
+}
+
+// Whether every app in the (hidden) app grid is on a page that exists.
+function appGridIntact() {
+    const appDisplay = Main.overview._overview.controls._appDisplay;
+    const layout = appDisplay._grid.layout_manager;
+    return appDisplay.getAllItems().every(item => {
+        const data = layout._items.get(item);
+        return data && data.pageIndex < layout._pages.length &&
+            layout._pages[data.pageIndex].children.includes(item);
+    });
+}
+
+// Pinning most of the app grid's apps empties pages it saved positions
+// on; apps saved on later pages then moved to pages that had gone, which
+// threw and left the grid broken (seen pinning 70 apps at 1280x720).
+async function testAppGrid(settings) {
+    const ids = n => Array.from({length: n}, (_, i) => appId(i));
+    for (const n of [5, 45, 60, 70, 45, 70]) {
+        global.settings.set_strv('favorite-apps', ids(n));
+        await settle(300);
+        check(appGridIntact(), `with ${n} apps pinned, the app grid is intact`);
+    }
+    // The dock with more than fit: not checked, just seen.
+    await setDock(settings, 48, N_APPS);
+    await screenshot('more-than-fit');
 }
 
 async function testDrag() {
@@ -173,9 +214,9 @@ async function testResize(settings) {
     // (Shrunk to between the smallest and largest dock-icon-size.)
     await setDock(settings, 64, 30);
     const shown = dock.dash.iconSize;
-    check(shown > DockMenu.MIN_ICON_SIZE + 4 && shown < 64, `30 apps shrink the icons to ${shown}`);
+    check(shown - 4 >= DockMenu.MIN_ICON_SIZE && shown < 64, `30 apps shrink the icons to ${shown}`);
     const separator = dock.dash._separator.child;
-    const start = DockMenu.resizedIconSize(Math.floor(shown / 2) * 2, 0);
+    const start = DockMenu.resizedIconSize(shown, 0);
     dock.menu._beginResize(separator);
     try {
         dock.menu._updateResize(4);
@@ -226,9 +267,11 @@ export async function run() {
     try {
         await testNotFull(settings);
         await testFull(settings);
+        await testEvenSizes(settings);
         await testRunningApp(settings);
         await testDrag();
         await testResize(settings);
+        await testAppGrid(settings);
     } finally {
         settings.reset('dock-icon-size');
         global.settings.set_strv('favorite-apps', favorites);

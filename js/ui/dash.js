@@ -773,9 +773,11 @@ export const Dash = GObject.registerClass({
 
         let newIconSize = baseIconSizes[0];
         if (this._maxIconSize > 0) {
-            // turtle-shell: styled for the size that fits (_fitStyle()).
+            // turtle-shell: styled for the size that fits (_fitStyle()),
+            // in even sizes, so a full dash changes size half as often as
+            // apps open and close.
             const availLogical = Math.floor(
-                this._fitStyle(iconChildren) / scaleFactor);
+                this._fitStyle(iconChildren) / scaleFactor / 2) * 2;
             newIconSize = Math.max(baseIconSizes[0],
                 Math.min(this._maxIconSize, availLogical));
         } else {

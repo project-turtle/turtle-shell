@@ -169,7 +169,7 @@ export class DockMenu {
             // From the size shown: smaller than the setting when the dock
             // is too full for it, and then 1:1 with the pointer too.
             startSize: Math.min(this._settings.get_int('dock-icon-size'),
-                resizedIconSize(Math.floor(this._dash.iconSize / 2) * 2, 0)),
+                resizedIconSize(this._dash.iconSize, 0)),
             grab: global.stage.grab(separator),
             stageCursor: global.stage.cursor_type,
         };
