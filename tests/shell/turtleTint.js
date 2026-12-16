@@ -6,7 +6,7 @@
 //    org.gnome.shell.turtle.tint (extracted-seeds);
 //  - tints the dock, overview scrim, popovers (quick settings), borders, and
 //    popup controls live when the wallpaper changes (warm vs cool);
-//  - Android 17 intensities (monochrome < neutral < soft < bright < bold)
+//  - Android 17 intensities (neutral < soft < bright < bold) and GNOME preset source
 //    progressively increase chromaticity;
 //  - switching seed-index on a multi-color wallpaper switches the tint hue live;
 //  - custom hue slider (color-source='custom', custom-hue) overrides wallpaper
@@ -142,15 +142,18 @@ export async function run() {
     await settle(200);
     await screenshot('warm-soft');
 
-    // --- 2. Monochrome color-source & intensities: neutral < soft < bright < bold
-    const spreads = {};
-    tintSettings.set_string('color-source', 'monochrome');
-    await settle(250);
-    const monoColor = dockBg.get_theme_node().get_background_color();
-    spreads.monochrome = chromaSpread(monoColor);
-    console.log(`turtleTint: warm color-source=monochrome dock=${colorStr(monoColor)} spread=${spreads.monochrome}`);
-    check(spreads.monochrome === 0, `monochrome is pure gray (spread=${spreads.monochrome})`);
+    // --- 2. GNOME preset color-source & intensities: neutral < soft < bright < bold
+    const ifaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    const savedGnomeAccent = ifaceSettings.get_string('accent-color');
+    ifaceSettings.set_string('accent-color', 'blue');
+    tintSettings.set_string('color-source', 'gnome');
+    await waitFor(() => {
+        const c = dockBg.get_theme_node().get_background_color();
+        return c.blue > c.red + 4;
+    }, 'color-source=gnome with blue accent tints dock cool over warm wallpaper', 5000);
+    ifaceSettings.set_string('accent-color', savedGnomeAccent);
 
+    const spreads = {};
     tintSettings.set_string('color-source', 'wallpaper');
     for (const intensity of ['neutral', 'soft', 'bright', 'bold']) {
         tintSettings.set_string('intensity', intensity);

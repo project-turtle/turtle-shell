@@ -62,6 +62,8 @@ struct _CcBackgroundPanel {
     CcBackgroundItem *current_background;
 
     GtkWidget *accent_box;
+    AdwPreferencesGroup *accent_group;
+    AdwPreferencesGroup *color_group;
     AdwPreferencesPage *page;
     AdwPreferencesGroup *shell_appearance_group;
     CcTurtleAppearance *turtle_appearance;
@@ -521,6 +523,8 @@ cc_background_panel_class_init (CcBackgroundPanelClass *klass)
                                                  "/org/gnome/control-center/background/cc-background-panel.ui");
 
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, accent_box);
+    gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, accent_group);
+    gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, color_group);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, page);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, shell_appearance_group);
     gtk_widget_class_bind_template_child (widget_class, CcBackgroundPanel, background_chooser);
@@ -579,9 +583,9 @@ cc_background_panel_init (CcBackgroundPanel *self)
                               "org.gnome.Shell", NULL, got_transition_proxy_cb, self);
 
     self->turtle_appearance = cc_turtle_appearance_attach (CC_PANEL (self), self->page,
+                                                           self->color_group,
                                                            self->shell_appearance_group);
     if (self->turtle_appearance != NULL)
         cc_turtle_appearance_set_accent_group (self->turtle_appearance,
-                                               gtk_widget_get_ancestor (self->accent_box,
-                                                                        ADW_TYPE_PREFERENCES_GROUP));
+                                               GTK_WIDGET (self->accent_group));
 }

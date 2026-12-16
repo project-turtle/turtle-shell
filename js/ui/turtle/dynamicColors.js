@@ -27,6 +27,7 @@ import {
     greenFromArgb,
     hexFromArgb,
     redFromArgb,
+    seedFromGnomeAccent,
     seedFromHue,
     surfaceAtTone,
     swatchFromSeed,
@@ -169,8 +170,13 @@ class DynamicColorsManager extends Signals.EventEmitter {
         }, this);
 
         this._bgSettings.connectObject('changed', () => this._queueRefresh(), this);
-        this._interfaceSettings.connectObject('changed::color-scheme',
-            () => this._queueRefresh(), this);
+        this._interfaceSettings.connectObject(
+            'changed::color-scheme', () => this._queueRefresh(),
+            'changed::accent-color', () => {
+                if (this._settings.get_string('color-source') === 'gnome')
+                    this._recomputePalette(true);
+            },
+            this);
         Main.layoutManager.connectObject(
             'monitors-changed', () => {
                 this._watchPrimaryBackground();
@@ -197,20 +203,26 @@ class DynamicColorsManager extends Signals.EventEmitter {
         return [...this._swatchHexes];
     }
 
+    /** @returns {string} active color source ('wallpaper', 'gnome', or 'custom') */
+    get colorSource() {
+        return this._settings.get_string('color-source');
+    }
+
     /** @returns {number} active seed ARGB integer */
     get activeSeed() {
-        if (this._settings.get_string('color-source') === 'custom')
+        const source = this._settings.get_string('color-source');
+        if (source === 'custom')
             return seedFromHue(this._settings.get_int('custom-hue'));
+        if (source === 'gnome')
+            return seedFromGnomeAccent(this._interfaceSettings.get_string('accent-color'));
         const idx = Math.clamp(
             this._settings.get_int('seed-index'),
             0, Math.max(0, this._rawSeeds.length - 1));
         return this._rawSeeds[idx] ?? FALLBACK_SEED;
     }
 
-    /** @returns {string} active intensity preset ('monochrome' when color-source is 'monochrome') */
+    /** @returns {string} active intensity preset */
     get effectiveIntensity() {
-        if (this._settings.get_string('color-source') === 'monochrome')
-            return 'monochrome';
         return this._settings.get_string('intensity');
     }
 

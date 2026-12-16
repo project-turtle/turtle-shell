@@ -953,6 +953,33 @@ function intensityChromas(intensity, seedChroma) {
 }
 
 /**
+ * Libadwaita's 9 stock GNOME accent colors (src/stylesheet/_colors.scss),
+ * used as HCT seed colors when color-source is 'gnome'.
+ */
+export const GNOME_ACCENT_SEEDS = {
+    blue: 0xff3584e4,
+    teal: 0xff2190a4,
+    green: 0xff3a944a,
+    yellow: 0xffc88800,
+    orange: 0xffed5b00,
+    red: 0xffe62d42,
+    pink: 0xffd56199,
+    purple: 0xff9141ac,
+    slate: 0xff6f8396,
+};
+
+/**
+ * Returns the ARGB seed color for a stock GNOME accent name.
+ *
+ * @param {string} name - 'blue', 'teal', 'green', 'yellow', 'orange', 'red',
+ *   'pink', 'purple', or 'slate'
+ * @returns {number} ARGB integer
+ */
+export function seedFromGnomeAccent(name) {
+    return GNOME_ACCENT_SEEDS[name] ?? GNOME_ACCENT_SEEDS.blue;
+}
+
+/**
  * Builds a canonical vivid seed color from a custom HCT hue angle (0–360°),
  * matching the chroma range of a rich extracted wallpaper seed.
  *

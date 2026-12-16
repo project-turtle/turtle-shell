@@ -1,6 +1,6 @@
 # Turtle Settings pages
 
-Turtle's own pages live in `turtle-settings/panels/turtle/`: a Blueprint file and a C file per page (`cc-turtle-windows-panel.*` is Windows, `cc-turtle-workspaces-panel.*` is Workspaces), with pictures and icons in `turtle.gresource.xml`. Settled layout, copy, controls, and illustration rules are in [settings](../../../turtle-design/guides/settings.md) and [redesign-spec](../../../turtle-design/guides/redesign-spec.md).
+Turtle's own pages live in `turtle-settings/panels/turtle/`: a Blueprint file and a C file per page (`cc-turtle-windows-panel.*` is Windows, `cc-turtle-workspaces-panel.*` is Workspaces), with pictures and icons in `turtle.gresource.xml`. Any new panel sidebar icon (`panels/turtle/icons/scalable/org.gnome.Settings-<id>-symbolic.svg`) must also be listed in `packaging/assemble-session-data.sh` so the laptop session and RPM builds copy it into `session-data/icons/hicolor/scalable/apps/`. Settled layout, copy, controls, and illustration rules are in [settings](../../../turtle-design/guides/settings.md) and [redesign-spec](../../../turtle-design/guides/redesign-spec.md).
 
 ## Building blocks
 

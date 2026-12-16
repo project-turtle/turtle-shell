@@ -127,11 +127,20 @@ export function enable() {
 
 /**
  * @param {object} palette - from buildAppPalette()
+ * @param {object} [options]
+ * @param {boolean} [options.accent=true] - include --accent-bg-color
+ * @param {boolean} [options.surfaces=true] - include tinted surface variables
  * @returns {string} the contents of turtle-colors.css
  */
-export function cssForPalette(palette) {
+export function cssForPalette(palette, options = {}) {
+    const includeAccent = options.accent ?? true;
+    const includeSurfaces = options.surfaces ?? true;
     const block = (scheme, colors) => {
-        const all = {'accent-bg-color': palette.accent, ...colors};
+        const all = {};
+        if (includeAccent)
+            all['accent-bg-color'] = palette.accent;
+        if (includeSurfaces)
+            Object.assign(all, colors);
         const named = Object.entries(all)
             .filter(([name]) => NAMED_COLORS[name])
             .map(([name, argb]) => `  @define-color ${NAMED_COLORS[name]} ${hexFromArgb(argb)};`);
@@ -148,7 +157,7 @@ export function cssForPalette(palette) {
     };
 
     return [
-        '/* Turtle Shell app colors, from the wallpaper (Settings > Appearance).',
+        '/* Turtle Shell app colors (Settings > Appearance).',
         ' * Rewritten by Turtle Shell: changes here are lost. */',
         '',
         block('light', palette.light),
@@ -232,16 +241,35 @@ class AppTint {
 
         this._colors?.connectObject('changed', () => this._queueWrite(), this);
         this._settings.connectObject('changed::apps', () => this._queueWrite(), this);
+        if (this._settings.settings_schema.has_key('app-css'))
+            this._settings.connectObject('changed::app-css', () => this._queueWrite(), this);
 
         // Right away at startup: apps opened now already get the colors.
         this._write();
     }
 
-    /** @returns {boolean} whether apps are being tinted */
-    get active() {
+    /** @returns {boolean} whether the active color needs an exact non-GNOME accent */
+    get usesCustomAccent() {
+        return !!this._colors && this._settings.get_string('color-source') !== 'gnome';
+    }
+
+    /** @returns {boolean} whether GTK 4 / libadwaita app surfaces are tinted */
+    get tintsAppSurfaces() {
         return !!this._colors &&
             this._settings.get_boolean('enabled') &&
             this._settings.get_boolean('apps');
+    }
+
+    /** @returns {boolean} whether managing turtle-colors.css is enabled */
+    get appCssEnabled() {
+        if (!this._settings.settings_schema.has_key('app-css'))
+            return true;
+        return this._settings.get_boolean('app-css');
+    }
+
+    /** @returns {boolean} whether turtle-colors.css is actively providing colors */
+    get active() {
+        return this.appCssEnabled && (this.usesCustomAccent || this.tintsAppSurfaces);
     }
 
     /** @returns {Gio.File} turtle-colors.css */
@@ -288,14 +316,21 @@ class AppTint {
     }
 
     async _sync() {
-        const active = this.active;
+        const customAccent = this.usesCustomAccent;
+        const tintSurfaces = this.tintsAppSurfaces;
+        const appCss = this.appCssEnabled;
+        const writeAccent = appCss && customAccent;
+        const writeSurfaces = appCss && tintSurfaces;
+        const writeAny = writeAccent || writeSurfaces;
         let css = BLANK_CSS;
 
-        if (active) {
-            const palette = buildAppPalette(this._colors.activeSeed, {
-                intensity: this._colors.effectiveIntensity,
-            });
-            css = cssForPalette(palette);
+        const palette = (customAccent || writeAny)
+            ? buildAppPalette(this._colors.activeSeed, {
+                intensity: this._colors.enabled ? this._colors.effectiveIntensity : 'soft',
+            })
+            : null;
+
+        if (customAccent && palette) {
             this._portal.setAccent(rgbFromArgb(palette.accent));
             this._setShellAccent(palette.accent);
 
@@ -307,12 +342,15 @@ class AppTint {
             this._setShellAccent(null);
         }
 
+        if (writeAny && palette)
+            css = cssForPalette(palette, {accent: writeAccent, surfaces: writeSurfaces});
+
         const old = await loadText(this._colorsFile);
         // Nothing to undo: never create files while off.
-        if (!active && old === null)
+        if (!writeAny && old === null)
             return;
 
-        if (active)
+        if (writeAny)
             await this._setImport(true);
         if (old !== css) {
             await saveText(this._colorsFile, css);
@@ -320,7 +358,7 @@ class AppTint {
             if (this._filesRunning)
                 await this._flipReducedMotion();
         }
-        if (!active)
+        if (!writeAny)
             await this._setImport(false);
     }
 

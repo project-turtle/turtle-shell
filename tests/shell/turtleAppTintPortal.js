@@ -276,15 +276,20 @@ export async function run() {
         check(heard.length > 0 && heard.at(-1) === hexFromArgb(p.accent),
             `the last accent apps heard is the exact one (${JSON.stringify(heard)})`);
 
-        // --- 4. Off: back to stock, live ----------------------------------
+        // --- 4. Shell-only surfaces: window back to stock, exact accent kept
         settings.set_boolean('apps', false);
         await tint.flush();
-        await waitFor(() => latest().includes('window=#fafafb '), 'open app back to stock, live', 3000);
+        await waitFor(() => latest().includes('window=#fafafb ') && latest().includes(`accent=${hexFromArgb(p.accent)} `),
+            'apps off: window back to stock while exact accent stays, live', 3000);
+
+        // --- 5. GNOME preset: portal hands accent back to GNOME -------------
+        settings.set_string('color-source', 'gnome');
+        await tint.flush();
         await settle(500);
         read = await readOne('accent-color');
         check(Array.isArray(read) && Object.values(ADW_ACCENTS).includes(rgbHex(read)),
-            `off: the portal accent is GNOME's again (${JSON.stringify(read)})`);
-        check(heard.at(-1) === rgbHex(read), `off: apps heard GNOME's accent last (${heard.at(-1)})`);
+            `gnome preset: the portal accent is GNOME's again (${JSON.stringify(read)})`);
+        check(heard.at(-1) === rgbHex(read), `gnome preset: apps heard GNOME's accent last (${heard.at(-1)})`);
     } finally {
         if (signalId)
             Gio.DBus.session.signal_unsubscribe(signalId);

@@ -1,16 +1,21 @@
 /* cc-turtle-appearance.c
  *
- * Turtle Shell's controls on the Appearance panel: the Shell Appearance
- * group (Transparency & Blur, Dynamic Tinting, Advanced) and its Advanced
- * subpage, the hub for shell colors and effects: Surfaces & Effects, Surface
- * Tones, Background Window Dimming and Workspace Seam. Windows and
- * Workspaces link straight to the last two
- * (cc_turtle_appearance_open_advanced()).
+ * Turtle Shell's controls on the Appearance panel:
+ *  - Color: unified single-row swatch picker (Wallpaper | GNOME presets |
+ *    Custom hue), conditional Custom Hue slider, 3-step illustrated color
+ *    mode (Accent Only | Shell | Shell & Apps), conditional Intensity slider,
+ *    and conditional Flatpak Apps prompt (with restart notice dialog).
+ *  - Shell Appearance: Transparency & Blur and Advanced.
+ *  - Advanced subpage: Surfaces & Effects, Surface Tones, App Styling
+ *    Compatibility (GTK 4 stylesheet override & Flatpak access), Background
+ *    Window Dimming, and Workspace Seam. Windows and Workspaces link straight
+ *    to the last two (cc_turtle_appearance_open_advanced()).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "cc-turtle-appearance.h"
+#include "panels/common/cc-content-row.h"
 #include "panels/common/cc-turtle-rows.h"
 
 #include <errno.h>
@@ -18,6 +23,7 @@
 #include <string.h>
 #include <glib/gi18n.h>
 
+#define INTERFACE_SCHEMA "org.gnome.desktop.interface"
 #define TURTLE_SCHEMA "org.gnome.shell.turtle"
 #define TURTLE_BLUR_SCHEMA "org.gnome.shell.turtle.blur"
 #define TURTLE_TINT_SCHEMA "org.gnome.shell.turtle.tint"
@@ -27,6 +33,25 @@
  * they get Turtle's app colors (js/ui/turtle/appTint.js). */
 #define FLATPAK_GTK4_FILESYSTEM "xdg-config/gtk-4.0"
 #define FLATPAK_GTK4_FILESYSTEM_RO FLATPAK_GTK4_FILESYSTEM ":ro"
+
+typedef struct {
+    const char *id;
+    const char *label;
+    const char *hex;
+} GnomeAccent;
+
+/* Stock GNOME / libadwaita accent presets, in GNOME Settings order. */
+static const GnomeAccent GNOME_ACCENTS[] = {
+    { "blue",   N_("Blue"),   "#3584e4" },
+    { "teal",   N_("Teal"),   "#2190a4" },
+    { "green",  N_("Green"),  "#3a944a" },
+    { "yellow", N_("Yellow"), "#c88800" },
+    { "orange", N_("Orange"), "#ed5b00" },
+    { "red",    N_("Red"),    "#e62d42" },
+    { "pink",   N_("Pink"),   "#d56199" },
+    { "purple", N_("Purple"), "#9141ac" },
+    { "slate",  N_("Slate"),  "#6f8396" },
+};
 
 static const char *const TINT_INTENSITIES[] = {
     "neutral",
@@ -40,6 +65,25 @@ static const char *const TINT_INTENSITY_LABELS[] = {
     N_("Soft"),
     N_("Bright"),
     N_("Bold"),
+};
+
+typedef enum {
+    COLOR_MODE_ACCENT = 0,
+    COLOR_MODE_SHELL = 1,
+    COLOR_MODE_SHELL_AND_APPS = 2,
+    N_COLOR_MODES = 3,
+} ColorMode;
+
+static const char *const COLOR_MODE_LABELS[N_COLOR_MODES] = {
+    N_("Accent _Only"),
+    N_("_Shell"),
+    N_("Shell & A_pps"),
+};
+
+static const char *const COLOR_MODE_A11Y_LABELS[N_COLOR_MODES] = {
+    N_("Accent Only"),
+    N_("Shell"),
+    N_("Shell & Apps"),
 };
 
 /* Precomputed HCT (chroma 60, tone 62) sRGB stops every 30° from 0° to 360°,
@@ -92,7 +136,6 @@ static const char *const SEAM_KEYS[] = { "seam-tint", "seam-tone", NULL };
 
 typedef enum {
     SWATCH_SOLID,
-    SWATCH_MONOCHROME,
     SWATCH_CUSTOM,
 } SwatchKind;
 
@@ -111,6 +154,7 @@ typedef struct {
     GtkWidget *tint_border_row;
     GtkWidget *border_tone_row;
     GtkWidget *tones_group;
+    GtkWidget *flatpak_switch_row;
     GtkWidget *dim_darkness_row;
     GtkWidget *dim_tone_row;
     GtkWidget *dim_opacity_row;
@@ -122,22 +166,26 @@ struct _CcTurtleAppearance {
 
     CcPanel *panel; /* weak */
 
+    GSettings *interface_settings;
     GSettings *turtle_settings;
     GSettings *blur_settings;
     GSettings *tint_settings;
     gboolean updating;
 
-    GtkWidget *tint_expander;
-    GtkWidget *tint_swatch_row;
-    GtkWidget *tint_swatch_box;
-    GtkWidget *tint_custom_swatch_area; /* weak: inside tint_swatch_box */
-    SwatchData tint_custom_swatch;
-    GtkWidget *tint_hue_row;
-    GtkAdjustment *tint_hue_adjustment;
+    GtkWidget *swatch_wrap;
+    GtkWidget *custom_swatch_area; /* weak: inside swatch_wrap */
+    SwatchData custom_swatch;
+    GtkWidget *hue_row;
+    GtkAdjustment *hue_adjustment;
+
+    GtkWidget *mode_row;
+    GtkWidget *mode_buttons[N_COLOR_MODES];
+    GtkWidget *mode_labels[N_COLOR_MODES];
+    GtkWidget *mode_areas[N_COLOR_MODES];
+
     GtkWidget *tint_intensity_row;
     GtkAdjustment *tint_intensity_adjustment;
-    GtkWidget *tint_apps_row;
-    GtkWidget *tint_flatpak_row;
+    GtkWidget *tint_flatpak_prompt_row;
     GtkWidget *accent_group; /* weak: the panel's stock Accent Color group */
 };
 
@@ -200,7 +248,7 @@ rgba_for_hct_hue (int hue_deg)
 }
 
 static void
-ensure_hue_scale_css (void)
+ensure_appearance_css (void)
 {
     static gboolean loaded = FALSE;
     GdkDisplay *display;
@@ -215,6 +263,12 @@ ensure_hue_scale_css (void)
 
     provider = gtk_css_provider_new ();
     gtk_css_provider_load_from_string (provider,
+        "button.turtle-swatch-btn {"
+        "  min-width: 28px;"
+        "  min-height: 28px;"
+        "  padding: 2px;"
+        "  border-radius: 9999px;"
+        "}"
         "scale.turtle-hue-scale trough {"
         "  min-height: 10px;"
         "  border-radius: 5px;"
@@ -239,25 +293,13 @@ draw_swatch (GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer 
     const SwatchData *data = user_data;
     double cx = width / 2.0;
     double cy = height / 2.0;
-    double radius = MIN (cx, cy) - 2.0;
+    double radius = MIN (cx, cy) - 1.5;
 
     cairo_save (cr);
     cairo_arc (cr, cx, cy, radius, 0, 2.0 * G_PI);
     cairo_clip (cr);
 
-    if (data->kind == SWATCH_MONOCHROME) {
-        /* Diagonal white / gray split so it reads as monochrome on both light
-         * and dark backgrounds. */
-        cairo_set_source_rgb (cr, 0.94, 0.94, 0.95);
-        cairo_paint (cr);
-
-        cairo_move_to (cr, cx - radius, cy + radius);
-        cairo_line_to (cr, cx + radius, cy - radius);
-        cairo_line_to (cr, cx + radius, cy + radius);
-        cairo_close_path (cr);
-        cairo_set_source_rgb (cr, 0.43, 0.43, 0.45);
-        cairo_fill (cr);
-    } else if (data->kind == SWATCH_CUSTOM && !data->selected) {
+    if (data->kind == SWATCH_CUSTOM && !data->selected) {
         /* Smooth angular color wheel when unselected so the dot reads as
          * "pick a custom color"; selecting it fills with the chosen hue. */
         const int steps = 36;
@@ -282,14 +324,14 @@ draw_swatch (GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer 
     cairo_restore (cr);
 
     if (data->selected) {
-        cairo_arc (cr, cx, cy, radius - 2.5, 0, 2.0 * G_PI);
+        cairo_arc (cr, cx, cy, radius - 2.3, 0, 2.0 * G_PI);
         cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.45);
-        cairo_set_line_width (cr, 2.0);
+        cairo_set_line_width (cr, 1.8);
         cairo_stroke (cr);
 
-        cairo_arc (cr, cx, cy, radius - 0.6, 0, 2.0 * G_PI);
+        cairo_arc (cr, cx, cy, radius - 0.5, 0, 2.0 * G_PI);
         cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.95);
-        cairo_set_line_width (cr, 2.2);
+        cairo_set_line_width (cr, 2.0);
         cairo_stroke (cr);
 
         cairo_arc (cr, cx, cy, radius + 0.5, 0, 2.0 * G_PI);
@@ -317,7 +359,6 @@ color_row_new (GSettings *settings, const char *key, const char *title)
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
     adw_action_row_add_suffix (ADW_ACTION_ROW (row), button);
     adw_action_row_set_activatable_widget (ADW_ACTION_ROW (row), button);
-
     g_settings_bind_with_mapping (settings, key, button, "rgba",
                                   G_SETTINGS_BIND_DEFAULT,
                                   color_get_mapping, color_set_mapping, NULL, NULL);
@@ -331,223 +372,24 @@ tint_enabled (CcTurtleAppearance *self)
            g_settings_get_boolean (self->tint_settings, "enabled");
 }
 
-/* ---- User-facing tinting controls --------------------------------------- */
-
-static void
-on_tint_swatch_clicked (GtkButton *button, CcTurtleAppearance *self)
+static gboolean
+app_css_enabled (CcTurtleAppearance *self)
 {
-    int idx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "seed-index"));
-
-    if (self->tint_settings != NULL) {
-        g_settings_set_string (self->tint_settings, "color-source", "wallpaper");
-        g_settings_set_int (self->tint_settings, "seed-index", idx);
-    }
+    if (self->tint_settings == NULL)
+        return FALSE;
+    if (!cc_turtle_settings_has_key (self->tint_settings, "app-css"))
+        return TRUE;
+    return g_settings_get_boolean (self->tint_settings, "app-css");
 }
 
-static void
-on_tint_monochrome_clicked (CcTurtleAppearance *self)
+static const char *const *
+translated (const char *const *strings, GPtrArray **out)
 {
-    if (self->tint_settings != NULL)
-        g_settings_set_string (self->tint_settings, "color-source", "monochrome");
-}
-
-static void
-on_tint_custom_clicked (CcTurtleAppearance *self)
-{
-    if (self->tint_settings != NULL)
-        g_settings_set_string (self->tint_settings, "color-source", "custom");
-}
-
-static void
-sync_tint_hue (CcTurtleAppearance *self)
-{
-    g_autofree char *source = NULL;
-    int hue;
-
-    if (self->tint_settings == NULL || self->tint_hue_adjustment == NULL)
-        return;
-
-    source = g_settings_get_string (self->tint_settings, "color-source");
-    hue = g_settings_get_int (self->tint_settings, "custom-hue");
-
-    self->updating = TRUE;
-    gtk_adjustment_set_value (self->tint_hue_adjustment, (double) hue);
-    self->updating = FALSE;
-
-    self->tint_custom_swatch.kind = SWATCH_CUSTOM;
-    self->tint_custom_swatch.color = rgba_for_hct_hue (hue);
-    self->tint_custom_swatch.selected = (g_strcmp0 (source, "custom") == 0);
-    if (self->tint_custom_swatch_area != NULL)
-        gtk_widget_queue_draw (self->tint_custom_swatch_area);
-}
-
-static void
-on_tint_hue_changed (CcTurtleAppearance *self)
-{
-    g_autofree char *source = NULL;
-    int hue;
-
-    if (self->updating || self->tint_settings == NULL)
-        return;
-
-    hue = CLAMP ((int) (gtk_adjustment_get_value (self->tint_hue_adjustment) + 0.5), 0, 360);
-    source = g_settings_get_string (self->tint_settings, "color-source");
-    if (g_strcmp0 (source, "custom") != 0)
-        g_settings_set_string (self->tint_settings, "color-source", "custom");
-    if (g_settings_get_int (self->tint_settings, "custom-hue") != hue)
-        g_settings_set_int (self->tint_settings, "custom-hue", hue);
-
-    self->tint_custom_swatch.kind = SWATCH_CUSTOM;
-    self->tint_custom_swatch.color = rgba_for_hct_hue (hue);
-    self->tint_custom_swatch.selected = TRUE;
-    if (self->tint_custom_swatch_area != NULL)
-        gtk_widget_queue_draw (self->tint_custom_swatch_area);
-}
-
-static GtkWidget *
-make_swatch_button (SwatchData     *data,
-                    GDestroyNotify  destroy,
-                    const char     *tooltip,
-                    GtkWidget     **area_out)
-{
-    GtkWidget *btn = gtk_button_new ();
-    GtkWidget *area = gtk_drawing_area_new ();
-
-    gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (area), 30);
-    gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (area), 30);
-    gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (area), draw_swatch, data, destroy);
-
-    gtk_button_set_child (GTK_BUTTON (btn), area);
-    gtk_widget_add_css_class (btn, "flat");
-    gtk_widget_add_css_class (btn, "circular");
-    if (tooltip != NULL) {
-        gtk_widget_set_tooltip_text (btn, tooltip);
-        gtk_accessible_update_property (GTK_ACCESSIBLE (btn),
-                                        GTK_ACCESSIBLE_PROPERTY_LABEL, tooltip, -1);
-    }
-    if (area_out != NULL)
-        *area_out = area;
-    return btn;
-}
-
-static void
-rebuild_tint_swatches (CcTurtleAppearance *self)
-{
-    g_auto(GStrv) seeds = NULL;
-    g_autofree char *source = NULL;
-    gboolean is_wallpaper;
-    gboolean is_monochrome;
-    gboolean is_custom;
-    GtkWidget *child;
-    GtkWidget *sep;
-    GtkWidget *mono_btn;
-    GtkWidget *custom_btn;
-    SwatchData *mono_data;
-    int selected;
-    int hue;
-    guint count;
-
-    if (self->tint_swatch_box == NULL || self->tint_settings == NULL)
-        return;
-
-    self->tint_custom_swatch_area = NULL;
-    while ((child = gtk_widget_get_first_child (self->tint_swatch_box)) != NULL)
-        gtk_box_remove (GTK_BOX (self->tint_swatch_box), child);
-
-    seeds = g_settings_get_strv (self->tint_settings, "extracted-seeds");
-    source = g_settings_get_string (self->tint_settings, "color-source");
-    is_wallpaper = (g_strcmp0 (source, "wallpaper") == 0);
-    is_monochrome = (g_strcmp0 (source, "monochrome") == 0);
-    is_custom = (g_strcmp0 (source, "custom") == 0);
-    count = g_strv_length (seeds);
-    selected = g_settings_get_int (self->tint_settings, "seed-index");
-    hue = g_settings_get_int (self->tint_settings, "custom-hue");
-
-    /* 1. Wallpaper swatches (or a placeholder until extraction finishes). */
-    if (count == 0) {
-        GtkWidget *label = gtk_label_new (_("Waiting for wallpaper…"));
-        gtk_widget_add_css_class (label, "dim-label");
-        gtk_box_append (GTK_BOX (self->tint_swatch_box), label);
-    } else {
-        if (selected < 0 || (guint) selected >= count)
-            selected = 0;
-
-        for (guint i = 0; i < count; i++) {
-            SwatchData *data = g_new0 (SwatchData, 1);
-            GtkWidget *btn;
-
-            data->kind = SWATCH_SOLID;
-            if (!gdk_rgba_parse (&data->color, seeds[i]))
-                data->color = (GdkRGBA) { 0.26, 0.52, 0.96, 1.0 };
-            data->selected = is_wallpaper && ((int) i == selected);
-
-            btn = make_swatch_button (data, g_free, seeds[i], NULL);
-            g_object_set_data (G_OBJECT (btn), "seed-index", GINT_TO_POINTER ((int) i));
-            g_signal_connect (btn, "clicked", G_CALLBACK (on_tint_swatch_clicked), self);
-            gtk_box_append (GTK_BOX (self->tint_swatch_box), btn);
-        }
-    }
-
-    /* 2. Divider separating wallpaper colors from Monochrome & Custom. */
-    sep = gtk_separator_new (GTK_ORIENTATION_VERTICAL);
-    gtk_widget_set_valign (sep, GTK_ALIGN_CENTER);
-    gtk_widget_set_size_request (sep, -1, 20);
-    gtk_widget_set_margin_start (sep, 2);
-    gtk_widget_set_margin_end (sep, 2);
-    gtk_box_append (GTK_BOX (self->tint_swatch_box), sep);
-
-    /* 3. Monochrome (white/gray) swatch. */
-    mono_data = g_new0 (SwatchData, 1);
-    mono_data->kind = SWATCH_MONOCHROME;
-    mono_data->selected = is_monochrome;
-    mono_btn = make_swatch_button (mono_data, g_free, _("Monochrome"), NULL);
-    g_signal_connect_object (mono_btn, "clicked",
-                             G_CALLBACK (on_tint_monochrome_clicked), self,
-                             G_CONNECT_SWAPPED);
-    gtk_box_append (GTK_BOX (self->tint_swatch_box), mono_btn);
-
-    /* 4. Custom color swatch (selecting it reveals the hue slider below). */
-    self->tint_custom_swatch.kind = SWATCH_CUSTOM;
-    self->tint_custom_swatch.color = rgba_for_hct_hue (hue);
-    self->tint_custom_swatch.selected = is_custom;
-    custom_btn = make_swatch_button (&self->tint_custom_swatch, NULL, _("Custom Color"),
-                                     &self->tint_custom_swatch_area);
-    g_signal_connect_object (custom_btn, "clicked",
-                             G_CALLBACK (on_tint_custom_clicked), self,
-                             G_CONNECT_SWAPPED);
-    gtk_box_append (GTK_BOX (self->tint_swatch_box), custom_btn);
-}
-
-static void
-sync_tint_intensity (CcTurtleAppearance *self)
-{
-    g_autofree char *val = NULL;
-    guint idx;
-
-    if (self->tint_settings == NULL || self->tint_intensity_adjustment == NULL)
-        return;
-
-    val = g_settings_get_string (self->tint_settings, "intensity");
-    idx = find_choice_index (TINT_INTENSITIES, G_N_ELEMENTS (TINT_INTENSITIES), val, 1);
-
-    self->updating = TRUE;
-    gtk_adjustment_set_value (self->tint_intensity_adjustment, (double) idx);
-    self->updating = FALSE;
-}
-
-static void
-on_tint_intensity_changed (CcTurtleAppearance *self)
-{
-    int idx;
-
-    if (self->updating || self->tint_settings == NULL || self->tint_intensity_adjustment == NULL)
-        return;
-
-    idx = CLAMP ((int) (gtk_adjustment_get_value (self->tint_intensity_adjustment) + 0.5),
-                 0, (int) G_N_ELEMENTS (TINT_INTENSITIES) - 1);
-    g_autofree char *current = g_settings_get_string (self->tint_settings, "intensity");
-    if (g_strcmp0 (current, TINT_INTENSITIES[idx]) != 0)
-        g_settings_set_string (self->tint_settings, "intensity", TINT_INTENSITIES[idx]);
+    *out = g_ptr_array_new ();
+    for (guint i = 0; strings[i] != NULL; i++)
+        g_ptr_array_add (*out, (gpointer) _(strings[i]));
+    g_ptr_array_add (*out, NULL);
+    return (const char *const *) (*out)->pdata;
 }
 
 /* ---- Flatpak access to the app colors ------------------------------------ */
@@ -626,38 +468,771 @@ flatpak_gtk4_access_set (gboolean allowed)
                    error != NULL ? error->message : g_strerror (errno));
 }
 
-static void
-on_tint_flatpak_toggled (CcTurtleAppearance *self)
-{
-    gboolean wanted = adw_switch_row_get_active (ADW_SWITCH_ROW (self->tint_flatpak_row));
+typedef struct {
+    ColorMode mode;
+    GdkRGBA accent;
+    guint intensity;
+    gboolean dark;
+} ModePreviewData;
 
-    if (wanted != flatpak_gtk4_access_get ())
-        flatpak_gtk4_access_set (wanted);
+static void
+cairo_rounded_rect (cairo_t *cr, double x, double y, double w, double h, double r)
+{
+    r = MIN (r, MIN (w, h) / 2.0);
+    cairo_new_sub_path (cr);
+    cairo_arc (cr, x + w - r, y + r, r, -G_PI / 2.0, 0.0);
+    cairo_arc (cr, x + w - r, y + h - r, r, 0.0, G_PI / 2.0);
+    cairo_arc (cr, x + r, y + h - r, r, G_PI / 2.0, G_PI);
+    cairo_arc (cr, x + r, y + r, r, G_PI, 3.0 * G_PI / 2.0);
+    cairo_close_path (cr);
 }
 
-/* The Dynamic Tinting expander itself hides its rows while off. */
 static void
-sync_tint_visibility (CcTurtleAppearance *self)
+mix_rgb (double br, double bg, double bb,
+         double tr, double tg, double tb,
+         double t,
+         double *out_r, double *out_g, double *out_b)
+{
+    *out_r = br + (tr - br) * t;
+    *out_g = bg + (tg - bg) * t;
+    *out_b = bb + (tb - bb) * t;
+}
+
+static void
+draw_color_mode_preview (GtkDrawingArea *area,
+                         cairo_t        *cr,
+                         int             width,
+                         int             height,
+                         gpointer        user_data)
+{
+    static const double DARK_WIN_MIX[4]  = { 0.18, 0.26, 0.35, 0.44 };
+    static const double LIGHT_WIN_MIX[4] = { 0.14, 0.22, 0.31, 0.40 };
+    static const double DOCK_MIX[4]      = { 0.34, 0.44, 0.54, 0.64 };
+
+    const ModePreviewData *data = user_data;
+    gboolean tint_shell = data->mode != COLOR_MODE_ACCENT;
+    gboolean tint_apps = data->mode == COLOR_MODE_SHELL_AND_APPS;
+    gboolean dark = data->dark;
+    guint idx = MIN (data->intensity, 3u);
+    double ar = data->accent.red;
+    double ag = data->accent.green;
+    double ab = data->accent.blue;
+    double w = (double) width;
+    double h = (double) height;
+    double card_r = 6.0;
+    double top_h;
+    double win_x, win_y, win_w, win_h, win_r, sb_w;
+    double dock_x, dock_y, dock_w, dock_h, dock_r;
+    double r, g, b;
+    cairo_pattern_t *bg_pat;
+
+    if (width <= 4 || height <= 4)
+        return;
+
+    /* Clip entire illustration to the rounded preview card. */
+    cairo_save (cr);
+    cairo_rounded_rect (cr, 0.0, 0.0, w, h, card_r);
+    cairo_clip (cr);
+
+    /* 1. Neutral desktop backdrop gradient. */
+    bg_pat = cairo_pattern_create_linear (0.0, 0.0, w, h);
+    if (dark) {
+        cairo_pattern_add_color_stop_rgb (bg_pat, 0.0, 0.11, 0.12, 0.145);
+        cairo_pattern_add_color_stop_rgb (bg_pat, 1.0, 0.16, 0.17, 0.205);
+    } else {
+        cairo_pattern_add_color_stop_rgb (bg_pat, 0.0, 0.79, 0.82, 0.87);
+        cairo_pattern_add_color_stop_rgb (bg_pat, 1.0, 0.86, 0.88, 0.92);
+    }
+    cairo_set_source (cr, bg_pat);
+    cairo_paint (cr);
+    cairo_pattern_destroy (bg_pat);
+
+    /* Subtle top bar with Turtle's centered workspace dots. */
+    top_h = floor (h * 0.11);
+    cairo_set_source_rgba (cr, 0.08, 0.08, 0.10, dark ? 0.34 : 0.14);
+    cairo_rectangle (cr, 0.0, 0.0, w, top_h);
+    cairo_fill (cr);
+
+    {
+        double cy = top_h / 2.0;
+        double cx = w / 2.0;
+        cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, dark ? 0.72 : 0.85);
+        cairo_rounded_rect (cr, cx - 9.0, cy - 1.3, 7.5, 2.6, 1.3);
+        cairo_fill (cr);
+        cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, dark ? 0.35 : 0.45);
+        cairo_arc (cr, cx + 2.5, cy, 1.3, 0.0, 2.0 * G_PI);
+        cairo_fill (cr);
+        cairo_arc (cr, cx + 7.0, cy, 1.3, 0.0, 2.0 * G_PI);
+        cairo_fill (cr);
+    }
+
+    /* 2. Miniature app window (neutral in Accent Only / Shell; tinted in Shell & Apps). */
+    win_w = floor (w * 0.78);
+    win_h = floor (h * 0.54);
+    win_x = floor ((w - win_w) / 2.0);
+    win_y = floor (top_h + h * 0.06);
+    win_r = 5.5;
+    sb_w = floor (win_w * 0.31);
+
+    /* Window drop shadow. */
+    cairo_rounded_rect (cr, win_x - 0.5, win_y + 1.8, win_w + 1.0, win_h + 0.8, win_r + 0.5);
+    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, dark ? 0.32 : 0.15);
+    cairo_fill (cr);
+
+    cairo_save (cr);
+    cairo_rounded_rect (cr, win_x, win_y, win_w, win_h, win_r);
+    cairo_clip (cr);
+
+    /* Main window body fill. */
+    if (dark) {
+        if (tint_apps)
+            mix_rgb (0.145, 0.145, 0.165, ar, ag, ab, DARK_WIN_MIX[idx], &r, &g, &b);
+        else { r = 0.145; g = 0.145; b = 0.165; }
+    } else {
+        if (tint_apps)
+            mix_rgb (0.98, 0.98, 0.99, ar, ag, ab, LIGHT_WIN_MIX[idx], &r, &g, &b);
+        else { r = 0.98; g = 0.98; b = 0.99; }
+    }
+    cairo_set_source_rgb (cr, r, g, b);
+    cairo_paint (cr);
+
+    /* Window sidebar fill. */
+    if (dark) {
+        if (tint_apps)
+            mix_rgb (0.185, 0.185, 0.21, ar, ag, ab, MIN (0.58, DARK_WIN_MIX[idx] * 1.25), &r, &g, &b);
+        else { r = 0.185; g = 0.185; b = 0.21; }
+    } else {
+        if (tint_apps)
+            mix_rgb (0.91, 0.91, 0.93, ar, ag, ab, MIN (0.52, LIGHT_WIN_MIX[idx] * 1.25), &r, &g, &b);
+        else { r = 0.91; g = 0.91; b = 0.93; }
+    }
+    cairo_set_source_rgb (cr, r, g, b);
+    cairo_rectangle (cr, win_x, win_y, sb_w, win_h);
+    cairo_fill (cr);
+
+    /* Sidebar divider. */
+    cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.09);
+    cairo_rectangle (cr, win_x + sb_w - 0.5, win_y, 1.0, win_h);
+    cairo_fill (cr);
+
+    /* Sidebar placeholder rows. */
+    for (int i = 0; i < 3; i++) {
+        double ry = win_y + 10.0 + i * 11.5;
+        double rx = win_x + 5.0;
+        double rw = sb_w - 10.0;
+        if (i == 0) {
+            cairo_rounded_rect (cr, rx, ry - 1.5, rw, 8.0, 2.5);
+            cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0,
+                                   dark ? 0.14 : 0.09);
+            cairo_fill (cr);
+        }
+        cairo_rounded_rect (cr, rx + 2.5, ry + 1.0, rw * (i == 0 ? 0.62 : 0.52), 3.0, 1.5);
+        cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0,
+                               i == 0 ? (dark ? 0.45 : 0.40) : (dark ? 0.22 : 0.20));
+        cairo_fill (cr);
+    }
+
+    /* Right content pane: subtle close dot + settings card with accent switch & slider. */
+    {
+        double px = win_x + sb_w;
+        double pw = win_w - sb_w;
+        double cx = px + 6.5;
+        double cy = win_y + 10.5;
+        double cw = pw - 13.0;
+        double ch = win_h - 17.5;
+
+        /* Tiny headerbar close dot. */
+        cairo_arc (cr, win_x + win_w - 6.5, win_y + 5.5, 2.0, 0.0, 2.0 * G_PI);
+        cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.18);
+        cairo_fill (cr);
+
+        /* Inner settings card. */
+        if (dark) {
+            if (tint_apps)
+                mix_rgb (0.215, 0.215, 0.245, ar, ag, ab, DARK_WIN_MIX[idx] * 0.92, &r, &g, &b);
+            else { r = 0.215; g = 0.215; b = 0.245; }
+        } else {
+            if (tint_apps)
+                mix_rgb (1.0, 1.0, 1.0, ar, ag, ab, LIGHT_WIN_MIX[idx] * 0.52, &r, &g, &b);
+            else { r = 1.0; g = 1.0; b = 1.0; }
+        }
+        cairo_rounded_rect (cr, cx, cy, cw, ch, 4.0);
+        cairo_set_source_rgb (cr, r, g, b);
+        cairo_fill_preserve (cr);
+        cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.08);
+        cairo_set_line_width (cr, 0.8);
+        cairo_stroke (cr);
+
+        /* Row 1 inside card: label bar + active accent switch. */
+        {
+            double row1_y = cy + ch * 0.29;
+            double sw_w = 17.0;
+            double sw_h = 9.0;
+            double sw_x = cx + cw - sw_w - 5.0;
+            double sw_y = row1_y - sw_h / 2.0;
+
+            cairo_rounded_rect (cr, cx + 5.5, row1_y - 1.6, cw * 0.42, 3.2, 1.6);
+            cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.34);
+            cairo_fill (cr);
+
+            cairo_rounded_rect (cr, sw_x, sw_y, sw_w, sw_h, sw_h / 2.0);
+            cairo_set_source_rgb (cr, ar, ag, ab);
+            cairo_fill (cr);
+
+            cairo_arc (cr, sw_x + sw_w - sw_h / 2.0, row1_y, sw_h * 0.34, 0.0, 2.0 * G_PI);
+            cairo_set_source_rgb (cr, 1.0, 1.0, 1.0);
+            cairo_fill (cr);
+        }
+
+        /* Row divider inside card. */
+        cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.07);
+        cairo_rectangle (cr, cx + 4.0, cy + ch * 0.54, cw - 8.0, 0.8);
+        cairo_fill (cr);
+
+        /* Row 2 inside card: label bar + accent slider. */
+        {
+            double row2_y = cy + ch * 0.77;
+            double tr_w = cw * 0.42;
+            double tr_h = 2.8;
+            double tr_x = cx + cw - tr_w - 5.0;
+            double tr_y = row2_y - tr_h / 2.0;
+            double fill_w = tr_w * 0.62;
+
+            cairo_rounded_rect (cr, cx + 5.5, row2_y - 1.5, cw * 0.32, 3.0, 1.5);
+            cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.28);
+            cairo_fill (cr);
+
+            /* Slider trough. */
+            cairo_rounded_rect (cr, tr_x, tr_y, tr_w, tr_h, tr_h / 2.0);
+            cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, 0.16);
+            cairo_fill (cr);
+
+            /* Slider accent fill. */
+            cairo_rounded_rect (cr, tr_x, tr_y, fill_w, tr_h, tr_h / 2.0);
+            cairo_set_source_rgb (cr, ar, ag, ab);
+            cairo_fill (cr);
+
+            /* Slider thumb. */
+            cairo_arc (cr, tr_x + fill_w, row2_y, 3.1, 0.0, 2.0 * G_PI);
+            cairo_set_source_rgb (cr, 0.98, 0.98, 0.99);
+            cairo_fill_preserve (cr);
+            cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.25);
+            cairo_set_line_width (cr, 0.7);
+            cairo_stroke (cr);
+        }
+    }
+    cairo_restore (cr);
+
+    /* Crisp window outline. */
+    cairo_rounded_rect (cr, win_x + 0.5, win_y + 0.5, win_w - 1.0, win_h - 1.0, win_r);
+    if (tint_apps) {
+        mix_rgb (dark ? 0.55 : 0.35, dark ? 0.55 : 0.35, dark ? 0.60 : 0.40, ar, ag, ab, 0.55, &r, &g, &b);
+        cairo_set_source_rgba (cr, r, g, b, dark ? 0.38 : 0.32);
+    } else {
+        cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0,
+                               dark ? 0.13 : 0.12);
+    }
+    cairo_set_line_width (cr, 1.0);
+    cairo_stroke (cr);
+
+    /* 3. Floating bottom dock (neutral in Accent Only; tinted in Shell & Shell & Apps). */
+    dock_w = floor (w * 0.58);
+    dock_h = floor (h * 0.20);
+    dock_x = floor ((w - dock_w) / 2.0);
+    dock_y = floor (h - dock_h - 5.5);
+    dock_r = 6.5;
+
+    /* Dock shadow. */
+    cairo_rounded_rect (cr, dock_x - 0.5, dock_y + 1.5, dock_w + 1.0, dock_h + 0.8, dock_r + 0.5);
+    cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.28);
+    cairo_fill (cr);
+
+    /* Dock pill fill & border. */
+    cairo_rounded_rect (cr, dock_x, dock_y, dock_w, dock_h, dock_r);
+    if (tint_shell) {
+        mix_rgb (0.11, 0.11, 0.13, ar, ag, ab, DOCK_MIX[idx], &r, &g, &b);
+        cairo_set_source_rgba (cr, r, g, b, 0.96);
+    } else {
+        cairo_set_source_rgba (cr, 0.12, 0.12, 0.14, 0.92);
+    }
+    cairo_fill_preserve (cr);
+    if (tint_shell) {
+        mix_rgb (0.95, 0.95, 0.98, ar, ag, ab, 0.58, &r, &g, &b);
+        cairo_set_source_rgba (cr, r, g, b, 0.65);
+    } else {
+        cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.22);
+    }
+    cairo_set_line_width (cr, 1.1);
+    cairo_stroke (cr);
+
+    /* 4 dock app icons + 2 accent running indicator dots. */
+    {
+        const int n_icons = 4;
+        double icon_sz = floor (dock_h * 0.52);
+        double gap = (dock_w - n_icons * icon_sz) / (n_icons + 1);
+        double iy = dock_y + (dock_h - icon_sz) / 2.0 - 1.2;
+
+        for (int i = 0; i < n_icons; i++) {
+            double ix = dock_x + gap + i * (icon_sz + gap);
+
+            cairo_rounded_rect (cr, ix, iy, icon_sz, icon_sz, 2.6);
+            cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, (i == 0 || i == 2) ? 0.34 : 0.22);
+            cairo_fill (cr);
+
+            if (i == 0 || i == 2) {
+                double dot_w = 5.0;
+                double dot_h = 2.0;
+                cairo_rounded_rect (cr, ix + (icon_sz - dot_w) / 2.0,
+                                    dock_y + dock_h - 3.6, dot_w, dot_h, 1.0);
+                cairo_set_source_rgb (cr, ar, ag, ab);
+                cairo_fill (cr);
+            }
+        }
+    }
+
+    /* Subtle outer hairline around the preview card. */
+    cairo_rounded_rect (cr, 0.5, 0.5, w - 1.0, h - 1.0, card_r);
+    cairo_set_source_rgba (cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0,
+                           dark ? 0.12 : 0.14);
+    cairo_set_line_width (cr, 1.0);
+    cairo_stroke (cr);
+
+    cairo_restore (cr);
+}
+
+/* ---- Unified Color swatches & 3-step Color Mode ------------------------- */
+
+static void sync_color_visibility (CcTurtleAppearance *self);
+
+static GdkRGBA
+active_accent_rgba (CcTurtleAppearance *self)
+{
+    GdkRGBA fallback = { 0.2078f, 0.5176f, 0.8941f, 1.0f };
+    g_autofree char *source = NULL;
+
+    if (self->tint_settings == NULL)
+        return fallback;
+
+    source = g_settings_get_string (self->tint_settings, "color-source");
+
+    if (g_strcmp0 (source, "custom") == 0)
+        return rgba_for_hct_hue (g_settings_get_int (self->tint_settings, "custom-hue"));
+
+    if (g_strcmp0 (source, "gnome") == 0) {
+        g_autofree char *accent = self->interface_settings != NULL
+            ? g_settings_get_string (self->interface_settings, "accent-color") : NULL;
+        for (gsize i = 0; i < G_N_ELEMENTS (GNOME_ACCENTS); i++) {
+            if (g_strcmp0 (GNOME_ACCENTS[i].id, accent) == 0) {
+                GdkRGBA c;
+                if (gdk_rgba_parse (&c, GNOME_ACCENTS[i].hex))
+                    return c;
+            }
+        }
+        return fallback;
+    }
+
+    {
+        g_auto(GStrv) seeds = g_settings_get_strv (self->tint_settings, "extracted-seeds");
+        guint count = g_strv_length (seeds);
+        int idx = g_settings_get_int (self->tint_settings, "seed-index");
+
+        if (count > 0) {
+            GdkRGBA c;
+            if (idx < 0 || (guint) idx >= count)
+                idx = 0;
+            if (gdk_rgba_parse (&c, seeds[idx]))
+                return c;
+        }
+    }
+
+    return fallback;
+}
+
+static guint
+active_intensity_index (CcTurtleAppearance *self)
+{
+    g_autofree char *val = NULL;
+
+    if (self->tint_settings == NULL)
+        return 1;
+    val = g_settings_get_string (self->tint_settings, "intensity");
+    return find_choice_index (TINT_INTENSITIES, G_N_ELEMENTS (TINT_INTENSITIES), val, 1);
+}
+
+static ColorMode
+current_color_mode (CcTurtleAppearance *self)
+{
+    if (!tint_enabled (self))
+        return COLOR_MODE_ACCENT;
+    if (self->tint_settings != NULL &&
+        cc_turtle_settings_has_key (self->tint_settings, "apps") &&
+        g_settings_get_boolean (self->tint_settings, "apps"))
+        return COLOR_MODE_SHELL_AND_APPS;
+    return COLOR_MODE_SHELL;
+}
+
+static gboolean
+is_dark_style (CcTurtleAppearance *self)
+{
+    if (self->interface_settings != NULL) {
+        g_autofree char *scheme = g_settings_get_string (self->interface_settings, "color-scheme");
+        if (g_strcmp0 (scheme, "prefer-dark") == 0)
+            return TRUE;
+        if (g_strcmp0 (scheme, "default") == 0 || g_strcmp0 (scheme, "prefer-light") == 0)
+            return FALSE;
+    }
+    return adw_style_manager_get_dark (adw_style_manager_get_default ());
+}
+
+static void
+sync_mode_previews (CcTurtleAppearance *self)
+{
+    GdkRGBA accent = active_accent_rgba (self);
+    guint intensity = active_intensity_index (self);
+    gboolean dark = is_dark_style (self);
+
+    for (int i = 0; i < N_COLOR_MODES; i++) {
+        GtkWidget *area = self->mode_areas[i];
+        ModePreviewData *data;
+
+        if (area == NULL)
+            continue;
+        data = g_object_get_data (G_OBJECT (area), "turtle-mode-preview");
+        if (data == NULL)
+            continue;
+        data->accent = accent;
+        data->intensity = intensity;
+        data->dark = dark;
+        gtk_widget_queue_draw (area);
+    }
+}
+
+static void
+show_flatpak_restart_dialog (CcTurtleAppearance *self)
+{
+    AdwDialog *dialog;
+
+    if (self->panel == NULL)
+        return;
+
+    dialog = adw_alert_dialog_new (_("Restart Flatpak Apps"),
+                                   _("Open Flatpak apps need to be restarted before they pick up the new colors."));
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "ok", _("_OK"));
+    adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (dialog), "ok");
+    adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (dialog), "ok");
+    adw_dialog_present (dialog, GTK_WIDGET (self->panel));
+}
+
+static void
+on_color_mode_toggled (GtkToggleButton *btn, CcTurtleAppearance *self)
+{
+    ColorMode mode;
+
+    if (self->updating || self->tint_settings == NULL || !gtk_toggle_button_get_active (btn))
+        return;
+
+    mode = (ColorMode) GPOINTER_TO_INT (g_object_get_data (G_OBJECT (btn), "color-mode"));
+    self->updating = TRUE;
+    if (mode == COLOR_MODE_ACCENT) {
+        g_settings_set_boolean (self->tint_settings, "enabled", FALSE);
+    } else {
+        if (cc_turtle_settings_has_key (self->tint_settings, "apps"))
+            g_settings_set_boolean (self->tint_settings, "apps",
+                                    mode == COLOR_MODE_SHELL_AND_APPS);
+        g_settings_set_boolean (self->tint_settings, "enabled", TRUE);
+    }
+    self->updating = FALSE;
+    sync_color_visibility (self);
+}
+
+static void
+on_wallpaper_swatch_clicked (GtkButton *button, CcTurtleAppearance *self)
+{
+    int idx = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "seed-index"));
+
+    if (self->tint_settings != NULL) {
+        g_settings_set_string (self->tint_settings, "color-source", "wallpaper");
+        g_settings_set_int (self->tint_settings, "seed-index", idx);
+    }
+}
+
+static void
+on_gnome_swatch_clicked (GtkButton *button, CcTurtleAppearance *self)
+{
+    const char *accent = g_object_get_data (G_OBJECT (button), "gnome-accent");
+
+    if (accent == NULL || self->tint_settings == NULL)
+        return;
+
+    if (self->interface_settings != NULL)
+        g_settings_set_string (self->interface_settings, "accent-color", accent);
+    g_settings_set_string (self->tint_settings, "color-source", "gnome");
+}
+
+static void
+on_custom_swatch_clicked (CcTurtleAppearance *self)
+{
+    if (self->tint_settings != NULL)
+        g_settings_set_string (self->tint_settings, "color-source", "custom");
+}
+
+static void
+sync_hue (CcTurtleAppearance *self)
+{
+    g_autofree char *source = NULL;
+    int hue;
+
+    if (self->tint_settings == NULL || self->hue_adjustment == NULL)
+        return;
+
+    source = g_settings_get_string (self->tint_settings, "color-source");
+    hue = g_settings_get_int (self->tint_settings, "custom-hue");
+
+    self->updating = TRUE;
+    gtk_adjustment_set_value (self->hue_adjustment, (double) hue);
+    self->updating = FALSE;
+
+    self->custom_swatch.kind = SWATCH_CUSTOM;
+    self->custom_swatch.color = rgba_for_hct_hue (hue);
+    self->custom_swatch.selected = (g_strcmp0 (source, "custom") == 0);
+    if (self->custom_swatch_area != NULL)
+        gtk_widget_queue_draw (self->custom_swatch_area);
+}
+
+static void
+on_hue_changed (CcTurtleAppearance *self)
+{
+    g_autofree char *source = NULL;
+    int hue;
+
+    if (self->updating || self->tint_settings == NULL)
+        return;
+
+    hue = CLAMP ((int) (gtk_adjustment_get_value (self->hue_adjustment) + 0.5), 0, 360);
+    source = g_settings_get_string (self->tint_settings, "color-source");
+    if (g_strcmp0 (source, "custom") != 0)
+        g_settings_set_string (self->tint_settings, "color-source", "custom");
+    if (g_settings_get_int (self->tint_settings, "custom-hue") != hue)
+        g_settings_set_int (self->tint_settings, "custom-hue", hue);
+
+    self->custom_swatch.kind = SWATCH_CUSTOM;
+    self->custom_swatch.color = rgba_for_hct_hue (hue);
+    self->custom_swatch.selected = TRUE;
+    if (self->custom_swatch_area != NULL)
+        gtk_widget_queue_draw (self->custom_swatch_area);
+    sync_mode_previews (self);
+}
+
+static GtkWidget *
+make_swatch_button (SwatchData     *data,
+                    GDestroyNotify  destroy,
+                    const char     *tooltip,
+                    GtkWidget     **area_out)
+{
+    GtkWidget *btn = gtk_button_new ();
+    GtkWidget *area = gtk_drawing_area_new ();
+
+    gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (area), 26);
+    gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (area), 26);
+    gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (area), draw_swatch, data, destroy);
+
+    gtk_button_set_child (GTK_BUTTON (btn), area);
+    gtk_widget_add_css_class (btn, "flat");
+    gtk_widget_add_css_class (btn, "circular");
+    gtk_widget_add_css_class (btn, "turtle-swatch-btn");
+    if (tooltip != NULL) {
+        gtk_widget_set_tooltip_text (btn, tooltip);
+        gtk_accessible_update_property (GTK_ACCESSIBLE (btn),
+                                        GTK_ACCESSIBLE_PROPERTY_LABEL, tooltip, -1);
+    }
+    if (area_out != NULL)
+        *area_out = area;
+    return btn;
+}
+
+static GtkWidget *
+make_swatch_divider (void)
+{
+    GtkWidget *sep = gtk_separator_new (GTK_ORIENTATION_VERTICAL);
+
+    gtk_widget_set_valign (sep, GTK_ALIGN_CENTER);
+    gtk_widget_set_size_request (sep, -1, 18);
+    gtk_widget_set_margin_start (sep, 3);
+    gtk_widget_set_margin_end (sep, 3);
+    return sep;
+}
+
+static void
+rebuild_swatches (CcTurtleAppearance *self)
+{
+    g_auto(GStrv) seeds = NULL;
+    g_autofree char *source = NULL;
+    g_autofree char *gnome_accent = NULL;
+    gboolean is_wallpaper;
+    gboolean is_gnome;
+    gboolean is_custom;
+    GtkWidget *child;
+    GtkWidget *custom_btn;
+    int selected;
+    int hue;
+    guint count;
+
+    if (self->swatch_wrap == NULL || self->tint_settings == NULL)
+        return;
+
+    self->custom_swatch_area = NULL;
+    while ((child = gtk_widget_get_first_child (self->swatch_wrap)) != NULL)
+        adw_wrap_box_remove (ADW_WRAP_BOX (self->swatch_wrap), child);
+
+    seeds = g_settings_get_strv (self->tint_settings, "extracted-seeds");
+    source = g_settings_get_string (self->tint_settings, "color-source");
+    gnome_accent = self->interface_settings != NULL
+        ? g_settings_get_string (self->interface_settings, "accent-color") : g_strdup ("blue");
+    is_wallpaper = (g_strcmp0 (source, "wallpaper") == 0);
+    is_gnome = (g_strcmp0 (source, "gnome") == 0);
+    is_custom = (g_strcmp0 (source, "custom") == 0);
+    count = g_strv_length (seeds);
+    selected = g_settings_get_int (self->tint_settings, "seed-index");
+    hue = g_settings_get_int (self->tint_settings, "custom-hue");
+
+    /* 1. Wallpaper swatches first, followed by a divider. */
+    if (count > 0) {
+        if (selected < 0 || (guint) selected >= count)
+            selected = 0;
+
+        for (guint i = 0; i < count; i++) {
+            SwatchData *data = g_new0 (SwatchData, 1);
+            g_autofree char *tooltip = g_strdup_printf (_("Wallpaper Color %u"), i + 1);
+            GtkWidget *btn;
+
+            data->kind = SWATCH_SOLID;
+            if (!gdk_rgba_parse (&data->color, seeds[i]))
+                data->color = (GdkRGBA) { 0.26, 0.52, 0.96, 1.0 };
+            data->selected = is_wallpaper && ((int) i == selected);
+
+            btn = make_swatch_button (data, g_free, tooltip, NULL);
+            g_object_set_data (G_OBJECT (btn), "seed-index", GINT_TO_POINTER ((int) i));
+            g_signal_connect (btn, "clicked", G_CALLBACK (on_wallpaper_swatch_clicked), self);
+            adw_wrap_box_append (ADW_WRAP_BOX (self->swatch_wrap), btn);
+        }
+
+        adw_wrap_box_append (ADW_WRAP_BOX (self->swatch_wrap), make_swatch_divider ());
+    }
+
+    /* 2. Stock GNOME accent presets (includes Slate). */
+    for (gsize i = 0; i < G_N_ELEMENTS (GNOME_ACCENTS); i++) {
+        SwatchData *data = g_new0 (SwatchData, 1);
+        GtkWidget *btn;
+
+        data->kind = SWATCH_SOLID;
+        gdk_rgba_parse (&data->color, GNOME_ACCENTS[i].hex);
+        data->selected = is_gnome && (g_strcmp0 (gnome_accent, GNOME_ACCENTS[i].id) == 0);
+
+        btn = make_swatch_button (data, g_free, _(GNOME_ACCENTS[i].label), NULL);
+        g_object_set_data (G_OBJECT (btn), "gnome-accent", (gpointer) GNOME_ACCENTS[i].id);
+        g_signal_connect (btn, "clicked", G_CALLBACK (on_gnome_swatch_clicked), self);
+        adw_wrap_box_append (ADW_WRAP_BOX (self->swatch_wrap), btn);
+    }
+
+    /* 3. Divider + Custom color swatch (selecting reveals Custom Hue below). */
+    adw_wrap_box_append (ADW_WRAP_BOX (self->swatch_wrap), make_swatch_divider ());
+
+    self->custom_swatch.kind = SWATCH_CUSTOM;
+    self->custom_swatch.color = rgba_for_hct_hue (hue);
+    self->custom_swatch.selected = is_custom;
+    custom_btn = make_swatch_button (&self->custom_swatch, NULL, _("Custom Color"),
+                                     &self->custom_swatch_area);
+    g_signal_connect_object (custom_btn, "clicked",
+                             G_CALLBACK (on_custom_swatch_clicked), self,
+                             G_CONNECT_SWAPPED);
+    adw_wrap_box_append (ADW_WRAP_BOX (self->swatch_wrap), custom_btn);
+}
+
+static void
+sync_tint_intensity (CcTurtleAppearance *self)
+{
+    g_autofree char *val = NULL;
+    guint idx;
+
+    if (self->tint_settings == NULL || self->tint_intensity_adjustment == NULL)
+        return;
+
+    val = g_settings_get_string (self->tint_settings, "intensity");
+    idx = find_choice_index (TINT_INTENSITIES, G_N_ELEMENTS (TINT_INTENSITIES), val, 1);
+
+    self->updating = TRUE;
+    gtk_adjustment_set_value (self->tint_intensity_adjustment, (double) idx);
+    self->updating = FALSE;
+}
+
+static void
+on_tint_intensity_changed (CcTurtleAppearance *self)
+{
+    int idx;
+
+    if (self->updating || self->tint_settings == NULL || self->tint_intensity_adjustment == NULL)
+        return;
+
+    idx = CLAMP ((int) (gtk_adjustment_get_value (self->tint_intensity_adjustment) + 0.5),
+                 0, (int) G_N_ELEMENTS (TINT_INTENSITIES) - 1);
+    g_autofree char *current = g_settings_get_string (self->tint_settings, "intensity");
+    if (g_strcmp0 (current, TINT_INTENSITIES[idx]) != 0)
+        g_settings_set_string (self->tint_settings, "intensity", TINT_INTENSITIES[idx]);
+}
+
+static void
+on_enable_flatpak_prompt_clicked (CcTurtleAppearance *self)
+{
+    flatpak_gtk4_access_set (TRUE);
+    sync_color_visibility (self);
+    show_flatpak_restart_dialog (self);
+}
+
+static void
+sync_color_visibility (CcTurtleAppearance *self)
 {
     g_autofree char *source = self->tint_settings != NULL
         ? g_settings_get_string (self->tint_settings, "color-source") : NULL;
     gboolean is_custom = g_strcmp0 (source, "custom") == 0;
-    gboolean is_monochrome = g_strcmp0 (source, "monochrome") == 0;
-    gboolean apps = tint_enabled (self) &&
-                    cc_turtle_settings_has_key (self->tint_settings, "apps") &&
-                    g_settings_get_boolean (self->tint_settings, "apps");
+    ColorMode mode = current_color_mode (self);
+    gboolean enabled = mode != COLOR_MODE_ACCENT;
+    gboolean apps = mode == COLOR_MODE_SHELL_AND_APPS;
+    gboolean css = app_css_enabled (self);
+    gboolean flatpak = flatpak_gtk4_access_get ();
+    gboolean was_updating = self->updating;
 
-    if (self->tint_hue_row != NULL)
-        gtk_widget_set_visible (self->tint_hue_row, is_custom);
+    if (self->hue_row != NULL)
+        gtk_widget_set_visible (self->hue_row, is_custom);
+
+    if (self->mode_buttons[mode] != NULL) {
+        self->updating = TRUE;
+        gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (self->mode_buttons[mode]), TRUE);
+        self->updating = was_updating;
+    }
+
+    if (self->mode_row != NULL) {
+        const char *subtitle;
+
+        if (mode == COLOR_MODE_ACCENT)
+            subtitle = _("Buttons, toggles, and selections only");
+        else if (mode == COLOR_MODE_SHELL)
+            subtitle = _("Accent plus tinted dock, popups, and overview");
+        else if (!css)
+            subtitle = _("Accent plus tinted shell (GTK 4 stylesheet override off)");
+        else
+            subtitle = _("Accent plus tinted shell and supported app windows");
+        cc_content_row_set_subtitle (CC_CONTENT_ROW (self->mode_row), subtitle);
+    }
+
     if (self->tint_intensity_row != NULL)
-        gtk_widget_set_visible (self->tint_intensity_row, !is_monochrome);
-    if (self->tint_flatpak_row != NULL)
-        gtk_widget_set_visible (self->tint_flatpak_row,
-                                g_settings_get_boolean (self->tint_settings, "apps"));
-    /* The shell picks the GNOME accent nearest to the tint while it tints
-     * apps, so the stock picker would only be overridden. */
+        gtk_widget_set_visible (self->tint_intensity_row, enabled);
+
+    if (self->tint_flatpak_prompt_row != NULL)
+        gtk_widget_set_visible (self->tint_flatpak_prompt_row, apps && css && !flatpak);
+
+    /* Turtle's unified Color group replaces GNOME's stock Accent Color group. */
     if (self->accent_group != NULL)
-        gtk_widget_set_visible (self->accent_group, !apps);
+        gtk_widget_set_visible (self->accent_group, self->tint_settings == NULL);
 }
 
 static void
@@ -666,16 +1241,39 @@ on_tint_setting_changed (GSettings *settings, const char *key, CcTurtleAppearanc
     if (g_strcmp0 (key, "extracted-seeds") == 0 ||
         g_strcmp0 (key, "seed-index") == 0 ||
         g_strcmp0 (key, "color-source") == 0) {
-        rebuild_tint_swatches (self);
-        sync_tint_hue (self);
-        sync_tint_visibility (self);
+        rebuild_swatches (self);
+        sync_hue (self);
+        sync_color_visibility (self);
+        sync_mode_previews (self);
     } else if (g_strcmp0 (key, "custom-hue") == 0) {
-        sync_tint_hue (self);
+        sync_hue (self);
+        sync_mode_previews (self);
     } else if (g_strcmp0 (key, "intensity") == 0) {
         sync_tint_intensity (self);
-    } else if (g_strcmp0 (key, "enabled") == 0 || g_strcmp0 (key, "apps") == 0) {
-        sync_tint_visibility (self);
+        sync_mode_previews (self);
+    } else if (g_strcmp0 (key, "enabled") == 0 ||
+               g_strcmp0 (key, "apps") == 0 ||
+               g_strcmp0 (key, "app-css") == 0) {
+        sync_color_visibility (self);
     }
+}
+
+static void
+on_interface_accent_changed (CcTurtleAppearance *self)
+{
+    g_autofree char *source = self->tint_settings != NULL
+        ? g_settings_get_string (self->tint_settings, "color-source") : NULL;
+
+    if (g_strcmp0 (source, "gnome") == 0) {
+        rebuild_swatches (self);
+        sync_mode_previews (self);
+    }
+}
+
+static void
+on_style_dark_changed (CcTurtleAppearance *self)
+{
+    sync_mode_previews (self);
 }
 
 /* ---- Shell Appearance → Advanced --------------------------------------- */
@@ -702,6 +1300,8 @@ sync_advanced_visibility (AdvancedWidgets *w)
         gtk_widget_set_visible (w->border_tone_row, tint_border);
     if (w->tones_group != NULL)
         gtk_widget_set_visible (w->tones_group, tinted);
+    if (w->flatpak_switch_row != NULL)
+        gtk_widget_set_visible (w->flatpak_switch_row, app_css_enabled (self));
 
     if (w->dim_darkness_row != NULL) {
         g_autofree char *style = g_settings_get_string (self->turtle_settings, "dim-style");
@@ -724,14 +1324,17 @@ on_advanced_setting_changed (GSettings *settings, const char *key, gpointer user
         sync_advanced_visibility (w);
 }
 
-static const char *const *
-translated (const char *const *strings, GPtrArray **out)
+static void
+on_advanced_flatpak_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleAppearance *self)
 {
-    *out = g_ptr_array_new ();
-    for (guint i = 0; strings[i] != NULL; i++)
-        g_ptr_array_add (*out, (gpointer) _(strings[i]));
-    g_ptr_array_add (*out, NULL);
-    return (const char *const *) (*out)->pdata;
+    gboolean wanted = adw_switch_row_get_active (row);
+    gboolean changed = (wanted != flatpak_gtk4_access_get ());
+
+    if (changed)
+        flatpak_gtk4_access_set (wanted);
+    sync_color_visibility (self);
+    if (changed && wanted)
+        show_flatpak_restart_dialog (self);
 }
 
 /* Surfaces & Effects: the blur, border and shadow of the dock and popups. */
@@ -814,6 +1417,35 @@ add_tones_group (CcTurtleAppearance *self, AdwPreferencesPage *page, AdvancedWid
                                                                 _("Tint buttons and cards inside blurred popups")));
 }
 
+/* App Styling Compatibility: the GTK 4 user CSS & Flatpak overrides. */
+static void
+add_app_compat_group (CcTurtleAppearance *self, AdwPreferencesPage *page, AdvancedWidgets *w)
+{
+    GSettings *tint = self->tint_settings;
+    AdwPreferencesGroup *group;
+    GtkWidget *flatpak_row;
+
+    group = cc_turtle_group_new (page, _("App Styling Compatibility"),
+                                 _("GTK 4 and libadwaita apps use a user stylesheet for exact wallpaper or custom accents and tinted window backgrounds"));
+
+    if (cc_turtle_settings_has_key (tint, "app-css")) {
+        adw_preferences_group_add (group,
+                                   cc_turtle_switch_row_new (tint, "app-css",
+                                                             _("GTK 4 Stylesheet Override"),
+                                                             _("Manage ~/.config/gtk-4.0/turtle-colors.css automatically")));
+    }
+
+    flatpak_row = adw_switch_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (flatpak_row), _("Include Flatpak Apps"));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (flatpak_row),
+                                 _("Allow Flatpak apps read-only access to ~/.config/gtk-4.0 (restart open apps)"));
+    adw_switch_row_set_active (ADW_SWITCH_ROW (flatpak_row), flatpak_gtk4_access_get ());
+    g_signal_connect_object (flatpak_row, "notify::active",
+                             G_CALLBACK (on_advanced_flatpak_toggled), self, 0);
+    w->flatpak_switch_row = flatpak_row;
+    adw_preferences_group_add (group, flatpak_row);
+}
+
 /* Background Window Dimming: how windows waiting for a click look. */
 static AdwPreferencesGroup *
 add_dimming_group (CcTurtleAppearance *self, AdwPreferencesPage *page, AdvancedWidgets *w)
@@ -888,8 +1520,10 @@ cc_turtle_appearance_open_advanced (CcTurtleAppearance *self, const char *focus)
         g_signal_connect_object (self->blur_settings, "changed",
                                  G_CALLBACK (on_advanced_setting_changed), nav_page, 0);
     }
-    if (self->tint_settings != NULL)
+    if (self->tint_settings != NULL) {
         add_tones_group (self, page, w);
+        add_app_compat_group (self, page, w);
+    }
     if (cc_turtle_settings_has_key (self->turtle_settings, "dim-style"))
         dim_group = add_dimming_group (self, page, w);
     if (cc_turtle_settings_has_key (self->tint_settings, "seam-tone"))
@@ -924,6 +1558,7 @@ cc_turtle_appearance_dispose (GObject *object)
 {
     CcTurtleAppearance *self = CC_TURTLE_APPEARANCE (object);
 
+    g_clear_object (&self->interface_settings);
     g_clear_object (&self->turtle_settings);
     g_clear_object (&self->blur_settings);
     g_clear_object (&self->tint_settings);
@@ -946,7 +1581,9 @@ cc_turtle_appearance_init (CcTurtleAppearance *self)
 }
 
 CcTurtleAppearance *
-cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
+cc_turtle_appearance_attach (CcPanel             *panel,
+                             AdwPreferencesPage  *page,
+                             AdwPreferencesGroup *color_group,
                              AdwPreferencesGroup *appearance_group)
 {
     CcTurtleAppearance *self;
@@ -955,6 +1592,7 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
 
     self = g_object_new (CC_TYPE_TURTLE_APPEARANCE, NULL);
     self->panel = panel;
+    self->interface_settings = g_settings_new (INTERFACE_SCHEMA);
     self->turtle_settings = cc_turtle_settings_new_if_installed (TURTLE_SCHEMA);
     self->blur_settings = cc_turtle_settings_new_if_installed (TURTLE_BLUR_SCHEMA);
     self->tint_settings = cc_turtle_settings_new_if_installed (TURTLE_TINT_SCHEMA);
@@ -965,44 +1603,49 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
         return NULL;
     }
 
-    /* Shell Appearance, between Accent Color and Background in
-     * cc-background-panel.blp. */
-    if (appearance_group != NULL) {
-        group = appearance_group;
-        gtk_widget_set_visible (GTK_WIDGET (group), TRUE);
-    } else {
-        group = cc_turtle_group_new (page, _("Shell Appearance"), NULL);
-    }
+    ensure_appearance_css ();
 
-    if (cc_turtle_settings_has_key (self->turtle_settings, "transparent-ui"))
-        adw_preferences_group_add (group,
-                                   cc_turtle_switch_row_new (self->turtle_settings, "transparent-ui",
-                                                             _("_Transparency &amp; Blur"),
-                                                             _("Blur behind the dock, popups, and overview")));
-
+    /* 1. Unified Color group (replaces stock Accent Color when tint schema
+     * is installed). */
     if (self->tint_settings != NULL) {
-        AdwExpanderRow *expander;
+        AdwPreferencesGroup *c_group;
+        GtkWidget *swatch_row;
         GtkWidget *hue_scale;
+        GtkWidget *mode_grid;
         GtkWidget *intensity_scale;
+        gboolean has_apps_key = cc_turtle_settings_has_key (self->tint_settings, "apps");
 
-        ensure_hue_scale_css ();
+        if (color_group != NULL) {
+            c_group = color_group;
+            gtk_widget_set_visible (GTK_WIDGET (c_group), TRUE);
+        } else {
+            c_group = cc_turtle_group_new (page, _("Color"), NULL);
+        }
 
-        self->tint_expander = cc_turtle_expander_row_new (self->tint_settings, "enabled",
-                                                          _("D_ynamic Tinting"),
-                                                          _("Match shell colors to your wallpaper or a custom color"));
-        expander = ADW_EXPANDER_ROW (self->tint_expander);
+        /* Single horizontal row of swatches: Wallpaper | GNOME | Custom. */
+        swatch_row = adw_preferences_row_new ();
+        gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (swatch_row), FALSE);
+        gtk_widget_set_focusable (swatch_row, FALSE);
+        gtk_accessible_update_property (GTK_ACCESSIBLE (swatch_row),
+                                        GTK_ACCESSIBLE_PROPERTY_LABEL, _("Color"), -1);
 
-        self->tint_swatch_row = adw_action_row_new ();
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_swatch_row), _("Color"));
-        self->tint_swatch_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
-        gtk_widget_set_valign (self->tint_swatch_box, GTK_ALIGN_CENTER);
-        adw_action_row_add_suffix (ADW_ACTION_ROW (self->tint_swatch_row), self->tint_swatch_box);
-        adw_expander_row_add_row (expander, self->tint_swatch_row);
+        self->swatch_wrap = adw_wrap_box_new ();
+        adw_wrap_box_set_align (ADW_WRAP_BOX (self->swatch_wrap), 0.5f);
+        adw_wrap_box_set_child_spacing (ADW_WRAP_BOX (self->swatch_wrap), 4);
+        adw_wrap_box_set_line_spacing (ADW_WRAP_BOX (self->swatch_wrap), 8);
+        gtk_widget_set_halign (self->swatch_wrap, GTK_ALIGN_CENTER);
+        gtk_widget_set_margin_top (self->swatch_wrap, 10);
+        gtk_widget_set_margin_bottom (self->swatch_wrap, 10);
+        gtk_widget_set_margin_start (self->swatch_wrap, 10);
+        gtk_widget_set_margin_end (self->swatch_wrap, 10);
+        gtk_list_box_row_set_child (GTK_LIST_BOX_ROW (swatch_row), self->swatch_wrap);
+        adw_preferences_group_add (c_group, swatch_row);
 
-        self->tint_hue_row = adw_action_row_new ();
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_hue_row), _("Custom Hue"));
-        self->tint_hue_adjustment = gtk_adjustment_new (260, 0, 360, 1, 15, 0);
-        hue_scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, self->tint_hue_adjustment);
+        /* Conditional Custom Hue row, visible when Custom swatch is selected. */
+        self->hue_row = adw_action_row_new ();
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->hue_row), _("Custom Hue"));
+        self->hue_adjustment = gtk_adjustment_new (260, 0, 360, 1, 15, 0);
+        hue_scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, self->hue_adjustment);
         gtk_scale_set_draw_value (GTK_SCALE (hue_scale), FALSE);
         gtk_range_set_round_digits (GTK_RANGE (hue_scale), 0);
         gtk_widget_set_size_request (hue_scale, 240, -1);
@@ -1010,12 +1653,74 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
         gtk_widget_add_css_class (hue_scale, "turtle-hue-scale");
         gtk_accessible_update_property (GTK_ACCESSIBLE (hue_scale), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                         _("Custom Hue"), -1);
-        g_signal_connect_object (self->tint_hue_adjustment, "value-changed",
-                                 G_CALLBACK (on_tint_hue_changed), self, G_CONNECT_SWAPPED);
-        adw_action_row_add_suffix (ADW_ACTION_ROW (self->tint_hue_row), hue_scale);
-        adw_action_row_set_activatable_widget (ADW_ACTION_ROW (self->tint_hue_row), hue_scale);
-        adw_expander_row_add_row (expander, self->tint_hue_row);
+        g_signal_connect_object (self->hue_adjustment, "value-changed",
+                                 G_CALLBACK (on_hue_changed), self, G_CONNECT_SWAPPED);
+        adw_action_row_add_suffix (ADW_ACTION_ROW (self->hue_row), hue_scale);
+        adw_action_row_set_activatable_widget (ADW_ACTION_ROW (self->hue_row), hue_scale);
+        adw_preferences_group_add (c_group, self->hue_row);
 
+        /* 3-step illustrated color mode: Accent Only | Shell | Shell & Apps. */
+        self->mode_row = g_object_new (CC_TYPE_CONTENT_ROW, NULL);
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->mode_row), _("Apply Color To"));
+
+        mode_grid = gtk_grid_new ();
+        gtk_grid_set_column_homogeneous (GTK_GRID (mode_grid), TRUE);
+        gtk_grid_set_column_spacing (GTK_GRID (mode_grid), 14);
+        gtk_grid_set_row_spacing (GTK_GRID (mode_grid), 6);
+        gtk_widget_set_hexpand (mode_grid, TRUE);
+        gtk_widget_set_margin_top (mode_grid, 4);
+        gtk_widget_set_margin_bottom (mode_grid, 8);
+        gtk_widget_set_margin_start (mode_grid, 4);
+        gtk_widget_set_margin_end (mode_grid, 4);
+
+        for (int i = 0; i < N_COLOR_MODES; i++) {
+            GtkWidget *toggle;
+            GtkWidget *area;
+            GtkWidget *label;
+            ModePreviewData *preview_data;
+
+            if (i == COLOR_MODE_SHELL_AND_APPS && !has_apps_key)
+                continue;
+
+            preview_data = g_new0 (ModePreviewData, 1);
+            preview_data->mode = (ColorMode) i;
+
+            area = gtk_drawing_area_new ();
+            gtk_widget_set_hexpand (area, TRUE);
+            gtk_widget_set_size_request (area, -1, 100);
+            g_object_set_data (G_OBJECT (area), "turtle-mode-preview", preview_data);
+            gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (area),
+                                            draw_color_mode_preview, preview_data, g_free);
+
+            toggle = gtk_toggle_button_new ();
+            gtk_button_set_child (GTK_BUTTON (toggle), area);
+            gtk_widget_add_css_class (toggle, "background-preview-button");
+            if (i > 0 && self->mode_buttons[0] != NULL)
+                gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (toggle),
+                                             GTK_TOGGLE_BUTTON (self->mode_buttons[0]));
+            g_object_set_data (G_OBJECT (toggle), "color-mode", GINT_TO_POINTER (i));
+            g_signal_connect (toggle, "toggled", G_CALLBACK (on_color_mode_toggled), self);
+
+            label = gtk_label_new_with_mnemonic (_(COLOR_MODE_LABELS[i]));
+            gtk_label_set_mnemonic_widget (GTK_LABEL (label), toggle);
+            gtk_accessible_update_relation (GTK_ACCESSIBLE (toggle),
+                                            GTK_ACCESSIBLE_RELATION_LABELLED_BY, label, NULL, -1);
+            gtk_accessible_update_property (GTK_ACCESSIBLE (toggle),
+                                            GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                            _(COLOR_MODE_A11Y_LABELS[i]), -1);
+
+            gtk_grid_attach (GTK_GRID (mode_grid), toggle, i, 0, 1, 1);
+            gtk_grid_attach (GTK_GRID (mode_grid), label, i, 1, 1, 1);
+
+            self->mode_buttons[i] = toggle;
+            self->mode_labels[i] = label;
+            self->mode_areas[i] = area;
+        }
+
+        cc_content_row_add_content (CC_CONTENT_ROW (self->mode_row), mode_grid);
+        adw_preferences_group_add (c_group, self->mode_row);
+
+        /* Intensity slider: visible whenever surfaces are tinted (Shell or Shell & Apps). */
         self->tint_intensity_row = adw_action_row_new ();
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_intensity_row), _("Intensity"));
         self->tint_intensity_adjustment = gtk_adjustment_new (1, 0, G_N_ELEMENTS (TINT_INTENSITIES) - 1, 1, 1, 0);
@@ -1035,39 +1740,64 @@ cc_turtle_appearance_attach (CcPanel *panel, AdwPreferencesPage *page,
                                  G_CALLBACK (on_tint_intensity_changed), self, G_CONNECT_SWAPPED);
         adw_action_row_add_suffix (ADW_ACTION_ROW (self->tint_intensity_row), intensity_scale);
         adw_action_row_set_activatable_widget (ADW_ACTION_ROW (self->tint_intensity_row), intensity_scale);
-        adw_expander_row_add_row (expander, self->tint_intensity_row);
+        adw_preferences_group_add (c_group, self->tint_intensity_row);
 
-        if (cc_turtle_settings_has_key (self->tint_settings, "apps")) {
-            self->tint_apps_row = cc_turtle_switch_row_new (self->tint_settings, "apps", _("Tint Apps"),
-                                                            _("Apply the same color palette to supported apps"));
-            adw_expander_row_add_row (expander, self->tint_apps_row);
+        /* Compact Flatpak prompt shown only when Shell & Apps is selected and
+         * Flatpak GTK 4 access isn't enabled yet; hides once enabled and shows
+         * a restart notice dialog. */
+        if (has_apps_key) {
+            GtkWidget *enable_btn;
 
-            self->tint_flatpak_row = adw_switch_row_new ();
-            adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_flatpak_row),
-                                           _("Include Flatpak Apps"));
-            adw_action_row_set_subtitle (ADW_ACTION_ROW (self->tint_flatpak_row),
-                                         _("Allow Flatpak apps to use tinted colors (restart open apps)"));
-            adw_switch_row_set_active (ADW_SWITCH_ROW (self->tint_flatpak_row),
-                                       flatpak_gtk4_access_get ());
-            g_signal_connect_object (self->tint_flatpak_row, "notify::active",
-                                     G_CALLBACK (on_tint_flatpak_toggled), self,
+            self->tint_flatpak_prompt_row = adw_action_row_new ();
+            adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->tint_flatpak_prompt_row),
+                                           _("Flatpak Apps"));
+            adw_action_row_set_subtitle (ADW_ACTION_ROW (self->tint_flatpak_prompt_row),
+                                         _("Apply colors to Flatpak apps as well"));
+            enable_btn = gtk_button_new_with_mnemonic (_("_Enable"));
+            gtk_widget_set_valign (enable_btn, GTK_ALIGN_CENTER);
+            g_signal_connect_object (enable_btn, "clicked",
+                                     G_CALLBACK (on_enable_flatpak_prompt_clicked), self,
                                      G_CONNECT_SWAPPED);
-            adw_expander_row_add_row (expander, self->tint_flatpak_row);
+            adw_action_row_add_suffix (ADW_ACTION_ROW (self->tint_flatpak_prompt_row), enable_btn);
+            adw_action_row_set_activatable_widget (ADW_ACTION_ROW (self->tint_flatpak_prompt_row), enable_btn);
+            adw_preferences_group_add (c_group, self->tint_flatpak_prompt_row);
         }
-        adw_preferences_group_add (group, self->tint_expander);
 
         sync_tint_intensity (self);
-        sync_tint_hue (self);
-        rebuild_tint_swatches (self);
-        sync_tint_visibility (self);
+        sync_hue (self);
+        rebuild_swatches (self);
+        sync_color_visibility (self);
+        sync_mode_previews (self);
 
         g_signal_connect_object (self->tint_settings, "changed",
                                  G_CALLBACK (on_tint_setting_changed), self, 0);
+        g_signal_connect_object (self->interface_settings, "changed::accent-color",
+                                 G_CALLBACK (on_interface_accent_changed), self,
+                                 G_CONNECT_SWAPPED);
+        g_signal_connect_object (self->interface_settings, "changed::color-scheme",
+                                 G_CALLBACK (on_style_dark_changed), self,
+                                 G_CONNECT_SWAPPED);
+        g_signal_connect_object (adw_style_manager_get_default (), "notify::dark",
+                                 G_CALLBACK (on_style_dark_changed), self,
+                                 G_CONNECT_SWAPPED);
     }
 
-    /* Advanced: the end of Shell Appearance. */
-    row = cc_turtle_nav_row_new (_("_Advanced"),
-                                 _("Blur, borders, shadows, surface tones, dimming, and seam color"),
+    /* 2. Shell Appearance: Transparency & Blur + Advanced. */
+    if (appearance_group != NULL) {
+        group = appearance_group;
+        gtk_widget_set_visible (GTK_WIDGET (group), TRUE);
+    } else {
+        group = cc_turtle_group_new (page, _("Shell Appearance"), NULL);
+    }
+
+    if (cc_turtle_settings_has_key (self->turtle_settings, "transparent-ui"))
+        adw_preferences_group_add (group,
+                                   cc_turtle_switch_row_new (self->turtle_settings, "transparent-ui",
+                                                             _("_Transparency &amp; Blur"),
+                                                             _("Blur behind the dock, popups, and overview")));
+
+    row = cc_turtle_nav_row_new (_("Ad_vanced"),
+                                 _("Blur, surface tones, app compatibility, dimming, and seam"),
                                  NULL);
     g_signal_connect_object (row, "activated", G_CALLBACK (on_advanced_activated),
                              self, G_CONNECT_SWAPPED);
@@ -1083,5 +1813,5 @@ cc_turtle_appearance_set_accent_group (CcTurtleAppearance *self,
     g_return_if_fail (CC_IS_TURTLE_APPEARANCE (self));
 
     self->accent_group = accent_group;
-    sync_tint_visibility (self);
+    sync_color_visibility (self);
 }
