@@ -1,0 +1,156 @@
+// turtle-shell: Bluetooth devices in menus and the top bar
+// (js/ui/turtle/bluetooth/, js/ui/turtle/controls/builtin/bluetoothDevices.js)
+
+$turtle_bt_button_bg: transparentize($fg_color, 0.91);
+$turtle_bt_button_hover_bg: transparentize($fg_color, 0.85);
+$turtle_bt_button_active_bg: transparentize($fg_color, 0.75);
+$turtle_bt_low_color: if($variant == 'light', $warning_color, #f8e45c);
+$turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
+
+%turtle_bt_button {
+  color: $fg_color;
+  background-color: $turtle_bt_button_bg;
+  &:hover { background-color: $turtle_bt_button_hover_bg; }
+  &:active, &:expanded { background-color: $turtle_bt_button_active_bg; }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+}
+
+// The list item holding a device's joined button and card: not a
+// highlighted menu item itself (its buttons are).
+.turtle-bt-device-item.popup-menu-item {
+  padding: $base_padding * 0.4 0;
+  &, &:insensitive { color: $fg_color; }
+}
+
+// The joined button: connect / disconnect | open the card.
+.turtle-bt-device {
+  spacing: 2px;
+}
+
+.turtle-bt-device-main {
+  @extend %turtle_bt_button;
+  border-radius: $base_border_radius * 2 $base_border_radius $base_border_radius $base_border_radius * 2;
+  padding: $base_padding * 1.2 $base_padding * 1.75;
+  &:expanded { border-radius: $base_border_radius * 2 $base_border_radius $base_border_radius $base_border_radius; }
+}
+.turtle-bt-device-main-box { spacing: $base_padding * 1.75; }
+.turtle-bt-device-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+.turtle-bt-device-name { font-weight: bold; }
+.turtle-bt-device-status {
+  @extend %caption;
+  color: transparentize($fg_color, 0.4);
+}
+.turtle-bt-device-battery {
+  @extend %caption;
+  color: transparentize($fg_color, 0.3);
+  &.low { color: $turtle_bt_low_color; }
+}
+
+.turtle-bt-device-expander {
+  @extend %turtle_bt_button;
+  border-radius: $base_border_radius $base_border_radius * 2 $base_border_radius * 2 $base_border_radius;
+  padding: 0 $base_padding * 1.5;
+  min-width: $scalable_icon_size * 2;
+  StIcon { icon-size: $scalable_icon_size; }
+  &:expanded { border-radius: $base_border_radius $base_border_radius * 2 $base_border_radius $base_border_radius; }
+}
+
+// The card under an open device.
+.turtle-bt-device-card {
+  background-color: $turtle_bt_button_bg;
+  border-radius: $base_border_radius $base_border_radius $base_border_radius * 2 $base_border_radius * 2;
+  margin-top: 2px;
+  padding: $base_padding * 2;
+  spacing: $base_padding * 1.25;
+}
+
+.turtle-bt-batteries { spacing: $base_padding; padding-bottom: $base_padding * 0.5; }
+.turtle-bt-battery { spacing: 2px; }
+.turtle-bt-battery-level { @extend %caption; font-weight: bold; }
+.turtle-bt-battery-label { @extend %caption; color: transparentize($fg_color, 0.4); }
+
+.turtle-bt-ring {
+  // The color of what it's in (the menu, the top bar), unless low or charging.
+  &.low { color: $turtle_bt_low_color; }
+  &.charging { color: $turtle_bt_charging_color; }
+}
+.turtle-bt-ring-icon { -st-icon-style: symbolic; }
+
+.turtle-bt-section-label {
+  @extend %caption;
+  color: transparentize($fg_color, 0.35);
+  padding: $base_padding * 0.5 2px 0;
+}
+
+// A row of buttons where one is on (noise control modes…).
+.turtle-bt-segmented {
+  background-color: transparentize(black, 0.85);
+  border-radius: $base_border_radius * 1.75;
+  padding: 3px;
+  spacing: 3px;
+}
+.turtle-bt-segment {
+  border-radius: $base_border_radius * 1.25;
+  padding: $base_padding $base_padding * 0.5;
+  color: transparentize($fg_color, 0.3);
+  &:hover { background-color: $turtle_bt_button_bg; color: $fg_color; }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+  &:checked { @extend %default_button; }
+  StBoxLayout { spacing: 3px; }
+}
+.turtle-bt-segment-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+.turtle-bt-segment-label { font-size: 0.85em; }
+
+.turtle-bt-slider { padding: $base_padding 2px; }
+.turtle-bt-switch-button {
+  @extend %turtle_bt_button;
+  border-radius: $base_border_radius * 1.5;
+  padding: $base_padding $base_padding * 1.5;
+}
+
+// The BudsLink tip.
+.turtle-bt-tip {
+  spacing: $base_padding * 1.5;
+  padding: 2px;
+}
+.turtle-bt-tip-icon { icon-size: $scalable_icon_size; color: $link_color; }
+.turtle-bt-tip-text { @extend %caption; color: transparentize($fg_color, 0.2); }
+
+.turtle-bt-footer { spacing: $base_padding; }
+.turtle-bt-text-button {
+  @extend %turtle_bt_button;
+  border-radius: $forced_circular_radius;
+  padding: $base_padding $base_padding * 2;
+  font-weight: bold;
+  &.default { @extend %default_button; }
+}
+.turtle-bt-icon-button {
+  @extend %turtle_bt_button;
+  border-radius: $forced_circular_radius;
+  padding: $base_padding;
+  StIcon { icon-size: $scalable_icon_size; }
+}
+.turtle-bt-tip-close { background-color: transparent; }
+
+// Customize: the name and the icon.
+.turtle-bt-name-entry { min-width: 0; }
+.turtle-bt-note { @extend %caption; color: transparentize($fg_color, 0.4); }
+.turtle-bt-icon-grid {
+  spacing-rows: $base_padding;
+  spacing-columns: $base_padding;
+}
+.turtle-bt-icon-choice {
+  @extend %turtle_bt_button;
+  border-radius: $base_border_radius * 1.5;
+  padding: $base_padding;
+  &:checked { @extend %default_button; }
+}
+.turtle-bt-choice-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+.turtle-bt-icon-auto { @extend %caption; }
+
+// The Bluetooth Devices control in the top bar.
+.turtle-bt-indicator { spacing: $base_padding * 1.5; }
+.turtle-bt-indicator-device { spacing: 3px; }
+.turtle-bt-indicator-label {
+  &.low { color: $turtle_bt_low_color; }
+}

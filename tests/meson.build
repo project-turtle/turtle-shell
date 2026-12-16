@@ -168,6 +168,10 @@ shell_tests = [
     'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_FAKE_TOUCHPAD': '1'},
   },
   {
+    'name': 'turtleBluetooth',
+    'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1', 'TURTLE_BLUETOOTH': '1'},
+  },
+  {
     'name': 'turtleExtensions',
     'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1'},
   },

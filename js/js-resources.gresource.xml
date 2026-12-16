@@ -93,11 +93,16 @@
     <file>ui/turtle/appIndicators/interfaces-xml/DBusMenu.xml</file>
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierItem.xml</file>
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierWatcher.xml</file>
+    <file>ui/turtle/bluetooth/budsLink.js</file>
+    <file>ui/turtle/bluetooth/deviceMenu.js</file>
+    <file>ui/turtle/bluetooth/store.js</file>
     <file>ui/turtle/blur.js</file>
     <file>ui/turtle/blurPopupStyle.js</file>
     <file>ui/turtle/buildInfo.js</file>
     <file>ui/turtle/clipboardHistory.js</file>
+    <file>ui/turtle/controls/builtin/bluetoothDevices.js</file>
     <file>ui/turtle/controls/builtin/caffeine.js</file>
+    <file>ui/turtle/controls/builtin/noiseControl.js</file>
     <file>ui/turtle/controls/builtin/touchpad.js</file>
     <file>ui/turtle/controls/builtin/version.js</file>
     <file>ui/turtle/controls/categories.js</file>

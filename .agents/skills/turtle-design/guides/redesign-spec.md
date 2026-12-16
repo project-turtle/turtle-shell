@@ -110,6 +110,18 @@ Items of the top bar and quick settings are **Controls** (Wi-Fi, Volume, Caffein
 - **Caffeine** (built in): keeps the computer awake (no suspend, no blanking); click toggles with the default duration (right-click → Default Duration), the menu offers Until Turned Off / 5 / 15 / 30 min / 1 / 2 h; shows the time left ("24m"); always off after a restart.
 - **Touchpad** (built in, only with a touchpad): one click lets the touchpad work while typing (for games); the menu also has Disable While Typing. It never turns the touchpad off (no soft lock); one turned off in Settings shows as Off.
 
+## Bluetooth devices (settled 2026-12-16; mockup approved by the user)
+
+Based on Bluetooth Battery Meter and BudsLink (both by maniacx, GPL-3.0).
+- **BudsLink is a companion, never part of Turtle:** Turtle doesn't ship or install it. When it's installed, Turtle uses its D-Bus service (started in the background while earbuds or headphones are connected) for each earbud's and the case's battery and the device's buttons (noise control, conversation awareness…), instead of duplicating its per-brand protocol code. Without it: the single battery level BlueZ/UPower report, names and icons. Earbuds and headphones without BudsLink show a tip in their card ("More with BudsLink…", Get BudsLink opens the software center, else Flathub; × hides it for good, `budslink-tip-dismissed`); Settings → Bluetooth shows a banner with Get BudsLink while it isn't installed.
+- **Bluetooth menu:** every device is a **joined button**: the left side (icon, name, "Connected"/"Connect", battery: "68%" or "L 80% · R 76%", amber at 20% or less) connects or disconnects; the arrow on the right opens the **device card** below (one card open per list). The card: battery rings (each earbud and the case with BudsLink, green while charging), BudsLink's button sets and its extra box (slider, check buttons or radio buttons), the tip, **More Settings** (BudsLink's own window for the device: EQ, press controls…) and the pencil (**Customize**). The toggle's subtitle: one device "Name · 68%", more "N Connected".
+- **Customize:** a name (hint: the device's own) and an icon from a grid (Auto = BudsLink's model icon, else BlueZ's), Reset / Done. Turtle-only (`device-customizations`, by address): nothing changes on the device, in BlueZ, the sound settings or other apps (chosen by the user for simplicity).
+- **Noise Control** control (quick settings grid after Bluetooth, Large or Small): shown only while a device BudsLink supports offers modes; a click goes to the next mode, the menu lists them (radio dots); no header switch.
+- **Bluetooth Devices** control (top bar, right zone, by default): each connected device with a battery as its icon in a ring that fills with the level, with its percentage (right-click → Show Percentages); its dropdown lists the connected devices with their cards. Hidden while no connected device reports a battery.
+- New built-in controls are placed once at their default spot even when the saved layout predates them (`placed-builtins`); removed ones stay removed.
+- Lock screen: cards keep batteries and BudsLink's buttons only (no Customize, More Settings or tip); the two controls are hidden like Turtle's other controls.
+- Not yet: a Settings device page (name, icon, batteries and controls in Settings; needs Turtle's own copy of libgnome-bluetooth's device list), low-battery notifications.
+
 ## Turtle Extensions (phase 2, plan finalized 2026-12-09)
 
 Plugins that add Controls (not GNOME Shell extensions, which stay off in the turtle session).
@@ -188,5 +200,5 @@ Top to bottom (`js/ui/windowMenu.js`), plain text items: Take Screenshot, separa
 
 ## Deferred (not built yet — do not sneak in unasked)
 
-- Ports of the controls extensions would enable (Vitals, Bluetooth Battery Meter, GSConnect).
+- Ports of the controls extensions would enable (Vitals, GSConnect). (Bluetooth Battery Meter's features are built in now: see Bluetooth devices.)
 - Moving the clock, workspace indicator or system menu; × remove badges in Edit Mode.

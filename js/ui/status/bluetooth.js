@@ -13,6 +13,8 @@ import * as PopupMenu from '../popupMenu.js';
 import {QuickMenuToggle, SystemIndicator} from '../quickSettings.js';
 
 import {loadInterfaceXML} from '../../misc/fileUtils.js';
+import * as TurtleBluetooth from '../turtle/bluetooth/store.js';
+import {DeviceSection, toggleSubtitle} from '../turtle/bluetooth/deviceMenu.js';
 
 const {AdapterState} = GnomeBluetooth;
 
@@ -280,7 +282,18 @@ class BluetoothToggle extends QuickMenuToggle {
         this.menu.setHeader('bluetooth-active-symbolic', _('Bluetooth'));
 
         this._deviceItems = new Map();
-        this._deviceSection = new PopupMenu.PopupMenuSection();
+        // turtle-shell: Turtle's device list (battery, BudsLink controls,
+        // names and icons; js/ui/turtle/bluetooth/) replaces the stock items.
+        this._turtleStore = TurtleBluetooth.isEnabled() && TurtleBluetooth.isAvailable()
+            ? TurtleBluetooth.getStore() : null;
+        if (this._turtleStore) {
+            this._deviceSection = new DeviceSection(this._turtleStore);
+            this._deviceSection.connect('visibility-changed',
+                () => this._updatePlaceholderRelation());
+            this._turtleStore.connectObject('changed', () => this._sync(), this);
+        } else {
+            this._deviceSection = new PopupMenu.PopupMenuSection();
+        }
         this.menu.addMenuItem(this._deviceSection);
 
         this._placeholderItem = new PopupMenu.PopupMenuItem('', {
@@ -361,6 +374,11 @@ class BluetoothToggle extends QuickMenuToggle {
     }
 
     _updateDeviceVisibility() {
+        // turtle-shell: Turtle's device list shows itself.
+        if (this._turtleStore) {
+            this._updatePlaceholderRelation();
+            return;
+        }
         this._deviceSection.actor.visible =
             [...this._deviceItems.values()].some(item => item.visible);
         this._updatePlaceholderRelation();
@@ -382,6 +400,10 @@ class BluetoothToggle extends QuickMenuToggle {
     }
 
     _reorderDeviceItems() {
+        if (this._turtleStore) {
+            this._deviceSection.reorder();
+            return;
+        }
         const devices = this._getSortedDevices();
         for (const [i, dev] of devices.entries()) {
             const item = this._deviceItems.get(dev.get_object_path());
@@ -393,6 +415,13 @@ class BluetoothToggle extends QuickMenuToggle {
     }
 
     _sync() {
+        // turtle-shell: Turtle's device list makes its own items.
+        if (this._turtleStore) {
+            this.subtitle = toggleSubtitle(this._turtleStore);
+            this._updateDeviceVisibility();
+            return;
+        }
+
         const devices = this._getSortedDevices();
 
         for (const dev of devices) {
@@ -446,6 +475,9 @@ class Indicator extends SystemIndicator {
 
         this._client = new BtClient();
         this._client.connect('devices-changed', () => this._sync());
+        // turtle-shell: Turtle's device store follows this client.
+        if (TurtleBluetooth.isEnabled() && TurtleBluetooth.isAvailable())
+            TurtleBluetooth.getStore().attachClient(this._client);
 
         this._indicator = this._addIndicator();
         this._indicator.icon_name = 'bluetooth-active-symbolic';

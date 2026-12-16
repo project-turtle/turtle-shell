@@ -56,6 +56,8 @@ const BY_ID = {
     'gnome.wifi': 'connectivity',
     'gnome.wired': 'connectivity',
     'gnome.bluetooth': 'connectivity',
+    'turtle.bluetooth-devices': 'connectivity',
+    'turtle.noise-control': 'connectivity',
     'gnome.modem': 'connectivity',
     'gnome.nm-bluetooth': 'connectivity',
     'gnome.vpn': 'connectivity',
