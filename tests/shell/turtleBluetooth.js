@@ -10,7 +10,7 @@
 //    Control…) and slider, actions sent back, the service held while
 //    earbuds are connected and let go after,
 //  - the Noise Control control (a click goes to the next mode) and the
-//    Bluetooth Devices control in the top bar (rings, low battery).
+//    Bluetooth Devices control in the top bar (a slim bar per device, low battery).
 // Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1 TURTLE_BLUETOOTH=1
 // (tests/meson.build). Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -274,6 +274,17 @@ const qs = () => Main.panel.statusArea.quickSettings;
 const btToggle = () => qs()._bluetooth.quickSettingsItems[0];
 const panelButton = id => Main.panel.statusArea[`turtle-control-${id}`] ?? null;
 
+// Every actor under actor with the style class, depth first.
+function findAll(actor, styleClass) {
+    const found = [];
+    for (const child of actor.get_children()) {
+        if (child.has_style_class_name?.(styleClass))
+            found.push(child);
+        found.push(...findAll(child, styleClass));
+    }
+    return found;
+}
+
 async function sync() {
     store.flush();
     await settle(100);
@@ -365,7 +376,7 @@ async function testTipAndCustomize() {
     check(!!entry, 'Customize shows the name entry');
     check(entry.hint_text === 'Galaxy Buds', 'the entry hints the device\'s own name');
     entry.text = 'Ryly’s Buds';
-    const grid = card.get_children().find(c => c.has_style_class_name('turtle-bt-icon-grid'));
+    const [grid] = findAll(card, 'turtle-bt-icon-grid');
     const headphones = grid.get_children().find(b => b.child?.icon_name === 'bbm-headphone1-symbolic');
     await input.click(headphones);
     await sync();
@@ -415,11 +426,29 @@ async function testBudsLink() {
         'no tip once BudsLink is installed');
     const rings = card.get_children().find(c => c.has_style_class_name('turtle-bt-batteries'));
     check(rings?.get_n_children() === 3, 'three battery rings');
-    const segments = card.get_children().filter(c => c.has_style_class_name('turtle-bt-segmented'));
+    const ringLabels = rings.get_children().map(c => c.get_child_at_index(2).text);
+    check(ringLabels.join() === 'Left,Case,Right', `the case between the earbuds (${ringLabels})`);
+    const widths = rings.get_children().map(c => Math.round(c.width));
+    check(Math.max(...widths) - Math.min(...widths) <= 1, `equal battery columns (${widths})`);
+    const caseCell = rings.get_child_at_index(1);
+    check(caseCell.get_child_at_index(1).text === '41%', `the case's level alone (${caseCell.get_child_at_index(1).text})`);
+    const ringOf = cell => findAll(cell, 'turtle-bt-ring')[0];
+    check(ringOf(caseCell)?._charging && ringOf(caseCell).has_style_class_name('charging'),
+        'the charging case: green, with a bolt');
+    check(!ringOf(rings.get_child_at_index(0))?._charging, 'no bolt on an earbud that isn\'t charging');
+    const segments = findAll(card, 'turtle-bt-segmented');
     check(segments.length === 2, 'Noise Control and Conversation Awareness');
-    const [noise] = segments;
+    const [noise, awareness] = segments;
     check(noise.get_child_at_index(2).checked, 'Adaptive is on');
-    check(card.get_children().some(c => c.has_style_class_name('turtle-bt-slider')), 'the slider shows');
+    const named = noise.get_children().filter(b => findAll(b, 'turtle-bt-segment-label')[0].visible);
+    check(named.length === 1 && named[0] === noise.get_child_at_index(2),
+        'only the chosen mode shows its name');
+    const others = noise.get_children().filter(b => b !== named[0]).map(b => Math.round(b.width));
+    check(Math.max(...others) - Math.min(...others) <= 1 && named[0].width > others[0] * 2,
+        `the other modes are equal and the chosen one fills the row (${others}, ${Math.round(named[0].width)})`);
+    check(awareness.get_children().every(b => findAll(b, 'turtle-bt-segment-label')[0].visible),
+        'two choices keep both names');
+    check(findAll(card, 'turtle-bt-slider').length === 1, 'the slider shows');
     await screenshot('04-budslink-card');
 
     // A mode button sends the action; BudsLink's new state shows.
@@ -428,9 +457,13 @@ async function testBudsLink() {
         'the Noise Cancellation action');
     await waitFor(() => store.getDevice(BUDS).budsLink.toggles[0].value === 4, 'the new mode');
     await sync();
-    const noiseNow = card.get_children().filter(c => c.has_style_class_name('turtle-bt-segmented'))[0];
+    const noiseNow = findAll(card, 'turtle-bt-segmented')[0];
     check(noiseNow.get_child_at_index(3).checked && !noiseNow.get_child_at_index(2).checked,
         'Noise Cancellation is on now');
+    check(findAll(noiseNow.get_child_at_index(3), 'turtle-bt-segment-label')[0].visible &&
+        !findAll(noiseNow.get_child_at_index(2), 'turtle-bt-segment-label')[0].visible,
+        'the name moved to Noise Cancellation');
+    await screenshot('04b-noise-cancellation');
     await closeQs();
 }
 
@@ -454,15 +487,21 @@ async function testControls() {
     const indicator = button._custom;
     const cells = indicator.get_children().filter(c => c.visible);
     check(cells.length === 2, `two devices in the top bar (${cells.length})`);
-    const labels = cells.map(c => c.get_child_at_index(1).text);
-    check(labels.includes('76%') && labels.includes('20%'), `their percentages (${labels})`);
-    check(cells.find(c => c.get_child_at_index(1).text === '20%').get_child_at_index(1)
-        .has_style_class_name('low'), 'the low one shows as low');
-    store.settings.set_boolean('top-bar-show-percentage', false);
-    await settle(100);
-    check(cells.every(c => !c.get_child_at_index(1).visible), 'percentages can be hidden');
-    store.settings.reset('top-bar-show-percentage');
+    const bars = cells.map(c => findAll(c, 'turtle-bt-slim-bar')[0]);
+    const levels = bars.map(b => b?.level);
+    check(levels.includes(76) && levels.includes(20),
+        `bars at the lower earbud and the mouse, not the case (${levels})`);
+    check(bars.find(b => b.level === 20).has_style_class_name('low'), 'the low one shows as low');
+    check(!bars.find(b => b.level === 76).has_style_class_name('low'), 'the other one doesn\'t');
+    const labels = cells.map(c => findAll(c, 'turtle-bt-indicator-label')[0]);
+    check(labels.every(l => !l.visible), 'no percentages by default');
     await screenshot('05-top-bar');
+    store.settings.set_boolean('top-bar-show-percentage', true);
+    await settle(100);
+    check(labels.every(l => l.visible) && labels.some(l => l.text === '76%'),
+        `percentages can be shown (${labels.map(l => l.text)})`);
+    await screenshot('05b-top-bar-percentages');
+    store.settings.reset('top-bar-show-percentage');
 
     // Its menu: the connected devices.
     button.menu.open(false);

@@ -836,7 +836,7 @@
       </description>
     </key>
     <key name="top-bar-show-percentage" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Show battery percentages in the top bar</summary>
       <description>
         Whether the Bluetooth Devices control shows each device's battery

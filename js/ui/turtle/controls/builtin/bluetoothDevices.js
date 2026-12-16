@@ -1,7 +1,8 @@
 // turtle-shell: Bluetooth Devices: the connected devices that report a
-// battery, in the top bar: each one's icon in a ring that fills with its
-// battery (amber when low), with the percentage (right-click → Show
-// Percentages). Its menu lists the connected devices with their cards, like
+// battery, in the top bar: each one's icon with a thin bar to its right
+// that fills from the bottom (like Turtle Vitals' slim bar; amber when low,
+// green while charging), and optionally the percentage (right-click → Show
+// Percentages). Earbuds show their lower earbud, never the case. Its menu lists the connected devices with their cards, like
 // the Bluetooth menu (js/ui/turtle/bluetooth/deviceMenu.js). Hidden while
 // no connected device reports a battery.
 
@@ -12,13 +13,68 @@ import St from 'gi://St';
 import * as PopupMenu from '../../../popupMenu.js';
 
 import {LOW_LEVEL} from '../../bluetooth/store.js';
-import {BatteryRing, DeviceSection} from '../../bluetooth/deviceMenu.js';
+import {DeviceSection} from '../../bluetooth/deviceMenu.js';
 import {ClickAction, LockPolicy, TurtleControl, View, Zone, toGicon} from '../control.js';
 
 const ICON = 'bluetooth-active-symbolic';
 const PERCENT_KEY = 'top-bar-show-percentage';
 
-// The rings and percentages in the top bar.
+// A thin track that fills from the bottom with the level; the theme sets
+// its size, and its color (the top bar's, or amber / green).
+const SlimBar = GObject.registerClass(
+class TurtleBtSlimBar extends St.DrawingArea {
+    constructor() {
+        super({
+            style_class: 'turtle-bt-slim-bar',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._level = 0;
+    }
+
+    get level() {
+        return this._level;
+    }
+
+    set level(level) {
+        if (this._level === level)
+            return;
+        this._level = level;
+        this.queue_repaint();
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const [w, h] = this.get_surface_size();
+        const color = this.get_theme_node().get_foreground_color();
+        const [r, g, b] = [color.red / 255, color.green / 255, color.blue / 255];
+        const pill = (y, height) => {
+            const radius = w / 2;
+            cr.newSubPath();
+            cr.arc(radius, y + radius, radius, Math.PI, 0);
+            cr.arc(radius, y + height - radius, radius, 0, Math.PI);
+            cr.closePath();
+            cr.fill();
+        };
+        cr.setSourceRGBA(r, g, b, 0.3);
+        pill(0, h);
+        const level = Math.max(0, Math.min(1, this._level / 100));
+        if (level > 0.005) {
+            const fill = w + level * (h - w);
+            cr.setSourceRGBA(r, g, b, color.alpha / 255);
+            pill(h - fill, fill);
+        }
+        cr.$dispose();
+    }
+});
+
+function setClass(actor, name, on) {
+    if (on)
+        actor.add_style_class_name(name);
+    else
+        actor.remove_style_class_name(name);
+}
+
+// The devices in the top bar: icon, bar and percentage each.
 const DevicesIndicator = GObject.registerClass(
 class TurtleBtDevicesIndicator extends St.BoxLayout {
     constructor(control) {
@@ -47,28 +103,33 @@ class TurtleBtDevicesIndicator extends St.BoxLayout {
                     style_class: 'turtle-bt-indicator-device',
                     y_align: Clutter.ActorAlign.CENTER,
                 });
-                const ring = new BatteryRing({size: 20, iconSize: 11});
+                const icon = new St.Icon({
+                    style_class: 'turtle-bt-indicator-icon',
+                    fallback_icon_name: ICON,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                const bar = new SlimBar();
                 const label = new St.Label({
                     style_class: 'turtle-bt-indicator-label',
                     y_align: Clutter.ActorAlign.CENTER,
                 });
-                box.add_child(ring);
+                box.add_child(icon);
+                box.add_child(bar);
                 box.add_child(label);
                 this.add_child(box);
-                cell = this._cells[i] = {box, ring, label};
+                cell = this._cells[i] = {box, icon, bar, label};
             }
             const level = device.level;
-            cell.ring.update({
-                icon: device.iconName,
-                level,
-                charging: device.batteries.some(b => b.charging && b.kind !== 'case'),
-            });
+            const charging = device.batteries.some(b => b.charging && b.kind !== 'case');
+            const low = !charging && level <= LOW_LEVEL;
+            cell.icon.icon_name = device.iconName;
+            cell.bar.level = level;
+            setClass(cell.bar, 'low', low);
+            setClass(cell.bar, 'charging', charging);
             cell.label.text = _('%d%%').format(level);
             cell.label.visible = showText;
-            if (level <= LOW_LEVEL)
-                cell.label.add_style_class_name('low');
-            else
-                cell.label.remove_style_class_name('low');
+            setClass(cell.label, 'low', low);
+            cell.box.accessible_name = `${device.name} ${cell.label.text}`;
             cell.box.visible = true;
         });
         for (const cell of this._cells.slice(devices.length))

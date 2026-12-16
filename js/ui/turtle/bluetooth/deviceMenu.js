@@ -5,9 +5,10 @@
 // Each device is a joined button: the left side (icon, name, battery)
 // connects or disconnects it, the arrow on the right opens its card below
 // (one card open per list):
-//  - battery rings: each earbud and the case with BudsLink, or the single
-//    level UPower reports,
-//  - BudsLink's buttons (Noise Control, Conversation Awareness…) and its
+//  - battery rings in equal columns: the left earbud, the case and the
+//    right earbud with BudsLink, or the single level UPower reports,
+//  - BudsLink's buttons (Noise Control, Conversation Awareness…: with three
+//    or more, only the chosen one shows its name) and its
 //    extra box (a slider, check buttons or radio buttons),
 //  - a tip about BudsLink for earbuds and headphones while it isn't
 //    installed (closable for good),
@@ -29,6 +30,8 @@ import {BudsLinkClient} from './budsLink.js';
 import {LOW_LEVEL, PICKABLE_ICONS} from './store.js';
 
 const ICON_COLUMNS = 6;
+// How the card orders batteries: the case between the earbuds.
+const BATTERY_ORDER = ['left', 'case', 'right', 'single'];
 
 function isLocked() {
     return Main.sessionMode.isLocked || Main.sessionMode.isGreeter;
@@ -62,12 +65,20 @@ class TurtleBtRing extends St.DrawingArea {
             height: size,
         });
         this._level = 0;
+        this._charging = false;
     }
 
     set level(level) {
         if (this._level === level)
             return;
         this._level = level;
+        this.queue_repaint();
+    }
+
+    set charging(charging) {
+        if (this._charging === charging)
+            return;
+        this._charging = charging;
         this.queue_repaint();
     }
 
@@ -90,13 +101,33 @@ class TurtleBtRing extends St.DrawingArea {
             cr.arc(0, 0, r, start, start + 2 * Math.PI * Math.min(1, this._level / 100));
             cr.stroke();
         }
+        if (this._charging && w >= 32)
+            this._drawBolt(cr, r, [red, green, blue, color.alpha / 255]);
         cr.$dispose();
+    }
+
+    // A bolt in a dot (the ring's color) on the ring's lower right.
+    _drawBolt(cr, r, rgba) {
+        const size = Math.round(r * 0.85);
+        const at = r * Math.SQRT1_2;
+        cr.setSourceRGBA(...rgba);
+        cr.arc(at, at, size / 2, 0, 2 * Math.PI);
+        cr.fill();
+        // The bolt, on a 16 px grid scaled to the dot.
+        cr.translate(at - size / 2, at - size / 2);
+        cr.scale(size / 16, size / 16);
+        cr.setSourceRGBA(0, 0, 0, 0.8);
+        cr.moveTo(9, 2.5);
+        for (const [x, y] of [[4, 9], [7.4, 9], [6.6, 13.5], [12, 7], [8.6, 7]])
+            cr.lineTo(x, y);
+        cr.closePath();
+        cr.fill();
     }
 });
 
 /**
  * An icon in a battery ring: the ring fills with the level, amber when low,
- * green while charging.
+ * green with a bolt while charging.
  */
 export const BatteryRing = GObject.registerClass(
 class TurtleBtBatteryRing extends St.Widget {
@@ -129,6 +160,7 @@ class TurtleBtBatteryRing extends St.Widget {
     update({icon, level, charging}) {
         this._icon.icon_name = icon;
         this._ring.level = level;
+        this._ring.charging = !!charging;
         const low = !charging && level <= LOW_LEVEL;
         for (const [name, on] of [['low', low], ['charging', charging]]) {
             if (on)
@@ -170,16 +202,25 @@ function sectionLabel(text) {
 
 /**
  * A row of buttons where one is on (BudsLink's toggles, radio buttons).
+ * With three or more choices that all have icons, only the chosen one shows
+ * its name and stretches to fill the row; the others are equal icon-only
+ * buttons. Otherwise every button shows its name and they share the row
+ * equally.
  *
  * @param {object[]} buttons - {index, name, icon?}
  * @param {Function} onClick - gets the index
  * @returns {St.BoxLayout} with update(value)
  */
 function segmented(buttons, onClick) {
+    const compact = buttons.length >= 3 && buttons.every(b => b.icon);
     const box = new St.BoxLayout({style_class: 'turtle-bt-segmented', x_expand: true});
+    if (compact)
+        box.add_style_class_name('compact');
+    else
+        box.layout_manager.homogeneous = true;
     const items = buttons.map(({index, name, icon}) => {
         const content = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'turtle-bt-segment-box',
             x_align: Clutter.ActorAlign.CENTER,
         });
         if (icon) {
@@ -187,13 +228,13 @@ function segmented(buttons, onClick) {
                 icon_name: icon,
                 style_class: 'turtle-bt-segment-icon',
                 fallback_icon_name: 'emblem-system-symbolic',
-                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
             }));
         }
         const label = new St.Label({
             text: name,
             style_class: 'turtle-bt-segment-label',
-            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
         });
         label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         content.add_child(label);
@@ -202,17 +243,43 @@ function segmented(buttons, onClick) {
             child: content,
             toggle_mode: false,
             can_focus: true,
-            x_expand: true,
+            x_expand: !compact,
             accessible_name: name,
         });
         button.connect('clicked', () => onClick(index));
         box.add_child(button);
-        return {index, button};
+        return {index, button, label};
     });
     box.update = value => {
-        for (const {index, button} of items)
-            button.checked = index === value;
+        for (const {index, button, label} of items) {
+            const on = index === value;
+            button.checked = on;
+            if (compact) {
+                button.x_expand = on;
+                label.visible = on;
+            }
+        }
     };
+    return box;
+}
+
+/**
+ * A section of the card: its title close above what it's about.
+ *
+ * @param {string} title - '' for none
+ * @param {Clutter.Actor[]} children
+ * @returns {St.BoxLayout}
+ */
+function group(title, ...children) {
+    const box = new St.BoxLayout({
+        style_class: 'turtle-bt-group',
+        orientation: Clutter.Orientation.VERTICAL,
+        x_expand: true,
+    });
+    if (title)
+        box.add_child(sectionLabel(title));
+    for (const child of children)
+        box.add_child(child);
     return box;
 }
 
@@ -297,11 +364,9 @@ class TurtleBtDeviceCard extends St.BoxLayout {
 
         const budsLink = device.budsLink;
         for (const toggle of budsLink?.toggles ?? []) {
-            if (toggle.title)
-                this.add_child(sectionLabel(toggle.title));
             const id = toggle.id;
             const row = segmented(toggle.buttons, index => this.device?.budsLink?.setToggle(id, index));
-            this.add_child(row);
+            this.add_child(group(toggle.title, row));
             this._updaters.push(() => {
                 const current = this.device?.budsLink?.toggles.find(t => t.id === id);
                 row.update(current?.value ?? 0);
@@ -320,11 +385,14 @@ class TurtleBtDeviceCard extends St.BoxLayout {
     }
 
     _buildBatteries() {
+        // Equal columns, the case between the earbuds.
         const row = new St.BoxLayout({style_class: 'turtle-bt-batteries', x_expand: true});
+        row.layout_manager.homogeneous = true;
         this.add_child(row);
         const cells = [];
         this._updaters.push(() => {
-            const batteries = this.device?.batteries ?? [];
+            const batteries = [...this.device?.batteries ?? []]
+                .sort((a, b) => BATTERY_ORDER.indexOf(a.kind) - BATTERY_ORDER.indexOf(b.kind));
             batteries.forEach((battery, i) => {
                 let cell = cells[i];
                 if (!cell) {
@@ -350,19 +418,19 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                     cell = cells[i] = {box, ring, level, label};
                 }
                 cell.ring.update(battery);
-                cell.level.text = battery.charging
-                    ? _('%d%% · Charging').format(battery.level)
-                    : _('%d%%').format(battery.level);
+                cell.level.text = _('%d%%').format(battery.level);
                 cell.label.text = batteryLabel(battery);
-                cell.box.accessible_name = `${cell.label.text} ${cell.level.text}`;
+                cell.box.accessible_name = battery.charging
+                    ? `${cell.label.text} ${cell.level.text} ${_('Charging')}`
+                    : `${cell.label.text} ${cell.level.text}`;
             });
         });
     }
 
     _buildOptionsBox(box) {
         const {id, type} = box;
-        if (box.title)
-            this.add_child(sectionLabel(box.title));
+        const section = group(box.title);
+        this.add_child(section);
         if (type === 'slider') {
             const slider = new Slider(box.value / 100);
             slider.accessible_name = box.title || _('Level');
@@ -371,7 +439,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                 child: slider,
                 x_expand: true,
             });
-            this.add_child(bin);
+            section.add_child(bin);
             slider.connect('drag-begin', () => {
                 this._sliderDragging = true;
                 this.device?.budsLink?.setSliderDragging(id, true);
@@ -414,7 +482,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                 });
                 button.connect('clicked', () =>
                     this.device?.budsLink?.setCheck(id, index, !toggle.state));
-                this.add_child(button);
+                section.add_child(button);
                 return {index, toggle};
             });
             this._updaters.push(() => {
@@ -425,7 +493,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
         } else if (type === 'radio-button') {
             const row = segmented(box.options.map(o => ({index: o.index, name: o.label})),
                 index => this.device?.budsLink?.setRadio(id, index));
-            this.add_child(row);
+            section.add_child(row);
             this._updaters.push(() => row.update(this.device?.budsLink?.optionsBox?.value ?? 0));
         }
     }
@@ -487,7 +555,6 @@ class TurtleBtDeviceCard extends St.BoxLayout {
     }
 
     _buildCustomize(device) {
-        this.add_child(sectionLabel(_('Name')));
         const entry = new St.Entry({
             style_class: 'turtle-bt-name-entry',
             text: device.customization.name,
@@ -496,16 +563,14 @@ class TurtleBtDeviceCard extends St.BoxLayout {
             x_expand: true,
         });
         entry.clutter_text.connect('activate', () => this._finishCustomize());
-        this.add_child(entry);
         this._entry = entry;
         const note = new St.Label({
             style_class: 'turtle-bt-note',
             text: _('Only changes how Turtle shows it.'),
         });
         note.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
-        this.add_child(note);
+        this.add_child(group(_('Name'), entry, note));
 
-        this.add_child(sectionLabel(_('Icon')));
         const grid = new St.Widget({
             style_class: 'turtle-bt-icon-grid',
             layout_manager: new Clutter.GridLayout({
@@ -533,7 +598,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
             layout.attach(button, i % ICON_COLUMNS, Math.floor(i / ICON_COLUMNS), 1, 1);
             return {icon, button};
         });
-        this.add_child(grid);
+        this.add_child(group(_('Icon'), grid));
         this._updaters.push(() => {
             const chosen = this.device?.customization.icon || null;
             for (const {icon, button} of buttons)

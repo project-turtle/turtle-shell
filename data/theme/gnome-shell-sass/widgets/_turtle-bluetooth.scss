@@ -61,10 +61,14 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   border-radius: $base_border_radius $base_border_radius $base_border_radius * 2 $base_border_radius * 2;
   margin-top: 2px;
   padding: $base_padding * 2;
-  spacing: $base_padding * 1.25;
+  spacing: $base_padding * 2;
 }
 
-.turtle-bt-batteries { spacing: $base_padding; padding-bottom: $base_padding * 0.5; }
+// A title close above its buttons; the card spaces the sections evenly.
+.turtle-bt-group { spacing: $base_padding; }
+
+// Equal columns (homogeneous), the case in the middle.
+.turtle-bt-batteries { spacing: $base_padding; }
 .turtle-bt-battery { spacing: 2px; }
 .turtle-bt-battery-level { @extend %caption; font-weight: bold; }
 .turtle-bt-battery-label { @extend %caption; color: transparentize($fg_color, 0.4); }
@@ -79,7 +83,7 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 .turtle-bt-section-label {
   @extend %caption;
   color: transparentize($fg_color, 0.35);
-  padding: $base_padding * 0.5 2px 0;
+  padding: 0 2px;
 }
 
 // A row of buttons where one is on (noise control modes…).
@@ -91,15 +95,23 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 }
 .turtle-bt-segment {
   border-radius: $base_border_radius * 1.25;
-  padding: $base_padding $base_padding * 0.5;
+  padding: $base_padding * 1.25 $base_padding;
   color: transparentize($fg_color, 0.3);
   &:hover { background-color: $turtle_bt_button_bg; color: $fg_color; }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
-  &:checked { @extend %default_button; }
-  StBoxLayout { spacing: 3px; }
+  &:checked {
+    @extend %default_button;
+    .turtle-bt-segment-label { font-weight: bold; }
+  }
 }
+// Icon-only buttons, all the same width; the chosen one fills the rest
+// (deviceMenu.js segmented()).
+.turtle-bt-segmented.compact .turtle-bt-segment {
+  padding: $base_padding * 1.25 $base_padding * 1.75;
+}
+.turtle-bt-segment-box { spacing: $base_padding; }
 .turtle-bt-segment-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
-.turtle-bt-segment-label { font-size: 0.85em; }
+.turtle-bt-segment-label { font-size: 0.9em; }
 
 .turtle-bt-slider { padding: $base_padding 2px; }
 .turtle-bt-switch-button {
@@ -149,8 +161,17 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 .turtle-bt-icon-auto { @extend %caption; }
 
 // The Bluetooth Devices control in the top bar.
-.turtle-bt-indicator { spacing: $base_padding * 1.5; }
-.turtle-bt-indicator-device { spacing: 3px; }
+// Each device: its icon, a thin bar (like Turtle Vitals' slim bar) and,
+// when on, the percentage.
+.turtle-bt-indicator { spacing: $base_padding * 2; }
+.turtle-bt-indicator-device { spacing: 4px; }
+.turtle-bt-indicator-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+.turtle-bt-slim-bar {
+  width: 4px;
+  height: 16px;
+  &.low { color: $turtle_bt_low_color; }
+  &.charging { color: $turtle_bt_charging_color; }
+}
 .turtle-bt-indicator-label {
   &.low { color: $turtle_bt_low_color; }
 }
