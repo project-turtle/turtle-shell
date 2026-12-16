@@ -275,39 +275,52 @@
         windows whose next click would only bring them forward.
       </description>
     </key>
+    <key name="dim-style" type="s">
+      <choices>
+        <choice value="darken"/>
+        <choice value="tint"/>
+      </choices>
+      <default>'darken'</default>
+      <summary>Look of dimmed background windows</summary>
+      <description>
+        How dim-background-windows dims a window: 'darken' (default) makes it
+        darker by dim-darkness; 'tint' blends it toward a wallpaper color
+        (dim-tone) by dim-opacity. The wallpaper color is used even while
+        org.gnome.shell.turtle.tint enabled is off.
+      </description>
+    </key>
     <key name="dim-darkness" type="d">
-      <range min="0" max="1"/>
+      <range min="0" max="0.8"/>
       <default>0.15</default>
       <summary>Darkness of dimmed background windows</summary>
       <description>
-        Development setting. How much darker dim-background-windows makes a
-        window: 0 not at all, 1 black.
+        With dim-style 'darken', how much darker dim-background-windows makes
+        a window: 0 not at all, 0.8 nearly black.
       </description>
     </key>
-    <key name="dim-tint" type="d">
+    <key name="dim-tone" type="i">
+      <range min="0" max="30"/>
+      <default>14</default>
+      <summary>Tone of the dimming wallpaper tint</summary>
+      <description>
+        With dim-style 'tint', the HCT tone (lightness, 0–30) of the
+        wallpaper color dimmed windows are blended toward.
+      </description>
+    </key>
+    <key name="dim-opacity" type="d">
       <range min="0" max="1"/>
-      <default>0.0</default>
-      <summary>Tint of dimmed background windows</summary>
+      <default>0.25</default>
+      <summary>Strength of the dimming wallpaper tint</summary>
       <description>
-        Development setting. How strongly dim-background-windows tints a
-        window with dim-tint-color: 0 not at all, 1 all that color.
-      </description>
-    </key>
-    <key name="dim-tint-color" type="s">
-      <default>'wallpaper'</default>
-      <summary>Tint color of dimmed background windows</summary>
-      <description>
-        Development setting. 'wallpaper' (the wallpaper color Turtle Shell's
-        tinting uses), 'accent' (the system accent color) or a CSS color
-        such as '#3584e4'.
+        With dim-style 'tint', how strongly dimmed windows are blended toward
+        the wallpaper color: 0 not at all, 1 all that color.
       </description>
     </key>
     <key name="dim-blur" type="b">
       <default>false</default>
       <summary>Blur dimmed background windows</summary>
       <description>
-        Development setting. Whether dim-background-windows also slightly
-        blurs a window (a 4 logical pixel blur radius).
+        Whether dim-background-windows also slightly blurs a window (a 4 logical pixel blur radius).
       </description>
     </key>
     <key name="drag-without-bringing-forward" type="b">
@@ -438,7 +451,7 @@
     </key>
     <key name="dock-blur-radius" type="i">
       <range min="0" max="100"/>
-      <default>60</default>
+      <default>30</default>
       <summary>Blur radius of the dock and popups</summary>
       <description>How strongly what is behind the dock and popups is blurred, in logical pixels.</description>
     </key>
@@ -462,7 +475,7 @@
     </key>
     <key name="dock-border-opacity" type="d">
       <range min="0" max="1"/>
-      <default>0.1</default>
+      <default>0.2</default>
       <summary>Dock border opacity</summary>
     </key>
     <key name="dock-border-width" type="i">
@@ -512,13 +525,15 @@
     <key name="color-source" type="s">
       <choices>
         <choice value="wallpaper"/>
+        <choice value="monochrome"/>
         <choice value="custom"/>
       </choices>
       <default>'wallpaper'</default>
       <summary>Global hue source</summary>
       <description>
-        Whether the shell tint hue comes from an extracted wallpaper color
-        ('wallpaper') or the custom hue slider ('custom').
+        Whether the shell tint color comes from an extracted wallpaper color
+        ('wallpaper'), neutral grayscale ('monochrome'), or the custom hue
+        slider ('custom').
       </description>
     </key>
     <key name="extracted-seeds" type="as">
@@ -548,7 +563,6 @@
     </key>
     <key name="intensity" type="s">
       <choices>
-        <choice value="monochrome"/>
         <choice value="neutral"/>
         <choice value="soft"/>
         <choice value="bright"/>
@@ -558,8 +572,8 @@
       <summary>Shell tint intensity</summary>
       <description>
         Android 17 palette intensity preset, from least to most colorful:
-        'monochrome', 'neutral', 'soft' (TonalSpot), 'bright' (Vibrant), or
-        'bold' (Fidelity).
+        'neutral', 'soft' (TonalSpot), 'bright' (Vibrant), or 'bold'
+        (Fidelity). Ignored when color-source is 'monochrome'.
       </description>
     </key>
     <key name="dock-tone" type="i">
@@ -582,7 +596,7 @@
     </key>
     <key name="overview-tone" type="i">
       <range min="0" max="30"/>
-      <default>8</default>
+      <default>14</default>
       <summary>Overview scrim tone</summary>
       <description>
         Development tuning: HCT tone (lightness, 0–30) for the overview's dark
@@ -615,9 +629,18 @@
       <default>false</default>
       <summary>Tint the workspace switch seam</summary>
       <description>
-        Development tuning: color the seam drawn between sliding workspaces
-        (org.gnome.shell.turtle seam) with the tinted overview color instead
-        of black.
+        Color the seam drawn between sliding workspaces
+        (org.gnome.shell.turtle seam) with a wallpaper color (seam-tone)
+        instead of black, even while enabled is off.
+      </description>
+    </key>
+    <key name="seam-tone" type="i">
+      <range min="0" max="30"/>
+      <default>14</default>
+      <summary>Tone of the tinted workspace switch seam</summary>
+      <description>
+        With seam-tint on, the HCT tone (lightness, 0–30) of the seam's
+        wallpaper color.
       </description>
     </key>
   </schema>
@@ -782,9 +805,8 @@
     </key>
   </schema>
   <!-- turtle-shell: picture-in-picture windows (js/ui/turtle/pip.js).
-       Development settings (Turtle Settings → Window Management → Picture-in-Picture) for
-       trying out how PiP windows should behave; the chosen values become
-       the defaults later. -->
+       Turtle Settings → Windows → Picture-in-Picture (and its Advanced
+       subpage). -->
   <schema id="org.gnome.shell.turtle.pip" path="/org/gnome/shell/turtle/pip/">
     <key name="enabled" type="b">
       <default>true</default>
@@ -814,9 +836,9 @@
       <description>Development setting. In the overview a PiP is never wider or taller than this share of its monitor's width and height.</description>
     </key>
   </schema>
-  <!-- turtle-shell: the genie minimize (js/ui/turtle/genie.js). Development
-       settings (Turtle Settings → Window Management → Minimize Animation)
-       for tuning it; read at the start of each animation. -->
+  <!-- turtle-shell: the genie minimize (js/ui/turtle/genie.js). Turtle
+       Settings → Windows → Minimize (and its Advanced subpage); read at
+       the start of each animation. -->
   <schema id="org.gnome.shell.turtle.minimize-animation" path="/org/gnome/shell/turtle/minimize-animation/">
     <key name="effect" type="s">
       <choices>

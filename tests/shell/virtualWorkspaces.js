@@ -391,19 +391,35 @@ async function testAnimationAndSwipe() {
     await Scripting.sleep(400);
     await settle();
     turtleSettings.reset('seam');
-    // seam-tint: the tinted overview color instead of black.
+    // seam-tint: the wallpaper color at seam-tone instead of black, even
+    // with shell tinting off.
     const tintSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
+    check(!tintSettings.get_boolean('seam-tint') && tintSettings.get_int('seam-tone') === 14,
+        'seam: black by default, tint tone 14');
+    tintSettings.set_boolean('enabled', false);
     tintSettings.set_boolean('seam-tint', true);
     // Started by blur.js in a real session; headless, start it here.
-    const tinted = DynamicColors.enable()?.getShellColors()?.seam ?? null;
+    const colors = DynamicColors.enable();
+    const toneColor = tone => colors?.toneCoglColor(tone) ?? null;
+    const rgb = c => (c ? `${c.red},${c.green},${c.blue}` : 'none');
+    const tinted = toneColor(14);
     check(tinted && !(tinted.red === 0 && tinted.green === 0 && tinted.blue === 0),
-        `the shell has a tinted seam color (${tinted ? `${tinted.red},${tinted.green},${tinted.blue}` : 'none'})`);
+        `the seam has a wallpaper color with shell tinting off (${rgb(tinted)})`);
+    check(rgb(SwitchSeam.seamColor(tintSettings)) === rgb(tinted), 'seam: seam-tint uses seam-tone 14');
     vws.switchMonitor(1, 1, {animate: true});
     await Scripting.sleep(100);
     checkWallpaper(true, 'with seam-tint on', {color: tinted});
+    // seam-tone, live during the switch.
+    tintSettings.set_int('seam-tone', 28);
+    const lighter = toneColor(28);
+    await Scripting.sleep(30);
+    checkWallpaper(true, 'with seam-tone 28 set mid-switch', {color: lighter});
+    check(rgb(lighter) !== rgb(tinted), `seam: seam-tone 28 is another color (${rgb(lighter)})`);
     await Scripting.sleep(400);
     await settle();
     tintSettings.reset('seam-tint');
+    tintSettings.reset('seam-tone');
+    tintSettings.reset('enabled');
     turtleSettings.reset('wallpaper-slide');
     vws.switchMonitor(1, 0, {animate: false});
     await settle();

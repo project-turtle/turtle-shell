@@ -63,7 +63,8 @@ struct _CcMousePanel {
     AdwSwitchRow *touchpad_external_mouse_row;
 
     /* turtle-settings: shake to find pointer, touchpad speed, swipe down */
-    AdwSwitchRow *shake_enabled_row;
+    CcIllustratedRow *shake_enabled_row;
+    GtkSwitch *shake_enabled_switch;
     AdwActionRow *shake_sensitivity_row;
     GtkAdjustment *shake_sensitivity_adjustment;
     AdwComboRow *touchpad_swipe_down_row;
@@ -493,7 +494,7 @@ setup_touchpad_speed (CcMousePanel *self)
     if (have_shake) {
         gtk_widget_set_visible (GTK_WIDGET (self->shake_enabled_row), TRUE);
         g_settings_bind (self->turtle_settings, "shake-to-enlarge",
-                         self->shake_enabled_row, "active",
+                         self->shake_enabled_switch, "active",
                          G_SETTINGS_BIND_DEFAULT);
         sync_shake_controls (self);
     }
@@ -724,6 +725,7 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_external_mouse_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, two_finger_push_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_enabled_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_swipe_down_row);

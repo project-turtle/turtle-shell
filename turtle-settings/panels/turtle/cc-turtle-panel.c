@@ -1,9 +1,10 @@
 /* cc-turtle-panel.c
  *
  * Desktop & Dock panel: Dock and Top Bar.
- * Window settings and Picture-in-Picture are in the Window Management panel
- * (cc-turtle-windows-panel.c); Spotlight and Clipboard History are in the
- * Spotlight panel (cc-turtle-spotlight-panel.c).
+ * Window settings and Picture-in-Picture are in the Windows panel
+ * (cc-turtle-windows-panel.c), workspace switching in the Workspaces panel
+ * (cc-turtle-workspaces-panel.c); Spotlight and Clipboard History are in
+ * the Spotlight panel (cc-turtle-spotlight-panel.c).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -11,6 +12,8 @@
 #include "cc-turtle-panel.h"
 #include "cc-turtle-resources.h"
 #include "shell/cc-window.h"
+
+#include "cc-illustrated-row.h"
 
 #include <glib/gi18n.h>
 
@@ -29,10 +32,10 @@ static const char *const DOCK_HIDE_MODES[] = {
 };
 
 static const char *const DOCK_HIDE_SUBTITLES[] = {
-    N_("Hide when covered by a window"),
+    N_("Hide when covered by any window"),
     N_("Hide only when covered by the focused window"),
-    N_("Stay hidden until revealed"),
-    N_("Only show in the Overview"),
+    N_("Stay hidden until revealed at the bottom edge"),
+    N_("Only show in the overview"),
 };
 
 static const char *const DOCK_CLICK_ACTIONS[] = {
@@ -42,9 +45,9 @@ static const char *const DOCK_CLICK_ACTIONS[] = {
 };
 
 static const char *const DOCK_CLICK_SUBTITLES[] = {
-    N_("Show window previews when an app has more than one window"),
-    N_("Focus the last used window; click again for previews"),
-    N_("Focus the last used window; right-click lists all windows"),
+    N_("Show previews when an app has multiple windows"),
+    N_("Focus the last used window, click again for previews"),
+    N_("Focus the last used window, right-click to list all windows"),
 };
 
 /* Dock edge reveal slider notches, left to right (firmest -> instant touch). */
@@ -69,7 +72,7 @@ static const char *const PANEL_HIDE_MODES[] = {
 };
 
 static const char *const PANEL_HIDE_SUBTITLES[] = {
-    N_("Hide only in fullscreen"),
+    N_("Only hide for fullscreen windows"),
     N_("Hide for maximized and fullscreen windows"),
     N_("Hide for tiled, maximized, and fullscreen windows"),
 };
@@ -81,9 +84,9 @@ static const char *const PANEL_REVEAL_MODES[] = {
 };
 
 static const char *const PANEL_REVEAL_SUBTITLES[] = {
-    N_("Stays hidden until you open the Overview"),
+    N_("The overview brings the hidden top bar back"),
     N_("Push the top edge over maximized or tiled windows"),
-    N_("Push the top edge, including in fullscreen"),
+    N_("Push the top edge over any window, even fullscreen"),
 };
 
 static const char *const PANEL_STYLES[] = {
@@ -113,7 +116,8 @@ struct _CcTurtlePanel {
     AdwSwitchRow *dock_scroll_workspaces_row;
     AdwSwitchRow *dock_show_apps_button_row;
     AdwSwitchRow *dock_show_trash_row;
-    AdwSwitchRow *dock_drop_minimize_row;
+    CcIllustratedRow *dock_drop_minimize_row;
+    GtkSwitch *dock_drop_minimize_switch;
     GtkScale *dock_icon_size_scale;
     GtkLabel *dock_icon_size_label;
     GtkAdjustment *dock_icon_size_adjustment;
@@ -516,6 +520,8 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
 
     g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
 
+    g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);
+
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-panel.ui");
 
@@ -528,6 +534,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_show_apps_button_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_show_trash_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_scale);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_adjustment);
@@ -598,7 +605,7 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     if (has_key (self->settings, "dock-drop-minimize"))
         g_settings_bind (self->settings, "dock-drop-minimize",
-                         self->dock_drop_minimize_row, "active",
+                         self->dock_drop_minimize_switch, "active",
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_drop_minimize_row), FALSE);

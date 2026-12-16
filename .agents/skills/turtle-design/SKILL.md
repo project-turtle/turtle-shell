@@ -7,5 +7,6 @@ description: |
 # Turtle design
 
 - [redesign-spec](guides/redesign-spec.md): approved behavior for the top bar, workspaces, overview, Spotlight, dock, folders, pills, gestures, and deferred features.
+- [settings](guides/settings.md): design guidelines for Turtle Settings (panel organization, Appearance color hub, `AdwExpanderRow`, `Advanced` subpages, copywriting, controls, illustrations, and defaults).
 - Reference mockup: `docs/turtle/redesign-mockup.html`.
 - Keep terminology aligned with the **Terms** glossary in `AGENTS.md`.

@@ -34,50 +34,51 @@ template $CcTurtleSpotlightPanel: $CcPanel {
       }
 
       Adw.PreferencesGroup clipboard_group {
-        title: _("Clipboard History");
+        title: _("Clipboard");
 
-        Adw.SwitchRow clipboard_enabled_row {
+        Adw.ExpanderRow clipboard_enabled_row {
           title: _("_Clipboard History");
           subtitle: _("Save copied items to browse in Spotlight");
           use-underline: true;
-        }
+          show-enable-switch: true;
 
-        Adw.SwitchRow clipboard_images_row {
-          title: _("Save _Images");
-          use-underline: true;
-        }
+          Adw.SwitchRow clipboard_images_row {
+            title: _("Save _Images");
+            use-underline: true;
+          }
 
-        Adw.SpinRow clipboard_max_items_row {
-          title: _("_History Limit");
-          subtitle: _("Unpinned items kept before older ones drop off");
-          use-underline: true;
-          adjustment: clipboard_max_items_adjustment;
-        }
+          Adw.SpinRow clipboard_max_items_row {
+            title: _("_History Limit");
+            subtitle: _("Maximum unpinned items to keep");
+            use-underline: true;
+            adjustment: clipboard_max_items_adjustment;
+          }
 
-        Adw.SwitchRow clipboard_persist_row {
-          title: _("Keep After _Logout");
-          subtitle: _("Remember unpinned items across restarts");
-          use-underline: true;
-        }
+          Adw.SwitchRow clipboard_persist_row {
+            title: _("Keep After _Logout");
+            subtitle: _("Keep unpinned items after logging out or restarting");
+            use-underline: true;
+          }
 
-        Adw.ActionRow clipboard_shortcut_row {
-          title: _("_Keyboard Shortcut");
-          use-underline: true;
-          activatable: true;
-          activated => $on_shortcut_row_activated(template);
+          Adw.ActionRow clipboard_shortcut_row {
+            title: _("_Keyboard Shortcut");
+            use-underline: true;
+            activatable: true;
+            activated => $on_shortcut_row_activated(template);
 
-          [suffix]
-          Box {
-            spacing: 8;
-            valign: center;
+            [suffix]
+            Box {
+              spacing: 8;
+              valign: center;
 
-            ShortcutLabel clipboard_shortcut_label {
-              disabled-text: _("Disabled");
-            }
+              ShortcutLabel clipboard_shortcut_label {
+                disabled-text: _("Disabled");
+              }
 
-            Image {
-              icon-name: "go-next-symbolic";
-              styles ["dim-label"]
+              Image {
+                icon-name: "go-next-symbolic";
+                styles ["dim-label"]
+              }
             }
           }
         }

@@ -11,7 +11,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
 
       setters {
         background_click_row.compact: true;
-        app_switcher_row.compact: true;
+        minimize_effect_row.compact: true;
       }
     }
 
@@ -22,7 +22,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
       content: Adw.PreferencesPage page {
         Adw.PreferencesGroup background_group {
           visible: false;
-          title: _("Clicking Background Windows");
+          title: _("Background Windows");
 
           // The three options are added in code (cc-turtle-windows-panel.c).
           $CcTurtleChoiceRow background_click_row {
@@ -32,7 +32,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
           $CcIllustratedRow dim_row {
             title: _("_Dim Background Windows");
             use-underline: true;
-            subtitle: _("Darken windows that need an extra click");
+            subtitle: _("Darken or tint windows that need a click to raise");
             resource: "/org/gnome/control-center/turtle/assets/dim-background@2x.webm";
             activatable-widget: "dim_switch";
 
@@ -41,12 +41,44 @@ template $CcTurtleWindowsPanel: $CcPanel {
             }
           }
 
-          Adw.ActionRow dim_advanced_row {
-            title: _("Dimming _Look");
-            subtitle: _("Development settings: darkness, tint, blur");
+          // Dimming Style and Advanced are added in code after this row.
+        }
+
+        Adw.PreferencesGroup dragging_group {
+          visible: false;
+          title: _("Dragging Files");
+
+          $CcIllustratedRow drag_background_row {
+            title: _("Drag _From Background");
+            use-underline: true;
+            subtitle: _("Drag a file out of an inactive window without raising it");
+            resource: "/org/gnome/control-center/turtle/assets/drag-background@2x.webm";
+            activatable-widget: "drag_background_switch";
+
+            Switch drag_background_switch {
+              valign: center;
+            }
+          }
+
+          $CcIllustratedRow raise_hover_row {
+            title: _("Raise on _Hover");
+            use-underline: true;
+            subtitle: _("Hold a dragged file over a window to bring it to the front");
+            resource: "/org/gnome/control-center/turtle/assets/raise-hover@2x.webm";
+            activatable-widget: "raise_hover_switch";
+
+            Switch raise_hover_switch {
+              valign: center;
+            }
+          }
+
+          Adw.ActionRow dragging_advanced_row {
+            visible: false;
+            title: _("Ad_vanced");
+            subtitle: _("Hover delay before raising");
             use-underline: true;
             activatable: true;
-            activated => $on_dim_advanced_activated(template);
+            activated => $on_dragging_advanced_activated(template);
 
             [suffix]
             Image {
@@ -59,20 +91,28 @@ template $CcTurtleWindowsPanel: $CcPanel {
           }
         }
 
-        Adw.PreferencesGroup dragging_group {
+        Adw.PreferencesGroup minimize_group {
           visible: false;
-          title: _("Dragging Files");
+          title: _("Minimize");
 
-          Adw.SwitchRow drag_without_forward_row {
-            title: _("Drag _Without Bringing Forward");
-            subtitle: _("Dragging a file out of a window behind others leaves it there");
-            use-underline: true;
-          }
+          // Genie and Scale are added in code (cc-turtle-windows-panel.c).
+          $CcTurtleChoiceRow minimize_effect_row {}
 
-          Adw.SwitchRow bring_forward_dragging_row {
-            title: _("Bring Forward _While Dragging");
-            subtitle: _("Hold a dragged file over a window to bring it to the front");
+          Adw.ActionRow minimize_advanced_row {
+            title: _("Adva_nced");
+            subtitle: _("Duration and genie curve shape");
             use-underline: true;
+            activatable: true;
+            activated => $on_minimize_advanced_activated(template);
+
+            [suffix]
+            Image {
+              icon-name: "go-next-symbolic";
+
+              styles [
+                "dim-label",
+              ]
+            }
           }
         }
 
@@ -97,56 +137,6 @@ template $CcTurtleWindowsPanel: $CcPanel {
             subtitle: _("Restore open windows after logging in");
             use-underline: true;
           }
-
-          Adw.ActionRow minimize_animation_row {
-            visible: false;
-            title: _("_Minimize Animation");
-            subtitle: _("Development settings: genie effect, slow motion");
-            use-underline: true;
-            activatable: true;
-            activated => $on_minimize_animation_activated(template);
-
-            [suffix]
-            Image {
-              icon-name: "go-next-symbolic";
-
-              styles [
-                "dim-label",
-              ]
-            }
-          }
-        }
-
-        Adw.PreferencesGroup app_switcher_group {
-          title: _("App Switcher");
-
-          // The two options are added in code (cc-turtle-windows-panel.c).
-          $CcTurtleChoiceRow app_switcher_row {}
-
-          Adw.SwitchRow quick_workspace_scroll_row {
-            title: _("_Quick Workspace Scroll");
-            subtitle: _("Switch workspaces as fast as you scroll, without waiting for the slide");
-            use-underline: true;
-          }
-
-          Adw.SwitchRow wallpaper_slide_row {
-            title: _("Sl_ide Wallpaper");
-            subtitle: _("Move the wallpaper along with the windows when switching workspaces");
-            use-underline: true;
-          }
-
-          Adw.SwitchRow seam_row {
-            title: _("S_eam");
-            subtitle: _("Draw a bar where two workspaces meet while they slide");
-            use-underline: true;
-          }
-
-          Adw.SpinRow seam_width_row {
-            title: _("Seam Widt_h");
-            subtitle: _("Pixels");
-            use-underline: true;
-            adjustment: seam_width_adjustment;
-          }
         }
 
         Adw.PreferencesGroup pip_group {
@@ -154,9 +144,9 @@ template $CcTurtleWindowsPanel: $CcPanel {
           title: _("Picture-in-Picture");
 
           $CcIllustratedRow pip_enabled_row {
-            title: _("Picture-in-Picture _Support");
+            title: _("_Picture-in-Picture");
             use-underline: true;
-            subtitle: _("Floating video players popped out of a browser stay on top and out of the way");
+            subtitle: _("Keep floating video players from browsers on top and out of the way");
             resource: "/org/gnome/control-center/turtle/assets/pip.svg";
             activatable-widget: "pip_enabled_switch";
 
@@ -167,13 +157,13 @@ template $CcTurtleWindowsPanel: $CcPanel {
 
           Adw.SwitchRow pip_tag_along_row {
             title: _("Tag _Along");
-            subtitle: _("Show them on every workspace and above the overview");
+            subtitle: _("Show picture-in-picture windows on every workspace and above the overview");
             use-underline: true;
           }
 
           Adw.ActionRow pip_advanced_row {
-            title: _("Ad_vanced");
-            subtitle: _("Window titles, development settings");
+            title: _("Adv_anced");
+            subtitle: _("Window titles and overview size");
             use-underline: true;
             activatable: true;
             activated => $on_pip_advanced_activated(template);
@@ -191,12 +181,4 @@ template $CcTurtleWindowsPanel: $CcPanel {
       };
     };
   };
-}
-
-Adjustment seam_width_adjustment {
-  lower: 0.0;
-  upper: 400.0;
-  step-increment: 1.0;
-  page-increment: 10.0;
-  value: 120.0;
 }

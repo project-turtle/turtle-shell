@@ -1,7 +1,7 @@
 /* cc-turtle-appearance.h
  *
- * Turtle Shell appearance controls (Transparent UI, Shell Color Tinting,
- * and the Developer Tuning subpage) attached to the Appearance panel.
+ * Turtle Shell appearance controls (Transparency & Blur, Dynamic Tinting,
+ * and the Advanced subpage) attached to the Appearance panel.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -22,5 +22,10 @@ CcTurtleAppearance *cc_turtle_appearance_attach (CcPanel             *panel,
 /* Hidden while the shell sets the accent for app tinting. */
 void cc_turtle_appearance_set_accent_group (CcTurtleAppearance *self,
                                             GtkWidget          *accent_group);
+
+/* Opens Shell Appearance → Advanced; `focus` "dimming" or "seam" (or NULL)
+ * scrolls to Background Window Dimming or Workspace Seam. */
+void cc_turtle_appearance_open_advanced (CcTurtleAppearance *self,
+                                         const char         *focus);
 
 G_END_DECLS

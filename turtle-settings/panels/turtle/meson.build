@@ -2,8 +2,9 @@ panels_list += cappletname
 panels_list += 'extensions'
 panels_list += 'spotlight'
 panels_list += 'windows'
+panels_list += 'workspaces'
 
-foreach panel_name : [cappletname, 'extensions', 'spotlight', 'windows']
+foreach panel_name : [cappletname, 'extensions', 'spotlight', 'windows', 'workspaces']
   desktop = 'gnome-@0@-panel.desktop'.format(panel_name)
 
   i18n.merge_file(
@@ -21,6 +22,7 @@ ui_sources = files(
   'cc-turtle-panel.blp',
   'cc-turtle-spotlight-panel.blp',
   'cc-turtle-windows-panel.blp',
+  'cc-turtle-workspaces-panel.blp',
 )
 
 ui_compiled = []
@@ -42,6 +44,7 @@ sources = files(
   'cc-turtle-pip-page.c',
   'cc-turtle-spotlight-panel.c',
   'cc-turtle-windows-panel.c',
+  'cc-turtle-workspaces-panel.c',
 )
 
 sources += gnome.compile_resources(

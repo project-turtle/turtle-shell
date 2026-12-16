@@ -13,7 +13,7 @@ G_BEGIN_DECLS
 /* Whether the running shell has org.gnome.shell.turtle.minimize-animation. */
 gboolean cc_turtle_minimize_schema_exists (void);
 
-/* Opens the Minimize Animation development subpage. */
+/* Opens Minimize's Advanced subpage (duration, genie shape). */
 void cc_turtle_minimize_push_page (CcPanel *panel);
 
 G_END_DECLS

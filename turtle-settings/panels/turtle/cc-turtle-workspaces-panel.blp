@@ -1,0 +1,62 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcTurtleWorkspacesPanel: $CcPanel {
+  child: Adw.BreakpointBin {
+    width-request: 300;
+    height-request: 200;
+
+    Adw.Breakpoint {
+      condition ("max-width: 500sp")
+
+      setters {
+        app_switcher_row.compact: true;
+      }
+    }
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage page {
+        Adw.PreferencesGroup switching_group {
+          visible: false;
+          title: _("Switching");
+
+          $CcIllustratedRow wallpaper_slide_row {
+            title: _("Sl_ide Wallpaper");
+            use-underline: true;
+            subtitle: _("Move the wallpaper with windows when switching workspaces");
+            resource: "/org/gnome/control-center/turtle/assets/slide-wallpaper@2x.webm";
+            activatable-widget: "wallpaper_slide_switch";
+
+            Switch wallpaper_slide_switch {
+              valign: center;
+            }
+          }
+
+          // Its rows (Seam Width, Style, Tone, Advanced) are added in code.
+          Adw.ExpanderRow seam_row {
+            title: _("S_eam");
+            subtitle: _("Draw a dividing bar between workspaces while they slide");
+            use-underline: true;
+            show-enable-switch: true;
+          }
+
+          Adw.SwitchRow quick_workspace_scroll_row {
+            title: _("_Quick Workspace Scroll");
+            subtitle: _("Step through workspaces as fast as you scroll");
+            use-underline: true;
+          }
+        }
+
+        Adw.PreferencesGroup app_switcher_group {
+          title: _("App Switcher");
+
+          // The two options are added in code (cc-turtle-workspaces-panel.c).
+          $CcTurtleChoiceRow app_switcher_row {}
+        }
+      };
+    };
+  };
+}

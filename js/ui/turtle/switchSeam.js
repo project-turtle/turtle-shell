@@ -13,8 +13,8 @@
 //  - sticks to the far edge and shrinks into it.
 // The path is the same whichever way the switch goes.
 //
-// Black, or with seam-tint (org.gnome.shell.turtle.tint) the shell's tinted
-// overview color.
+// Black, or with seam-tint (org.gnome.shell.turtle.tint) the wallpaper
+// palette's color at seam-tone, even with shell tinting (enabled) off.
 
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
@@ -45,15 +45,22 @@ export function geometry(s, width, size) {
     return {left: (width - w) * (1 - u), width: w};
 }
 
-// Black, or the tinted overview color with seam-tint on.
-function seamColor() {
-    const black = new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255});
-    if (!DynamicColors.isAvailable())
-        return black;
-    const settings = new Gio.Settings({schema_id: TINT_SCHEMA});
-    if (!settings.settings_schema.has_key('seam-tint') || !settings.get_boolean('seam-tint'))
-        return black;
-    return DynamicColors.getManager()?.getShellColors()?.seam ?? black;
+const BLACK = new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255});
+
+/**
+ * The seam's color: black, or with seam-tint on the wallpaper palette's
+ * color at seam-tone (whether or not shell tinting is enabled).
+ *
+ * @param {Gio.Settings|null} settings org.gnome.shell.turtle.tint, or null
+ *   when it isn't installed
+ * @returns {Cogl.Color}
+ */
+export function seamColor(settings) {
+    const schema = settings?.settings_schema;
+    if (!schema?.has_key('seam-tint') || !settings.get_boolean('seam-tint'))
+        return BLACK;
+    const tone = schema.has_key('seam-tone') ? settings.get_int('seam-tone') : 14;
+    return DynamicColors.enable()?.toneCoglColor(tone) ?? BLACK;
 }
 
 export class Seam {
@@ -66,14 +73,27 @@ export class Seam {
     constructor(parent, width, height, size) {
         this._width = width;
         this._size = size;
+        this._settings = DynamicColors.isAvailable()
+            ? new Gio.Settings({schema_id: TINT_SCHEMA}) : null;
         this.actor = new Clutter.Actor({
             name: 'turtle-vws-switch-seam',
             height,
-            background_color: seamColor(),
+            background_color: seamColor(this._settings),
             visible: false,
             reactive: false,
         });
         parent.add_child(this.actor);
+
+        // Live: a color change (seam-tint, seam-tone, a new wallpaper)
+        // during a switch shows at once.
+        const recolor = () => {
+            this.actor.background_color = seamColor(this._settings);
+        };
+        this._settings?.connectObject(
+            'changed::seam-tint', recolor,
+            'changed::seam-tone', recolor,
+            this.actor);
+        DynamicColors.getManager()?.connectObject('changed', recolor, this.actor);
     }
 
     /**

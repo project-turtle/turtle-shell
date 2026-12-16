@@ -8,8 +8,9 @@
 // `background-click` mode, that a left click on the unfocused window only
 // activates it (the app sees nothing) or goes in, and that scrolling, right
 // clicks and press-and-drag always reach the app. It also checks which
-// windows Dim Background Windows darkens, and how (dim-darkness, dim-tint,
-// dim-tint-color, dim-blur); that the dim fades with the overview's progress;
+// windows Dim Background Windows darkens, and how (dim-style 'darken' with
+// dim-darkness, 'tint' with dim-tone and dim-opacity, dim-blur); that the
+// dim fades with the overview's progress;
 // and that windows on another workspace slide in already dimmed.
 
 import Clutter from 'gi://Clutter';
@@ -21,6 +22,8 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import * as DynamicColors from 'resource:///org/gnome/shell/ui/turtle/dynamicColors.js';
 
 import {createTestHelpers} from './turtleHelpers.js';
 
@@ -114,7 +117,7 @@ export async function run() {
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
     const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness',
-        'dim-tint', 'dim-tint-color', 'dim-blur', 'drag-without-bringing-forward'];
+        'dim-style', 'dim-tone', 'dim-opacity', 'dim-blur', 'drag-without-bringing-forward'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -127,12 +130,13 @@ export async function run() {
     check(settings.get_string(KEYS[0]) === 'click-through' && !settings.get_boolean(KEYS[1]),
         'Click Through, no dimming by default');
     check(settings.get_double(KEYS[2]) === 0.15, 'dimming: 15 % darker by default');
-    check(settings.get_double('dim-tint') === 0 && settings.get_string('dim-tint-color') === 'wallpaper' &&
-        !settings.get_boolean('dim-blur'),
-    'dimming: no tint (wallpaper color) and no blur by default');
+    check(settings.get_string('dim-style') === 'darken' && settings.get_int('dim-tone') === 14 &&
+        Math.abs(settings.get_double('dim-opacity') - 0.25) < 1e-9 && !settings.get_boolean('dim-blur'),
+    'dimming: Darken style (tint tone 14 at 25 %) and no blur by default');
     const schema = Gio.SettingsSchemaSource.get_default().lookup('org.gnome.shell.turtle', true);
-    check(!schema.has_key('dim-transparency') && !schema.has_key('dim-background-blur'),
-        'dimming: no transparency or blur behind settings');
+    check(!schema.has_key('dim-transparency') && !schema.has_key('dim-background-blur') &&
+        !schema.has_key('dim-tint') && !schema.has_key('dim-tint-color'),
+    'dimming: no transparency, blur behind, or old tint settings');
 
     // This test checks a press that focuses at once; Drag Without Bringing
     // Forward (on by default, covered by turtleBackgroundDrag) defers that.
@@ -347,35 +351,51 @@ export async function run() {
             `dim look: dim-darkness 0.5 makes it half as bright (${colorStr(color)})`);
         settings.set_double('dim-darkness', 0);
 
-        // Tint: mixed toward dim-tint-color by dim-tint.
-        settings.set_string('dim-tint-color', '#ff0000');
-        settings.set_double('dim-tint', 1);
+        // Wallpaper Tint: blended toward the wallpaper palette's color at
+        // dim-tone by dim-opacity; dim-darkness no longer counts. Works with
+        // shell tinting off too.
+        const tintSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
+        tintSettings.set_boolean('enabled', false);
+        settings.set_double('dim-darkness', 0.5);
+        settings.set_string('dim-style', 'tint');
+        settings.set_double('dim-opacity', 1);
+        await settle(150);
+        const toneRgb = tone => {
+            const argb = DynamicColors.enable().toneColor(tone);
+            return {red: (argb >> 16) & 0xff, green: (argb >> 8) & 0xff, blue: argb & 0xff};
+        };
+        const near = (c, want, tolerance = 4) => ['red', 'green', 'blue'].every(k =>
+            Math.abs(c[k] - want[k]) <= tolerance);
+        let want = toneRgb(14);
+        color = await pickColor(acx, acy);
+        check(near(color, want),
+            `dim look: Wallpaper Tint at 100 % turns A the wallpaper color at tone 14, ` +
+            `dim-darkness ignored, shell tinting off (${colorStr(color)} vs ${colorStr(want)})`);
+        settings.set_int('dim-tone', 30);
+        await settle(150);
+        want = toneRgb(30);
+        color = await pickColor(acx, acy);
+        check(near(color, want) && colorStr(want) !== colorStr(toneRgb(14)),
+            `dim look: dim-tone 30 is lighter, live (${colorStr(color)} vs ${colorStr(want)})`);
+        settings.set_double('dim-opacity', 0.5);
         await settle(150);
         color = await pickColor(acx, acy);
-        check(color.red >= 250 && color.green <= 5 && color.blue <= 5,
-            `dim look: dim-tint 1 turns A all #ff0000 (${colorStr(color)})`);
-        settings.set_double('dim-tint', 0.5);
-        await settle(150);
-        color = await pickColor(acx, acy);
-        const tinted = ['red', 'green', 'blue'].every(k =>
-            Math.abs(color[k] - (undimmedColor[k] + (k === 'red' ? 255 : 0)) / 2) <= 4);
-        check(tinted, `dim look: dim-tint 0.5 mixes half #ff0000 in (${colorStr(color)})`);
-        settings.set_string('dim-tint-color', 'accent');
-        await settle(150);
-        const [accent] = St.ThemeContext.get_for_stage(global.stage).get_accent_color();
-        color = await pickColor(acx, acy);
-        const accentTinted = ['red', 'green', 'blue'].every(k =>
-            Math.abs(color[k] - (undimmedColor[k] + accent[k]) / 2) <= 4);
-        check(accentTinted, `dim look: 'accent' tints with the accent color ` +
-            `(${colorStr(color)}; accent ${colorStr(accent)})`);
-        settings.set_string('dim-tint-color', 'wallpaper');
-        await settle(150);
-        color = await pickColor(acx, acy);
-        check(colorStr(color) !== colorStr(undimmedColor),
-            `dim look: 'wallpaper' tints too (${colorStr(color)})`);
+        const half = Object.fromEntries(['red', 'green', 'blue'].map(k =>
+            [k, (undimmedColor[k] + want[k]) / 2]));
+        check(near(color, half),
+            `dim look: dim-opacity 0.5 mixes half of it in (${colorStr(color)} vs ${colorStr(half)})`);
         await screenshot('dim-tinted');
-        settings.reset('dim-tint');
-        settings.reset('dim-tint-color');
+        // Back to Darken: the tint is gone, dim-darkness counts again.
+        settings.set_string('dim-style', 'darken');
+        await settle(150);
+        color = await pickColor(acx, acy);
+        check(Math.abs(ratio(color, undimmedColor) - 0.5) < 0.04,
+            `dim look: Darken again uses dim-darkness only (${colorStr(color)})`);
+        settings.set_double('dim-darkness', 0);
+        settings.reset('dim-style');
+        settings.reset('dim-tone');
+        settings.reset('dim-opacity');
+        tintSettings.reset('enabled');
 
         // Blur: the white square in A spreads over what is just beside it
         // (a blurred window stays inside its own bounds).

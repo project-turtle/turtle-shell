@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Workspaces
+Comment=Configure workspace switching, the seam between workspaces, and the app switcher
+Exec=gnome-control-center workspaces
+Icon=org.gnome.Settings-workspaces-symbolic
+Terminal=false
+Type=Application
+NoDisplay=true
+StartupNotify=true
+Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
+OnlyShowIn=Turtle;GNOME;
+Keywords=Workspaces;Workspace;Multitasking;Switch;Switching;Slide;Wallpaper;Seam;Bar;Scroll;Quick;App;Switcher;Alt;Tab;Super;

@@ -435,6 +435,60 @@ cc_background_panel_dispose (GObject *object)
     G_OBJECT_CLASS (cc_background_panel_parent_class)->dispose (object);
 }
 
+/* turtle-settings: "gnome-control-center background shell-advanced
+ * [dimming|seam]" opens Shell Appearance → Advanced (the Windows and
+ * Workspaces pages link there). */
+enum {
+    PROP_0,
+    PROP_PARAMETERS,
+};
+
+static gboolean
+open_shell_advanced_idle (gpointer data)
+{
+    CcBackgroundPanel *self = CC_BACKGROUND_PANEL (data);
+    const char *focus = g_object_get_data (G_OBJECT (self), "turtle-advanced-focus");
+
+    if (self->turtle_appearance != NULL)
+        cc_turtle_appearance_open_advanced (self->turtle_appearance, focus);
+    return G_SOURCE_REMOVE;
+}
+
+static void
+cc_background_panel_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
+{
+    switch (prop_id) {
+    case PROP_PARAMETERS: {
+        GVariant *parameters = g_value_get_variant (value);
+        g_autoptr(GVariant) first = NULL;
+        g_autoptr(GVariant) page = NULL;
+
+        if (parameters == NULL || g_variant_n_children (parameters) == 0)
+            break;
+        first = g_variant_get_child_value (parameters, 0);
+        page = g_variant_get_variant (first);
+        if (!g_variant_is_of_type (page, G_VARIANT_TYPE_STRING) ||
+            g_strcmp0 (g_variant_get_string (page, NULL), "shell-advanced") != 0)
+            break;
+
+        if (g_variant_n_children (parameters) > 1) {
+            g_autoptr(GVariant) second = g_variant_get_child_value (parameters, 1);
+            g_autoptr(GVariant) focus = g_variant_get_variant (second);
+
+            if (g_variant_is_of_type (focus, G_VARIANT_TYPE_STRING))
+                g_object_set_data_full (object, "turtle-advanced-focus",
+                                        g_variant_dup_string (focus, NULL), g_free);
+        }
+        g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, open_shell_advanced_idle,
+                         g_object_ref (object), g_object_unref);
+        break;
+    }
+
+    default:
+        G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+    }
+}
+
 static void
 cc_background_panel_finalize (GObject *object)
 {
@@ -459,6 +513,9 @@ cc_background_panel_class_init (CcBackgroundPanelClass *klass)
 
     object_class->dispose = cc_background_panel_dispose;
     object_class->finalize = cc_background_panel_finalize;
+    object_class->set_property = cc_background_panel_set_property;
+
+    g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
 
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/background/cc-background-panel.ui");

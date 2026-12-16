@@ -87,11 +87,17 @@ template $CcMousePanel: $CcPanel {
                 }
               }
 
-              Adw.SwitchRow shake_enabled_row {
+              $CcIllustratedRow shake_enabled_row {
                 visible: false;
                 title: _("_Shake to Find Pointer");
                 subtitle: _("Briefly enlarge the pointer when shaken");
                 use-underline: true;
+                resource: "/org/gnome/control-center/mouse/assets/shake-pointer@2x.webm";
+                activatable-widget: "shake_enabled_switch";
+
+                Switch shake_enabled_switch {
+                  valign: center;
+                }
               }
 
               Adw.ActionRow shake_sensitivity_row {
@@ -307,8 +313,8 @@ template $CcMousePanel: $CcPanel {
                 model: StringList {
                   strings [
                     _("Off"),
-                    _("Apps"),
-                    _("Search"),
+                    _("Spotlight Apps"),
+                    _("Spotlight Search"),
                   ]
                 };
 

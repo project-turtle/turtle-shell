@@ -293,7 +293,7 @@ class AppTint {
 
         if (active) {
             const palette = buildAppPalette(this._colors.activeSeed, {
-                intensity: this._settings.get_string('intensity'),
+                intensity: this._colors.effectiveIntensity,
             });
             css = cssForPalette(palette);
             this._portal.setAccent(rgbFromArgb(palette.accent));

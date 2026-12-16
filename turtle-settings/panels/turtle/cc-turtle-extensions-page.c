@@ -189,13 +189,15 @@ on_enable_toggled (GtkSwitch *sw, GParamSpec *pspec, CcTurtleExtensionsPanel *se
           active ? _("Couldn’t enable the extension") : _("Couldn’t disable the extension"), NULL);
 }
 
+/* Automatic Updates is the positive form of the shell's disableUpdates:
+ * the switch on means updates are not disabled. */
 static void
-on_disable_updates_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensionsPanel *self)
+on_automatic_updates_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleExtensionsPanel *self)
 {
     if (self->updating)
         return;
     call (self, "SetDisableUpdates",
-          g_variant_new ("(sb)", id_of (GTK_WIDGET (row)), adw_switch_row_get_active (row)),
+          g_variant_new ("(sb)", id_of (GTK_WIDGET (row)), !adw_switch_row_get_active (row)),
           SHORT_TIMEOUT_MS, _("Couldn’t change updates"), NULL);
 }
 
@@ -477,18 +479,18 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
         }
 
         child = adw_switch_row_new ();
-        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (child), _("Disable Updates"));
+        adw_preferences_row_set_title (ADW_PREFERENCES_ROW (child), _("Automatic Updates"));
         if (pinned) {
             g_autofree char *text = g_strdup_printf (_("Pinned to %s"), lookup_string (ext, "tag"));
             adw_action_row_set_subtitle (ADW_ACTION_ROW (child), text);
-            adw_switch_row_set_active (ADW_SWITCH_ROW (child), TRUE);
+            adw_switch_row_set_active (ADW_SWITCH_ROW (child), FALSE);
             gtk_widget_set_sensitive (child, FALSE);
         } else {
-            adw_action_row_set_subtitle (ADW_ACTION_ROW (child), _("Keep this version even when a new one is released"));
-            adw_switch_row_set_active (ADW_SWITCH_ROW (child), lookup_bool (ext, "disableUpdates"));
+            adw_action_row_set_subtitle (ADW_ACTION_ROW (child), _("Install new versions when they are released"));
+            adw_switch_row_set_active (ADW_SWITCH_ROW (child), !lookup_bool (ext, "disableUpdates"));
         }
         set_id (child, id);
-        g_signal_connect_object (child, "notify::active", G_CALLBACK (on_disable_updates_toggled), self, 0);
+        g_signal_connect_object (child, "notify::active", G_CALLBACK (on_automatic_updates_toggled), self, 0);
         adw_expander_row_add_row (ADW_EXPANDER_ROW (row), child);
     }
 
