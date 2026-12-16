@@ -19,6 +19,9 @@
 //    Spotlight are blurred and look like the dock (background, border,
 //    hollow shadow), and the controls in them are translucent (Blur my
 //    Shell's styles);
+//  - highlights (the app switcher's highlighted app, window picker
+//    windows), plain buttons in menus, close buttons and tooltips are
+//    translucent or have the popups' background;
 //  - the screenshot UI's panel is blurred like the popups, its window
 //    picker sits on the overview's blurred wallpaper, and windows kept out
 //    of the window list (the dock's drop helper, folder popups) are not
@@ -380,7 +383,51 @@ export async function run() {
         await settle(300);
     }
 
+    checkHighlightsAndCloseButtons();
     await checkScreenshotUI();
+}
+
+// Highlights, plain buttons in menus, close buttons and tooltips that the
+// theme draws opaque follow the popups' translucent, tinted look.
+function checkHighlightsAndCloseButtons() {
+    const dockBg = Main.dock.dash._background.get_theme_node().get_background_color();
+    const root = new St.Widget({layout_manager: new Clutter.BinLayout(), opacity: 0});
+    Main.uiGroup.add_child(root);
+    // (A widget that isn't reactive is :insensitive.)
+    const add = (parent, styleClass, pseudoClass = null) => {
+        const actor = new St.Widget({style_class: styleClass, reactive: pseudoClass !== 'insensitive'});
+        if (pseudoClass)
+            actor.add_style_pseudo_class(pseudoClass);
+        parent.add_child(actor);
+        return actor;
+    };
+    const alpha = a => a.get_theme_node().get_background_color().alpha;
+    try {
+        const switcher = add(root, 'switcher-list');
+        const highlighted = add(switcher, 'item-box', 'highlighted');
+        check(alpha(highlighted) < 128,
+            `the app switcher's highlighted app (Super+\`) is translucent (${alpha(highlighted)})`);
+        const pickerItem = add(root, 'turtle-window-picker-item', 'hover');
+        check(alpha(pickerItem) < 128,
+            `a hovered window picker window is translucent (${alpha(pickerItem)})`);
+        const menu = add(root, 'popup-menu-content');
+        const buttonAlphas = [];
+        for (const pseudo of [null, 'insensitive']) {
+            const button = add(menu, 'button flat', pseudo);
+            buttonAlphas.push(alpha(button));
+            check(alpha(button) < 128,
+                `a plain ${pseudo ?? 'normal'} button in a menu is translucent (${alpha(button)})`);
+        }
+        check(buttonAlphas[1] < buttonAlphas[0], 'and an insensitive one is fainter');
+        for (const styleClass of ['window-close', 'screenshot-ui-close-button', 'window-caption']) {
+            const c = add(root, styleClass).get_theme_node().get_background_color();
+            check(c.red === dockBg.red && c.green === dockBg.green && c.blue === dockBg.blue &&
+                Math.abs(c.alpha - dockBg.alpha) <= 1,
+            `${styleClass} has the popups' background (${colorStr(c)}, alpha ${c.alpha})`);
+        }
+    } finally {
+        root.destroy();
+    }
 }
 
 async function checkScreenshotUI() {
