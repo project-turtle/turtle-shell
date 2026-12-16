@@ -72,8 +72,8 @@ template $CcDisplayPanel: $CcPanel {
             Adw.Toggle {
               name: "join";
 
-              /* Translators: 'Join' as in 'Join displays' */
-              label: _("_Join");
+              /* Translators: 'Extend' as in 'Extend the desktop across displays' */
+              label: _("_Extend");
               use-underline: true;
             }
 
@@ -90,12 +90,30 @@ template $CcDisplayPanel: $CcPanel {
         Adw.PreferencesRow arrangement_row {
           activatable: false;
 
-          Adw.Bin arrangement_bin {}
+          child: Box {
+            orientation: vertical;
+
+            Adw.Bin arrangement_bin {}
+
+            Label {
+              label: _("Drag the displays to match how they sit on your desk");
+              wrap: true;
+              justify: center;
+              margin-start: 12;
+              margin-end: 12;
+              margin-bottom: 12;
+
+              styles [
+                "dim-label",
+                "caption",
+              ]
+            }
+          };
         }
 
         Adw.ComboRow primary_display_row {
-          subtitle: _("Contains top bar and dock");
-          title: _("_Primary Display");
+          subtitle: _("Where the top bar and dock appear");
+          title: _("_Main Display");
           use-underline: true;
           notify::selected-item => $on_primary_display_selected_item_changed_cb(template);
         }

@@ -188,7 +188,8 @@ cc_turtle_choice_row_add_option (CcTurtleChoiceRow *self, const char *title, con
                           NULL);
     gtk_widget_add_css_class (texts, "title");
     title_label = new_label (title, "title", TRUE);
-    subtitle_label = new_label (subtitle, "subtitle", FALSE);
+    subtitle_label = new_label (subtitle != NULL ? subtitle : "", "subtitle", FALSE);
+    gtk_widget_set_visible (subtitle_label, subtitle != NULL && subtitle[0] != '\0');
     gtk_label_set_mnemonic_widget (GTK_LABEL (title_label), option.box);
     gtk_box_append (GTK_BOX (texts), title_label);
     gtk_box_append (GTK_BOX (texts), subtitle_label);
@@ -214,6 +215,20 @@ cc_turtle_choice_row_add_option (CcTurtleChoiceRow *self, const char *title, con
     sync_selected (self);
 
     return self->options->len - 1;
+}
+
+void
+cc_turtle_choice_row_remove_all (CcTurtleChoiceRow *self)
+{
+    g_return_if_fail (CC_IS_TURTLE_CHOICE_ROW (self));
+
+    for (guint i = 0; i < self->options->len; i++) {
+        Option *option = option_at (self, i);
+
+        gtk_box_remove (self->options_box, option->box);
+        g_object_unref (option->mask);
+    }
+    g_array_set_size (self->options, 0);
 }
 
 guint

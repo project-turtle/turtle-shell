@@ -82,6 +82,7 @@ typedef enum _CcDisplayModeRefreshRateMode {
 typedef enum _CcDisplayColorMode {
     CC_DISPLAY_COLOR_MODE_DEFAULT = 0,
     CC_DISPLAY_COLOR_MODE_BT2100 = 1,
+    CC_DISPLAY_COLOR_MODE_SDR_NATIVE = 2,
 } CcDisplayColorMode;
 
 #define CC_TYPE_DISPLAY_MODE (cc_display_mode_get_type ())

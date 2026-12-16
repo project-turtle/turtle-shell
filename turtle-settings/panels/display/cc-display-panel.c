@@ -33,6 +33,7 @@
 #include "cc-display-arrangement.h"
 #include "cc-display-config-manager.h"
 #include "cc-display-config.h"
+#include "cc-display-info.h"
 #include "cc-display-resources.h"
 #include "cc-display-settings.h"
 #include "cc-list-row.h"
@@ -427,11 +428,42 @@ on_arrangement_selected_ouptut_changed_cb (CcDisplayPanel *self)
     set_current_output (self, cc_display_arrangement_get_selected_output (self->arrangement), FALSE);
 }
 
+/* "Main display · 4K · HDR" under each display's name. */
+static void
+update_display_row_subtitles (CcDisplayPanel *self)
+{
+    for (GList *l = self->monitor_rows; l; l = l->next) {
+        CcDisplayMonitor *monitor = g_object_get_data (G_OBJECT (l->data), "monitor");
+        g_autofree char *summary = cc_display_monitor_dup_summary (monitor, TRUE);
+
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (l->data), summary);
+    }
+}
+
+/* The display page's "Use as Main Display" changes the main display too. */
+static void
+sync_primary_display_row (CcDisplayPanel *self)
+{
+    guint n = g_list_model_get_n_items (G_LIST_MODEL (self->primary_display_list));
+
+    for (guint i = 0; i < n; i++) {
+        g_autoptr(CcDisplayMonitor) output = g_list_model_get_item (G_LIST_MODEL (self->primary_display_list), i);
+
+        if (cc_display_monitor_is_primary (output) && adw_combo_row_get_selected (self->primary_display_row) != i) {
+            self->rebuilding_counter++;
+            adw_combo_row_set_selected (self->primary_display_row, i);
+            self->rebuilding_counter--;
+        }
+    }
+}
+
 static void
 on_monitor_settings_updated_cb (CcDisplayPanel *self, CcDisplayMonitor *monitor, CcDisplaySettings *settings)
 {
     if (monitor)
         cc_display_config_snap_outputs (self->current_config);
+    sync_primary_display_row (self);
+    update_display_row_subtitles (self);
     update_apply_button (self);
 }
 
@@ -474,6 +506,7 @@ on_primary_display_selected_item_changed_cb (CcDisplayPanel *self)
         return;
 
     cc_display_monitor_set_primary (output, TRUE);
+    update_display_row_subtitles (self);
     update_apply_button (self);
 }
 
@@ -722,6 +755,7 @@ rebuild_ui (CcDisplayPanel *self)
 
     /* Sync the rebuild lists/buttons */
     set_current_output (self, self->current_output, TRUE);
+    update_display_row_subtitles (self);
 
     type = config_get_current_type (self);
 

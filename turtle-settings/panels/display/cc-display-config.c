@@ -1243,6 +1243,15 @@ cc_display_monitor_new (GVariant *variant, CcDisplayConfig *config)
         }
     }
 
+    /* Turtle: tests give virtual monitors an EDID ($TURTLE_DISPLAY_EDID,
+     * cc-display-info.c) and every color mode, to show the Color section. */
+    if (g_getenv ("TURTLE_DISPLAY_EDID") != NULL) {
+        for (guint32 mode = CC_DISPLAY_COLOR_MODE_DEFAULT; mode <= CC_DISPLAY_COLOR_MODE_SDR_NATIVE; mode++) {
+            if (!g_list_find (self->supported_color_modes, GUINT_TO_POINTER (mode)))
+                self->supported_color_modes = g_list_append (self->supported_color_modes, GUINT_TO_POINTER (mode));
+        }
+    }
+
     return self;
 }
 

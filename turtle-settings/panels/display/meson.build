@@ -32,6 +32,7 @@ sources = files(
   'cc-display-arrangement.c',
   'cc-display-config.c',
   'cc-display-config-manager.c',
+  'cc-display-info.c',
   'cc-display-settings.c',
   'cc-night-light-page.c',
 )
@@ -58,7 +59,8 @@ cflags += [
 display_panel_lib = static_library(
   cappletname,
   sources: sources,
-  include_directories: [ top_inc, common_inc ],
+  # cc-turtle-choice-row.h (the rotation and color mode pictures)
+  include_directories: [ top_inc, common_inc, include_directories('../turtle') ],
   dependencies: deps,
   c_args: cflags
 )
