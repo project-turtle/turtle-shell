@@ -817,6 +817,15 @@
         device itself, in BlueZ or in other apps.
       </description>
     </key>
+    <key name="device-last-connected" type="s">
+      <default>'{}'</default>
+      <summary>When Bluetooth devices last connected</summary>
+      <description>
+        JSON object mapping device addresses to the time (seconds since
+        1970) Turtle last saw each one connect, for the order of the device
+        lists: connected first, then the most recently connected.
+      </description>
+    </key>
     <key name="use-budslink" type="b">
       <default>true</default>
       <summary>Use BudsLink for earbuds and headphones</summary>
@@ -839,7 +848,7 @@
       <default>false</default>
       <summary>Show battery percentages in the top bar</summary>
       <description>
-        Whether the Bluetooth Devices control shows each device's battery
+        Whether the Connected Devices control shows each device's battery
         percentage next to its icon in the top bar.
       </description>
     </key>
