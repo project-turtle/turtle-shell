@@ -1,10 +1,12 @@
-// turtle-shell: Bluetooth Devices: the connected devices that report a
-// battery, in the top bar: each one's icon with a thin bar to its right
-// that fills from the bottom (like Turtle Vitals' slim bar; amber when low,
-// green while charging), and optionally the percentage (right-click → Show
-// Percentages). Earbuds show their lower earbud, never the case. Its menu lists the connected devices with their cards, like
-// the Bluetooth menu (js/ui/turtle/bluetooth/deviceMenu.js). Hidden while
-// no connected device reports a battery.
+// turtle-shell: Connected Devices: the connected Bluetooth devices that
+// report a battery, in the top bar: each one's icon with a thin bar to its
+// right that fills from the bottom (like Turtle Vitals' slim bar; amber when
+// low, green while charging), and optionally the percentage (right-click →
+// Show Percentages). Earbuds show their lower earbud, never the case. Its
+// menu lists the connected devices with their cards, like the Bluetooth
+// menu (js/ui/turtle/bluetooth/deviceMenu.js). Hidden while no connected
+// device reports a battery; in Edit Mode it then shows its own headset icon,
+// so there's something to see and drag.
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -16,7 +18,8 @@ import {LOW_LEVEL} from '../../bluetooth/store.js';
 import {DeviceSection} from '../../bluetooth/deviceMenu.js';
 import {ClickAction, LockPolicy, TurtleControl, View, Zone, toGicon} from '../control.js';
 
-const ICON = 'bluetooth-active-symbolic';
+const ICON = 'audio-headset-symbolic';
+const DEVICE_FALLBACK_ICON = 'bluetooth-active-symbolic';
 const PERCENT_KEY = 'top-bar-show-percentage';
 
 // A thin track that fills from the bottom with the level; the theme sets
@@ -84,6 +87,14 @@ class TurtleBtDevicesIndicator extends St.BoxLayout {
         });
         this._control = control;
         this._cells = [];
+        // Shown only while there are no devices: the top bar hides the
+        // control then, except in Edit Mode.
+        this._emptyIcon = new St.Icon({
+            style_class: 'turtle-bt-indicator-icon turtle-bt-indicator-empty',
+            icon_name: ICON,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this.add_child(this._emptyIcon);
         control.store.connectObject('changed', () => this.sync(), this);
         control.store.settings.connectObject(`changed::${PERCENT_KEY}`, () => this.sync(), this);
         this.connect('destroy', () => {
@@ -105,7 +116,7 @@ class TurtleBtDevicesIndicator extends St.BoxLayout {
                 });
                 const icon = new St.Icon({
                     style_class: 'turtle-bt-indicator-icon',
-                    fallback_icon_name: ICON,
+                    fallback_icon_name: DEVICE_FALLBACK_ICON,
                     y_align: Clutter.ActorAlign.CENTER,
                 });
                 const bar = new SlimBar();
@@ -134,6 +145,7 @@ class TurtleBtDevicesIndicator extends St.BoxLayout {
         });
         for (const cell of this._cells.slice(devices.length))
             cell.box.visible = false;
+        this._emptyIcon.visible = devices.length === 0;
     }
 });
 
@@ -148,13 +160,13 @@ export class BluetoothDevicesControl extends TurtleControl {
     constructor(store) {
         super({
             id: 'turtle.bluetooth-devices',
-            name: _('Bluetooth Devices'),
+            name: _('Connected Devices'),
             supportedZones: [Zone.PANEL],
             supportedViews: [View.LARGE, View.SMALL],
             defaultCompactClick: ClickAction.MENU,
             lockPolicy: LockPolicy.HIDDEN,
         }, {
-            title: _('Bluetooth Devices'),
+            title: _('Connected Devices'),
             hasMenu: true,
         });
         this.store = store;

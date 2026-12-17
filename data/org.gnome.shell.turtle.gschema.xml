@@ -848,7 +848,7 @@
       <default>false</default>
       <summary>Show battery percentages in the top bar</summary>
       <description>
-        Whether the Bluetooth Devices control shows each device's battery
+        Whether the Connected Devices control shows each device's battery
         percentage next to its icon in the top bar.
       </description>
     </key>

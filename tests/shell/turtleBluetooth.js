@@ -10,7 +10,8 @@
 //    Control…) and slider, actions sent back, the service held while
 //    earbuds are connected and let go after,
 //  - the Noise Control control (a click goes to the next mode) and the
-//    Bluetooth Devices control in the top bar (a slim bar per device, low battery).
+//    Connected Devices control in the top bar (a slim bar per device, low battery;
+//    its headset in Edit Mode when nothing is connected).
 // Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1 TURTLE_BLUETOOTH=1
 // (tests/meson.build). Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -715,9 +716,11 @@ async function testControls() {
     await closeQs();
 
     const devices = registry.get('turtle.bluetooth-devices');
-    check(devices?.visible, 'the Bluetooth Devices control shows');
+    check(devices?.visible, 'the Connected Devices control shows');
     const button = panelButton('turtle.bluetooth-devices');
-    check(button?.mapped, 'Bluetooth Devices is in the top bar');
+    check(button?.mapped, 'Connected Devices is in the top bar');
+    check(devices.name === 'Connected Devices' && devices.title === 'Connected Devices',
+        `named Connected Devices (${devices.name}, ${devices.title})`);
     const indicator = button._custom;
     const cells = indicator.get_children().filter(c => c.visible);
     check(cells.length === 2, `two devices in the top bar (${cells.length})`);
@@ -775,7 +778,7 @@ async function testControls() {
     await sync();
     check(!noise.visible, 'Noise Control hides without earbuds');
     await waitFor(() => budsLink.callsOf('ReleaseService').length > 0, 'BudsLink to be let go');
-    check(devices.visible, 'the mouse keeps Bluetooth Devices shown');
+    check(devices.visible, 'the mouse keeps Connected Devices shown');
     shown = await openMenu();
     check(shown.length === 1 && shown[0].path === MOUSE_PATH && !shown[0].expanded,
         'a single device with nothing but Edit stays closed');
@@ -784,7 +787,33 @@ async function testControls() {
     mouse.connected = false;
     client.emit('devices-changed');
     await sync();
-    check(!devices.visible, 'nothing with a battery: Bluetooth Devices hides');
+    check(!devices.visible, 'nothing with a battery: Connected Devices hides');
+    check(!button.visible, 'and leaves the top bar');
+
+    // In Edit Mode it shows its headset, so it can be seen and moved.
+    const editMode = Main.turtleControls.editMode;
+    editMode.enter();
+    await waitFor(() => editMode.active, 'Edit Mode');
+    await settle(300);
+    const empty = findAll(indicator, 'turtle-bt-indicator-empty')[0];
+    check(button.visible && button.mapped, 'Edit Mode shows it while hidden');
+    check(empty?.visible && empty.icon_name === 'audio-headset-symbolic' && empty.width > 0,
+        `with the headset icon (${empty?.visible} ${empty?.icon_name} ${empty?.width})`);
+    check(button.width >= empty.width, `the button isn't empty (${button.width})`);
+    await screenshot('07-edit-mode-no-devices');
+    editMode.exit();
+    await waitFor(() => !editMode.active, 'Edit Mode to end');
+    await settle(200);
+    check(!button.visible, 'hidden again after Edit Mode');
+
+    // A device back: its icon replaces the headset.
+    mouse.connected = true;
+    client.emit('devices-changed');
+    await sync();
+    check(!empty.visible, 'the headset hides when a device shows');
+    mouse.connected = false;
+    client.emit('devices-changed');
+    await sync();
 }
 
 export async function run() {

@@ -1,6 +1,6 @@
 // turtle-shell: the Bluetooth devices in menus: the device list of the
 // Bluetooth quick settings menu (js/ui/status/bluetooth.js hands its device
-// section over in Turtle sessions) and of the Bluetooth Devices control.
+// section over in Turtle sessions) and of the Connected Devices control.
 //
 // Each device is a flat row (a background only on hover or while pressed,
 // under its buttons too): its icon as a small round button (blue while
@@ -1176,7 +1176,7 @@ const ShowMoreItem = GObject.registerClass({
 
 /**
  * The devices of the store as DeviceItems: every paired one (the
- * Bluetooth menu) or the connected ones (the Bluetooth Devices control).
+ * Bluetooth menu) or the connected ones (the Connected Devices control).
  * Connected first, then the most recently connected; the order changes only
  * while the menu is closed, so rows don't move under the pointer. With
  * more than FOLD_AFTER devices, the rest waits behind "Show N More" (never

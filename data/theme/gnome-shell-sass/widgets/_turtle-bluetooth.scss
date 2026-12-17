@@ -207,7 +207,7 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 .turtle-bt-choice-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 .turtle-bt-icon-auto { @extend %caption; }
 
-// The Bluetooth Devices control in the top bar.
+// The Connected Devices control in the top bar.
 // Each device: its icon, a thin bar (like Turtle Vitals' slim bar) and,
 // when on, the percentage.
 .turtle-bt-indicator { spacing: $base_padding * 2; }

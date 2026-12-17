@@ -16,7 +16,7 @@
 // The stock Bluetooth indicator hands its client over (attachClient()) in
 // sessions with "turtleBluetooth" (turtle.json) or TURTLE_BLUETOOTH=1; tests
 // attach a fake one. Everything that shows devices (deviceMenu.js, the
-// Noise Control and Bluetooth Devices controls) reads this store and
+// Noise Control and Connected Devices controls) reads this store and
 // follows its 'changed' signal.
 
 import GLib from 'gi://GLib';
