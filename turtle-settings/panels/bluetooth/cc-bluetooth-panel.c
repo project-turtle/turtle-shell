@@ -23,6 +23,7 @@
 #endif
 
 #include <adwaita.h>
+#include <gio/gdesktopappinfo.h>
 
 #include <bluetooth-settings-widget.h>
 #include <shell/cc-object-storage.h>
@@ -38,6 +39,8 @@ struct _CcBluetoothPanel {
     GtkBox *header_box;
     BluetoothSettingsWidget *settings_widget;
     GtkStack *stack;
+    AdwBanner *budslink_banner;
+    GAppInfoMonitor *app_info_monitor;
 
     /* Killswitch */
     GDBusProxy *rfkill;
@@ -49,6 +52,8 @@ struct _CcBluetoothPanel {
 };
 
 CC_PANEL_REGISTER (CcBluetoothPanel, cc_bluetooth_panel)
+
+static void update_budslink_banner (CcBluetoothPanel *self);
 
 static const char *
 cc_bluetooth_panel_get_help_uri (CcPanel *panel)
@@ -65,6 +70,7 @@ cc_bluetooth_panel_finalize (GObject *object)
 
     g_clear_object (&self->properties);
     g_clear_object (&self->rfkill);
+    g_clear_object (&self->app_info_monitor);
 
     G_OBJECT_CLASS (cc_bluetooth_panel_parent_class)->finalize (object);
 }
@@ -155,6 +161,65 @@ adapter_status_changed_cb (CcBluetoothPanel *self)
     g_signal_handlers_unblock_by_func (self->enable_switch, enable_switch_state_set_cb, self);
 
     gtk_stack_set_visible_child_name (self->stack, page);
+    update_budslink_banner (self);
+}
+
+/* turtle-shell: BudsLink (io.github.maniacx.BudsLink on Flathub) is a
+ * separate app; with it installed, Turtle Shell shows each earbud's battery
+ * and controls such as noise cancellation (js/ui/turtle/bluetooth/). The
+ * banner only points to it while it isn't installed. */
+#define BUDSLINK_APP_ID "io.github.maniacx.BudsLink"
+
+static gboolean
+budslink_installed (void)
+{
+    g_autoptr(GDesktopAppInfo) info = g_desktop_app_info_new (BUDSLINK_APP_ID ".desktop");
+
+    return info != NULL;
+}
+
+static void
+update_budslink_banner (CcBluetoothPanel *self)
+{
+    const char *page = gtk_stack_get_visible_child_name (self->stack);
+
+    adw_banner_set_revealed (self->budslink_banner,
+                             g_strcmp0 (page, "bluetooth-page") == 0 && !budslink_installed ());
+}
+
+static void
+budslink_web_page_launched_cb (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    g_autoptr(GError) error = NULL;
+
+    if (!gtk_uri_launcher_launch_finish (GTK_URI_LAUNCHER (source), res, &error))
+        g_warning ("Failed to open the BudsLink page: %s", error->message);
+}
+
+static void
+budslink_store_launched_cb (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    g_autoptr(GtkWindow) window = user_data;
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GtkUriLauncher) web = NULL;
+
+    if (gtk_uri_launcher_launch_finish (GTK_URI_LAUNCHER (source), res, &error))
+        return;
+
+    /* No software center for appstream: links: the Flathub page. */
+    web = gtk_uri_launcher_new ("https://flathub.org/apps/" BUDSLINK_APP_ID);
+    gtk_uri_launcher_launch (web, window, NULL, budslink_web_page_launched_cb, NULL);
+}
+
+static void
+budslink_banner_clicked_cb (CcBluetoothPanel *self)
+{
+    g_autoptr(GtkUriLauncher) launcher = gtk_uri_launcher_new ("appstream://" BUDSLINK_APP_ID);
+    GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
+    GtkWindow *window = GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL;
+
+    gtk_uri_launcher_launch (launcher, window, NULL, budslink_store_launched_cb,
+                             window ? g_object_ref (window) : NULL);
 }
 
 static void
@@ -222,9 +287,11 @@ cc_bluetooth_panel_class_init (CcBluetoothPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcBluetoothPanel, header_box);
     gtk_widget_class_bind_template_child (widget_class, CcBluetoothPanel, settings_widget);
     gtk_widget_class_bind_template_child (widget_class, CcBluetoothPanel, stack);
+    gtk_widget_class_bind_template_child (widget_class, CcBluetoothPanel, budslink_banner);
 
     gtk_widget_class_bind_template_callback (widget_class, adapter_status_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, airplane_mode_off_button_clicked_cb);
+    gtk_widget_class_bind_template_callback (widget_class, budslink_banner_clicked_cb);
     gtk_widget_class_bind_template_callback (widget_class, enable_switch_state_set_cb);
     gtk_widget_class_bind_template_callback (widget_class, panel_changed_cb);
 }
@@ -246,5 +313,10 @@ cc_bluetooth_panel_init (CcBluetoothPanel *self)
 
     airplane_mode_changed (self);
     g_signal_connect_object (self->rfkill, "g-properties-changed", G_CALLBACK (airplane_mode_changed), self,
+                             G_CONNECT_SWAPPED);
+
+    /* Installed or removed while Settings is open. */
+    self->app_info_monitor = g_app_info_monitor_get ();
+    g_signal_connect_object (self->app_info_monitor, "changed", G_CALLBACK (update_budslink_banner), self,
                              G_CONNECT_SWAPPED);
 }

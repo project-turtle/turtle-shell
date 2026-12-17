@@ -13,10 +13,12 @@ import GLib from 'gi://GLib';
 import * as Main from '../../main.js';
 import * as Signals from '../../../misc/signals.js';
 
+import {BluetoothDevicesControl} from './builtin/bluetoothDevices.js';
 import {CaffeineControl} from './builtin/caffeine.js';
+import {NoiseControlControl} from './builtin/noiseControl.js';
 import {TouchpadControl} from './builtin/touchpad.js';
 import {VersionControl} from './builtin/version.js';
-import {ClickAction, LockPolicy} from './control.js';
+import {ClickAction, LockPolicy, Zone} from './control.js';
 import {ContextMenus} from './contextMenu.js';
 import {Editor} from './editMode.js';
 import {createAdapters} from './gnomeAdapters.js';
@@ -25,6 +27,15 @@ import {QsLayout} from './qsLayout.js';
 import {ControlRegistry, SCHEMA_ID} from './registry.js';
 import {ControlButton, openQsMenu} from './views.js';
 import * as TurtleExtensions from '../extensions/manager.js';
+import * as TurtleBluetooth from '../bluetooth/store.js';
+
+// Where Turtle's own controls go the first time they're there, after a
+// control (null: at the end), when the saved layout doesn't have them yet
+// (they came in an update). Never again after that (placed-builtins).
+const BUILTIN_PLACEMENTS = [
+    ['turtle.noise-control', Zone.QS_GRID, 'gnome.bluetooth'],
+    ['turtle.bluetooth-devices', 'right', null],
+];
 
 /**
  * @returns {boolean} whether this session has Turtle controls
@@ -63,6 +74,12 @@ export class TurtleControls extends Signals.EventEmitter {
         this.registry.register(new CaffeineControl(this.registry.settings));
         this.registry.register(new TouchpadControl());
         this.registry.register(new VersionControl());
+        if (TurtleBluetooth.isEnabled() && TurtleBluetooth.isAvailable()) {
+            const store = TurtleBluetooth.getStore();
+            this.registry.register(new NoiseControlControl(store));
+            this.registry.register(new BluetoothDevicesControl(store));
+        }
+        this._placeNewBuiltins();
 
         this._waitForQuickSettings();
         this.apply();
@@ -77,6 +94,26 @@ export class TurtleControls extends Signals.EventEmitter {
                 logError(e);
             }
         }
+    }
+
+    _placeNewBuiltins() {
+        const settings = this.registry.settings;
+        const placed = settings.get_strv('placed-builtins');
+        const added = [];
+        for (const [id, zone, afterId] of BUILTIN_PLACEMENTS) {
+            if (placed.includes(id) || !this.registry.get(id))
+                continue;
+            added.push(id);
+            const where = this.registry.placement(id);
+            if (where.panel || where.qs)
+                continue;
+            const ids = this.registry.zoneIds(zone);
+            const after = afterId ? ids.indexOf(afterId) : -1;
+            const beforeId = after >= 0 ? ids[after + 1] ?? null : null;
+            this.registry.place(id, zone, beforeId);
+        }
+        if (added.length)
+            settings.set_strv('placed-builtins', [...placed, ...added]);
     }
 
     // A control went away at runtime (an extension was disabled, reloaded

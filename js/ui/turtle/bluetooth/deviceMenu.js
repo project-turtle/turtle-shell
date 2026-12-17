@@ -1,0 +1,896 @@
+// turtle-shell: the Bluetooth devices in menus: the device list of the
+// Bluetooth quick settings menu (js/ui/status/bluetooth.js hands its device
+// section over in Turtle sessions) and of the Bluetooth Devices control.
+//
+// Each device is a joined button: the left side (icon, name, battery)
+// connects or disconnects it, the arrow on the right opens its card below
+// (one card open per list):
+//  - battery rings in equal columns: the left earbud, the case and the
+//    right earbud with BudsLink, or the single level UPower reports,
+//  - BudsLink's buttons (Noise Control, Conversation Awareness…: with three
+//    or more, only the chosen one shows its name) and its
+//    extra box (a slider, check buttons or radio buttons),
+//  - a tip about BudsLink for earbuds and headphones while it isn't
+//    installed (closable for good),
+//  - More Settings (BudsLink's own window for the device) and Customize:
+//    the name and icon Turtle shows (store.js).
+// On the lock screen, cards keep the batteries and the buttons only.
+
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import * as Main from '../../main.js';
+import * as PopupMenu from '../../popupMenu.js';
+import {Spinner} from '../../animation.js';
+import {Slider} from '../../slider.js';
+
+import {BudsLinkClient} from './budsLink.js';
+import {LOW_LEVEL, PICKABLE_ICONS} from './store.js';
+
+const ICON_COLUMNS = 6;
+// How the card orders batteries: the case between the earbuds.
+const BATTERY_ORDER = ['left', 'case', 'right', 'single'];
+
+function isLocked() {
+    return Main.sessionMode.isLocked || Main.sessionMode.isGreeter;
+}
+
+/**
+ * @param {object} battery - {kind, …}
+ * @returns {string} its label under the ring
+ */
+function batteryLabel(battery) {
+    switch (battery.kind) {
+    case 'left':
+        return _('Left');
+    case 'right':
+        return _('Right');
+    case 'case':
+        return _('Case');
+    default:
+        return _('Battery');
+    }
+}
+
+// --- Battery ring ---
+
+const Ring = GObject.registerClass(
+class TurtleBtRing extends St.DrawingArea {
+    constructor(size) {
+        super({
+            style_class: 'turtle-bt-ring',
+            width: size,
+            height: size,
+        });
+        this._level = 0;
+        this._charging = false;
+    }
+
+    set level(level) {
+        if (this._level === level)
+            return;
+        this._level = level;
+        this.queue_repaint();
+    }
+
+    set charging(charging) {
+        if (this._charging === charging)
+            return;
+        this._charging = charging;
+        this.queue_repaint();
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const [w, h] = this.get_surface_size();
+        const color = this.get_theme_node().get_foreground_color();
+        const thickness = Math.max(1.5, Math.round(Math.min(w, h) / 12));
+        const r = Math.min(w, h) / 2 - thickness / 2 - 0.5;
+        const [red, green, blue] = [color.red / 255, color.green / 255, color.blue / 255];
+        cr.translate(w / 2, h / 2);
+        cr.setLineWidth(thickness);
+        cr.setSourceRGBA(red, green, blue, 0.25);
+        cr.arc(0, 0, r, 0, 2 * Math.PI);
+        cr.stroke();
+        if (this._level > 0) {
+            cr.setLineCap(1); // ROUND
+            cr.setSourceRGBA(red, green, blue, color.alpha / 255);
+            const start = -Math.PI / 2;
+            cr.arc(0, 0, r, start, start + 2 * Math.PI * Math.min(1, this._level / 100));
+            cr.stroke();
+        }
+        if (this._charging && w >= 32)
+            this._drawBolt(cr, r, [red, green, blue, color.alpha / 255]);
+        cr.$dispose();
+    }
+
+    // A bolt in a dot (the ring's color) on the ring's lower right.
+    _drawBolt(cr, r, rgba) {
+        const size = Math.round(r * 0.85);
+        const at = r * Math.SQRT1_2;
+        cr.setSourceRGBA(...rgba);
+        cr.arc(at, at, size / 2, 0, 2 * Math.PI);
+        cr.fill();
+        // The bolt, on a 16 px grid scaled to the dot.
+        cr.translate(at - size / 2, at - size / 2);
+        cr.scale(size / 16, size / 16);
+        cr.setSourceRGBA(0, 0, 0, 0.8);
+        cr.moveTo(9, 2.5);
+        for (const [x, y] of [[4, 9], [7.4, 9], [6.6, 13.5], [12, 7], [8.6, 7]])
+            cr.lineTo(x, y);
+        cr.closePath();
+        cr.fill();
+    }
+});
+
+/**
+ * An icon in a battery ring: the ring fills with the level, amber when low,
+ * green with a bolt while charging.
+ */
+export const BatteryRing = GObject.registerClass(
+class TurtleBtBatteryRing extends St.Widget {
+    /**
+     * @param {object} params
+     * @param {number} params.size - the ring's size in pixels
+     * @param {number} params.iconSize
+     */
+    constructor({size, iconSize}) {
+        super({
+            style_class: 'turtle-bt-battery-ring',
+            layout_manager: new Clutter.BinLayout(),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._ring = new Ring(size);
+        this.add_child(this._ring);
+        this._icon = new St.Icon({
+            style_class: 'turtle-bt-ring-icon',
+            icon_size: iconSize,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            fallback_icon_name: 'bluetooth-active-symbolic',
+        });
+        this.add_child(this._icon);
+    }
+
+    /**
+     * @param {object} battery - {icon, level, charging}
+     */
+    update({icon, level, charging}) {
+        this._icon.icon_name = icon;
+        this._ring.level = level;
+        this._ring.charging = !!charging;
+        const low = !charging && level <= LOW_LEVEL;
+        for (const [name, on] of [['low', low], ['charging', charging]]) {
+            if (on)
+                this._ring.add_style_class_name(name);
+            else
+                this._ring.remove_style_class_name(name);
+        }
+    }
+});
+
+// --- Card parts ---
+
+function iconButton(iconName, accessibleName, styleClass = '') {
+    return new St.Button({
+        style_class: `turtle-bt-icon-button ${styleClass}`,
+        child: new St.Icon({icon_name: iconName}),
+        can_focus: true,
+        y_align: Clutter.ActorAlign.CENTER,
+        accessible_name: accessibleName,
+    });
+}
+
+function textButton(label, styleClass = '') {
+    const button = new St.Button({
+        style_class: `turtle-bt-text-button ${styleClass}`,
+        label,
+        can_focus: true,
+        x_expand: true,
+    });
+    button.get_child()?.clutter_text?.set({ellipsize: Pango.EllipsizeMode.END});
+    return button;
+}
+
+function sectionLabel(text) {
+    const label = new St.Label({style_class: 'turtle-bt-section-label', text});
+    label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+    return label;
+}
+
+/**
+ * A row of buttons where one is on (BudsLink's toggles, radio buttons).
+ * With three or more choices that all have icons, only the chosen one shows
+ * its name and stretches to fill the row; the others are equal icon-only
+ * buttons. Otherwise every button shows its name and they share the row
+ * equally.
+ *
+ * @param {object[]} buttons - {index, name, icon?}
+ * @param {Function} onClick - gets the index
+ * @returns {St.BoxLayout} with update(value)
+ */
+function segmented(buttons, onClick) {
+    const compact = buttons.length >= 3 && buttons.every(b => b.icon);
+    const box = new St.BoxLayout({style_class: 'turtle-bt-segmented', x_expand: true});
+    if (compact)
+        box.add_style_class_name('compact');
+    else
+        box.layout_manager.homogeneous = true;
+    const items = buttons.map(({index, name, icon}) => {
+        const content = new St.BoxLayout({
+            style_class: 'turtle-bt-segment-box',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        if (icon) {
+            content.add_child(new St.Icon({
+                icon_name: icon,
+                style_class: 'turtle-bt-segment-icon',
+                fallback_icon_name: 'emblem-system-symbolic',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
+        const label = new St.Label({
+            text: name,
+            style_class: 'turtle-bt-segment-label',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        content.add_child(label);
+        const button = new St.Button({
+            style_class: 'turtle-bt-segment',
+            child: content,
+            toggle_mode: false,
+            can_focus: true,
+            x_expand: !compact,
+            accessible_name: name,
+        });
+        button.connect('clicked', () => onClick(index));
+        box.add_child(button);
+        return {index, button, label};
+    });
+    box.update = value => {
+        for (const {index, button, label} of items) {
+            const on = index === value;
+            button.checked = on;
+            if (compact) {
+                button.x_expand = on;
+                label.visible = on;
+            }
+        }
+    };
+    return box;
+}
+
+/**
+ * A section of the card: its title close above what it's about.
+ *
+ * @param {string} title - '' for none
+ * @param {Clutter.Actor[]} children
+ * @returns {St.BoxLayout}
+ */
+function group(title, ...children) {
+    const box = new St.BoxLayout({
+        style_class: 'turtle-bt-group',
+        orientation: Clutter.Orientation.VERTICAL,
+        x_expand: true,
+    });
+    if (title)
+        box.add_child(sectionLabel(title));
+    for (const child of children)
+        box.add_child(child);
+    return box;
+}
+
+// --- Device card ---
+
+const DeviceCard = GObject.registerClass(
+class TurtleBtDeviceCard extends St.BoxLayout {
+    constructor(item) {
+        super({
+            style_class: 'turtle-bt-device-card',
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
+        this._item = item;
+        this._layoutKey = null;
+        this._updaters = [];
+        this._customizing = false;
+        this._sliderDragging = false;
+    }
+
+    get device() {
+        return this._item.device;
+    }
+
+    // What decides which widgets the card has (not their values).
+    _computeLayoutKey() {
+        const device = this.device;
+        if (!device)
+            return 'none';
+        // Nothing moves while the name and icon are edited (the name typed
+        // so far stays).
+        if (this._customizing && !isLocked())
+            return 'customizing';
+        const budsLink = device.budsLink;
+        const box = budsLink?.optionsBox;
+        return JSON.stringify({
+            connected: device.connected,
+            batteries: device.batteries.map(b => b.kind),
+            toggles: budsLink?.toggles.map(t => [t.id, t.title, t.buttons]) ?? [],
+            box: box ? [box.id, box.type, box.title, box.checks?.map(c => c.label),
+                box.options] : null,
+            budsLink: !!budsLink,
+            tip: device.showsBudsLinkTip,
+            locked: isLocked(),
+        });
+    }
+
+    /** @returns {boolean} whether the card shows anything */
+    get hasContent() {
+        const device = this.device;
+        if (!device)
+            return false;
+        if (!isLocked())
+            return true;
+        return device.batteries.length > 0 || !!device.budsLink;
+    }
+
+    sync() {
+        const key = this._computeLayoutKey();
+        if (key !== this._layoutKey) {
+            this._layoutKey = key;
+            this._rebuild();
+        }
+        for (const update of this._updaters)
+            update();
+    }
+
+    _rebuild() {
+        this.destroy_all_children();
+        this._updaters = [];
+        const device = this.device;
+        if (!device)
+            return;
+
+        if (this._customizing && !isLocked()) {
+            this._buildCustomize(device);
+            return;
+        }
+
+        if (device.batteries.length > 0)
+            this._buildBatteries();
+
+        const budsLink = device.budsLink;
+        for (const toggle of budsLink?.toggles ?? []) {
+            const id = toggle.id;
+            const row = segmented(toggle.buttons, index => this.device?.budsLink?.setToggle(id, index));
+            this.add_child(group(toggle.title, row));
+            this._updaters.push(() => {
+                const current = this.device?.budsLink?.toggles.find(t => t.id === id);
+                row.update(current?.value ?? 0);
+            });
+        }
+
+        const box = budsLink?.optionsBox;
+        if (box)
+            this._buildOptionsBox(box);
+
+        if (device.showsBudsLinkTip && !isLocked())
+            this._buildTip();
+
+        if (!isLocked())
+            this._buildFooter(device);
+    }
+
+    _buildBatteries() {
+        // Equal columns, the case between the earbuds.
+        const row = new St.BoxLayout({style_class: 'turtle-bt-batteries', x_expand: true});
+        row.layout_manager.homogeneous = true;
+        this.add_child(row);
+        const cells = [];
+        this._updaters.push(() => {
+            const batteries = [...this.device?.batteries ?? []]
+                .sort((a, b) => BATTERY_ORDER.indexOf(a.kind) - BATTERY_ORDER.indexOf(b.kind));
+            batteries.forEach((battery, i) => {
+                let cell = cells[i];
+                if (!cell) {
+                    const ring = new BatteryRing({size: 40, iconSize: 18});
+                    ring.x_align = Clutter.ActorAlign.CENTER;
+                    const level = new St.Label({
+                        style_class: 'turtle-bt-battery-level',
+                        x_align: Clutter.ActorAlign.CENTER,
+                    });
+                    const label = new St.Label({
+                        style_class: 'turtle-bt-battery-label',
+                        x_align: Clutter.ActorAlign.CENTER,
+                    });
+                    const box = new St.BoxLayout({
+                        style_class: 'turtle-bt-battery',
+                        orientation: Clutter.Orientation.VERTICAL,
+                        x_expand: true,
+                    });
+                    box.add_child(ring);
+                    box.add_child(level);
+                    box.add_child(label);
+                    row.add_child(box);
+                    cell = cells[i] = {box, ring, level, label};
+                }
+                cell.ring.update(battery);
+                cell.level.text = _('%d%%').format(battery.level);
+                cell.label.text = batteryLabel(battery);
+                cell.box.accessible_name = battery.charging
+                    ? `${cell.label.text} ${cell.level.text} ${_('Charging')}`
+                    : `${cell.label.text} ${cell.level.text}`;
+            });
+        });
+    }
+
+    _buildOptionsBox(box) {
+        const {id, type} = box;
+        const section = group(box.title);
+        this.add_child(section);
+        if (type === 'slider') {
+            const slider = new Slider(box.value / 100);
+            slider.accessible_name = box.title || _('Level');
+            const bin = new St.Bin({
+                style_class: 'turtle-bt-slider',
+                child: slider,
+                x_expand: true,
+            });
+            section.add_child(bin);
+            slider.connect('drag-begin', () => {
+                this._sliderDragging = true;
+                this.device?.budsLink?.setSliderDragging(id, true);
+            });
+            slider.connect('drag-end', () => {
+                this._sliderDragging = false;
+                this.device?.budsLink?.setSliderDragging(id, false);
+                this.device?.budsLink?.setSlider(id, slider.value * 100);
+            });
+            slider.connect('notify::value', () => {
+                if (!this._syncingSlider)
+                    this.device?.budsLink?.setSlider(id, slider.value * 100);
+            });
+            this._updaters.push(() => {
+                const current = this.device?.budsLink?.optionsBox;
+                if (this._sliderDragging || current?.type !== 'slider')
+                    return;
+                this._syncingSlider = true;
+                slider.value = current.value / 100;
+                this._syncingSlider = false;
+            });
+        } else if (type === 'check-button') {
+            const switches = box.checks.map(({index, label}) => {
+                const toggle = new PopupMenu.Switch(false);
+                const row = new St.BoxLayout({style_class: 'turtle-bt-switch-row'});
+                const text = new St.Label({
+                    text: label,
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                text.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                row.add_child(text);
+                row.add_child(toggle);
+                const button = new St.Button({
+                    style_class: 'turtle-bt-switch-button',
+                    child: row,
+                    can_focus: true,
+                    x_expand: true,
+                    accessible_name: label,
+                });
+                button.connect('clicked', () =>
+                    this.device?.budsLink?.setCheck(id, index, !toggle.state));
+                section.add_child(button);
+                return {index, toggle};
+            });
+            this._updaters.push(() => {
+                const checks = this.device?.budsLink?.optionsBox?.checks ?? [];
+                for (const {index, toggle} of switches)
+                    toggle.state = !!checks.find(c => c.index === index)?.active;
+            });
+        } else if (type === 'radio-button') {
+            const row = segmented(box.options.map(o => ({index: o.index, name: o.label})),
+                index => this.device?.budsLink?.setRadio(id, index));
+            section.add_child(row);
+            this._updaters.push(() => row.update(this.device?.budsLink?.optionsBox?.value ?? 0));
+        }
+    }
+
+    _buildTip() {
+        const tip = new St.BoxLayout({style_class: 'turtle-bt-tip', x_expand: true});
+        tip.add_child(new St.Icon({
+            icon_name: 'dialog-information-symbolic',
+            style_class: 'turtle-bt-tip-icon',
+            y_align: Clutter.ActorAlign.START,
+        }));
+        const text = new St.Label({
+            style_class: 'turtle-bt-tip-text',
+            text: _('More with BudsLink: each earbud’s battery and noise control for supported earbuds and headphones.'),
+            x_expand: true,
+        });
+        text.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
+        tip.add_child(text);
+        const close = iconButton('window-close-symbolic', _('Don’t Show Again'), 'turtle-bt-tip-close');
+        close.connect('clicked', () => this._item.store.dismissBudsLinkTip());
+        tip.add_child(close);
+        this.add_child(tip);
+
+        const get = textButton(_('Get BudsLink'));
+        get.connect('clicked', () => {
+            this._item.closeMenu();
+            BudsLinkClient.openStorePage();
+        });
+        const row = new St.BoxLayout({style_class: 'turtle-bt-footer', x_expand: true});
+        row.add_child(get);
+        this.add_child(row);
+    }
+
+    _buildFooter(device) {
+        const row = new St.BoxLayout({style_class: 'turtle-bt-footer', x_expand: true});
+        const budsLink = device.budsLink;
+        if (budsLink) {
+            const more = textButton(_('More Settings'));
+            more.connect('clicked', () => {
+                const current = this.device?.budsLink;
+                this._item.closeMenu();
+                if (current?.hasSettingsButton)
+                    current.openSettings();
+                else
+                    this._item.store.budsLink.launchApp();
+            });
+            row.add_child(more);
+        } else {
+            row.add_child(new St.Widget({x_expand: true}));
+        }
+        const customize = iconButton('document-edit-symbolic', _('Customize'));
+        customize.connect('clicked', () => {
+            this._customizing = true;
+            this.sync();
+            this._entry?.grab_key_focus();
+        });
+        row.add_child(customize);
+        this.add_child(row);
+    }
+
+    _buildCustomize(device) {
+        const entry = new St.Entry({
+            style_class: 'turtle-bt-name-entry',
+            text: device.customization.name,
+            hint_text: device.originalName,
+            can_focus: true,
+            x_expand: true,
+        });
+        entry.clutter_text.connect('activate', () => this._finishCustomize());
+        this._entry = entry;
+        const note = new St.Label({
+            style_class: 'turtle-bt-note',
+            text: _('Only changes how Turtle shows it.'),
+        });
+        note.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
+        this.add_child(group(_('Name'), entry, note));
+
+        const grid = new St.Widget({
+            style_class: 'turtle-bt-icon-grid',
+            layout_manager: new Clutter.GridLayout({
+                column_homogeneous: true,
+                row_homogeneous: true,
+            }),
+            x_expand: true,
+        });
+        const layout = grid.layout_manager;
+        const icons = [null, ...PICKABLE_ICONS];
+        const buttons = icons.map((icon, i) => {
+            const button = new St.Button({
+                style_class: 'turtle-bt-icon-choice',
+                can_focus: true,
+                x_expand: true,
+                accessible_name: icon ? icon.replace(/^bbm-|-symbolic$/g, '') : _('Automatic'),
+            });
+            if (icon) {
+                button.child = new St.Icon({icon_name: icon, style_class: 'turtle-bt-choice-icon'});
+            } else {
+                button.label = _('Auto');
+                button.add_style_class_name('turtle-bt-icon-auto');
+            }
+            button.connect('clicked', () => this.device?.setCustomization({icon: icon ?? ''}));
+            layout.attach(button, i % ICON_COLUMNS, Math.floor(i / ICON_COLUMNS), 1, 1);
+            return {icon, button};
+        });
+        this.add_child(group(_('Icon'), grid));
+        this._updaters.push(() => {
+            const chosen = this.device?.customization.icon || null;
+            for (const {icon, button} of buttons)
+                button.checked = icon === chosen;
+        });
+
+        const row = new St.BoxLayout({style_class: 'turtle-bt-footer', x_expand: true});
+        const reset = textButton(_('Reset'));
+        reset.connect('clicked', () => {
+            this.device?.setCustomization({name: '', icon: ''});
+            entry.text = '';
+        });
+        row.add_child(reset);
+        const done = textButton(_('Done'), 'default');
+        done.connect('clicked', () => this._finishCustomize());
+        row.add_child(done);
+        this.add_child(row);
+    }
+
+    _finishCustomize() {
+        if (this._entry)
+            this.device?.setCustomization({name: this._entry.text});
+        this._entry = null;
+        this._customizing = false;
+        this.sync();
+    }
+
+    /** Leaves Customize (saving the name), e.g. when the card closes. */
+    endCustomize() {
+        if (this._customizing)
+            this._finishCustomize();
+    }
+});
+
+// --- Device item ---
+
+/**
+ * One device of a list: the joined button and, when open, its card.
+ */
+export const DeviceItem = GObject.registerClass(
+class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
+    /**
+     * @param {BtDeviceStore} store
+     * @param {string} path - the device's BlueZ object path
+     */
+    constructor(store, path) {
+        super({
+            reactive: false,
+            can_focus: false,
+            style_class: 'turtle-bt-device-item',
+        });
+        this.store = store;
+        this.path = path;
+        this._expanded = false;
+
+        const content = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
+        this.add_child(content);
+
+        // The joined button.
+        const row = new St.BoxLayout({style_class: 'turtle-bt-device', x_expand: true});
+        content.add_child(row);
+
+        const mainBox = new St.BoxLayout({style_class: 'turtle-bt-device-main-box', x_expand: true});
+        this._icon = new St.Icon({
+            style_class: 'turtle-bt-device-icon',
+            fallback_icon_name: 'bluetooth-active-symbolic',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        mainBox.add_child(this._icon);
+        const labels = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._name = new St.Label({style_class: 'turtle-bt-device-name'});
+        this._name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._status = new St.Label({style_class: 'turtle-bt-device-status'});
+        this._status.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        labels.add_child(this._name);
+        labels.add_child(this._status);
+        mainBox.add_child(labels);
+        this._battery = new St.Label({
+            style_class: 'turtle-bt-device-battery',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        mainBox.add_child(this._battery);
+        this._spinner = new Spinner(16, {hideOnStop: true});
+        mainBox.add_child(this._spinner);
+
+        this._main = new St.Button({
+            style_class: 'turtle-bt-device-main',
+            child: mainBox,
+            can_focus: true,
+            x_expand: true,
+        });
+        this._main.connect('clicked', () => this._toggleConnected().catch(logError));
+        row.add_child(this._main);
+
+        this._expander = new St.Button({
+            style_class: 'turtle-bt-device-expander',
+            child: new St.Icon({icon_name: 'pan-down-symbolic'}),
+            can_focus: true,
+            y_expand: true,
+        });
+        this._expander.connect('clicked', () => this.setExpanded(!this._expanded));
+        row.add_child(this._expander);
+
+        this._card = new DeviceCard(this);
+        this._card.visible = false;
+        content.add_child(this._card);
+
+        store.connectObject('changed', () => this.sync(), this);
+        Main.sessionMode.connectObject('updated', () => this.sync(), this);
+        this.connect('destroy', () => {
+            this._spinner = null;
+            store.disconnectObject(this);
+            Main.sessionMode.disconnectObject(this);
+        });
+        this.sync();
+    }
+
+    get device() {
+        return this.store.getDevice(this.path);
+    }
+
+    get expanded() {
+        return this._expanded;
+    }
+
+    setExpanded(expanded) {
+        if (expanded && !this._card.hasContent)
+            expanded = false;
+        if (this._expanded === expanded)
+            return;
+        if (!expanded)
+            this._card.endCustomize();
+        this._expanded = expanded;
+        // One card open per list.
+        if (expanded) {
+            for (const item of this._parent?._getMenuItems?.() ?? []) {
+                if (item !== this && item instanceof DeviceItem)
+                    item.setExpanded(false);
+            }
+        }
+        this.sync();
+    }
+
+    closeMenu() {
+        Main.panel.closeQuickSettings();
+    }
+
+    async _toggleConnected() {
+        const device = this.device;
+        if (!device)
+            return;
+        this._spinner?.play();
+        await device.toggleConnected();
+        this._spinner?.stop();
+    }
+
+    sync() {
+        const device = this.device;
+        if (!device)
+            return;
+        this.visible = device.connectable;
+        this._icon.icon_name = device.iconName;
+        this._name.text = device.name;
+        this._status.text = device.connected ? _('Connected') : _('Connect');
+        const text = device.batteryText;
+        this._battery.text = text;
+        this._battery.visible = !!text;
+        if (device.connected && device.level >= 0 && device.level <= LOW_LEVEL)
+            this._battery.add_style_class_name('low');
+        else
+            this._battery.remove_style_class_name('low');
+
+        this._main.accessible_name = device.connected
+            // Translators: %s is a device name like "MyPhone"
+            ? _('Disconnect %s').format(device.name)
+            // Translators: %s is a device name like "MyPhone"
+            : _('Connect to %s').format(device.name);
+        this._expander.accessible_name = this._expanded
+            ? _('Hide details of %s').format(device.name)
+            : _('Show details of %s').format(device.name);
+
+        this._card.sync();
+        const hasContent = this._card.hasContent;
+        this._expander.visible = hasContent;
+        if (!hasContent)
+            this._expanded = false;
+        this._card.visible = this._expanded;
+        this._expander.child.icon_name = this._expanded ? 'pan-up-symbolic' : 'pan-down-symbolic';
+        for (const actor of [this._main, this._expander]) {
+            if (this._expanded)
+                actor.add_style_pseudo_class('expanded');
+            else
+                actor.remove_style_pseudo_class('expanded');
+        }
+    }
+});
+
+// --- Device list ---
+
+/**
+ * The devices of the store as DeviceItems: every paired one (the
+ * Bluetooth menu) or the connected ones (the Bluetooth Devices control).
+ * Hidden while it has none (the Bluetooth menu's placeholder shows then).
+ */
+export class DeviceSection extends PopupMenu.PopupMenuSection {
+    /**
+     * @param {BtDeviceStore} store
+     * @param {object} [params]
+     * @param {boolean} [params.connectedOnly]
+     */
+    constructor(store, params = {}) {
+        super();
+        this._store = store;
+        this._connectedOnly = !!params.connectedOnly;
+        this._items = new Map();
+        this.actor.add_style_class_name('turtle-bt-device-section');
+        store.connectObject('devices-changed', () => this._sync(), this);
+        this.connect('destroy', () => store.disconnectObject(this));
+        this._sync();
+    }
+
+    _wanted() {
+        const devices = this._connectedOnly
+            ? this._store.connectedDevices : this._store.devices;
+        return devices.filter(d => d.connectable);
+    }
+
+    _sync() {
+        const wanted = this._wanted();
+        const paths = new Set(wanted.map(d => d.path));
+        for (const [path, item] of this._items) {
+            if (paths.has(path))
+                continue;
+            item.destroy();
+            this._items.delete(path);
+        }
+        for (const device of wanted) {
+            if (this._items.has(device.path))
+                continue;
+            const item = new DeviceItem(this._store, device.path);
+            this.addMenuItem(item);
+            this._items.set(device.path, item);
+        }
+        // Not while the list is shown: items would jump under the pointer.
+        const top = this._getTopMenu();
+        if (top === this || !top.isOpen)
+            this.reorder();
+        this.actor.visible = this._items.size > 0;
+        this.emit('visibility-changed');
+    }
+
+    /** Puts the items in the store's order (connected first, by name). */
+    reorder() {
+        this._wanted().forEach((device, i) => {
+            const item = this._items.get(device.path);
+            if (item)
+                this.moveMenuItem(item, i);
+        });
+    }
+
+    /** @returns {DeviceItem[]} */
+    get items() {
+        return [...this._items.values()];
+    }
+}
+
+/**
+ * The Bluetooth quick settings toggle's subtitle: the connected device's
+ * name and battery, or how many are connected.
+ *
+ * @param {BtDeviceStore} store
+ * @returns {string|null}
+ */
+export function toggleSubtitle(store) {
+    const connected = store.connectedDevices;
+    if (connected.length === 0)
+        return null;
+    if (connected.length > 1) {
+        /* Translators: This is the number of connected bluetooth devices */
+        return ngettext('%d Connected', '%d Connected', connected.length).format(connected.length);
+    }
+    const [device] = connected;
+    const level = device.level;
+    return level >= 0
+        /* Translators: a device name and its battery level */
+        ? _('%s · %d%%').format(device.name, level)
+        : device.name;
+}

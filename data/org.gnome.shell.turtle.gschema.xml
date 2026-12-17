@@ -752,7 +752,7 @@
        that aren't there (yet, or on this machine) are kept in place. -->
   <schema id="org.gnome.shell.turtle.controls" path="/org/gnome/shell/turtle/controls/">
     <key name="panel-layout" type="s">
-      <default>'{"left":["turtle.version"],"centerBefore":[],"centerAfter":[],"right":["turtle-tray"]}'</default>
+      <default>'{"left":["turtle.version"],"centerBefore":[],"centerAfter":[],"right":["turtle-tray","turtle.bluetooth-devices"]}'</default>
       <summary>Controls in the top bar</summary>
       <description>
         JSON object with the Control ids of each top bar zone, in order:
@@ -770,7 +770,7 @@
       </description>
     </key>
     <key name="qs-grid" type="as">
-      <default>['gnome.volume-output', 'gnome.volume-input', 'gnome.brightness', 'gnome.wired', 'gnome.wifi', 'gnome.modem', 'gnome.nm-bluetooth', 'gnome.vpn', 'gnome.bluetooth', 'gnome.power-mode', 'gnome.night-light', 'gnome.dnd', 'gnome.keyboard-backlight', 'gnome.auto-rotate', 'turtle.caffeine']</default>
+      <default>['gnome.volume-output', 'gnome.volume-input', 'gnome.brightness', 'gnome.wired', 'gnome.wifi', 'gnome.modem', 'gnome.nm-bluetooth', 'gnome.vpn', 'gnome.bluetooth', 'turtle.noise-control', 'gnome.power-mode', 'gnome.night-light', 'gnome.dnd', 'gnome.keyboard-backlight', 'gnome.auto-rotate', 'turtle.caffeine']</default>
       <summary>Controls in the quick settings grid</summary>
       <description>Control ids of the quick settings grid, in order.</description>
     </key>
@@ -784,6 +784,16 @@
         toggle).
       </description>
     </key>
+    <key name="placed-builtins" type="as">
+      <default>[]</default>
+      <summary>Built-in controls already placed once</summary>
+      <description>
+        Ids of Turtle's own controls that were placed at their default spot
+        once. A built-in control added in an update is placed the first
+        time (when the saved layout doesn't have it yet) and never again,
+        so one the user removed stays removed.
+      </description>
+    </key>
     <key name="caffeine-default-duration" type="i">
       <range min="0" max="1440"/>
       <default>0</default>
@@ -791,6 +801,46 @@
       <description>
         Minutes Caffeine stays on when turned on with a click; 0 keeps it on
         until turned off.
+      </description>
+    </key>
+  </schema>
+  <!-- turtle-shell: Bluetooth devices: battery, earbud controls through
+       the BudsLink app when it's installed, and names and icons shown only
+       by Turtle (js/ui/turtle/bluetooth/). -->
+  <schema id="org.gnome.shell.turtle.bluetooth" path="/org/gnome/shell/turtle/bluetooth/">
+    <key name="device-customizations" type="s">
+      <default>'{}'</default>
+      <summary>Names and icons of Bluetooth devices</summary>
+      <description>
+        JSON object mapping device addresses to {"name": …, "icon": …}: the
+        name and icon Turtle shows for the device. They change nothing on the
+        device itself, in BlueZ or in other apps.
+      </description>
+    </key>
+    <key name="use-budslink" type="b">
+      <default>true</default>
+      <summary>Use BudsLink for earbuds and headphones</summary>
+      <description>
+        When the BudsLink app (io.github.maniacx.BudsLink, not part of Turtle)
+        is installed, start it in the background while earbuds or headphones
+        are connected, to show each earbud's battery and their controls
+        (noise cancellation, transparency…).
+      </description>
+    </key>
+    <key name="budslink-tip-dismissed" type="b">
+      <default>false</default>
+      <summary>Don't suggest BudsLink</summary>
+      <description>
+        Whether the tip about installing BudsLink, shown for connected
+        earbuds and headphones while it isn't installed, was closed.
+      </description>
+    </key>
+    <key name="top-bar-show-percentage" type="b">
+      <default>false</default>
+      <summary>Show battery percentages in the top bar</summary>
+      <description>
+        Whether the Bluetooth Devices control shows each device's battery
+        percentage next to its icon in the top bar.
       </description>
     </key>
   </schema>

@@ -19,6 +19,16 @@ template $CcBluetoothPanel: $CcPanel {
       }
     }
 
+    // turtle-shell: points to BudsLink, a separate app Turtle uses when
+    // it's installed (never installed by Turtle).
+    [top]
+    Adw.Banner budslink_banner {
+      title: _("Get each earbud’s battery and noise control in Turtle with the BudsLink app");
+      button-label: _("Get BudsLink");
+      revealed: false;
+      button-clicked => $budslink_banner_clicked_cb(template);
+    }
+
     content: Stack stack {
       StackPage {
         name: "no-devices-page";

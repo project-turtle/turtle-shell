@@ -10,6 +10,7 @@
     "appIndicators": true,
     "blur": true,
     "turtleControls": true,
+    "turtleBluetooth": true,
     "shakeToLocate": true,
     "backgroundClick": true,
     "pip": true,

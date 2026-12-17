@@ -51,5 +51,7 @@ Use these names consistently in code, docs, and replies:
 - **App indicators** (tray icons): StatusNotifierItem/AppIndicator and legacy XEmbed tray icons in the top bar's right side (`js/ui/turtle/appIndicators.js`, vendored extension code in `js/ui/turtle/appIndicators/`).
 - **Spotlight**: the search overlay (`js/ui/turtle/spotlight.js`) that replaces the removed app grid and overview search box. It has three **views**: **Search** (Super+Space: apps, commands, Settings pages), **Apps** (the app grid: Super+A, Show Apps, 3-finger swipe down) and **Clipboard** (Super+V).
 - **Clipboard history**: the copied items shown by Spotlight's Clipboard view (`js/ui/turtle/clipboardHistory.js`, settings `org.gnome.shell.turtle.clipboard`).
+- **BudsLink**: a separate Flathub app (`io.github.maniacx.BudsLink`) that speaks earbuds' own protocols; Turtle never ships or installs it, and uses its D-Bus service when it's installed (`js/ui/turtle/bluetooth/budsLink.js`) for each earbud's battery and **Noise Control**.
+- **Device card**: what opens under a Bluetooth device in the Bluetooth menu (batteries, BudsLink's buttons, More Settings, Customize: a Turtle-only name and icon; `js/ui/turtle/bluetooth/deviceMenu.js`).
 - **VM pool**: the throwaway Fedora KVM VMs (`vm1..vmN`) in the main checkout's `_work/vms/`, copied from one base image ([docs/turtle/vm-setup.md](docs/turtle/vm-setup.md)).
 - **Scenario**: a starting state for a quick probe (`dual-side-by-side`, `overview-transition`, `real-apps`) run via `./turtle vm probe`.

@@ -62,6 +62,9 @@ const _modes = {
         // turtle-shell: Controls in the top bar and quick settings
         // (js/ui/turtle/controls/)
         turtleControls: false,
+        // turtle-shell: Bluetooth battery, earbud controls (with BudsLink)
+        // and device names and icons (js/ui/turtle/bluetooth/)
+        turtleBluetooth: false,
         // turtle-shell: shake the pointer to enlarge it
         // (js/ui/turtle/shakeToLocate.js)
         shakeToLocate: false,
