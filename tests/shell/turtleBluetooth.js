@@ -364,8 +364,13 @@ async function testList() {
     check(item(BUDS)._iconButton.has_style_class_name('connected') &&
         !item(KEYBOARD_PATH)._iconButton.has_style_class_name('connected'),
         'a connected device\'s icon is a blue button, a disconnected one\'s is flat');
-    check(!item(BUDS)._side.visible && item(KEYBOARD_PATH)._side.visible,
-        'no button on the right of connected devices, Edit on disconnected ones');
+    check(!item(BUDS)._side.can_focus && item(KEYBOARD_PATH)._side.can_focus,
+        'no Edit on connected devices, Edit on disconnected ones');
+    check(item(BUDS).arrowShown && item(MOUSE_PATH).arrowShown && !item(KEYBOARD_PATH).arrowShown,
+        'an arrow on connected devices whose row opens a card, none on disconnected ones');
+    const slotWidths = items().map(i => Math.round(i._sideSlot.width));
+    check(slotWidths.every(w => w === slotWidths[0] && w >= 30),
+        `the spot on the right is the same on every row (${slotWidths})`);
     check(btToggle().subtitle === '2 Connected', `the toggle says how many are connected (${btToggle().subtitle})`);
     await screenshot('01-list');
 
@@ -377,6 +382,9 @@ async function testList() {
     check(findAll(item(BUDS)._card, 'turtle-bt-batteries').length === 0,
         'a single battery shows in the row only, no ring');
     check(item(BUDS)._frame.has_style_pseudo_class('expanded'), 'an open card joins its row');
+    await settle(200);
+    check(item(BUDS)._arrow.rotation_angle_z === 90 && item(MOUSE_PATH)._arrow.rotation_angle_z === 0,
+        `the open card's arrow points down (${item(BUDS)._arrow.rotation_angle_z})`);
     await screenshot('01a-open');
 
     // The mouse's card would only have Customize: its row opens that.
@@ -401,8 +409,28 @@ async function testList() {
     await waitFor(() => tooltip()?.opacity === 255, 'the icon\'s tooltip');
     check(tooltip().text === 'Disconnect', `the blue icon says Disconnect (${tooltip().text})`);
     await screenshot('01b-disconnect-tooltip');
-    await input.click(item(MOUSE_PATH)._iconButton);
-    await waitFor(() => !mouse.connected, 'the mouse to disconnect');
+    // Disconnecting: the spinner takes the arrow's spot; nothing moves
+    // or grows meanwhile, and the tooltip goes.
+    const m = item(MOUSE_PATH);
+    const sizes = () => [qs().menu.box.width, btToggle().menu.box.width, m._row.width,
+        m._main.width, m._sideSlot.width].map(Math.round).join();
+    const sizesBefore = sizes();
+    client.delay = 1500;
+    await input.click(m._iconButton);
+    await waitFor(() => m.busy, 'disconnecting to start');
+    await settle(300);
+    check(!tooltip(), 'the click answers the tooltip');
+    check(m._spinner.visible && !m.arrowShown, 'the spinner replaces the arrow while disconnecting');
+    check(sizes() === sizesBefore, `nothing moves or grows while disconnecting (${sizesBefore} → ${sizes()})`);
+    const spinnerMid = m._spinner.x + m._spinner.width / 2;
+    check(Math.abs(spinnerMid - m._sideSlot.width / 2) <= 1 &&
+        Math.abs(m._sideSlot.y - (m._row.width - m._sideSlot.x - m._sideSlot.width)) <= 1,
+        `the spinner sits in the middle of the spot, padded like Edit (${Math.round(spinnerMid)} of ${Math.round(m._sideSlot.width)})`);
+    await screenshot('01b2-disconnecting');
+    await waitFor(() => !mouse.connected && !m.busy, 'the mouse to disconnect', 5000);
+    client.delay = 50;
+    await settle(300);
+    check(sizes() === sizesBefore, `nor after (${sizesBefore} → ${sizes()})`);
     await sync();
     check(client.toggled.includes(MOUSE_PATH), 'the blue icon disconnects');
     check(!item(MOUSE_PATH).expanded, 'disconnecting doesn\'t open the card');
@@ -674,6 +702,7 @@ async function testBudsLink() {
         !findAll(noiseNow.get_child_at_index(2), 'turtle-bt-segment-label')[0].visible,
         'the name moved to Noise Cancellation');
     await screenshot('04b-noise-cancellation');
+
     await closeQs();
 }
 
