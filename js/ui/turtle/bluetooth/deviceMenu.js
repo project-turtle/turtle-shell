@@ -2,13 +2,16 @@
 // Bluetooth quick settings menu (js/ui/status/bluetooth.js hands its device
 // section over in Turtle sessions) and of the Bluetooth Devices control.
 //
-// Each device is a flat row (a background only on hover). A connected
-// device's row opens its card below (one card open per list) and has a
-// Disconnect button on the right; a disconnected device's row connects it
-// and has an Edit button on the right (its name and icon). The right button
-// shows only while the row is hovered or its card is open. The card:
+// Each device is a flat row (a background only on hover): its icon, its
+// name and, when connected, its battery. A connected device's row opens its
+// card below (one card open per list; the row and the card then share one
+// background) and has a Disconnect button on the right; a disconnected
+// device's row connects it and has an Edit button on the right (its name and
+// icon). The right button shows only while the row is hovered or its card is
+// open. The card:
 //  - battery rings in equal columns: the left earbud, the case and the
-//    right earbud with BudsLink, or the single level UPower reports,
+//    right earbud with BudsLink, or the single level UPower reports (which is
+//    which shows in a tooltip),
 //  - BudsLink's buttons (Noise Control, Conversation Awareness…: with three
 //    or more, only the chosen one shows its name) and its
 //    extra box (a slider, check buttons or radio buttons),
@@ -19,6 +22,7 @@
 // On the lock screen, cards keep the batteries and the buttons only.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -41,14 +45,14 @@ function isLocked() {
 
 /**
  * @param {object} battery - {kind, …}
- * @returns {string} its label under the ring
+ * @returns {string} what it is, for its tooltip
  */
 function batteryLabel(battery) {
     switch (battery.kind) {
     case 'left':
-        return _('Left');
+        return _('Left Earbud');
     case 'right':
-        return _('Right');
+        return _('Right Earbud');
     case 'case':
         return _('Case');
     default:
@@ -172,6 +176,57 @@ class TurtleBtBatteryRing extends St.Widget {
         }
     }
 });
+
+// --- Tooltip ---
+
+const TOOLTIP_DELAY = 300; // ms
+const TOOLTIP_GAP = 6; // px above the actor
+
+/**
+ * Shows a small label above a reactive actor while the pointer is on it.
+ *
+ * @param {Clutter.Actor} actor - with track_hover
+ * @param {Function} getText - returns the text
+ */
+function addTooltip(actor, getText) {
+    let label = null;
+    let timeoutId = 0;
+    const hide = () => {
+        if (timeoutId)
+            GLib.source_remove(timeoutId);
+        timeoutId = 0;
+        label?.destroy();
+        label = null;
+    };
+    const show = () => {
+        timeoutId = 0;
+        if (!actor.mapped || !actor.hover)
+            return GLib.SOURCE_REMOVE;
+        label = new St.Label({style_class: 'turtle-bt-tooltip', text: getText(), opacity: 0});
+        Main.layoutManager.uiGroup.add_child(label);
+        const [x, y] = actor.get_transformed_position();
+        const [width] = actor.get_transformed_size();
+        const [, labelWidth] = label.get_preferred_width(-1);
+        const [, labelHeight] = label.get_preferred_height(-1);
+        const monitor = Main.layoutManager.findMonitorForActor(actor);
+        let left = Math.round(x + (width - labelWidth) / 2);
+        if (monitor)
+            left = Math.clamp(left, monitor.x, monitor.x + monitor.width - labelWidth);
+        label.set_position(left, Math.round(y - labelHeight - TOOLTIP_GAP));
+        label.ease({opacity: 255, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        return GLib.SOURCE_REMOVE;
+    };
+    actor.connect('notify::hover', () => {
+        hide();
+        if (actor.hover)
+            timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY, show);
+    });
+    actor.connect('notify::mapped', () => {
+        if (!actor.mapped)
+            hide();
+    });
+    actor.connect('destroy', hide);
+}
 
 // --- Card parts ---
 
@@ -543,27 +598,27 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                         style_class: 'turtle-bt-battery-level',
                         x_align: Clutter.ActorAlign.CENTER,
                     });
-                    const label = new St.Label({
-                        style_class: 'turtle-bt-battery-label',
-                        x_align: Clutter.ActorAlign.CENTER,
-                    });
+                    // Which battery it is shows in a tooltip on the ring.
                     const box = new St.BoxLayout({
                         style_class: 'turtle-bt-battery',
                         orientation: Clutter.Orientation.VERTICAL,
                         x_expand: true,
+                        reactive: true,
+                        track_hover: true,
                     });
                     box.add_child(ring);
                     box.add_child(level);
-                    box.add_child(label);
                     row.add_child(box);
-                    cell = cells[i] = {box, ring, level, label};
+                    cell = cells[i] = {box, ring, level, tip: ''};
+                    addTooltip(box, () => cell.tip);
                 }
                 cell.ring.update(battery);
                 cell.level.text = _('%d%%').format(battery.level);
-                cell.label.text = batteryLabel(battery);
-                cell.box.accessible_name = battery.charging
-                    ? `${cell.label.text} ${cell.level.text} ${_('Charging')}`
-                    : `${cell.label.text} ${cell.level.text}`;
+                cell.tip = battery.charging
+                    /* Translators: a battery's tooltip, e.g. "Case · Charging" */
+                    ? _('%s · Charging').format(batteryLabel(battery))
+                    : batteryLabel(battery);
+                cell.box.accessible_name = `${cell.tip} ${cell.level.text}`;
             });
         });
     }
@@ -630,12 +685,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
         });
         entry.clutter_text.connect('activate', () => this._finishCustomize());
         this._entry = entry;
-        const note = new St.Label({
-            style_class: 'turtle-bt-note',
-            text: _('Only changes how Turtle shows it.'),
-        });
-        note.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
-        this.add_child(group(_('Name'), entry, note));
+        this.add_child(group(_('Name'), entry));
 
         const grid = new St.Widget({
             style_class: 'turtle-bt-icon-grid',
@@ -740,13 +790,17 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this.path = path;
         this._expanded = false;
 
+        // The row and the card, one background while the card is open.
         const content = new St.BoxLayout({
+            style_class: 'turtle-bt-device-frame',
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
         this.add_child(content);
+        this._frame = content;
 
-        // The row: the main button and the button on the right.
+        // The row: the main button and the button on the right. The row
+        // lights up as a whole, the right button too while on it.
         const row = new St.BoxLayout({
             style_class: 'turtle-bt-device',
             x_expand: true,
@@ -776,11 +830,6 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         labels.add_child(this._name);
         labels.add_child(this._status);
         mainBox.add_child(labels);
-        this._battery = new St.Label({
-            style_class: 'turtle-bt-device-battery',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        mainBox.add_child(this._battery);
         this._spinner = new Spinner(16, {hideOnStop: true});
         mainBox.add_child(this._spinner);
 
@@ -854,12 +903,15 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     // Connected: open or close the card (connect / disconnect when there's
-    // nothing to show, e.g. on the lock screen). Disconnected: connect.
+    // nothing to show, e.g. on the lock screen). Disconnected: connect, or
+    // close Edit while it's open.
     _activateMain() {
         const device = this.device;
         if (!device)
             return;
-        if (device.connected && this._card.hasContent)
+        if (!device.connected && this._card.customizing)
+            this._card.endCustomize();
+        else if (device.connected && this._card.hasContent)
             this.setExpanded(!this._expanded);
         else
             this._toggleConnected().catch(logError);
@@ -871,6 +923,8 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
             return;
         if (device.connected) {
             this._toggleConnected().catch(logError);
+        } else if (this._card.customizing) {
+            this._card.endCustomize();
         } else if (!isLocked()) {
             this._card.startCustomize();
             this.setExpanded(true);
@@ -910,14 +964,13 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this.visible = device.connectable;
         this._icon.icon_name = device.iconName;
         this._name.text = device.name;
-        this._status.text = device.connected ? _('Connected') : _('Connect');
-        const text = device.batteryText;
-        this._battery.text = text;
-        this._battery.visible = !!text;
+        // Connected: the battery (or "Connected"); disconnected: the name only.
+        this._status.text = device.batteryText || _('Connected');
+        this._status.visible = device.connected;
         if (device.connected && device.level >= 0 && device.level <= LOW_LEVEL)
-            this._battery.add_style_class_name('low');
+            this._status.add_style_class_name('low');
         else
-            this._battery.remove_style_class_name('low');
+            this._status.remove_style_class_name('low');
 
         // A disconnected device's card is only for editing its name and icon.
         if (this._expanded && !device.connected && !this._card.customizing)
@@ -951,10 +1004,12 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._side.visible = this._sideWanted;
         this._syncSide();
 
-        if (this._expanded)
-            this._main.add_style_pseudo_class('expanded');
-        else
-            this._main.remove_style_pseudo_class('expanded');
+        for (const actor of [this._frame, this._main, this._side]) {
+            if (this._expanded)
+                actor.add_style_pseudo_class('expanded');
+            else
+                actor.remove_style_pseudo_class('expanded');
+        }
     }
 });
 
@@ -977,6 +1032,14 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
         this._connectedOnly = !!params.connectedOnly;
         this._items = new Map();
         this.actor.add_style_class_name('turtle-bt-device-section');
+        // The connected devices: a single one opens its card with the menu.
+        if (this._connectedOnly) {
+            this.connect('open-state-changed', (_section, open) => {
+                const items = this.items.filter(item => item.visible);
+                if (open && items.length === 1)
+                    items[0].setExpanded(true);
+            });
+        }
         store.connectObject('devices-changed', () => this._sync(), this);
         this.connect('destroy', () => store.disconnectObject(this));
         this._sync();
