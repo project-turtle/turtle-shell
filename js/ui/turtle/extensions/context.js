@@ -38,6 +38,7 @@ import St from 'gi://St';
 
 import * as Main from '../../main.js';
 import * as PopupMenu from '../../popupMenu.js';
+import {Slider} from '../../slider.js';
 import {settingsExecutable, showRunningSettingsPage} from '../settingsPanels.js';
 
 import {
@@ -170,6 +171,20 @@ export function installRegisterClassWrapper() {
 
 // --- Menus ---
 
+// A menu row with a slider (MenuBuilder.addSlider()), like stock Keyboard
+// brightness's: arrow keys move the slider.
+const MenuSliderItem = GObject.registerClass(
+class TurtleExtensionMenuSliderItem extends PopupMenu.PopupBaseMenuItem {
+    constructor(slider) {
+        super({activate: false, style_class: 'turtle-extension-menu-slider'});
+        this.slider = slider;
+    }
+
+    vfunc_navigate_focus(from, direction) {
+        return this.slider.navigate_focus(from, direction, false);
+    }
+});
+
 /**
  * What buildMenu(menu) gets: adds items to a control's menu (below its
  * header, and its slider).
@@ -287,6 +302,80 @@ export class MenuBuilder {
         };
     }
 
+    /**
+     * A slider (like stock Keyboard brightness). Moving it leaves the menu
+     * open.
+     *
+     * @param {number} value - from 0 to max
+     * @param {Function} onChange - (value), while it moves
+     * @param {object} [params]
+     * @param {number} [params.max] - the right end (1 by default)
+     * @param {Gio.Icon|string} [params.icon] - shown before it
+     * @param {Function} [params.onIconClick] - makes the icon a button
+     * @param {string} [params.accessibleName] - what screen readers say
+     * @param {Function} [params.onDragBegin]
+     * @param {Function} [params.onDragEnd]
+     * @returns {object} the item ({setValue, setMaximum, setIcon,
+     *   setSensitive, visible, destroy})
+     */
+    addSlider(value, onChange, params = {}) {
+        const {max = 1, icon = null, onIconClick = null, accessibleName = null} = params;
+        const slider = new Slider(0);
+        slider.maximum_value = max;
+        slider.value = value;
+        slider.x_expand = true;
+        if (accessibleName)
+            slider.accessible_name = accessibleName;
+        const item = new MenuSliderItem(slider);
+
+        const iconActor = new St.Icon({
+            style_class: 'popup-menu-icon',
+            gicon: toGicon(icon),
+            visible: !!icon,
+        });
+        if (onIconClick) {
+            const button = new St.Button({
+                style_class: 'icon-button flat',
+                child: iconActor,
+                can_focus: true,
+                accessible_name: accessibleName,
+            });
+            button.connect('clicked', () => this._guard(onIconClick)());
+            iconActor.bind_property('visible', button, 'visible',
+                GObject.BindingFlags.SYNC_CREATE);
+            item.add_child(button);
+        } else {
+            item.add_child(iconActor);
+        }
+        item.add_child(slider);
+
+        let setting = false;
+        slider.connect('notify::value', () => {
+            if (!setting)
+                this._guard(onChange)(slider.value);
+        });
+        if (params.onDragBegin)
+            slider.connect('drag-begin', () => this._guard(params.onDragBegin)());
+        if (params.onDragEnd)
+            slider.connect('drag-end', () => this._guard(params.onDragEnd)());
+        this._add(item);
+        return {
+            ...wrapItem(item),
+            setValue: v => {
+                setting = true;
+                slider.value = v;
+                setting = false;
+            },
+            setMaximum: m => {
+                slider.maximum_value = m;
+            },
+            setIcon: i => {
+                iconActor.gicon = toGicon(i);
+                iconActor.visible = !!i;
+            },
+        };
+    }
+
     /** @param {string} [label] */
     addSeparator(label = '') {
         const item = new PopupMenu.PopupSeparatorMenuItem(label);
@@ -385,8 +474,9 @@ function wrapItem(item) {
 
 // The descriptor fields a spec may set (control.js DESCRIPTOR_DEFAULTS).
 const DESCRIPTOR_KEYS = [
-    'name', 'supportedZones', 'supportedViews', 'hasShortText', 'hasStatusIcon',
-    'defaultCompactClick', 'hasSlider', 'headerSwitch', 'statusIconModes', 'category',
+    'name', 'supportedZones', 'supportedViews', 'hasShortText', 'defaultShowText',
+    'hasStatusIcon', 'defaultCompactClick', 'defaultLargeClick', 'defaultLargeSplit',
+    'hasSlider', 'headerSwitch', 'statusIconModes', 'category',
 ];
 
 // Reactive fields: handle.<name> reads and writes the control's property.
@@ -401,6 +491,7 @@ const REACTIVE = {
     hasMenu: 'has-menu',
     sliderValue: 'slider-value',
     sliderMax: 'slider-max',
+    sliderLabel: 'slider-label',
 };
 
 // One class for every extension's controls (defined by the shell, so
@@ -668,11 +759,19 @@ export class ExtensionContext {
     /**
      * Adds a control (shown in quick settings the first time).
      *
-     * @param {object} spec - id, name, icon, title, subtitle, shortText,
-     *   active, toggleable, hasMenu, visible, sensitive, hasShortText,
-     *   hasStatusIcon, hasSlider, sliderValue, sliderMax, supportedZones,
-     *   supportedViews, defaultCompactClick ('menu'/'toggle'),
-     *   headerSwitch, category (its section of the Controls Palette:
+     * @param {object} spec - id, name, icon, menuIcon, title, subtitle,
+     *   shortText, active, toggleable, hasMenu, visible, sensitive,
+     *   hasShortText, defaultShowText (the top bar shows shortText next to
+     *   the icon until the user says otherwise), hasStatusIcon, hasSlider,
+     *   sliderValue, sliderMax, sliderLabel (a line above the slider row's
+     *   slider, e.g. the device it controls; with a menu it opens it, in
+     *   place of the row's arrow), supportedZones, supportedViews,
+     *   defaultCompactClick ('menu'/'toggle': a click in the top bar or on
+     *   a 1×1 tile), defaultLargeClick ('menu'/'toggle': a click on the 2×1
+     *   tile) and defaultLargeSplit (true: the tile is split in two, the
+     *   icon or an arrow doing the other action; both for toggleable
+     *   controls with a menu, the user can change them), headerSwitch,
+     *   category (its section of the Controls Palette:
      *   'connectivity', 'sound-display', 'system', 'utilities', 'fun' or
      *   'other'; by default the manifest's first category), placement
      *   ('qs', 'panel', 'both', 'none'), and the
@@ -712,9 +811,15 @@ export class ExtensionContext {
         } else if (spec.hasSlider) {
             descriptor.supportedViews = [View.SLIDER, View.LARGE, View.SMALL];
         }
-        if (descriptor.defaultCompactClick &&
-            !Object.values(ClickAction).includes(descriptor.defaultCompactClick))
-            delete descriptor.defaultCompactClick;
+        for (const key of ['defaultCompactClick', 'defaultLargeClick']) {
+            if (descriptor[key] && !Object.values(ClickAction).includes(descriptor[key]))
+                delete descriptor[key];
+        }
+        for (const key of ['defaultShowText', 'defaultLargeSplit', 'hasShortText',
+            'hasStatusIcon', 'hasSlider', 'headerSwitch']) {
+            if (key in descriptor)
+                descriptor[key] = !!descriptor[key];
+        }
         if (descriptor.statusIconModes) {
             descriptor.statusIconModes = descriptor.statusIconModes
                 .filter(m => Object.values(StatusIconMode).includes(m));
@@ -725,7 +830,8 @@ export class ExtensionContext {
             toggleable: !!spec.toggleable,
             hasMenu: !!spec.hasMenu,
         };
-        for (const key of ['subtitle', 'shortText', 'active', 'sensitive', 'visible', 'sliderValue', 'sliderMax']) {
+        for (const key of ['subtitle', 'shortText', 'active', 'sensitive', 'visible', 'sliderValue',
+            'sliderMax', 'sliderLabel']) {
             if (spec[key] !== undefined)
                 props[key] = spec[key];
         }

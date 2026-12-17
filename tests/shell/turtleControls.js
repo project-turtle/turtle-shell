@@ -1326,7 +1326,6 @@ async function testSliderDevice() {
         'so does the microphone row');
     check(!registry.get('gnome.brightness')?.sliderTile?._turtleDeviceName,
         'but not brightness');
-    check(!item._menuButton.get_parent(), 'the row has no arrow button');
 
     // Headless there's no sound card, so no stream and no icon: stand in both.
     const lookup = item._lookupDevice;
@@ -1361,7 +1360,8 @@ async function testSliderDevice() {
 
     item.menuEnabled = true;
     await settle(200);
-    check(name.reactive && name.child.get_last_child().visible, 'with several: a button with an arrow');
+    check(name.reactive && name.child.get_last_child().visible && !item._menuButton.mapped,
+        'with several: a button with an arrow, in place of the row\'s arrow');
     check(rect(name).x + rect(name).width <= rect(item).x + rect(item).width + 1,
         'the arrow stays inside the row after a long name');
     await screenshot('slider-device-long');

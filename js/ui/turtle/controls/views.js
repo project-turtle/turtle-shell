@@ -36,6 +36,7 @@ import {
 import {Slider} from '../../slider.js';
 
 import {LockPolicy} from './control.js';
+import {addSliderLabel} from './sliderLabel.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
 const TOOLTIP_DELAY = 400;
@@ -405,6 +406,21 @@ class TurtleSliderTile extends QuickSettingsItem {
         control.bind_property('has-menu', menuButton, 'visible', SYNC);
         menuButton.connect('clicked', () => controls.openMenu(control, this));
         box.add_child(menuButton);
+
+        // The control's sliderLabel, above the slider.
+        const {button: labelButton, setText} = addSliderLabel(box, {
+            sliderBin: this.slider.get_parent(),
+            menuButton,
+            menuSource: control,
+            menuProp: 'has-menu',
+            openMenu: () => controls.openMenu(control, this),
+            accessibleName: _('Open menu'),
+        });
+        this.labelButton = labelButton;
+        this.menuButton = menuButton;
+        control.connectObject('notify::slider-label',
+            () => setText(control.sliderLabel), this);
+        setText(control.sliderLabel);
 
         control.bind_property('visible', this, 'visible', SYNC);
     }

@@ -274,6 +274,111 @@ function counts() {
     };
 }
 
+// What Turtle's own controls can do, an extension's can: its 2×1 tile's
+// default layout, its text in the top bar by default, a line above its
+// slider (sliderLabel) and a slider in its menu (menu.addSlider()).
+async function testControlApi() {
+    const dir = `${tmp}/control-api`;
+    write(`${dir}/manifest.json`, manifestJson('com.test.controls', '1.0.0'));
+    write(`${dir}/extension.js`, `
+export default class {
+    enable(ctx) {
+        const api = globalThis.turtleExtApi = {changes: []};
+        this.tile = ctx.registerControl({
+            id: 'tile', name: 'Tile Probe', icon: 'dialog-information-symbolic',
+            toggleable: true, hasMenu: true, hasShortText: true, shortText: '42',
+            defaultShowText: true, defaultLargeClick: 'menu', defaultLargeSplit: false,
+            placement: 'both',
+            activate: () => (this.tile.active = !this.tile.active),
+            buildMenu: menu => menu.addItem('Tile Item', () => {}),
+        });
+        ctx.registerControl({
+            id: 'odd', name: 'Odd Probe', toggleable: true, hasMenu: true,
+            defaultLargeClick: 'sideways', placement: 'none',
+        });
+        api.level = ctx.registerControl({
+            id: 'level', name: 'Level Probe', icon: 'audio-speakers-symbolic',
+            hasSlider: true, hasMenu: true, sliderValue: 0.3, sliderLabel: 'Desk Speakers',
+            buildMenu: menu => {
+                api.slider = menu.addSlider(0.25, v => api.changes.push(v), {
+                    icon: 'audio-volume-medium-symbolic', accessibleName: 'Probe Level',
+                });
+            },
+        });
+    }
+    disable() {}
+}
+`);
+    const id = await manager.link(dir, {confirm: false});
+    await settle(300);
+    const tile = registry.get('ext:com.test.controls:tile');
+    const level = registry.get('ext:com.test.controls:level');
+    const odd = registry.get('ext:com.test.controls:odd');
+    check(tile && level && odd, 'the controls register');
+    const prefs = registry.prefs(tile);
+    check(prefs.largeClick === 'menu' && prefs.largeSplit === false,
+        'an extension sets its tile\'s default layout (Open Menu, not split)');
+    check(registry.prefs(odd).largeClick === 'toggle' && registry.prefs(odd).largeSplit,
+        'an unknown click action falls back to the default');
+    const button = statusButton(tile.id);
+    check(prefs.showText && button?._label.visible && button._label.text === '42',
+        'defaultShowText: its text shows in the top bar');
+
+    Main.panel.toggleQuickSettings();
+    await waitFor(() => qs().menu.isOpen, 'quick settings');
+    await settle(400);
+
+    // The tile: the whole tile opens its menu.
+    const large = tile.largeTile;
+    check(large?.mapped && large._turtleLayout && large.child !== large._turtleLayout._stockChild,
+        'the tile has the Open Menu layout');
+    await input.click(center(large));
+    await waitFor(() => tile.qsMenu?.isOpen, 'a click on the tile to open its menu');
+    check(!tile.active, 'without toggling it');
+    await settle(300);
+    await screenshot('control-api-tile-menu');
+    tile.qsMenu.close();
+    await settle(400);
+
+    // The slider row: the line above the slider opens the menu.
+    const row = level.sliderTile;
+    const line = row?.labelButton;
+    check(line?.mapped && line.child.get_first_child().text === 'Desk Speakers',
+        'sliderLabel shows above the slider');
+    check(line.reactive && line.child.get_last_child().visible && !row.menuButton.mapped,
+        'with a menu it\'s a button with an arrow, in place of the row\'s arrow');
+    await screenshot('control-api-slider-label');
+    await input.click(center(line));
+    await waitFor(() => level.qsMenu?.isOpen, 'the line to open the menu');
+    check(level.qsMenu.sourceActor === row, 'below the row');
+    await settle(300);
+
+    // menu.addSlider()
+    const api = globalThis.turtleExtApi;
+    const item = level.qsMenu._getMenuItems().find(i => i.slider);
+    check(item?.mapped && Math.abs(item.slider.value - 0.25) < 1e-6, 'menu.addSlider() adds a slider row');
+    api.slider.setValue(0.8);
+    check(item.slider.value === 0.8 && api.changes.length === 0, 'setValue() moves it without calling onChange');
+    item.slider.value = 0.6;
+    check(api.changes.at(-1) === 0.6, 'moving it calls onChange');
+    await screenshot('control-api-menu-slider');
+    level.qsMenu.close();
+    await settle(400);
+
+    api.level.sliderLabel = '';
+    await settle(200);
+    check(!line.visible && row.menuButton.mapped, 'an empty sliderLabel: the row has its arrow again');
+    api.level.sliderLabel = 'Headphones';
+    await settle(200);
+    check(line.mapped && line.child.get_first_child().text === 'Headphones', 'sliderLabel changes live');
+    qs().menu.close({animate: false});
+    await settle(300);
+
+    await manager.uninstall(id);
+    delete globalThis.turtleExtApi;
+    await settle(200);
+}
+
 async function testHardening() {
     const dir = `${tmp}/hardening`;
     write(`${dir}/manifest.json`, manifestJson('com.test.hardening', '1.0.0'));
@@ -1264,6 +1369,7 @@ export async function run() {
         testSandbox();
         testManifests();
         await testHardening();
+        await testControlApi();
         await testPomodoro();
         await testVitals();
         await testZip();
