@@ -1,6 +1,6 @@
 // turtle-shell: Touchpad: one click lets the touchpad work while typing (games
-// that use the keyboard and the touchpad together). A plain toggle, no menu:
-// right-click has Disable While Typing and Touchpad Settings.
+// that use the keyboard and the touchpad together). A plain toggle: no menu
+// and no settings of its own in the right-click menu.
 //
 // Backed by org.gnome.desktop.peripherals.touchpad: the toggle flips
 // "disable-while-typing" (on = the touchpad also works while typing). It
@@ -12,11 +12,8 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Shell from 'gi://Shell';
 
-import * as Main from '../../../main.js';
-
-import {ClickAction, LockPolicy, TurtleControl, View, toGicon} from '../control.js';
+import {LockPolicy, TurtleControl, View, toGicon} from '../control.js';
 
 const SCHEMA_ID = 'org.gnome.desktop.peripherals.touchpad';
 const DWT_KEY = 'disable-while-typing';
@@ -38,7 +35,6 @@ export class TouchpadControl extends TurtleControl {
             name: _('Touchpad'),
             supportedViews: [View.LARGE, View.SMALL],
             hasStatusIcon: true,
-            defaultCompactClick: ClickAction.TOGGLE,
             lockPolicy: LockPolicy.HIDDEN,
         }, {
             title: _('Touchpad'),
@@ -75,10 +71,6 @@ export class TouchpadControl extends TurtleControl {
         this._settings.set_boolean(DWT_KEY, this.worksWhileTyping);
     }
 
-    setWorksWhileTyping(works) {
-        this._settings.set_boolean(DWT_KEY, !works);
-    }
-
     _sync() {
         const sendEvents = this._settings.get_string(SEND_EVENTS_KEY);
         this.visible = this.hasTouchpad;
@@ -95,23 +87,6 @@ export class TouchpadControl extends TurtleControl {
             else
                 this.subtitle = _('Off while typing');
         }
-    }
-
-    getContextSettings() {
-        return [{
-            type: 'toggle',
-            label: _('Disable While Typing'),
-            value: !this.worksWhileTyping,
-            onChange: state => this.setWorksWhileTyping(!state),
-        }, {
-            type: 'button',
-            label: _('Touchpad Settings…'),
-            onClick: () => {
-                const app = Shell.AppSystem.get_default().lookup_app('gnome-mouse-panel.desktop');
-                Main.overview.hide();
-                app?.activate();
-            },
-        }];
     }
 
     destroy() {

@@ -1150,8 +1150,7 @@ async function testTouchpad() {
     touchpad.activate();
     check(settings.get_boolean('disable-while-typing'), 'and back');
 
-    const labels = touchpad.getContextSettings().map(e => e.label);
-    check(!labels.some(l => /Enabled/.test(l ?? '')), 'it never offers turning the touchpad off');
+    check(touchpad.getContextSettings().length === 0, 'and no settings of its own in the right-click menu');
     settings.set_string('send-events', 'disabled');
     await settle();
     check(touchpad.subtitle === 'Off' && !touchpad.active, 'a touchpad turned off elsewhere shows as Off');

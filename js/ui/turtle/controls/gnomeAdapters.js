@@ -224,7 +224,7 @@ class BatteryAdapter extends TopRowAdapter {
 
 /**
  * Puts the connected profile's name ("Home", "Wired connection 1") as the
- * Wired toggle's subtitle. Stock shows the device's name there, and with one
+ * Ethernet toggle's subtitle. Stock shows the device's name there, and with one
  * device leaves it out (it's the title). With several connected it keeps
  * "2 connected". Every connection change re-runs the stock subtitle binding
  * (NMToggle._itemActiveChanged()), so replacing its transform is enough.
@@ -314,13 +314,13 @@ export function createAdapters(qs) {
             {statusIndicator: hasStatusIcon ? indicator : null}));
     }
 
-    // Toggles. (Wi-Fi, Wired, Bluetooth and Power Mode are opened more
+    // Toggles. (Wi-Fi, Ethernet, Bluetooth and Power Mode are opened more
     // often than turned off: a click on their 2×1 tile opens the menu.)
     const network = qs._network;
     const menuFirst = {defaultLargeClick: ClickAction.MENU};
     // (With the icon they show without a device.)
     const networkToggles = [
-        ['gnome.wired', _('Wired'), '_wiredToggle', 'network-wired-symbolic', menuFirst],
+        ['gnome.wired', _('Ethernet'), '_wiredToggle', 'network-wired-symbolic', menuFirst],
         ['gnome.wifi', _('Wi–Fi'), '_wirelessToggle', 'network-wireless-symbolic', menuFirst],
         ['gnome.modem', _('Mobile Broadband'), '_modemToggle',
             'network-cellular-signal-excellent-symbolic'],
