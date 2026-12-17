@@ -947,5 +947,11 @@
       <summary>Fade start</summary>
       <description>Development setting. The share of a genie minimize after which the window fades out (1: no fade).</description>
     </key>
+    <key name="unminimize-input-at" type="d">
+      <range min="0" max="1"/>
+      <default>0.9</default>
+      <summary>Clickable at</summary>
+      <description>Development setting. How close a restoring window must be to its place before you can click or touch it (0: right away; 1: when the animation ends). The shell measures the window's corners on screen, so the value means the same for Genie and Scale. A fade that doesn't move the window counts its opacity instead. A minimizing window never takes clicks.</description>
+    </key>
   </schema>
 </schemalist>

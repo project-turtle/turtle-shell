@@ -256,6 +256,8 @@ export async function run() {
     });
     turtle.reset('background-click');
     turtle.reset('dim-background-windows');
+    // Minimize → Advanced: Timing (Duration, Clickable At), Genie Shape.
+    await photograph(input, ['windows', 'minimize'], 'windows-minimize', {scrolls: 1});
 
     // Workspaces: the Seam opened (Width, Style, Tone with Wallpaper Tint,
     // Advanced).

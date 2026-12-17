@@ -24,6 +24,7 @@ import * as WorkspaceAnimation from './workspaceAnimation.js';
 import * as Main from './main.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as Genie from './turtle/genie.js';
+import * as WindowInert from './turtle/windowInert.js';
 
 export const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
 
@@ -1178,6 +1179,8 @@ export class WindowManager {
         actor.set_scale(1.0, 1.0);
 
         this._minimizing.add(actor);
+        // turtle-shell: clicks go through it from the first frame.
+        WindowInert.makeInert(actor);
 
         const {reducedMotion} = St.Settings.get();
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
@@ -1206,7 +1209,7 @@ export class WindowManager {
             } else {
                 const monitor = Main.layoutManager.monitors[actor.meta_window.get_monitor()];
                 if (!monitor) {
-                    this._minimizeWindowDone();
+                    this._minimizeWindowDone(shellwm, actor);
                     return;
                 }
                 xDest = monitor.x;
@@ -1232,6 +1235,7 @@ export class WindowManager {
 
     _minimizeWindowDone(shellwm, actor) {
         if (this._minimizing.delete(actor)) {
+            WindowInert.release(actor);
             Genie.stop(actor);
             actor.remove_all_transitions();
             actor.set_scale(1.0, 1.0);
@@ -1254,6 +1258,9 @@ export class WindowManager {
         }
 
         this._unminimizing.add(actor);
+        // turtle-shell: no input until it's most of the way there (see the
+        // end of this function), or until it ends.
+        WindowInert.makeInert(actor);
 
         const {reducedMotion} = St.Settings.get();
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
@@ -1283,7 +1290,7 @@ export class WindowManager {
                 const monitor = Main.layoutManager.monitors[actor.meta_window.get_monitor()];
                 if (!monitor) {
                     actor.show();
-                    this._unminimizeWindowDone();
+                    this._unminimizeWindowDone(shellwm, actor);
                     return;
                 }
                 actor.set_position(monitor.x, monitor.y);
@@ -1306,10 +1313,15 @@ export class WindowManager {
                 onStopped: () => this._unminimizeWindowDone(shellwm, actor),
             });
         }
+
+        // turtle-shell: input comes back once the window is drawn close
+        // enough to where it rests (whichever animation runs).
+        WindowInert.releaseWhenArrived(actor, actor.meta_window.get_buffer_rect());
     }
 
     _unminimizeWindowDone(shellwm, actor) {
         if (this._unminimizing.delete(actor)) {
+            WindowInert.release(actor);
             Genie.stop(actor);
             actor.remove_all_transitions();
             actor.set_scale(1.0, 1.0);

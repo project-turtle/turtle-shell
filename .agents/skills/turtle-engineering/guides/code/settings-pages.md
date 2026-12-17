@@ -8,7 +8,7 @@ Turtle's own pages live in `turtle-settings/panels/turtle/`: a Blueprint file an
 - **Expandable toggle rows:** `AdwExpanderRow` with `show-enable-switch: true` for on/off features with 2–5 direct child settings. Never nest expanders.
 - **`Advanced` subpages:** put fine-tuning controls on a subpage behind an `Advanced` row at the end of its owning group. Each group on the subpage has a flat `Restore Defaults` button in its header resetting only that group's keys. `cc_turtle_add_percent_scale()` (`cc-turtle-pip-page.c`) makes a 0..1 slider shown as a percentage.
 - **Hide what the shell can't do:** Settings can run against an older Turtle Shell, so check a key exists (`has_key()`) before showing its row.
-- **Shared row builders:** `panels/common/cc-turtle-rows.{c,h}` (sliders with `%`/`px`/`ms` units in tabular numerals, segmented `AdwToggleGroup` rows, expander and navigation rows, scoped `Restore Defaults`, subpages). Use them instead of hand-building rows. `gnome-control-center background shell-advanced [dimming|seam]` opens Appearance → Shell Appearance → Advanced at that group (the Windows and Workspaces `Advanced` links do this).
+- **Shared row builders:** `panels/common/cc-turtle-rows.{c,h}` (sliders with `%`/`px`/`ms` units in tabular numerals, segmented `AdwToggleGroup` rows, expander and navigation rows, scoped `Restore Defaults`, subpages). Use them instead of hand-building rows. `gnome-control-center background shell-advanced [dimming|seam]` opens Appearance → Shell Appearance → Advanced at that group (the Windows and Workspaces `Advanced` links do this). `gnome-control-center windows minimize` opens Windows → Minimize → Advanced.
 
 ## Pictures (illustrations)
 
