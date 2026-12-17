@@ -306,6 +306,9 @@ export class ControlRegistry extends Signals.EventEmitter {
             statusIconMode: control.statusIconModes.includes(StatusIconMode.ACTIVE)
                 ? StatusIconMode.ACTIVE : StatusIconMode.OFF,
             compactClick: control.defaultCompactClick ?? ClickAction.MENU,
+            // The 2×1 tile's layout (tileLayout.js).
+            largeClick: control.defaultLargeClick ?? ClickAction.TOGGLE,
+            largeSplit: true,
             ...saved,
         };
         if (!control.supportedViews.includes(prefs.qsView))
@@ -319,6 +322,9 @@ export class ControlRegistry extends Signals.EventEmitter {
             prefs.statusIconMode = StatusIconMode.OFF;
         if (!Object.values(ClickAction).includes(prefs.compactClick))
             prefs.compactClick = control.defaultCompactClick;
+        if (!Object.values(ClickAction).includes(prefs.largeClick))
+            prefs.largeClick = control.defaultLargeClick ?? ClickAction.TOGGLE;
+        prefs.largeSplit = prefs.largeSplit !== false;
         return prefs;
     }
 

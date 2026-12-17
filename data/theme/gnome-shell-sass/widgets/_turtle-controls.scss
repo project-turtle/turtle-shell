@@ -190,3 +190,65 @@
   text-shadow: none;
   icon-shadow: none;
 }
+
+// The layouts of a 2×1 tile that toggles and has a menu
+// (js/ui/turtle/controls/tileLayout.js): the body fills the tile, the badge
+// (the icon, when split) lies on its start. (blurPopupStyle.js has their
+// translucent colors in blurred popups.)
+$turtle_tile_height: $scalable_icon_size * 3;
+$turtle_badge_size: $scalable_icon_size * 2.5;
+$turtle_badge_inset: ($turtle_tile_height - $turtle_badge_size) * 0.5;
+
+.quick-toggle-has-menu .quick-toggle.turtle-tile-body {
+  &:ltr, &:rtl { border-radius: $forced_circular_radius; }
+  &:checked { @extend %default_button; }
+}
+
+.quick-toggle-has-menu .quick-toggle.turtle-tile-split {
+  &:ltr > StBoxLayout { padding-left: $turtle_badge_inset; }
+  &:rtl > StBoxLayout { padding-right: $turtle_badge_inset; }
+}
+
+.turtle-tile-badge-space { width: $turtle_badge_size; }
+
+.turtle-tile-badge {
+  width: $turtle_badge_size;
+  height: $turtle_badge_size;
+  border-radius: $forced_circular_radius;
+  &:ltr { margin-left: $turtle_badge_inset; }
+  &:rtl { margin-right: $turtle_badge_inset; }
+  .quick-toggle-icon { icon-size: $scalable_icon_size; }
+
+  @include button(normal, $c: $quick_toggle_menubutton_bg_color);
+  &:focus { @include button(focus, $c: $quick_toggle_menubutton_bg_color); }
+  &:hover { @include button(hover, $c: $quick_toggle_menubutton_bg_color); }
+  &:active { @include button(active, $c: $quick_toggle_menubutton_bg_color); }
+  &:checked { @extend %default_button; }
+}
+
+// Opens the menu: a faint chevron at the end instead of the arrow button.
+.turtle-tile-chevron {
+  icon-size: $scalable_icon_size;
+  &:ltr { margin-left: $base_padding; }
+  &:rtl { margin-right: $base_padding; }
+}
+
+// The sound device named above a volume slider
+// (js/ui/turtle/controls/sliderDevice.js); it opens the device list when
+// there are several.
+.turtle-slider-device-box { spacing: 0; }
+.turtle-slider-device {
+  @extend %caption;
+  color: transparentize($fg_color, 0.25);
+  padding: $base_padding * 0.5 $base_padding * 1.5;
+  border-radius: $forced_circular_radius;
+  transition-duration: 100ms;
+  &:hover { color: $fg_color; background-color: transparentize($fg_color, 0.9); }
+  &:active { background-color: transparentize($fg_color, 0.8); }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+}
+.turtle-slider-device-arrow {
+  icon-size: $scalable_icon_size * 0.75;
+  &:ltr { margin-left: $base_padding * 0.5; }
+  &:rtl { margin-right: $base_padding * 0.5; }
+}

@@ -276,18 +276,21 @@ export function createAdapters(qs) {
     }, shutdownItem));
 
     // Sliders.
+    // (deviceSignal: the sound device is named above the slider,
+    // sliderDevice.js.)
     const sliders = [
-        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true, 'audio-volume-high-symbolic'],
+        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true, 'audio-volume-high-symbolic',
+            'active-output-update'],
         ['gnome.volume-input', _('Microphone'), qs._volumeInput, false,
-            'audio-input-microphone-high-symbolic'],
+            'audio-input-microphone-high-symbolic', 'active-input-update'],
         ['gnome.brightness', _('Brightness'), qs._brightness, false, 'display-brightness-symbolic'],
     ];
-    for (const [id, name, indicator, hasStatusIcon, iconName] of sliders) {
+    for (const [id, name, indicator, hasStatusIcon, iconName, deviceSignal = null] of sliders) {
         const item = indicator?.quickSettingsItems[0];
         if (!item)
             continue;
         managedItems.add(item);
-        add(new SliderAdapter({id, name, iconName}, item,
+        add(new SliderAdapter({id, name, iconName, deviceSignal}, item,
             {statusIndicator: hasStatusIcon ? indicator : null}));
     }
 
@@ -309,7 +312,9 @@ export function createAdapters(qs) {
     }
     const first = indicator => indicator?.quickSettingsItems[0];
     toggles.push(
-        ['gnome.bluetooth', _('Bluetooth'), first(qs._bluetooth), qs._bluetooth],
+        // Opened more often than turned off: a click opens its menu.
+        ['gnome.bluetooth', _('Bluetooth'), first(qs._bluetooth), qs._bluetooth,
+            null, {defaultLargeClick: ClickAction.MENU}],
         // Its profiles aren't on/off: no switch in its menu header.
         ['gnome.power-mode', _('Power Mode'), first(qs._powerProfiles), qs._powerProfiles,
             null, {headerSwitch: false, iconName: 'power-profile-balanced-symbolic'}],

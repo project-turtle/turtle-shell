@@ -436,6 +436,32 @@ StScrollBar > .hhandle:active {
     background-color: rgba(255, 255, 255, 0.3);
     background-color: st-mix(-st-accent-fg-color, -st-accent-color, 30%);
 }
+/* turtle-shell: the icon badge of a split tile that opens its menu
+   (js/ui/turtle/controls/tileLayout.js), like the arrow button */
+.turtle-tile-badge {
+    color: rgba(255, 255, 255, 0.9);
+    background-color: rgba(255, 255, 255, 0.14) !important;
+}
+.turtle-tile-badge:hover {
+    background-color: rgba(255, 255, 255, 0.19) !important;
+}
+.turtle-tile-badge:active {
+    background-color: rgba(255, 255, 255, 0.34) !important;
+}
+.turtle-tile-badge:focus {
+    box-shadow: inset 0 0 0 2px rgba(53, 132, 228, 0.5) !important;
+    box-shadow: inset 0 0 0 2px st-transparentize(st-mix(-st-accent-color, rgba(255, 255, 255, 0.9), 60%), 0.2) !important;
+}
+.turtle-tile-badge:checked {
+    color: -st-accent-fg-color;
+    background-color: -st-accent-color !important;
+}
+.turtle-tile-badge:checked:hover {
+    background-color: st-lighten(-st-accent-color, 4%) !important;
+}
+.turtle-tile-badge:checked:active {
+    background-color: st-lighten(-st-accent-color, 9%) !important;
+}
 .popup-menu-content StEntry,
 .quick-settings StEntry,
 .quick-toggle-menu StEntry,

@@ -32,6 +32,8 @@ import * as Main from '../../main.js';
 import {LockPolicy, StatusIconMode, View, Zone} from './control.js';
 import {networkPrimaryControl} from './gnomeAdapters.js';
 import {SPACER_ID} from './registry.js';
+import {addDeviceName} from './sliderDevice.js';
+import {applyTileLayout, hasTileLayouts} from './tileLayout.js';
 import {
     CompactTile,
     GhostTile,
@@ -161,6 +163,11 @@ export class QsLayout {
             // Puts its menu in the grid's menu layer.
             this._menu.addItem(tile, SPANS[View.LARGE]);
             this._reparent(tile, this._stash);
+        }
+        // Stock volume rows name their sound device.
+        if (control.deviceSignal && control.sliderTile) {
+            addDeviceName(control.sliderTile, control.deviceSignal,
+                () => this._controls.openMenu(control, control.sliderTile));
         }
         // Turtle's own slider controls: a 4×1 row like the stock sliders.
         if (control.hasSlider && !control.sliderTile && !control.stockTile) {
@@ -292,7 +299,8 @@ export class QsLayout {
      */
     _gridView(control) {
         const ghost = this._showsGhost(control);
-        const {qsView} = this._registry.prefs(control);
+        const prefs = this._registry.prefs(control);
+        const {qsView} = prefs;
         let view = View.SMALL;
         if (qsView === View.SLIDER && control.sliderTile)
             view = View.SLIDER;
@@ -312,8 +320,11 @@ export class QsLayout {
             tile.reactive = this._editing;
             return [tile, SPANS[view]];
         }
-        if (view === View.LARGE)
+        if (view === View.LARGE) {
+            if (hasTileLayouts(control))
+                applyTileLayout(control, this._controls, prefs);
             return [control.largeTile, SPANS[view]];
+        }
         return [this._compactTile(control, false), SPANS[view]];
     }
 
