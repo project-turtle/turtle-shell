@@ -17,21 +17,24 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 
 // The list item holding a device's joined button and card: not a
 // highlighted menu item itself (its buttons are).
-.turtle-bt-device-item.popup-menu-item {
+.turtle-bt-device-item.popup-menu-item,
+.turtle-bt-controls-item.popup-menu-item {
   padding: $base_padding * 0.4 0;
   &, &:insensitive { color: $fg_color; }
 }
 
-// The joined button: connect / disconnect | open the card.
+// The row: flat, a background only on hover.
 .turtle-bt-device {
-  spacing: 2px;
+  spacing: $base_padding * 0.5;
 }
 
 .turtle-bt-device-main {
-  @extend %turtle_bt_button;
-  border-radius: $base_border_radius * 2 $base_border_radius $base_border_radius $base_border_radius * 2;
+  color: $fg_color;
+  border-radius: $base_border_radius * 2;
   padding: $base_padding * 1.2 $base_padding * 1.75;
-  &:expanded { border-radius: $base_border_radius * 2 $base_border_radius $base_border_radius $base_border_radius; }
+  &:hover { background-color: $turtle_bt_button_bg; }
+  &:active { background-color: $turtle_bt_button_hover_bg; }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
 }
 .turtle-bt-device-main-box { spacing: $base_padding * 1.75; }
 .turtle-bt-device-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
@@ -46,20 +49,23 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &.low { color: $turtle_bt_low_color; }
 }
 
-.turtle-bt-device-expander {
-  @extend %turtle_bt_button;
-  border-radius: $base_border_radius $base_border_radius * 2 $base_border_radius * 2 $base_border_radius;
-  padding: 0 $base_padding * 1.5;
-  min-width: $scalable_icon_size * 2;
-  StIcon { icon-size: $scalable_icon_size; }
-  &:expanded { border-radius: $base_border_radius $base_border_radius * 2 $base_border_radius $base_border_radius; }
+// Disconnect / Edit, shown on hover or while the card is open.
+.turtle-bt-device-side {
+  color: $fg_color;
+  border-radius: $forced_circular_radius;
+  padding: $base_padding * 1.25;
+  &:hover { background-color: $turtle_bt_button_bg; }
+  &:active { background-color: $turtle_bt_button_hover_bg; }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+  StIcon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 }
 
 // The card under an open device.
+.turtle-bt-controls { spacing: $base_padding * 2; }
 .turtle-bt-device-card {
   background-color: $turtle_bt_button_bg;
-  border-radius: $base_border_radius $base_border_radius $base_border_radius * 2 $base_border_radius * 2;
-  margin-top: 2px;
+  border-radius: $base_border_radius * 2;
+  margin-top: $base_padding * 0.5;
   padding: $base_padding * 2;
   spacing: $base_padding * 2;
 }
