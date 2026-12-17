@@ -1,6 +1,6 @@
 // turtle-shell: windows ignore the pointer and touch while they minimize,
-// and while most of an unminimize plays (windowManager.js's
-// _minimizeWindow()/_unminimizeWindow()).
+// and while they unminimize until they're most of the way back
+// (windowManager.js's _minimizeWindow()/_unminimizeWindow()).
 //
 // Why: Mutter gives a Wayland (and Xwayland) pointer to whatever surface
 // actor Clutter picks under it (repick_for_event() in Mutter's
@@ -17,15 +17,40 @@
 // behind at once, and back to the window when it's released, without
 // moving the pointer. The keyboard focus is left alone.
 //
+// "Most of the way back" (releaseWhenArrived()) is measured on screen, so
+// it means the same for every animation, whatever its curve: each frame,
+// how far the window's drawn corners still are from where it will rest,
+// against the farthest they were. The `unminimize-input-at` setting
+// (org.gnome.shell.turtle.minimize-animation, Turtle Settings → Windows →
+// Minimize → Advanced) is the share of that way it must have covered. A
+// fade that doesn't move the window counts its opacity instead.
+//
 // Mutter changes these actors' reactive flag only when a surface is mapped,
 // unmapped or unmanaged. A window unmanaged while inert is forgotten
 // without restoring anything: Mutter has made its surfaces non-reactive
 // and is about to throw them away.
 
-import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 
-/** @type {Map<Clutter.Actor, {actors: Map<Clutter.Actor, number>, window: Meta.Window?, unmanagingId: number, timeoutId: number}>} */
+const SCHEMA = 'org.gnome.shell.turtle.minimize-animation';
+const INPUT_AT_KEY = 'unminimize-input-at';
+const DEFAULT_INPUT_AT = 0.9;
+
+/** @type {Map<Clutter.Actor, {actors: Map<Clutter.Actor, number>, window: Meta.Window?, unmanagingId: number, frameId: number}>} */
 const _inert = new Map();
+
+let _settings;
+let _settingsLooked = false;
+
+function _inputAt() {
+    if (!_settingsLooked) {
+        _settingsLooked = true;
+        const schema = Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
+        if (schema?.has_key(INPUT_AT_KEY))
+            _settings = new Gio.Settings({schema_id: SCHEMA});
+    }
+    return _settings?.get_double(INPUT_AT_KEY) ?? DEFAULT_INPUT_AT;
+}
 
 function _reactiveTree(actor, out = []) {
     if (actor.reactive)
@@ -40,8 +65,8 @@ function _forget(windowActor) {
     if (!record)
         return null;
     _inert.delete(windowActor);
-    if (record.timeoutId)
-        GLib.source_remove(record.timeoutId);
+    if (record.frameId)
+        global.stage.disconnect(record.frameId);
     if (record.unmanagingId)
         record.window.disconnect(record.unmanagingId);
     for (const [actor, destroyId] of record.actors)
@@ -61,7 +86,7 @@ export function makeInert(windowActor) {
     // Each actor with the handler that forgets it if it's destroyed
     // meanwhile (a subsurface going away).
     const actors = new Map();
-    const record = {actors, window, unmanagingId: 0, timeoutId: 0};
+    const record = {actors, window, unmanagingId: 0, frameId: 0};
     for (const actor of _reactiveTree(windowActor)) {
         actors.set(actor, actor.connect('destroy', () => {
             actors.delete(actor);
@@ -90,24 +115,37 @@ export function release(windowActor) {
 }
 
 /**
- * release() after `ms` milliseconds, unless released earlier. Does
- * nothing for a window actor that isn't inert.
+ * release() once the window actor is drawn most of the way to `rect`
+ * (the `unminimize-input-at` share of it), unless released earlier. Call
+ * it once the animation has set the actor where it starts. Does nothing
+ * for a window actor that isn't inert.
  *
  * @param {Meta.WindowActor} windowActor
- * @param {number} ms
+ * @param {Mtk.Rectangle} rect - where the actor rests at the end
  */
-export function releaseAfter(windowActor, ms) {
+export function releaseWhenArrived(windowActor, rect) {
     const record = _inert.get(windowActor);
-    if (!record)
+    if (!record || record.frameId)
         return;
-    if (record.timeoutId)
-        GLib.source_remove(record.timeoutId);
-    record.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.max(Math.round(ms), 0), () => {
-        record.timeoutId = 0;
+    const share = _inputAt();
+    if (share <= 0) {
         release(windowActor);
-        return GLib.SOURCE_REMOVE;
+        return;
+    }
+    // In get_abs_allocation_vertices() order: top-left, top-right,
+    // bottom-left, bottom-right.
+    const {x, y, width, height} = rect;
+    const rest = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]];
+    let farthest = 0;
+    record.frameId = global.stage.connect('after-update', () => {
+        const corners = windowActor.get_abs_allocation_vertices();
+        const off = Math.max(...corners.map((v, i) =>
+            Math.hypot(v.x - rest[i][0], v.y - rest[i][1])));
+        farthest = Math.max(farthest, off);
+        const arrived = farthest >= 1 ? 1 - off / farthest : windowActor.opacity / 255;
+        if (arrived >= share)
+            release(windowActor);
     });
-    GLib.Source.set_name_by_id(record.timeoutId, '[gnome-shell] windowInert.releaseAfter');
 }
 
 /**

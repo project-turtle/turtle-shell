@@ -947,5 +947,11 @@
       <summary>Fade start</summary>
       <description>Development setting. The share of a genie minimize after which the window fades out (1: no fade).</description>
     </key>
+    <key name="unminimize-input-at" type="d">
+      <range min="0" max="1"/>
+      <default>0.9</default>
+      <summary>Unminimize takes clicks at</summary>
+      <description>Development setting. How much of its way back an unminimizing window has covered on screen when it takes the pointer and touch again (0: from the start; 1: once the animation ends). Measured on the window's drawn corners, so it means the same for the genie and the stock animation; a fade that doesn't move the window counts its opacity. A minimizing window never takes them.</description>
+    </key>
   </schema>
 </schemalist>

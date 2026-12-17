@@ -377,6 +377,44 @@ cc_turtle_windows_panel_finalize (GObject *object)
     G_OBJECT_CLASS (cc_turtle_windows_panel_parent_class)->finalize (object);
 }
 
+/* "gnome-control-center windows minimize" opens Minimize → Advanced. */
+enum {
+    PROP_0,
+    PROP_PARAMETERS,
+};
+
+static gboolean
+open_minimize_idle (gpointer data)
+{
+    cc_turtle_minimize_push_page (CC_PANEL (data));
+    return G_SOURCE_REMOVE;
+}
+
+static void
+cc_turtle_windows_panel_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
+{
+    switch (prop_id) {
+    case PROP_PARAMETERS: {
+        GVariant *parameters = g_value_get_variant (value);
+        g_autoptr(GVariant) first = NULL;
+        g_autoptr(GVariant) page = NULL;
+
+        if (parameters == NULL || g_variant_n_children (parameters) == 0)
+            break;
+        first = g_variant_get_child_value (parameters, 0);
+        page = g_variant_get_variant (first);
+        if (g_variant_is_of_type (page, G_VARIANT_TYPE_STRING) &&
+            g_strcmp0 (g_variant_get_string (page, NULL), "minimize") == 0)
+            g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, open_minimize_idle,
+                             g_object_ref (object), g_object_unref);
+        break;
+    }
+
+    default:
+        G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+    }
+}
+
 static void
 cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
 {
@@ -384,6 +422,9 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
 
     object_class->finalize = cc_turtle_windows_panel_finalize;
+    object_class->set_property = cc_turtle_windows_panel_set_property;
+
+    g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
 
     g_type_ensure (CC_TYPE_TURTLE_CHOICE_ROW);
     g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);

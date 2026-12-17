@@ -2,9 +2,11 @@
  *
  * Minimize's Advanced subpage on the Windows page
  * (org.gnome.shell.turtle.minimize-animation, js/ui/turtle/genie.js in
- * Turtle Shell): the duration, and the genie's curve shape (hidden while
- * Scale is picked). Genie / Scale itself is on the Windows page. Every row
- * applies to the next minimize.
+ * Turtle Shell): the duration, how far back a restored window must be before
+ * it takes clicks (js/ui/turtle/windowInert.js; hidden for a shell without
+ * the key), and the genie's curve shape (hidden while Scale is picked).
+ * Genie / Scale itself is on the Windows page. Every row applies to the
+ * next minimize.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -17,6 +19,7 @@
 #define MINIMIZE_SCHEMA "org.gnome.shell.turtle.minimize-animation"
 
 static const char *const TIMING_KEYS[] = { "duration", NULL };
+static const char *const INPUT_KEYS[] = { "unminimize-input-at", NULL };
 static const char *const SHAPE_KEYS[] = { "lead", "squeeze", "stretch", "taper", "fade-start", NULL };
 
 /* The genie's shape only matters while it is picked. */
@@ -44,6 +47,7 @@ cc_turtle_minimize_push_page (CcPanel *panel)
     AdwPreferencesPage *page;
     AdwPreferencesGroup *group;
     AdwPreferencesGroup *shape;
+    AdwPreferencesGroup *input;
 
     if (settings == NULL)
         return;
@@ -56,6 +60,16 @@ cc_turtle_minimize_push_page (CcPanel *panel)
                                cc_turtle_scale_row_new (settings, "duration", _("_Duration"),
                                                         _("How long minimizing and restoring take"),
                                                         100, 2000, 50, CC_TURTLE_UNIT_MS));
+
+    if (cc_turtle_settings_has_key (settings, "unminimize-input-at")) {
+        input = cc_turtle_group_new (page, _("Clicks"),
+                                     _("Windows ignore clicks while they minimize and until they are mostly restored"));
+        cc_turtle_group_add_restore_defaults (input, settings, INPUT_KEYS);
+        adw_preferences_group_add (input,
+                                   cc_turtle_scale_row_new (settings, "unminimize-input-at", _("Clickable From"),
+                                                            _("How much of its way back a restored window must cover"),
+                                                            0.0, 1.0, 0.01, CC_TURTLE_UNIT_PERCENT));
+    }
 
     shape = cc_turtle_group_new (page, _("Genie Shape"),
                                  _("How the window bends on its way into the dock"));

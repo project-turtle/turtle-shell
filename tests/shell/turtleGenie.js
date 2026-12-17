@@ -8,8 +8,9 @@
 // (also when interrupted), the duration setting sets its length, and 'scale'
 // brings back the stock animation. Screenshots go to $TURTLE_SCREENSHOT_DIR.
 // Also the input side (js/ui/turtle/windowInert.js): a minimizing window
-// lets clicks through from the start, an unminimizing one until 70 % of the
-// genie (40 % of the stock animation), and it gets its input back after.
+// lets clicks through from the start, an unminimizing one until it is drawn
+// `unminimize-input-at` (90 %) of its way back, for the genie and the stock
+// animation alike, and it gets its input back after.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -86,6 +87,15 @@ function centerPicksWindow(actor) {
     const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE,
         Math.round(p.x), Math.round(p.y));
     return picked !== null && actor.contains(picked);
+}
+
+// How much of its way to `rect` the drawn window has covered, given the
+// farthest its corners were (as windowInert.js measures it).
+function cornersOff(actor, rect) {
+    const rest = [[rect.x, rect.y], [rect.x + rect.width, rect.y],
+        [rect.x, rect.y + rect.height], [rect.x + rect.width, rect.y + rect.height]];
+    return Math.max(...screenCorners(actor).map((p, i) =>
+        Math.hypot(p[0] - rest[i][0], p[1] - rest[i][1])));
 }
 
 // Top and bottom edges of what is drawn: [left x, right x, y] each.
@@ -188,6 +198,8 @@ export async function run() {
     const settings = new Gio.Settings({schema_id: SCHEMA});
     check(settings.get_string('effect') === 'genie', 'the genie is the default minimize');
     check(settings.get_int('duration') === 350, 'it takes 350 ms by default');
+    check(settings.get_double('unminimize-input-at') === 0.9,
+        'an unminimizing window takes clicks from 90 % of its way back by default');
 
     const monitor = Main.layoutManager.primaryMonitor;
     const W = Math.round(monitor.width * 0.5), H = Math.round(monitor.height * 0.45);
@@ -376,14 +388,22 @@ export async function run() {
         let unshot = 0;
         const unStarted = GLib.get_monotonic_time();
         const early = [], late = [];
+        let farthest = 0, releasedAt = null;
         while (Main.wm._unminimizing.has(actor) || !restingCleanly(actor, win)) {
             const elapsed = (GLib.get_monotonic_time() - unStarted) / 1000 / total;
             if (Main.wm._unminimizing.has(actor) && actor.opacity > 0) {
-                // Away from the 70 % switch, so timer slack can't matter.
-                if (elapsed < 0.6)
-                    early.push({reactive: reactiveCount(actor), picked: centerPicksWindow(actor)});
-                else if (elapsed > 0.8 && elapsed < 0.95)
-                    late.push({reactive: reactiveCount(actor), picked: centerPicksWindow(actor)});
+                const off = cornersOff(actor, buffer);
+                farthest = Math.max(farthest, off);
+                const arrived = 1 - off / farthest;
+                const input = {arrived, reactive: reactiveCount(actor), picked: centerPicksWindow(actor)};
+                if (releasedAt === null && !WindowInert.isInert(actor))
+                    releasedAt = {elapsed, arrived};
+                // Away from the 90 % switch: a sample is taken up to a
+                // frame after the shell's own check.
+                if (arrived < 0.8)
+                    early.push(input);
+                else if (arrived > 0.95 && arrived < 0.999)
+                    late.push(input);
             }
             if (unshot < 2 && elapsed > [0.3, 0.6][unshot]) {
                 unshot++;
@@ -401,15 +421,38 @@ export async function run() {
             `the top edge comes out first (sample ${topOut} vs ${bottomOut})`);
         check(restingCleanly(actor, win), 'unminimized, the window rests where it was, untransformed');
         check(early.length > 10 && early.every(i => i.reactive === 0 && !i.picked),
-            `for the first 60 % of the unminimize, clicks go through it (${early.length} checks, ` +
+            `until it is 80 % of its way back, clicks go through it (${early.length} checks, ` +
             `${early.filter(i => i.reactive > 0 || i.picked).length} took input)`);
         check(late.length > 3 && late.every(i => i.reactive === reactiveAtRest && i.picked),
-            `from 80 % on, the window takes clicks again (${late.length} checks, ` +
+            `from 95 % of the way on, the window takes clicks again (${late.length} checks, ` +
             `${late.filter(i => i.reactive !== reactiveAtRest || !i.picked).length} didn't)`);
+        check(releasedAt !== null && releasedAt.arrived > 0.85 && releasedAt.arrived < 0.97,
+            `it took clicks again ${Math.round(100 * (releasedAt?.arrived ?? 0))} % of the way back, ` +
+            `${Math.round(100 * (releasedAt?.elapsed ?? 0))} % into the animation`);
         check(reactiveCount(actor) === reactiveAtRest && centerPicksWindow(actor) &&
             !WindowInert.isInert(actor),
             `after it, the window takes clicks as before (${reactiveCount(actor)} reactive actors)`);
         await screenshot('unminimized');
+
+        // The setting moves that point: at 50 % the window takes clicks
+        // about half-way back.
+        settings.set_double('unminimize-input-at', 0.5);
+        await minimizeAndWait(win, actor);
+        win.unminimize();
+        await waitFor(() => Main.wm._unminimizing.has(actor), 'the unminimize to start');
+        let halfFarthest = 0, halfAt = null;
+        while (Main.wm._unminimizing.has(actor) && halfAt === null) {
+            const off = cornersOff(actor, buffer);
+            halfFarthest = Math.max(halfFarthest, off);
+            if (!WindowInert.isInert(actor))
+                halfAt = 1 - off / halfFarthest;
+            await Scripting.sleep(10);
+        }
+        check(halfAt !== null && halfAt > 0.4 && halfAt < 0.65,
+            `with the setting at 50 %, it took clicks ${Math.round(100 * (halfAt ?? 0))} % of the way back`);
+        await waitFor(() => !Main.wm._unminimizing.has(actor) && restingCleanly(actor, win),
+            'the window to unminimize', 20000);
+        settings.reset('unminimize-input-at');
 
         // 4. Interrupted half-way, it still ends clean.
         win.minimize();
@@ -445,7 +488,8 @@ export async function run() {
         const scaleSamples = stopScale();
         check(scaleSamples.every(s => !s.transformed), 'with effect \'scale\' no transform is set');
         check(Math.min(...scaleSamples.map(s => s.scale)) < 0.5, 'and the window scales down');
-        // The stock animation looks finished early: input comes back at 40 %.
+        // The stock animation covers most of its way early (ease-out-expo),
+        // so input comes back early in its time too.
         win.unminimize();
         await waitFor(() => Main.wm._unminimizing.has(actor), 'the stock unminimize to start');
         const scaleStarted = GLib.get_monotonic_time();
