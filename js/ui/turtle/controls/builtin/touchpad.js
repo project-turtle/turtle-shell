@@ -1,5 +1,6 @@
 // turtle-shell: Touchpad: one click lets the touchpad work while typing (games
-// that use the keyboard and the touchpad together).
+// that use the keyboard and the touchpad together). A plain toggle, no menu:
+// right-click has Disable While Typing and Touchpad Settings.
 //
 // Backed by org.gnome.desktop.peripherals.touchpad: the toggle flips
 // "disable-while-typing" (on = the touchpad also works while typing). It
@@ -14,7 +15,6 @@ import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 
 import * as Main from '../../../main.js';
-import * as PopupMenu from '../../../popupMenu.js';
 
 import {ClickAction, LockPolicy, TurtleControl, View, toGicon} from '../control.js';
 
@@ -43,13 +43,12 @@ export class TouchpadControl extends TurtleControl {
         }, {
             title: _('Touchpad'),
             toggleable: true,
-            hasMenu: true,
+            hasMenu: false,
         });
         this._settings = params.touchpadSettings ?? new Gio.Settings({schema_id: SCHEMA_ID});
         this._seat = global.stage.context.get_backend().get_default_seat();
         this._listDevices = params.devices ?? (() => this._seat.list_devices());
         this._fakePresent = GLib.getenv('TURTLE_FAKE_TOUCHPAD') === '1';
-        this.menuIcon = toGicon('input-touchpad-symbolic');
 
         this._settings.connectObject('changed', () => this._sync(), this);
         this._seat.connectObject(
@@ -96,17 +95,6 @@ export class TouchpadControl extends TurtleControl {
             else
                 this.subtitle = _('Off while typing');
         }
-        this._typingItem?.setToggleState(!this.worksWhileTyping);
-    }
-
-    buildMenu(menu) {
-        this._typingItem = new PopupMenu.PopupSwitchMenuItem(
-            _('Disable While Typing'), !this.worksWhileTyping);
-        this._typingItem.connect('toggled', (_i, state) => this.setWorksWhileTyping(!state));
-        menu.addMenuItem(this._typingItem);
-
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        menu.addSettingsAction(_('Touchpad Settings'), 'gnome-mouse-panel.desktop');
     }
 
     getContextSettings() {

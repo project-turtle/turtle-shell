@@ -223,6 +223,26 @@ class BatteryAdapter extends TopRowAdapter {
 }
 
 /**
+ * Puts the connected profile's name ("Home", "Wired connection 1") as the
+ * Wired toggle's subtitle. Stock shows the device's name there, and with one
+ * device leaves it out (it's the title). With several connected it keeps
+ * "2 connected". Every connection change re-runs the stock subtitle binding
+ * (NMToggle._itemActiveChanged()), so replacing its transform is enough.
+ *
+ * @param {object} toggle - the stock NMWiredToggle
+ */
+function nameWiredProfile(toggle) {
+    const stock = toggle._transformSubtitle.bind(toggle);
+    toggle._transformSubtitle = name => {
+        const active = [...toggle._getActiveItems()];
+        const profile = active.length === 1
+            ? active[0]._device?.active_connection?.id : null;
+        return profile || stock(name);
+    };
+    toggle._itemBinding.source?.notify('name');
+}
+
+/**
  * Wraps the stock quick settings items once they all exist.
  *
  * @param {object} qs - Main.panel.statusArea.quickSettings
@@ -294,12 +314,14 @@ export function createAdapters(qs) {
             {statusIndicator: hasStatusIcon ? indicator : null}));
     }
 
-    // Toggles.
+    // Toggles. (Wi-Fi, Wired, Bluetooth and Power Mode are opened more
+    // often than turned off: a click on their 2×1 tile opens the menu.)
     const network = qs._network;
+    const menuFirst = {defaultLargeClick: ClickAction.MENU};
     // (With the icon they show without a device.)
     const networkToggles = [
-        ['gnome.wired', _('Wired'), '_wiredToggle', 'network-wired-symbolic'],
-        ['gnome.wifi', _('Wi–Fi'), '_wirelessToggle', 'network-wireless-symbolic'],
+        ['gnome.wired', _('Wired'), '_wiredToggle', 'network-wired-symbolic', menuFirst],
+        ['gnome.wifi', _('Wi–Fi'), '_wirelessToggle', 'network-wireless-symbolic', menuFirst],
         ['gnome.modem', _('Mobile Broadband'), '_modemToggle',
             'network-cellular-signal-excellent-symbolic'],
         ['gnome.nm-bluetooth', _('Bluetooth Tethering'), '_btToggle', 'bluetooth-active-symbolic'],
@@ -307,17 +329,22 @@ export function createAdapters(qs) {
     ];
     const toggles = [];
     if (network) {
-        for (const [id, name, field, iconName] of networkToggles)
-            toggles.push([id, name, network[field], network, null, {iconName}]);
+        for (const [id, name, field, iconName, extra = {}] of networkToggles)
+            toggles.push([id, name, network[field], network, null, {iconName, ...extra}]);
+        if (network._wiredToggle)
+            nameWiredProfile(network._wiredToggle);
     }
     const first = indicator => indicator?.quickSettingsItems[0];
+    // Stock draws Keyboard with the screen's brightness icon.
+    const keyboard = first(qs._backlight);
+    if (keyboard)
+        keyboard.iconName = 'keyboard-brightness-symbolic';
     toggles.push(
-        // Opened more often than turned off: a click opens its menu.
         ['gnome.bluetooth', _('Bluetooth'), first(qs._bluetooth), qs._bluetooth,
-            null, {defaultLargeClick: ClickAction.MENU}],
+            null, menuFirst],
         // Its profiles aren't on/off: no switch in its menu header.
         ['gnome.power-mode', _('Power Mode'), first(qs._powerProfiles), qs._powerProfiles,
-            null, {headerSwitch: false, iconName: 'power-profile-balanced-symbolic'}],
+            null, {headerSwitch: false, iconName: 'power-profile-balanced-symbolic', ...menuFirst}],
         ['gnome.night-light', _('Night Light'), first(qs._nightLight), qs._nightLight],
         ['gnome.dark-mode', _('Dark Style'), first(qs._darkMode), null],
         ['gnome.dnd', _('Do Not Disturb'), first(qs._doNotDisturb), qs._doNotDisturb],

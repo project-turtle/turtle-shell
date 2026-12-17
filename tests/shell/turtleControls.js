@@ -22,6 +22,7 @@ import * as AnimationUtils from 'resource:///org/gnome/shell/misc/animationUtils
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import {QuickMenuToggle} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
 import {actorCenter as center, actorRect, createTestHelpers} from './turtleHelpers.js';
 
@@ -1136,6 +1137,8 @@ async function testTouchpad() {
     const touchpad = registry.get('turtle.touchpad');
     const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.peripherals.touchpad'});
     check(touchpad.visible, 'Touchpad shows with a touchpad (TURTLE_FAKE_TOUCHPAD)');
+    check(!touchpad.hasMenu && !(touchpad.largeTile instanceof QuickMenuToggle),
+        'Touchpad is a plain toggle, no menu');
     settings.set_boolean('disable-while-typing', true);
     settings.set_string('send-events', 'enabled');
     await settle();
@@ -1186,10 +1189,25 @@ async function testTileLayouts() {
     const caffeine = registry.get('turtle.caffeine');
     const tile = caffeine.largeTile;
     const menus = controls.contextMenus;
-    const bluetooth = registry.get('gnome.bluetooth');
-    if (bluetooth) {
-        check(registry.prefs(bluetooth).largeClick === 'menu',
-            'a click on the Bluetooth tile opens its menu by default');
+    for (const [id, largeClick] of [['gnome.bluetooth', 'menu'], ['gnome.wifi', 'menu'],
+        ['gnome.wired', 'menu'], ['gnome.power-mode', 'menu'], ['gnome.vpn', 'toggle'],
+        ['gnome.keyboard-backlight', 'toggle']]) {
+        const control = registry.get(id);
+        if (!control)
+            continue;
+        const prefs = registry.prefs(control);
+        check(prefs.largeClick === largeClick && prefs.largeSplit,
+            `${id}: a click on its tile defaults to ${largeClick}, split`);
+    }
+    const keyboard = registry.get('gnome.keyboard-backlight');
+    if (keyboard) {
+        check(keyboard.largeTile.iconName === 'keyboard-brightness-symbolic',
+            'Keyboard has the keyboard brightness icon');
+    }
+    const wired = registry.get('gnome.wired');
+    if (wired) {
+        console.log(`controls test: Wired tile: "${wired.title}" / "${wired.subtitle}" ` +
+            `(visible: ${wired.visible})`);
     }
     const prefs = registry.prefs(caffeine);
     check(prefs.largeClick === 'toggle' && prefs.largeSplit, 'tiles toggle and are split by default');
