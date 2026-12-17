@@ -1311,9 +1311,11 @@ async function testSliderDevice() {
         'but not brightness');
     check(!item._menuButton.get_parent(), 'the row has no arrow button');
 
-    // Headless there's no device: stand one in.
+    // Headless there's no sound card, so no stream and no icon: stand in both.
     const lookup = item._lookupDevice;
+    const iconName = item.iconName;
     item._lookupDevice = () => ({description: 'Speakers', origin: 'Built-in Audio'});
+    item.iconName = 'audio-volume-medium-symbolic';
     const enabled = item.menuEnabled;
     item.menuEnabled = false;
     item._control.emit('active-output-update', 1);
@@ -1323,6 +1325,8 @@ async function testSliderDevice() {
     check(!name.reactive && !name.child.get_last_child().visible, 'with one device: a label, no arrow');
     const sliderBin = item.slider.get_parent();
     check(rect(name).y + rect(name).height <= rect(sliderBin).y + 1, 'above the slider');
+    check(item._iconButton.mapped && rect(item._iconButton).x + rect(item._iconButton).width <= rect(name).x + 1,
+        'the speaker icon stays on the left');
     await screenshot('slider-device');
 
     item.menuEnabled = true;
@@ -1338,6 +1342,7 @@ async function testSliderDevice() {
     await closeQs();
 
     item._lookupDevice = lookup;
+    item.iconName = iconName;
     item.menuEnabled = enabled;
     item._control.emit('active-output-update', 0);
 }
