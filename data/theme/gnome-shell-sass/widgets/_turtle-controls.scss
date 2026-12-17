@@ -181,6 +181,7 @@
 // Turtle Extensions: MenuBuilder rows.
 .turtle-extension-menu-subtitle { color: transparentize($fg_color, 0.45); }
 .turtle-extension-menu-widget { padding-top: $base_padding * 0.5; padding-bottom: $base_padding * 0.5; }
+.turtle-extension-menu-slider { spacing: $base_padding; }
 
 // An extension's custom indicator gets the bar's shadow from what it draws
 // (views.js IndicatorShadow): St's own shadows inside it would double it
@@ -233,11 +234,10 @@ $turtle_badge_inset: ($turtle_tile_height - $turtle_badge_size) * 0.5;
   &:rtl { margin-right: $base_padding; }
 }
 
-// The sound device named above a volume slider
-// (js/ui/turtle/controls/sliderDevice.js); it opens the device list when
-// there are several.
-.turtle-slider-device-box { spacing: 0; }
-.turtle-slider-device {
+// The line above a slider (js/ui/turtle/controls/sliderLabel.js): the sound
+// device on Volume, a control's sliderLabel. With a menu it opens it.
+.turtle-slider-label-box { spacing: 0; }
+.turtle-slider-label {
   @extend %caption;
   color: transparentize($fg_color, 0.25);
   padding: $base_padding * 0.5 $base_padding * 1.5;
@@ -247,7 +247,7 @@ $turtle_badge_inset: ($turtle_tile_height - $turtle_badge_size) * 0.5;
   &:active { background-color: transparentize($fg_color, 0.8); }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
 }
-.turtle-slider-device-arrow {
+.turtle-slider-label-arrow {
   icon-size: $scalable_icon_size * 0.75;
   &:ltr { margin-left: $base_padding * 0.5; }
   &:rtl { margin-right: $base_padding * 0.5; }

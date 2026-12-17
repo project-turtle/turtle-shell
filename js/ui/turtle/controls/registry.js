@@ -308,7 +308,7 @@ export class ControlRegistry extends Signals.EventEmitter {
             compactClick: control.defaultCompactClick ?? ClickAction.MENU,
             // The 2×1 tile's layout (tileLayout.js).
             largeClick: control.defaultLargeClick ?? ClickAction.TOGGLE,
-            largeSplit: true,
+            largeSplit: control.defaultLargeSplit !== false,
             ...saved,
         };
         if (!control.supportedViews.includes(prefs.qsView))
@@ -324,7 +324,8 @@ export class ControlRegistry extends Signals.EventEmitter {
             prefs.compactClick = control.defaultCompactClick;
         if (!Object.values(ClickAction).includes(prefs.largeClick))
             prefs.largeClick = control.defaultLargeClick ?? ClickAction.TOGGLE;
-        prefs.largeSplit = prefs.largeSplit !== false;
+        if (typeof prefs.largeSplit !== 'boolean')
+            prefs.largeSplit = control.defaultLargeSplit !== false;
         return prefs;
     }
 

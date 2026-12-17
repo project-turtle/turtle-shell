@@ -115,6 +115,7 @@
     <file>ui/turtle/controls/qsLayout.js</file>
     <file>ui/turtle/controls/registry.js</file>
     <file>ui/turtle/controls/sliderDevice.js</file>
+    <file>ui/turtle/controls/sliderLabel.js</file>
     <file>ui/turtle/controls/tileLayout.js</file>
     <file>ui/turtle/controls/views.js</file>
     <file>ui/turtle/dynamicColors.js</file>

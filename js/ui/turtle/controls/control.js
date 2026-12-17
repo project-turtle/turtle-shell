@@ -13,8 +13,10 @@
 //     header unless the descriptor says headerSwitch: false, e.g. Power
 //     Mode, which isn't on/off), hasMenu, visible (e.g. follows hardware
 //     presence).
-//  2. Optional slider: sliderValue in 0..sliderMax, onSliderChanged(),
-//     onSliderDragBegin/End(), onSliderIconClick().
+//  2. Optional slider: sliderValue in 0..sliderMax, sliderLabel (a line
+//     above the slider row's slider, e.g. what it controls; with a menu it
+//     opens it), onSliderChanged(), onSliderDragBegin/End(),
+//     onSliderIconClick().
 //  3. Optional custom indicator: createIndicatorActor({surface}) for top bar
 //     or status icon drawings that aren't a plain icon.
 // Plus getContextSettings() for its own entries in the right-click menu.
@@ -76,8 +78,10 @@ const DESCRIPTOR_DEFAULTS = {
     defaultShowText: false,
     hasStatusIcon: false,
     defaultCompactClick: ClickAction.MENU,
-    // What a click on its 2×1 tile does (tileLayout.js).
+    // What a click on its 2×1 tile does, and whether the tile is split
+    // (tileLayout.js; toggleable controls with a menu).
     defaultLargeClick: ClickAction.TOGGLE,
+    defaultLargeSplit: true,
     lockPolicy: LockPolicy.HIDDEN,
     hasSlider: false,
     // A toggleable control's menu header has a switch.
@@ -118,6 +122,8 @@ export const TurtleControl = GObject.registerClass({
             GObject.ParamFlags.READWRITE, 0, Number.MAX_VALUE, 0),
         'slider-max': GObject.ParamSpec.double('slider-max', null, null,
             GObject.ParamFlags.READWRITE, 0, Number.MAX_VALUE, 1),
+        'slider-label': GObject.ParamSpec.string('slider-label', null, null,
+            GObject.ParamFlags.READWRITE, null),
     },
     Signals: {
         // The control's context settings changed (rebuild open menus).
