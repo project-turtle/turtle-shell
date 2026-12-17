@@ -22,8 +22,9 @@
 // how far the window's drawn corners still are from where it will rest,
 // against the farthest they were. The `unminimize-input-at` setting
 // (org.gnome.shell.turtle.minimize-animation, Turtle Settings → Windows →
-// Minimize → Advanced) is the share of that way it must have covered. A
-// fade that doesn't move the window counts its opacity instead.
+// Minimize → Advanced → Clickable At) is the share of that way it must
+// have covered. A fade that doesn't move the window counts its opacity
+// instead.
 //
 // Mutter changes these actors' reactive flag only when a surface is mapped,
 // unmapped or unmanaged. A window unmanaged while inert is forgotten

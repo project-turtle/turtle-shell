@@ -950,8 +950,8 @@
     <key name="unminimize-input-at" type="d">
       <range min="0" max="1"/>
       <default>0.9</default>
-      <summary>Unminimize takes clicks at</summary>
-      <description>Development setting. How much of its way back an unminimizing window has covered on screen when it takes the pointer and touch again (0: from the start; 1: once the animation ends). Measured on the window's drawn corners, so it means the same for the genie and the stock animation; a fade that doesn't move the window counts its opacity. A minimizing window never takes them.</description>
+      <summary>Clickable at</summary>
+      <description>Development setting. How close a restoring window must be to its place before you can click or touch it (0: right away; 1: when the animation ends). The shell measures the window's corners on screen, so the value means the same for Genie and Scale. A fade that doesn't move the window counts its opacity instead. A minimizing window never takes clicks.</description>
     </key>
   </schema>
 </schemalist>
