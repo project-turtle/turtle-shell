@@ -1,12 +1,17 @@
 // turtle-shell: Noise Control: the noise cancellation / transparency /
 // adaptive… modes of connected earbuds or headphones, through BudsLink
-// (js/ui/turtle/bluetooth/). A click goes to the next mode; the menu lists
-// them. Shown only while a device BudsLink supports is connected and offers
-// modes (the first of its button sets, "Noise Control" or "Modes").
+// (js/ui/turtle/bluetooth/). A click on the top bar button opens its menu
+// (right-click → Toggle makes it go to the next mode, like the tile's main
+// click). The menu has the same buttons as the device's card: the modes,
+// Conversation Awareness…, and BudsLink's slider or switches. Shown only
+// while a device BudsLink supports is connected and offers modes (the first
+// of its button sets, "Noise Control" or "Modes").
 
 import GObject from 'gi://GObject';
 
 import * as PopupMenu from '../../../popupMenu.js';
+
+import {BudsLinkControls} from '../../bluetooth/deviceMenu.js';
 
 import {ClickAction, LockPolicy, TurtleControl, View, toGicon} from '../control.js';
 
@@ -28,7 +33,7 @@ export class NoiseControlControl extends TurtleControl {
             name: _('Noise Control'),
             supportedViews: [View.LARGE, View.SMALL],
             hasStatusIcon: true,
-            defaultCompactClick: ClickAction.TOGGLE,
+            defaultCompactClick: ClickAction.MENU,
             // Its modes aren't on/off: no switch in its menu header.
             headerSwitch: false,
             lockPolicy: LockPolicy.HIDDEN,
@@ -97,29 +102,27 @@ export class NoiseControlControl extends TurtleControl {
     _syncMenu(target) {
         if (!this._section)
             return;
-        const key = target
-            ? JSON.stringify([target.device.path, target.device.name, target.toggle.buttons])
-            : null;
+        const key = target ? JSON.stringify([target.device.path, target.device.name]) : null;
         if (key !== this._menuKey) {
             this._menuKey = key;
             this._section.removeAll();
-            this._items = [];
+            this._controls = null;
             if (target) {
                 this._section.addMenuItem(
                     new PopupMenu.PopupSeparatorMenuItem(target.device.name));
-                for (const button of target.toggle.buttons) {
-                    const item = this._section.addAction(button.name, () => {
-                        const now = this.target;
-                        now?.device.budsLink.setToggle(now.toggle.id, button.index);
-                    }, button.icon);
-                    this._items.push({index: button.index, item});
-                }
+                const item = new PopupMenu.PopupBaseMenuItem({
+                    reactive: false,
+                    can_focus: false,
+                    style_class: 'turtle-bt-controls-item',
+                });
+                // The modes' title is the menu's own.
+                this._controls = new BudsLinkControls(() => this.target?.device ?? null,
+                    {untitled: target.toggle.id});
+                item.add_child(this._controls);
+                this._section.addMenuItem(item);
             }
         }
-        for (const {index, item} of this._items ?? []) {
-            item.setOrnament(target?.toggle.value === index
-                ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
-        }
+        this._controls?.sync();
     }
 
     destroy() {

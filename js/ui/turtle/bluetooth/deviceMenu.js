@@ -2,9 +2,11 @@
 // Bluetooth quick settings menu (js/ui/status/bluetooth.js hands its device
 // section over in Turtle sessions) and of the Bluetooth Devices control.
 //
-// Each device is a joined button: the left side (icon, name, battery)
-// connects or disconnects it, the arrow on the right opens its card below
-// (one card open per list):
+// Each device is a flat row (a background only on hover). A connected
+// device's row opens its card below (one card open per list) and has a
+// Disconnect button on the right; a disconnected device's row connects it
+// and has an Edit button on the right (its name and icon). The right button
+// shows only while the row is hovered or its card is open. The card:
 //  - battery rings in equal columns: the left earbud, the case and the
 //    right earbud with BudsLink, or the single level UPower reports,
 //  - BudsLink's buttons (Noise Control, Conversation Awareness…: with three
@@ -283,58 +285,52 @@ function group(title, ...children) {
     return box;
 }
 
-// --- Device card ---
+// --- BudsLink's controls ---
 
-const DeviceCard = GObject.registerClass(
-class TurtleBtDeviceCard extends St.BoxLayout {
-    constructor(item) {
+/**
+ * A device's BudsLink buttons (Noise Control, Conversation Awareness…) and
+ * its extra box (a slider, check buttons or radio buttons): in its card,
+ * and in the Noise Control control's menu.
+ */
+export const BudsLinkControls = GObject.registerClass(
+class TurtleBtBudsLinkControls extends St.BoxLayout {
+    /**
+     * @param {Function} getDevice - returns the BtDevice shown now, or null
+     * @param {object} [params]
+     * @param {number} [params.untitled] - a button set shown without its
+     *   title (the Noise Control menu's own header names it)
+     */
+    constructor(getDevice, params = {}) {
         super({
-            style_class: 'turtle-bt-device-card',
+            style_class: 'turtle-bt-controls',
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
-        this._item = item;
+        this._getDevice = getDevice;
+        this._untitled = params.untitled ?? null;
         this._layoutKey = null;
         this._updaters = [];
-        this._customizing = false;
         this._sliderDragging = false;
     }
 
     get device() {
-        return this._item.device;
+        return this._getDevice();
     }
 
-    // What decides which widgets the card has (not their values).
+    /** @returns {boolean} whether there's anything to show */
+    get hasContent() {
+        const budsLink = this.device?.budsLink;
+        return !!budsLink && (budsLink.toggles.length > 0 || !!budsLink.optionsBox);
+    }
+
     _computeLayoutKey() {
-        const device = this.device;
-        if (!device)
-            return 'none';
-        // Nothing moves while the name and icon are edited (the name typed
-        // so far stays).
-        if (this._customizing && !isLocked())
-            return 'customizing';
-        const budsLink = device.budsLink;
+        const budsLink = this.device?.budsLink;
         const box = budsLink?.optionsBox;
         return JSON.stringify({
-            connected: device.connected,
-            batteries: device.batteries.map(b => b.kind),
             toggles: budsLink?.toggles.map(t => [t.id, t.title, t.buttons]) ?? [],
             box: box ? [box.id, box.type, box.title, box.checks?.map(c => c.label),
                 box.options] : null,
-            budsLink: !!budsLink,
-            tip: device.showsBudsLinkTip,
-            locked: isLocked(),
         });
-    }
-
-    /** @returns {boolean} whether the card shows anything */
-    get hasContent() {
-        const device = this.device;
-        if (!device)
-            return false;
-        if (!isLocked())
-            return true;
-        return device.batteries.length > 0 || !!device.budsLink;
     }
 
     sync() {
@@ -350,81 +346,19 @@ class TurtleBtDeviceCard extends St.BoxLayout {
     _rebuild() {
         this.destroy_all_children();
         this._updaters = [];
-        const device = this.device;
-        if (!device)
-            return;
-
-        if (this._customizing && !isLocked()) {
-            this._buildCustomize(device);
-            return;
-        }
-
-        if (device.batteries.length > 0)
-            this._buildBatteries();
-
-        const budsLink = device.budsLink;
+        const budsLink = this.device?.budsLink;
         for (const toggle of budsLink?.toggles ?? []) {
             const id = toggle.id;
             const row = segmented(toggle.buttons, index => this.device?.budsLink?.setToggle(id, index));
-            this.add_child(group(toggle.title, row));
+            this.add_child(group(id === this._untitled ? '' : toggle.title, row));
             this._updaters.push(() => {
                 const current = this.device?.budsLink?.toggles.find(t => t.id === id);
                 row.update(current?.value ?? 0);
             });
         }
-
         const box = budsLink?.optionsBox;
         if (box)
             this._buildOptionsBox(box);
-
-        if (device.showsBudsLinkTip && !isLocked())
-            this._buildTip();
-
-        if (!isLocked())
-            this._buildFooter(device);
-    }
-
-    _buildBatteries() {
-        // Equal columns, the case between the earbuds.
-        const row = new St.BoxLayout({style_class: 'turtle-bt-batteries', x_expand: true});
-        row.layout_manager.homogeneous = true;
-        this.add_child(row);
-        const cells = [];
-        this._updaters.push(() => {
-            const batteries = [...this.device?.batteries ?? []]
-                .sort((a, b) => BATTERY_ORDER.indexOf(a.kind) - BATTERY_ORDER.indexOf(b.kind));
-            batteries.forEach((battery, i) => {
-                let cell = cells[i];
-                if (!cell) {
-                    const ring = new BatteryRing({size: 40, iconSize: 18});
-                    ring.x_align = Clutter.ActorAlign.CENTER;
-                    const level = new St.Label({
-                        style_class: 'turtle-bt-battery-level',
-                        x_align: Clutter.ActorAlign.CENTER,
-                    });
-                    const label = new St.Label({
-                        style_class: 'turtle-bt-battery-label',
-                        x_align: Clutter.ActorAlign.CENTER,
-                    });
-                    const box = new St.BoxLayout({
-                        style_class: 'turtle-bt-battery',
-                        orientation: Clutter.Orientation.VERTICAL,
-                        x_expand: true,
-                    });
-                    box.add_child(ring);
-                    box.add_child(level);
-                    box.add_child(label);
-                    row.add_child(box);
-                    cell = cells[i] = {box, ring, level, label};
-                }
-                cell.ring.update(battery);
-                cell.level.text = _('%d%%').format(battery.level);
-                cell.label.text = batteryLabel(battery);
-                cell.box.accessible_name = battery.charging
-                    ? `${cell.label.text} ${cell.level.text} ${_('Charging')}`
-                    : `${cell.label.text} ${cell.level.text}`;
-            });
-        });
     }
 
     _buildOptionsBox(box) {
@@ -498,6 +432,142 @@ class TurtleBtDeviceCard extends St.BoxLayout {
         }
     }
 
+});
+
+// --- Device card ---
+
+const DeviceCard = GObject.registerClass(
+class TurtleBtDeviceCard extends St.BoxLayout {
+    constructor(item) {
+        super({
+            style_class: 'turtle-bt-device-card',
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+        });
+        this._item = item;
+        this._layoutKey = null;
+        this._updaters = [];
+        this._customizing = false;
+    }
+
+    get device() {
+        return this._item.device;
+    }
+
+    // What decides which widgets the card has (not their values).
+    _computeLayoutKey() {
+        const device = this.device;
+        if (!device)
+            return 'none';
+        // Nothing moves while the name and icon are edited (the name typed
+        // so far stays).
+        if (this._customizing && !isLocked())
+            return 'customizing';
+        const budsLink = device.budsLink;
+        const box = budsLink?.optionsBox;
+        return JSON.stringify({
+            connected: device.connected,
+            batteries: device.batteries.map(b => b.kind),
+            toggles: budsLink?.toggles.map(t => [t.id, t.title, t.buttons]) ?? [],
+            box: box ? [box.id, box.type, box.title, box.checks?.map(c => c.label),
+                box.options] : null,
+            budsLink: !!budsLink,
+            tip: device.showsBudsLinkTip,
+            locked: isLocked(),
+        });
+    }
+
+    /** @returns {boolean} whether the card shows anything */
+    get hasContent() {
+        const device = this.device;
+        if (!device)
+            return false;
+        if (!isLocked())
+            return true;
+        return device.batteries.length > 0 || !!device.budsLink;
+    }
+
+    sync() {
+        const key = this._computeLayoutKey();
+        if (key !== this._layoutKey) {
+            this._layoutKey = key;
+            this._rebuild();
+        }
+        for (const update of this._updaters)
+            update();
+    }
+
+    _rebuild() {
+        this.destroy_all_children();
+        this._updaters = [];
+        const device = this.device;
+        if (!device)
+            return;
+
+        if (this._customizing && !isLocked()) {
+            this._buildCustomize(device);
+            return;
+        }
+
+        if (device.batteries.length > 0)
+            this._buildBatteries();
+
+        if (device.budsLink) {
+            const controls = new BudsLinkControls(() => this.device);
+            this.add_child(controls);
+            this._updaters.push(() => controls.sync());
+        }
+
+        if (device.showsBudsLinkTip && !isLocked())
+            this._buildTip();
+
+        if (!isLocked())
+            this._buildFooter(device);
+    }
+
+    _buildBatteries() {
+        // Equal columns, the case between the earbuds.
+        const row = new St.BoxLayout({style_class: 'turtle-bt-batteries', x_expand: true});
+        row.layout_manager.homogeneous = true;
+        this.add_child(row);
+        const cells = [];
+        this._updaters.push(() => {
+            const batteries = [...this.device?.batteries ?? []]
+                .sort((a, b) => BATTERY_ORDER.indexOf(a.kind) - BATTERY_ORDER.indexOf(b.kind));
+            batteries.forEach((battery, i) => {
+                let cell = cells[i];
+                if (!cell) {
+                    const ring = new BatteryRing({size: 40, iconSize: 18});
+                    ring.x_align = Clutter.ActorAlign.CENTER;
+                    const level = new St.Label({
+                        style_class: 'turtle-bt-battery-level',
+                        x_align: Clutter.ActorAlign.CENTER,
+                    });
+                    const label = new St.Label({
+                        style_class: 'turtle-bt-battery-label',
+                        x_align: Clutter.ActorAlign.CENTER,
+                    });
+                    const box = new St.BoxLayout({
+                        style_class: 'turtle-bt-battery',
+                        orientation: Clutter.Orientation.VERTICAL,
+                        x_expand: true,
+                    });
+                    box.add_child(ring);
+                    box.add_child(level);
+                    box.add_child(label);
+                    row.add_child(box);
+                    cell = cells[i] = {box, ring, level, label};
+                }
+                cell.ring.update(battery);
+                cell.level.text = _('%d%%').format(battery.level);
+                cell.label.text = batteryLabel(battery);
+                cell.box.accessible_name = battery.charging
+                    ? `${cell.label.text} ${cell.level.text} ${_('Charging')}`
+                    : `${cell.label.text} ${cell.level.text}`;
+            });
+        });
+    }
+
     _buildTip() {
         const tip = new St.BoxLayout({style_class: 'turtle-bt-tip', x_expand: true});
         tip.add_child(new St.Icon({
@@ -545,11 +615,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
             row.add_child(new St.Widget({x_expand: true}));
         }
         const customize = iconButton('document-edit-symbolic', _('Customize'));
-        customize.connect('clicked', () => {
-            this._customizing = true;
-            this.sync();
-            this._entry?.grab_key_focus();
-        });
+        customize.connect('clicked', () => this.startCustomize());
         row.add_child(customize);
         this.add_child(row);
     }
@@ -618,11 +684,31 @@ class TurtleBtDeviceCard extends St.BoxLayout {
         this.add_child(row);
     }
 
+    /** @returns {boolean} whether the name and icon are being edited */
+    get customizing() {
+        return this._customizing;
+    }
+
+    /** Shows the name and icon to edit. */
+    startCustomize() {
+        this._customizing = true;
+        this.sync();
+        this.focusName();
+    }
+
+    focusName() {
+        if (this._entry?.mapped)
+            this._entry.grab_key_focus();
+    }
+
     _finishCustomize() {
         if (this._entry)
             this.device?.setCustomization({name: this._entry.text});
         this._entry = null;
         this._customizing = false;
+        // A disconnected device's card is only for editing.
+        if (!this.device?.connected)
+            this._item.setExpanded(false);
         this.sync();
     }
 
@@ -660,9 +746,16 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         });
         this.add_child(content);
 
-        // The joined button.
-        const row = new St.BoxLayout({style_class: 'turtle-bt-device', x_expand: true});
+        // The row: the main button and the button on the right.
+        const row = new St.BoxLayout({
+            style_class: 'turtle-bt-device',
+            x_expand: true,
+            reactive: true,
+            track_hover: true,
+        });
+        row.connect('notify::hover', () => this._syncSide());
         content.add_child(row);
+        this._row = row;
 
         const mainBox = new St.BoxLayout({style_class: 'turtle-bt-device-main-box', x_expand: true});
         this._icon = new St.Icon({
@@ -697,17 +790,24 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
             can_focus: true,
             x_expand: true,
         });
-        this._main.connect('clicked', () => this._toggleConnected().catch(logError));
+        this._main.connect('clicked', () => this._activateMain());
         row.add_child(this._main);
 
-        this._expander = new St.Button({
-            style_class: 'turtle-bt-device-expander',
-            child: new St.Icon({icon_name: 'pan-down-symbolic'}),
+        // Disconnect (connected) or Edit (disconnected). Kept in place while
+        // hidden, so the row doesn't shift when it shows.
+        this._side = new St.Button({
+            style_class: 'turtle-bt-device-side',
+            child: new St.Icon({fallback_icon_name: 'media-eject-symbolic'}),
             can_focus: true,
-            y_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            opacity: 0,
         });
-        this._expander.connect('clicked', () => this.setExpanded(!this._expanded));
-        row.add_child(this._expander);
+        this._side.connect('clicked', () => this._activateSide());
+        for (const button of [this._main, this._side]) {
+            button.connect('key-focus-in', () => this._syncSide());
+            button.connect('key-focus-out', () => this._syncSide());
+        }
+        row.add_child(this._side);
 
         this._card = new DeviceCard(this);
         this._card.visible = false;
@@ -753,6 +853,31 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         Main.panel.closeQuickSettings();
     }
 
+    // Connected: open or close the card (connect / disconnect when there's
+    // nothing to show, e.g. on the lock screen). Disconnected: connect.
+    _activateMain() {
+        const device = this.device;
+        if (!device)
+            return;
+        if (device.connected && this._card.hasContent)
+            this.setExpanded(!this._expanded);
+        else
+            this._toggleConnected().catch(logError);
+    }
+
+    _activateSide() {
+        const device = this.device;
+        if (!device)
+            return;
+        if (device.connected) {
+            this._toggleConnected().catch(logError);
+        } else if (!isLocked()) {
+            this._card.startCustomize();
+            this.setExpanded(true);
+            this._card.focusName();
+        }
+    }
+
     async _toggleConnected() {
         const device = this.device;
         if (!device)
@@ -760,6 +885,22 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._spinner?.play();
         await device.toggleConnected();
         this._spinner?.stop();
+    }
+
+    /** @returns {boolean} whether the button on the right shows now */
+    get sideShown() {
+        return this._sideWanted && (this._row.hover || this._expanded ||
+            this._main.has_key_focus() || this._side.has_key_focus());
+    }
+
+    _syncSide() {
+        const shown = this.sideShown;
+        this._side.reactive = shown;
+        this._side.ease({
+            opacity: shown ? 255 : 0,
+            duration: 150,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
     }
 
     sync() {
@@ -778,28 +919,42 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         else
             this._battery.remove_style_class_name('low');
 
-        this._main.accessible_name = device.connected
+        // A disconnected device's card is only for editing its name and icon.
+        if (this._expanded && !device.connected && !this._card.customizing)
+            this._expanded = false;
+        this._card.sync();
+        if (!this._card.hasContent)
+            this._expanded = false;
+        this._card.visible = this._expanded;
+
+        const opensCard = device.connected && this._card.hasContent;
+        this._main.accessible_name = opensCard
+            ? (this._expanded
+                // Translators: %s is a device name like "MyPhone"
+                ? _('Hide details of %s').format(device.name)
+                // Translators: %s is a device name like "MyPhone"
+                : _('Show details of %s').format(device.name))
+            : (device.connected
+                // Translators: %s is a device name like "MyPhone"
+                ? _('Disconnect %s').format(device.name)
+                // Translators: %s is a device name like "MyPhone"
+                : _('Connect to %s').format(device.name));
+
+        this._sideWanted = device.connected || !isLocked();
+        this._side.child.icon_name = device.connected
+            ? 'bluetooth-disconnected-symbolic' : 'document-edit-symbolic';
+        this._side.accessible_name = device.connected
             // Translators: %s is a device name like "MyPhone"
             ? _('Disconnect %s').format(device.name)
             // Translators: %s is a device name like "MyPhone"
-            : _('Connect to %s').format(device.name);
-        this._expander.accessible_name = this._expanded
-            ? _('Hide details of %s').format(device.name)
-            : _('Show details of %s').format(device.name);
+            : _('Edit %s').format(device.name);
+        this._side.visible = this._sideWanted;
+        this._syncSide();
 
-        this._card.sync();
-        const hasContent = this._card.hasContent;
-        this._expander.visible = hasContent;
-        if (!hasContent)
-            this._expanded = false;
-        this._card.visible = this._expanded;
-        this._expander.child.icon_name = this._expanded ? 'pan-up-symbolic' : 'pan-down-symbolic';
-        for (const actor of [this._main, this._expander]) {
-            if (this._expanded)
-                actor.add_style_pseudo_class('expanded');
-            else
-                actor.remove_style_pseudo_class('expanded');
-        }
+        if (this._expanded)
+            this._main.add_style_pseudo_class('expanded');
+        else
+            this._main.remove_style_pseudo_class('expanded');
     }
 });
 

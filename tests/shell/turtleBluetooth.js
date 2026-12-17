@@ -334,26 +334,58 @@ async function testList() {
     check(btToggle().subtitle === '2 Connected', `the toggle says how many are connected (${btToggle().subtitle})`);
     await screenshot('01-list');
 
-    // The left side connects and disconnects.
+    // A connected device's row opens its card; one card at a time.
+    check(!item(BUDS).sideShown, 'the right button hides until the row is hovered');
+    await input.click(item(BUDS)._main);
+    await sync();
+    check(item(BUDS).expanded && item(BUDS)._card.mapped, 'a connected row opens its card');
+    check(buds.connected, 'opening the card doesn\'t disconnect');
     await input.click(item(MOUSE_PATH)._main);
+    await sync();
+    check(item(MOUSE_PATH).expanded && !item(BUDS).expanded, 'opening another card closes the first');
+    check(item(MOUSE_PATH).sideShown, 'an open card keeps its Disconnect button shown');
+    await input.click(item(MOUSE_PATH)._main);
+    await sync();
+    check(!item(MOUSE_PATH).expanded, 'clicking the row again closes the card');
+
+    // Hovered: the button on the right. Connected: Disconnect.
+    await input.move(center(item(BUDS)._main));
+    await settle(300);
+    check(item(BUDS).sideShown && !item(MOUSE_PATH).sideShown, 'hovering a row shows only its button');
+    check(item(BUDS)._side.child.icon_name === 'bluetooth-disconnected-symbolic',
+        'a connected device offers Disconnect');
+    await screenshot('01b-hover');
+    await input.click(item(MOUSE_PATH)._side);
     await waitFor(() => !mouse.connected, 'the mouse to disconnect');
     await sync();
-    check(client.toggled.includes(MOUSE_PATH), 'clicking the left side disconnects');
+    check(client.toggled.includes(MOUSE_PATH), 'Disconnect disconnects');
+    check(!item(MOUSE_PATH).expanded, 'disconnecting doesn\'t open the card');
     check(item(MOUSE_PATH)._status.text === 'Connect', 'the mouse shows as disconnected');
+    check(item(MOUSE_PATH)._side.child.icon_name === 'document-edit-symbolic',
+        'a disconnected device offers Edit');
     check(btToggle().subtitle === 'Galaxy Buds · 68%',
         `one connected device: its name and battery (${btToggle().subtitle})`);
-    await input.click(item(MOUSE_PATH)._main);
-    await waitFor(() => mouse.connected, 'the mouse to connect again');
-    await sync();
 
-    // The arrow opens the card; one card at a time.
-    await input.click(item(BUDS)._expander);
-    check(item(BUDS).expanded && item(BUDS)._card.mapped, 'the arrow opens the card');
-    check(buds.connected, 'opening the card doesn\'t disconnect');
-    await input.click(item(MOUSE_PATH)._expander);
-    check(item(MOUSE_PATH).expanded && !item(BUDS).expanded, 'opening another card closes the first');
-    await input.click(item(MOUSE_PATH)._expander);
-    check(!item(MOUSE_PATH).expanded, 'the arrow closes the card again');
+    // A disconnected row connects.
+    await input.click(item(MOUSE_PATH)._main);
+    await waitFor(() => mouse.connected, 'a disconnected row to connect');
+    await sync();
+    check(!item(MOUSE_PATH).expanded, 'connecting doesn\'t open the card');
+
+    // Edit on a disconnected device: its name and icon, closed by Done.
+    const keys = item(KEYBOARD_PATH);
+    await input.click(keys._side);
+    await sync();
+    check(keys.expanded && keys._card.customizing, 'Edit opens the name and icon');
+    check(!keyboard.connected, 'Edit doesn\'t connect');
+    await screenshot('01c-edit');
+    const done = findAll(keys._card, 'turtle-bt-text-button').find(b => b.label === 'Done');
+    await input.click(done);
+    await sync();
+    check(!keys.expanded, 'Done closes a disconnected device\'s card');
+    await input.move([400, 400]);
+    await settle(300);
+    check(items().every(i => !i.sideShown), 'the right buttons hide again');
 }
 
 async function testTipAndCustomize() {
@@ -479,6 +511,31 @@ async function testControls() {
     await waitFor(() => noise.subtitle === 'Off', 'the next mode (wrapping to Off)');
     check(!noise.active, 'Off counts as off');
     check(budsLink.callsOf('UiAction').at(-1)[2] === 1, 'a click asks for the next mode');
+    check(registry.prefs(noise).compactClick === 'menu', 'a top bar click opens its menu by default');
+
+    // Its menu: the card's buttons, the modes without a second title.
+    await openBluetoothMenu();
+    btToggle().menu.close(false);
+    await settle(200);
+    noise.qsMenu.open(false);
+    await waitFor(() => noise.qsMenu.isOpen, 'the Noise Control menu to open');
+    await settle(300);
+    const menuBox = noise.qsMenu.box;
+    const menuRows = findAll(menuBox, 'turtle-bt-segmented');
+    check(menuRows.length === 2, `the modes and Conversation Awareness (${menuRows.length})`);
+    check(menuRows[0].has_style_class_name('compact') && menuRows[0].get_child_at_index(0).checked,
+        'the modes as in the card, Off chosen');
+    const titles = findAll(menuBox, 'turtle-bt-section-label').map(l => l.text);
+    check(!titles.includes('Noise Control') && titles.includes('Conversation Awareness'),
+        `titles: the menu's own for the modes (${titles})`);
+    check(findAll(menuBox, 'turtle-bt-slider').length === 1, 'BudsLink\'s slider too');
+    await screenshot('04c-noise-menu');
+    await input.click(menuRows[0].get_child_at_index(2));
+    await waitFor(() => noise.subtitle === 'Adaptive', 'a mode picked in the menu');
+    check(findAll(menuRows[0].get_child_at_index(2), 'turtle-bt-segment-label')[0].visible,
+        'the menu follows the new mode');
+    noise.qsMenu.close(false);
+    await closeQs();
 
     const devices = registry.get('turtle.bluetooth-devices');
     check(devices?.visible, 'the Bluetooth Devices control shows');
