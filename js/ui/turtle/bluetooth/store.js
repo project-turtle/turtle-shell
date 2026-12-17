@@ -8,7 +8,10 @@
 //    headphones),
 //  - the name and icon the user gave the device in Turtle
 //    (org.gnome.shell.turtle.bluetooth device-customizations, by address;
-//    they change nothing on the device, in BlueZ or in other apps).
+//    they change nothing on the device, in BlueZ or in other apps),
+//  - when Turtle last saw it connect (device-last-connected: BlueZ doesn't
+//    say), for the order of the lists: connected first, then the most
+//    recently connected.
 //
 // The stock Bluetooth indicator hands its client over (attachClient()) in
 // sessions with "turtleBluetooth" (turtle.json) or TURTLE_BLUETOOTH=1; tests
@@ -232,12 +235,16 @@ export class BtDeviceStore extends Signals.EventEmitter {
         this._listChanged = false;
         this.settings = new Gio.Settings({schema_id: SCHEMA_ID});
         this._customizations = {};
+        this._lastConnected = {}; // address → seconds since the epoch
+        this._connectedKeys = new Set(); // to notice devices connecting
         this.settings.connectObject(
             'changed::device-customizations', () => this._loadCustomizations(),
+            'changed::device-last-connected', () => this._loadLastConnected(),
             'changed::use-budslink', () => this._syncBudsLink(),
             'changed::budslink-tip-dismissed', () => this._queueChanged(),
             this);
         this._loadCustomizations();
+        this._loadLastConnected();
         this._budsLink = null;
         this.setBudsLink(params.budsLink ?? null);
     }
@@ -295,12 +302,16 @@ export class BtDeviceStore extends Signals.EventEmitter {
         return this._client;
     }
 
-    /** @returns {BtDevice[]} the paired devices, connected ones first */
+    /**
+     * @returns {BtDevice[]} the paired devices: connected ones first, then
+     *   the most recently connected, then by name
+     */
     get devices() {
+        const last = device => this._lastConnected[device.key] ?? 0;
         return [...this._devices.values()].sort((a, b) => {
             if (a.connected !== b.connected)
                 return b.connected - a.connected;
-            return a.name.localeCompare(b.name);
+            return last(b) - last(a) || a.name.localeCompare(b.name);
         });
     }
 
@@ -333,13 +344,58 @@ export class BtDeviceStore extends Signals.EventEmitter {
             device.destroy();
             this._devices.delete(path);
         }
+        this._noteConnections();
         this._syncBudsLink();
         this._queueChanged(true);
     }
 
     _deviceChanged(_device) {
+        // A device (dis)connecting changes the lists' order and members.
+        const listChanged = this._noteConnections();
         this._syncBudsLink();
-        this._queueChanged();
+        this._queueChanged(listChanged);
+    }
+
+    // --- When devices last connected ---
+
+    _loadLastConnected() {
+        try {
+            const value = JSON.parse(this.settings.get_string('device-last-connected'));
+            this._lastConnected = value && typeof value === 'object' && !Array.isArray(value)
+                ? value : {};
+        } catch {
+            this._lastConnected = {};
+        }
+        this._queueChanged(true);
+    }
+
+    /**
+     * Notes the time of devices that connected (or were connected when
+     * Turtle started).
+     *
+     * @returns {boolean} whether a device connected or disconnected
+     */
+    _noteConnections() {
+        const connected = new Set([...this._devices.values()]
+            .filter(d => d.connected).map(d => d.key));
+        const changed = connected.size !== this._connectedKeys.size ||
+            [...connected].some(key => !this._connectedKeys.has(key));
+        const now = Math.floor(GLib.get_real_time() / GLib.USEC_PER_SEC);
+        const next = {...this._lastConnected};
+        let save = false;
+        for (const key of connected) {
+            if (this._connectedKeys.has(key))
+                continue;
+            // Several at once (e.g. at login) keep their order by name.
+            next[key] = now;
+            save = true;
+        }
+        this._connectedKeys = connected;
+        if (save) {
+            this._lastConnected = next;
+            this.settings.set_string('device-last-connected', JSON.stringify(next));
+        }
+        return changed;
     }
 
     // BudsLink runs while earbuds or headphones are connected.

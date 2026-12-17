@@ -2,13 +2,16 @@
 // Bluetooth quick settings menu (js/ui/status/bluetooth.js hands its device
 // section over in Turtle sessions) and of the Bluetooth Devices control.
 //
-// Each device is a flat row (a background only on hover): its icon, its
-// name and, when connected, its battery. A connected device's row opens its
-// card below (one card open per list; the row and the card then share one
-// background) and has a Disconnect button on the right; a disconnected
-// device's row connects it and has an Edit button on the right (its name and
-// icon). The right button shows only while the row is hovered or its card is
-// open. The card:
+// Each device is a flat row (a background only on hover or while pressed,
+// under its buttons too): its icon as a small round button (blue while
+// connected: it disconnects), its name and, when connected, its battery. A
+// connected device's row opens its card below (one card open per list; the
+// row and the card then share one background); a disconnected device's row
+// (icon included) connects it and has an Edit button on the right (its name
+// and icon), shown while the row is hovered or Edit is open; a spinner takes
+// Edit's place while (dis)connecting. Lists are sorted by the store
+// (connected, then recently connected) while closed, and fold after 8
+// devices behind "Show N More". The card:
 //  - battery rings in equal columns when there are several (the left
 //    earbud, the case and the right earbud with BudsLink; which is which
 //    shows in a tooltip); a single level shows in the row only,
@@ -42,6 +45,20 @@ const BATTERY_ORDER = ['left', 'case', 'right', 'single'];
 
 function isLocked() {
     return Main.sessionMode.isLocked || Main.sessionMode.isGreeter;
+}
+
+function setPseudoClass(actor, name, on) {
+    if (on)
+        actor.add_style_pseudo_class(name);
+    else
+        actor.remove_style_pseudo_class(name);
+}
+
+function setStyleClass(actor, name, on) {
+    if (on)
+        actor.add_style_class_name(name);
+    else
+        actor.remove_style_class_name(name);
 }
 
 /**
@@ -201,9 +218,10 @@ function addTooltip(actor, getText) {
     };
     const show = () => {
         timeoutId = 0;
-        if (!actor.mapped || !actor.hover)
+        const text = getText();
+        if (!actor.mapped || !actor.hover || !text)
             return GLib.SOURCE_REMOVE;
-        label = new St.Label({style_class: 'turtle-bt-tooltip', text: getText(), opacity: 0});
+        label = new St.Label({style_class: 'turtle-bt-tooltip', text, opacity: 0});
         Main.layoutManager.uiGroup.add_child(label);
         const [x, y] = actor.get_transformed_position();
         const [width] = actor.get_transformed_size();
@@ -601,8 +619,13 @@ class TurtleBtDeviceCard extends St.BoxLayout {
     }
 
     _buildBatteries() {
-        // Equal columns, the case between the earbuds.
-        const row = new St.BoxLayout({style_class: 'turtle-bt-batteries', x_expand: true});
+        // Equal columns close together in the middle, the case between the
+        // earbuds.
+        const row = new St.BoxLayout({
+            style_class: 'turtle-bt-batteries',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+        });
         row.layout_manager.homogeneous = true;
         this.add_child(row);
         const cells = [];
@@ -622,7 +645,6 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                     const box = new St.BoxLayout({
                         style_class: 'turtle-bt-battery',
                         orientation: Clutter.Orientation.VERTICAL,
-                        x_expand: true,
                         reactive: true,
                         track_hover: true,
                     });
@@ -792,7 +814,13 @@ class TurtleBtDeviceCard extends St.BoxLayout {
 // --- Device item ---
 
 /**
- * One device of a list: the joined button and, when open, its card.
+ * One device of a list: its row and, when open, its card.
+ *
+ * The row: the device's icon as a small round button (blue while
+ * connected: it disconnects, with a "Disconnect" tooltip; flat and part of
+ * the row while disconnected), the name and battery, and on the right Edit
+ * (disconnected devices) or a spinner while (dis)connecting. The whole row
+ * lights up on hover and while pressed, under Edit too.
  */
 export const DeviceItem = GObject.registerClass(
 class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
@@ -809,6 +837,8 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this.store = store;
         this.path = path;
         this._expanded = false;
+        this._folded = false;
+        this._busy = false;
 
         // The row and the card, one background while the card is open.
         const content = new St.BoxLayout({
@@ -819,8 +849,6 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this.add_child(content);
         this._frame = content;
 
-        // The row: the main button and the button on the right. The row
-        // lights up as a whole, the right button too while on it.
         const row = new St.BoxLayout({
             style_class: 'turtle-bt-device',
             x_expand: true,
@@ -831,13 +859,21 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         content.add_child(row);
         this._row = row;
 
-        const mainBox = new St.BoxLayout({style_class: 'turtle-bt-device-main-box', x_expand: true});
-        this._icon = new St.Icon({
-            style_class: 'turtle-bt-device-icon',
-            fallback_icon_name: 'bluetooth-active-symbolic',
+        this._iconButton = new St.Button({
+            style_class: 'turtle-bt-device-icon-button',
+            child: new St.Icon({
+                style_class: 'turtle-bt-device-icon',
+                fallback_icon_name: 'bluetooth-active-symbolic',
+            }),
             y_align: Clutter.ActorAlign.CENTER,
+            track_hover: true,
         });
-        mainBox.add_child(this._icon);
+        this._icon = this._iconButton.child;
+        this._iconButton.connect('clicked', () => this._activateIcon());
+        addTooltip(this._iconButton,
+            () => this.device?.connected ? _('Disconnect') : '');
+        row.add_child(this._iconButton);
+
         const labels = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
@@ -849,34 +885,44 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._status.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         labels.add_child(this._name);
         labels.add_child(this._status);
-        mainBox.add_child(labels);
-        this._spinner = new Spinner(16, {hideOnStop: true});
-        mainBox.add_child(this._spinner);
-
         this._main = new St.Button({
             style_class: 'turtle-bt-device-main',
-            child: mainBox,
+            child: labels,
             can_focus: true,
             x_expand: true,
         });
         this._main.connect('clicked', () => this._activateMain());
         row.add_child(this._main);
 
-        // Disconnect (connected) or Edit (disconnected). Kept in place while
-        // hidden, so the row doesn't shift when it shows.
+        // Edit (disconnected devices) or the spinner, in the same place.
+        // Edit keeps its space while hidden, so the row doesn't shift.
+        const sideSlot = new St.Widget({
+            style_class: 'turtle-bt-device-side-slot',
+            layout_manager: new Clutter.BinLayout(),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         this._side = new St.Button({
             style_class: 'turtle-bt-device-side',
-            child: new St.Icon({fallback_icon_name: 'media-eject-symbolic'}),
+            child: new St.Icon({icon_name: 'document-edit-symbolic'}),
             can_focus: true,
-            y_align: Clutter.ActorAlign.CENTER,
             opacity: 0,
         });
         this._side.connect('clicked', () => this._activateSide());
-        for (const button of [this._main, this._side]) {
-            button.connect('key-focus-in', () => this._syncSide());
-            button.connect('key-focus-out', () => this._syncSide());
+        sideSlot.add_child(this._side);
+        this._spinner = new Spinner(16, {hideOnStop: true});
+        this._spinner.set({x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        sideSlot.add_child(this._spinner);
+        row.add_child(sideSlot);
+        this._sideSlot = sideSlot;
+
+        // The row shows the press, focus and hover of its buttons (Edit
+        // lights up on its own on top).
+        for (const button of [this._iconButton, this._main, this._side]) {
+            button.connect('key-focus-in', () => this._syncRow());
+            button.connect('key-focus-out', () => this._syncRow());
         }
-        row.add_child(this._side);
+        for (const button of [this._iconButton, this._main])
+            button.connect('notify::pressed', () => this._syncRow());
 
         this._card = new DeviceCard(this);
         this._card.visible = false;
@@ -898,6 +944,18 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
 
     get expanded() {
         return this._expanded;
+    }
+
+    /** @returns {boolean} whether "Show More" hides it */
+    get folded() {
+        return this._folded;
+    }
+
+    setFolded(folded) {
+        this._folded = folded;
+        if (folded)
+            this.setExpanded(false);
+        this.sync();
     }
 
     setExpanded(expanded) {
@@ -928,8 +986,8 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     // Connected: open or close the card, or Customize when that's all it
-    // has (connect / disconnect when there's nothing to show, e.g. on the
-    // lock screen). Disconnected: connect, or close Edit while it's open.
+    // has (disconnect when there's nothing to show, e.g. on the lock
+    // screen). Disconnected: connect, or close Edit while it's open.
     _activateMain() {
         const device = this.device;
         if (!device)
@@ -943,6 +1001,15 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
             this.setExpanded(!this._expanded);
         else
             this._toggleConnected().catch(logError);
+    }
+
+    // The blue icon disconnects; a disconnected device's icon is part of
+    // the row.
+    _activateIcon() {
+        if (this.device?.connected)
+            this._toggleConnected().catch(logError);
+        else
+            this._activateMain();
     }
 
     /**
@@ -968,29 +1035,39 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
 
     _activateSide() {
         const device = this.device;
-        if (!device)
+        if (!device || device.connected)
             return;
-        if (device.connected) {
-            this._toggleConnected().catch(logError);
-        } else if (this._card.customizing) {
+        if (this._card.customizing)
             this._card.endCustomize();
-        } else if (!isLocked()) {
+        else if (!isLocked())
             this._edit();
-        }
     }
 
     async _toggleConnected() {
         const device = this.device;
         if (!device)
             return;
+        this._busy = true;
         this._spinner?.play();
-        await device.toggleConnected();
-        this._spinner?.stop();
+        this._syncSide();
+        try {
+            await device.toggleConnected();
+        } finally {
+            this._busy = false;
+            this._spinner?.stop();
+            if (this._spinner)
+                this._syncSide();
+        }
     }
 
-    /** @returns {boolean} whether the button on the right shows now */
+    /** @returns {boolean} whether (dis)connecting is under way */
+    get busy() {
+        return this._busy;
+    }
+
+    /** @returns {boolean} whether Edit shows now */
     get sideShown() {
-        return this._sideWanted && (this._row.hover || this._expanded ||
+        return this._sideWanted && !this._busy && (this._row.hover || this._expanded ||
             this._main.has_key_focus() || this._side.has_key_focus());
     }
 
@@ -1004,20 +1081,30 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         });
     }
 
+    _syncRow() {
+        const connected = !!this.device?.connected;
+        const pressed = this._main.pressed || (!connected && this._iconButton.pressed);
+        const focused = [this._iconButton, this._main, this._side].some(b => b.has_key_focus());
+        setPseudoClass(this._row, 'active', pressed);
+        setPseudoClass(this._row, 'focus', this._main.has_key_focus());
+        if (focused !== this._focused) {
+            this._focused = focused;
+            this._syncSide();
+        }
+    }
+
     sync() {
         const device = this.device;
         if (!device)
             return;
-        this.visible = device.connectable;
+        this.visible = device.connectable && !this._folded;
         this._icon.icon_name = device.iconName;
         this._name.text = device.name;
         // Connected: the battery (or "Connected"); disconnected: the name only.
         this._status.text = device.batteryText || _('Connected');
         this._status.visible = device.connected;
-        if (device.connected && device.level >= 0 && device.level <= LOW_LEVEL)
-            this._status.add_style_class_name('low');
-        else
-            this._status.remove_style_class_name('low');
+        setStyleClass(this._status, 'low',
+            device.connected && device.level >= 0 && device.level <= LOW_LEVEL);
 
         // A disconnected device's card (or one with nothing else) is only for
         // editing its name and icon.
@@ -1031,32 +1118,70 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
 
         this._main.accessible_name = this._mainAction(device).format(device.name);
 
-        this._sideWanted = device.connected || !isLocked();
-        this._side.child.icon_name = device.connected
-            ? 'bluetooth-disconnected-symbolic' : 'document-edit-symbolic';
-        this._side.accessible_name = device.connected
+        // The icon: a button while connected, part of the row otherwise.
+        setStyleClass(this._iconButton, 'connected', device.connected);
+        this._iconButton.can_focus = device.connected;
+        this._iconButton.accessible_name = device.connected
             // Translators: %s is a device name like "MyPhone"
-            ? _('Disconnect %s').format(device.name)
-            // Translators: %s is a device name like "MyPhone"
-            : _('Edit %s').format(device.name);
+            ? _('Disconnect %s').format(device.name) : '';
+
+        this._sideWanted = !device.connected && !isLocked();
+        // Translators: %s is a device name like "MyPhone"
+        this._side.accessible_name = _('Edit %s').format(device.name);
         this._side.visible = this._sideWanted;
         this._syncSide();
+        this._syncRow();
 
-        for (const actor of [this._frame, this._main, this._side]) {
-            if (this._expanded)
-                actor.add_style_pseudo_class('expanded');
-            else
-                actor.remove_style_pseudo_class('expanded');
-        }
+        for (const actor of [this._frame, this._row, this._side])
+            setPseudoClass(actor, 'expanded', this._expanded);
     }
 });
 
 // --- Device list ---
 
+// Longer lists show FOLDED_SHOWN devices (and every connected one) and
+// "Show N More": never "Show 1 More".
+const FOLD_AFTER = 8;
+const FOLDED_SHOWN = 6;
+
+/**
+ * "Show N More" at the end of a long device list.
+ */
+const ShowMoreItem = GObject.registerClass({
+    Signals: {'show-more': {}},
+}, class TurtleBtShowMoreItem extends PopupMenu.PopupBaseMenuItem {
+    constructor() {
+        super({style_class: 'turtle-bt-show-more'});
+        this.add_child(new St.Icon({
+            icon_name: 'pan-down-symbolic',
+            style_class: 'turtle-bt-show-more-icon',
+        }));
+        this._label = new St.Label({
+            style_class: 'turtle-bt-show-more-label',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this.add_child(this._label);
+    }
+
+    setCount(count) {
+        /* Translators: shows the rest of a long list of Bluetooth devices */
+        this._label.text = ngettext('Show %d More', 'Show %d More', count).format(count);
+    }
+
+    // Shows the rest without closing the menu.
+    activate(_event) {
+        this.emit('show-more');
+    }
+});
+
 /**
  * The devices of the store as DeviceItems: every paired one (the
  * Bluetooth menu) or the connected ones (the Bluetooth Devices control).
- * Hidden while it has none (the Bluetooth menu's placeholder shows then).
+ * Connected first, then the most recently connected; the order changes only
+ * while the menu is closed, so rows don't move under the pointer. With
+ * more than FOLD_AFTER devices, the rest waits behind "Show N More" (never
+ * a connected one). Hidden while it has none (the Bluetooth menu's
+ * placeholder shows then).
  */
 export class DeviceSection extends PopupMenu.PopupMenuSection {
     /**
@@ -1069,15 +1194,30 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
         this._store = store;
         this._connectedOnly = !!params.connectedOnly;
         this._items = new Map();
+        this._isOpen = false;
+        this._showAll = false;
         this.actor.add_style_class_name('turtle-bt-device-section');
-        // The connected devices: a single one opens its card with the menu.
-        if (this._connectedOnly) {
-            this.connect('open-state-changed', (_section, open) => {
+
+        this._showMore = new ShowMoreItem();
+        this._showMore.connect('show-more', () => {
+            this._showAll = true;
+            this._fold();
+        });
+        this.addMenuItem(this._showMore);
+
+        this.connect('open-state-changed', (_section, open) => {
+            this._isOpen = open;
+            if (open) {
+                // The connected devices: a single one opens its card.
                 const items = this.items.filter(item => item.visible);
-                if (open && items.length === 1 && items[0].hasDetails)
+                if (this._connectedOnly && items.length === 1 && items[0].hasDetails)
                     items[0].setExpanded(true);
-            });
-        }
+            } else {
+                // Closed: back in order and folded.
+                this._showAll = false;
+                this.reorder();
+            }
+        });
         store.connectObject('devices-changed', () => this._sync(), this);
         this.connect('destroy', () => store.disconnectObject(this));
         this._sync();
@@ -1102,24 +1242,48 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
             if (this._items.has(device.path))
                 continue;
             const item = new DeviceItem(this._store, device.path);
-            this.addMenuItem(item);
+            // Before "Show More"; reorder() puts it in its place.
+            this.addMenuItem(item, this._items.size);
             this._items.set(device.path, item);
         }
         // Not while the list is shown: items would jump under the pointer.
-        const top = this._getTopMenu();
-        if (top === this || !top.isOpen)
+        if (!this._isOpen)
             this.reorder();
+        else
+            this._fold();
         this.actor.visible = this._items.size > 0;
         this.emit('visibility-changed');
     }
 
-    /** Puts the items in the store's order (connected first, by name). */
+    /** Puts the items in the store's order and folds a long list. */
     reorder() {
         this._wanted().forEach((device, i) => {
             const item = this._items.get(device.path);
             if (item)
                 this.moveMenuItem(item, i);
         });
+        this._fold();
+    }
+
+    // Hides what's past the fold, unless shown; while the menu is open, only
+    // to show more (rows never vanish under the pointer).
+    _fold() {
+        const items = this._getMenuItems().filter(i => i instanceof DeviceItem);
+        const connected = items.filter(i => i.device?.connected).length;
+        const fold = !this._showAll && items.length > FOLD_AFTER;
+        const shown = fold ? Math.max(FOLDED_SHOWN, connected) : items.length;
+        let hidden = 0;
+        items.forEach((item, i) => {
+            const folded = i >= shown;
+            if (folded && this._isOpen && !item.folded)
+                return; // stays shown until the menu closes
+            if (folded !== item.folded)
+                item.setFolded(folded);
+            if (item.folded)
+                hidden++;
+        });
+        this._showMore.setCount(hidden);
+        this._showMore.visible = hidden > 0;
     }
 
     /** @returns {DeviceItem[]} */

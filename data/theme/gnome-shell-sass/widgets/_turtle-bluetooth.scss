@@ -15,13 +15,17 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
 }
 
-// The list item holding a device's joined button and card: not a
-// highlighted menu item itself (its buttons are).
+// The list item holding a device's row and card: not a highlighted menu
+// item itself (its row is). Inactive items are dimmed by the theme and, with
+// blur, by blurPopupStyle.js (which wins over the theme), so the parts in
+// them set their own color.
 .turtle-bt-device-item.popup-menu-item,
 .turtle-bt-controls-item.popup-menu-item {
-  padding: $base_padding * 0.4 0;
+  padding: 0;
   &, &:insensitive { color: $fg_color; }
 }
+.turtle-bt-device-frame,
+.turtle-bt-controls { color: $fg_color; }
 
 // A device: its row and, while open, its card, sharing one background.
 .turtle-bt-device-frame {
@@ -29,30 +33,42 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &:expanded { background-color: $turtle_bt_button_bg; }
 }
 
-// The row: flat, the whole row lights up on hover (its buttons are clear).
+// The row: flat; the whole row lights up on hover and while pressed, under
+// Edit too. Every side is 5 px from its buttons (Edit as far from the
+// right edge as from the top; turtleBluetooth checks it). The buttons are
+// as tall as the name and battery, so every row is the same height.
 .turtle-bt-device {
   border-radius: $base_border_radius * 2.5;
-  // The right button as far from the right edge as from the top: the row
-  // is 51 px tall and the button 31 px (turtleBluetooth checks it).
-  padding-right: 10px;
+  padding: 5px;
   spacing: $base_padding * 0.5;
   &:hover { background-color: $turtle_bt_button_bg; }
+  &:active { background-color: $turtle_bt_button_hover_bg; }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
 }
 // Inside an open card, a fainter tint: the row still closes it.
 .turtle-bt-device-frame:expanded .turtle-bt-device:hover {
   background-color: transparentize($fg_color, 0.96);
 }
+.turtle-bt-device-frame:expanded .turtle-bt-device:active {
+  background-color: $turtle_bt_button_bg;
+}
 
+// The device's icon: blue and a button while connected (it disconnects),
+// flat and part of the row otherwise.
+.turtle-bt-device-icon-button {
+  color: $fg_color;
+  border-radius: $forced_circular_radius;
+  padding: $base_padding * 1.5;
+  &.connected { @extend %default_button; }
+  &.connected:focus { box-shadow: inset 0 0 0 2px st-transparentize($fg_color, 0.4); }
+}
+.turtle-bt-device-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+
+// The name and battery (the row draws the hover, press and focus).
 .turtle-bt-device-main {
   color: $fg_color;
-  border-radius: $base_border_radius * 2.5;
-  padding: $base_padding * 1.2 $base_padding * 1.75;
-  &:active { background-color: $turtle_bt_button_bg; }
-  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+  padding: 0 $base_padding;
 }
-// Rows are the same height with or without the battery line.
-.turtle-bt-device-main-box { spacing: $base_padding * 1.75; min-height: 2.6em; }
-.turtle-bt-device-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 .turtle-bt-device-name { font-weight: bold; }
 .turtle-bt-device-status {
   @extend %caption;
@@ -60,16 +76,27 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &.low { color: $turtle_bt_low_color; }
 }
 
-// Disconnect / Edit, shown on hover or while the card is open (then lit).
+// Edit (disconnected devices), shown on hover or while open (then lit),
+// or the spinner in its place (.turtle-bt-device-side-slot).
 .turtle-bt-device-side {
   color: $fg_color;
   border-radius: $forced_circular_radius;
-  padding: $base_padding * 1.25;
+  padding: $base_padding * 1.5;
   &:hover, &:expanded { background-color: $turtle_bt_button_hover_bg; }
   &:active, &:expanded:hover { background-color: $turtle_bt_button_active_bg; }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
   StIcon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 }
+
+// "Show N More" at the end of a long list: like a row.
+.turtle-bt-show-more.popup-menu-item {
+  border-radius: $base_border_radius * 2.5;
+  // Its icon and text line up with the devices' icons and names.
+  padding: $base_padding $base_padding * 2.33;
+  spacing: $base_padding * 3;
+  font-weight: bold;
+}
+.turtle-bt-show-more-icon { icon-size: $scalable_icon_size; }
 
 // The card under an open device (the frame draws its background).
 .turtle-bt-controls { spacing: $base_padding * 2; }
@@ -81,9 +108,10 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 // A title close above its buttons; the card spaces the sections evenly.
 .turtle-bt-group { spacing: $base_padding; }
 
-// Equal columns (homogeneous), the case in the middle.
-.turtle-bt-batteries { spacing: $base_padding; }
-.turtle-bt-battery { spacing: 4px; }
+// Equal columns (homogeneous), close together in the middle, the case
+// between the earbuds.
+.turtle-bt-batteries { spacing: $base_padding * 4; }
+.turtle-bt-battery { min-width: 48px; spacing: 4px; }
 .turtle-bt-battery-level { @extend %caption; font-weight: bold; }
 
 // Which battery it is, while the pointer is on it.

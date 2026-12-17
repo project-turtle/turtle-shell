@@ -817,6 +817,15 @@
         device itself, in BlueZ or in other apps.
       </description>
     </key>
+    <key name="device-last-connected" type="s">
+      <default>'{}'</default>
+      <summary>When Bluetooth devices last connected</summary>
+      <description>
+        JSON object mapping device addresses to the time (seconds since
+        1970) Turtle last saw each one connect, for the order of the device
+        lists: connected first, then the most recently connected.
+      </description>
+    </key>
     <key name="use-budslink" type="b">
       <default>true</default>
       <summary>Use BudsLink for earbuds and headphones</summary>
