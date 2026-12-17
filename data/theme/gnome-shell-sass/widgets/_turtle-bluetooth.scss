@@ -32,7 +32,9 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 // The row: flat, the whole row lights up on hover (its buttons are clear).
 .turtle-bt-device {
   border-radius: $base_border_radius * 2.5;
-  padding-right: $base_padding * 0.5;
+  // The right button as far from the right edge as from the top: the row
+  // is 51 px tall and the button 31 px (turtleBluetooth checks it).
+  padding-right: 10px;
   spacing: $base_padding * 0.5;
   &:hover { background-color: $turtle_bt_button_bg; }
 }

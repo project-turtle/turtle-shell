@@ -9,9 +9,9 @@
 // device's row connects it and has an Edit button on the right (its name and
 // icon). The right button shows only while the row is hovered or its card is
 // open. The card:
-//  - battery rings in equal columns: the left earbud, the case and the
-//    right earbud with BudsLink, or the single level UPower reports (which is
-//    which shows in a tooltip),
+//  - battery rings in equal columns when there are several (the left
+//    earbud, the case and the right earbud with BudsLink; which is which
+//    shows in a tooltip); a single level shows in the row only,
 //  - BudsLink's buttons (Noise Control, Conversation Awareness…: with three
 //    or more, only the chosen one shows its name) and its
 //    extra box (a slider, check buttons or radio buttons),
@@ -19,7 +19,8 @@
 //    installed (closable for good),
 //  - More Settings (BudsLink's own window for the device) and Customize:
 //    the name and icon Turtle shows (store.js).
-// On the lock screen, cards keep the batteries and the buttons only.
+// A connected device with nothing but Customize to show opens straight
+// into it. On the lock screen, cards keep the batteries and the buttons only.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -491,6 +492,17 @@ class TurtleBtBudsLinkControls extends St.BoxLayout {
 
 // --- Device card ---
 
+/**
+ * Rings only for several batteries (earbuds and their case): a single level
+ * is in the row already.
+ *
+ * @param {object} device
+ * @returns {boolean}
+ */
+function showsRings(device) {
+    return device.batteries.length > 1;
+}
+
 const DeviceCard = GObject.registerClass(
 class TurtleBtDeviceCard extends St.BoxLayout {
     constructor(item) {
@@ -539,7 +551,15 @@ class TurtleBtDeviceCard extends St.BoxLayout {
             return false;
         if (!isLocked())
             return true;
-        return device.batteries.length > 0 || !!device.budsLink;
+        return showsRings(device) || !!device.budsLink;
+    }
+
+    /** @returns {boolean} whether Customize is all the card has */
+    get editOnly() {
+        const device = this.device;
+        if (!device || isLocked())
+            return false;
+        return !showsRings(device) && !device.budsLink && !device.showsBudsLinkTip;
     }
 
     sync() {
@@ -564,7 +584,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
             return;
         }
 
-        if (device.batteries.length > 0)
+        if (showsRings(device))
             this._buildBatteries();
 
         if (device.budsLink) {
@@ -756,8 +776,8 @@ class TurtleBtDeviceCard extends St.BoxLayout {
             this.device?.setCustomization({name: this._entry.text});
         this._entry = null;
         this._customizing = false;
-        // A disconnected device's card is only for editing.
-        if (!this.device?.connected)
+        // A card that's only for editing closes with it.
+        if (!this.device?.connected || this.editOnly)
             this._item.setExpanded(false);
         this.sync();
     }
@@ -902,19 +922,48 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         Main.panel.closeQuickSettings();
     }
 
-    // Connected: open or close the card (connect / disconnect when there's
-    // nothing to show, e.g. on the lock screen). Disconnected: connect, or
-    // close Edit while it's open.
+    /** @returns {boolean} whether the row opens a card with more than Customize */
+    get hasDetails() {
+        return this._card.hasContent && !this._card.editOnly;
+    }
+
+    // Connected: open or close the card, or Customize when that's all it
+    // has (connect / disconnect when there's nothing to show, e.g. on the
+    // lock screen). Disconnected: connect, or close Edit while it's open.
     _activateMain() {
         const device = this.device;
         if (!device)
             return;
-        if (!device.connected && this._card.customizing)
+        const editOnly = !device.connected || this._card.editOnly;
+        if (editOnly && this._card.customizing)
             this._card.endCustomize();
+        else if (device.connected && this._card.editOnly)
+            this._edit();
         else if (device.connected && this._card.hasContent)
             this.setExpanded(!this._expanded);
         else
             this._toggleConnected().catch(logError);
+    }
+
+    /**
+     * @param {object} device
+     * @returns {string} what the row does, with %s for the name
+     */
+    _mainAction(device) {
+        // Translators (all): %s is a device name like "MyPhone"
+        if (!device.connected)
+            return this._card.customizing ? _('Done editing %s') : _('Connect to %s');
+        if (!this._card.hasContent)
+            return _('Disconnect %s');
+        if (this._card.editOnly)
+            return this._card.customizing ? _('Done editing %s') : _('Edit %s');
+        return this._expanded ? _('Hide details of %s') : _('Show details of %s');
+    }
+
+    _edit() {
+        this._card.startCustomize();
+        this.setExpanded(true);
+        this._card.focusName();
     }
 
     _activateSide() {
@@ -926,9 +975,7 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         } else if (this._card.customizing) {
             this._card.endCustomize();
         } else if (!isLocked()) {
-            this._card.startCustomize();
-            this.setExpanded(true);
-            this._card.focusName();
+            this._edit();
         }
     }
 
@@ -972,26 +1019,17 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         else
             this._status.remove_style_class_name('low');
 
-        // A disconnected device's card is only for editing its name and icon.
-        if (this._expanded && !device.connected && !this._card.customizing)
+        // A disconnected device's card (or one with nothing else) is only for
+        // editing its name and icon.
+        if (this._expanded && !this._card.customizing &&
+            (!device.connected || this._card.editOnly))
             this._expanded = false;
         this._card.sync();
         if (!this._card.hasContent)
             this._expanded = false;
         this._card.visible = this._expanded;
 
-        const opensCard = device.connected && this._card.hasContent;
-        this._main.accessible_name = opensCard
-            ? (this._expanded
-                // Translators: %s is a device name like "MyPhone"
-                ? _('Hide details of %s').format(device.name)
-                // Translators: %s is a device name like "MyPhone"
-                : _('Show details of %s').format(device.name))
-            : (device.connected
-                // Translators: %s is a device name like "MyPhone"
-                ? _('Disconnect %s').format(device.name)
-                // Translators: %s is a device name like "MyPhone"
-                : _('Connect to %s').format(device.name));
+        this._main.accessible_name = this._mainAction(device).format(device.name);
 
         this._sideWanted = device.connected || !isLocked();
         this._side.child.icon_name = device.connected
@@ -1036,7 +1074,7 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
         if (this._connectedOnly) {
             this.connect('open-state-changed', (_section, open) => {
                 const items = this.items.filter(item => item.visible);
-                if (open && items.length === 1)
+                if (open && items.length === 1 && items[0].hasDetails)
                     items[0].setExpanded(true);
             });
         }

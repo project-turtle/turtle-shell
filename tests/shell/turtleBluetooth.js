@@ -342,17 +342,36 @@ async function testList() {
     await sync();
     check(item(BUDS).expanded && item(BUDS)._card.mapped, 'a connected row opens its card');
     check(buds.connected, 'opening the card doesn\'t disconnect');
-    await input.click(item(MOUSE_PATH)._main);
-    await sync();
-    check(item(MOUSE_PATH).expanded && !item(BUDS).expanded, 'opening another card closes the first');
-    check(item(MOUSE_PATH).sideShown, 'an open card keeps its Disconnect button shown');
-    check(item(MOUSE_PATH)._side.has_style_pseudo_class('expanded') &&
-        item(MOUSE_PATH)._frame.has_style_pseudo_class('expanded'),
+    check(findAll(item(BUDS)._card, 'turtle-bt-batteries').length === 0,
+        'a single battery shows in the row only, no ring');
+    check(item(BUDS).sideShown, 'an open card keeps its Disconnect button shown');
+    check(item(BUDS)._side.has_style_pseudo_class('expanded') &&
+        item(BUDS)._frame.has_style_pseudo_class('expanded'),
         'an open card lights its Disconnect button and joins its row');
+    const row = item(BUDS)._row;
+    const side = item(BUDS)._side;
+    const topGap = Math.round(side.y);
+    const rightGap = Math.round(row.width - side.x - side.width);
+    check(Math.abs(topGap - rightGap) <= 1,
+        `the button on the right is as far from the right edge as from the top (${topGap}, ${rightGap})`);
     await screenshot('01a-open');
+
+    // The mouse's card would only have Customize: its row opens that.
     await input.click(item(MOUSE_PATH)._main);
     await sync();
-    check(!item(MOUSE_PATH).expanded, 'clicking the row again closes the card');
+    check(item(MOUSE_PATH).expanded && item(MOUSE_PATH)._card.customizing && !item(BUDS).expanded,
+        'a device with nothing else to show opens Edit (and closes the other card)');
+    check(mouse.connected, 'opening Edit doesn\'t disconnect');
+    await input.click(item(MOUSE_PATH)._main);
+    await sync();
+    check(!item(MOUSE_PATH).expanded && !item(MOUSE_PATH)._card.customizing,
+        'clicking the row again closes Edit');
+    await input.click(item(MOUSE_PATH)._main);
+    await sync();
+    const mouseDone = findAll(item(MOUSE_PATH)._card, 'turtle-bt-text-button').find(b => b.label === 'Done');
+    await input.click(mouseDone);
+    await sync();
+    check(!item(MOUSE_PATH).expanded && mouse.connected, 'Done closes it too, still connected');
 
     // Hovered: the button on the right. Connected: Disconnect.
     check(!item(MOUSE_PATH)._side.has_style_pseudo_class('expanded'), 'a closed card\'s button isn\'t lit');
@@ -607,6 +626,28 @@ async function testControls() {
     button.menu.close(false);
     await settle(200);
 
+    check(section.items.every(i => !i.expanded), 'with two devices, the cards started closed');
+
+    // One device: its card opens with the menu.
+    const openMenu = async () => {
+        button.menu.open(false);
+        await waitFor(() => button.menu.isOpen, 'its menu to open');
+        await settle(300);
+        return section.items.filter(i => i.visible);
+    };
+    mouse.connected = false;
+    client.emit('devices-changed');
+    await sync();
+    let shown = await openMenu();
+    check(shown.length === 1 && shown[0].path === BUDS && shown[0].expanded,
+        'a single device opens its card');
+    await screenshot('06b-top-bar-menu-one-device');
+    button.menu.close(false);
+    await settle(200);
+    mouse.connected = true;
+    client.emit('devices-changed');
+    await sync();
+
     // Earbuds gone: Noise Control hides, BudsLink is let go.
     buds.connected = false;
     client.emit('devices-changed');
@@ -614,15 +655,9 @@ async function testControls() {
     check(!noise.visible, 'Noise Control hides without earbuds');
     await waitFor(() => budsLink.callsOf('ReleaseService').length > 0, 'BudsLink to be let go');
     check(devices.visible, 'the mouse keeps Bluetooth Devices shown');
-    check(section.items.every(i => !i.expanded), 'with two devices, the cards started closed');
-
-    // One device: its card opens with the menu.
-    button.menu.open(false);
-    await waitFor(() => button.menu.isOpen, 'its menu to open');
-    await settle(300);
-    const [only] = section.items.filter(i => i.visible);
-    check(only?.path === MOUSE_PATH && only.expanded, 'a single device opens its card');
-    await screenshot('06b-top-bar-menu-one-device');
+    shown = await openMenu();
+    check(shown.length === 1 && shown[0].path === MOUSE_PATH && !shown[0].expanded,
+        'a single device with nothing but Edit stays closed');
     button.menu.close(false);
     await settle(200);
     mouse.connected = false;
