@@ -328,9 +328,11 @@ async function testList() {
         .filter(i => i instanceof DeviceItem).map(i => i.path);
     check(order[order.length - 1] === KEYBOARD_PATH, 'the disconnected keyboard comes last');
     check(item(BUDS)._name.text === 'Galaxy Buds', 'the earbuds show their name');
-    check(item(BUDS)._battery.text === '68%', `the earbuds show their battery (${item(BUDS)._battery.text})`);
-    check(item(MOUSE_PATH)._battery.has_style_class_name('low'), 'a 20% mouse shows as low');
-    check(item(KEYBOARD_PATH)._status.text === 'Connect', 'the keyboard offers to connect');
+    check(item(BUDS)._status.text === '68%', `the earbuds show their battery under the name (${item(BUDS)._status.text})`);
+    check(item(MOUSE_PATH)._status.has_style_class_name('low'), 'a 20% mouse shows as low');
+    check(!item(KEYBOARD_PATH)._status.visible, 'a disconnected device shows its name only');
+    const rowHeights = items().map(i => Math.round(i._row.height));
+    check(Math.max(...rowHeights) - Math.min(...rowHeights) <= 1, `rows are the same height (${rowHeights})`);
     check(btToggle().subtitle === '2 Connected', `the toggle says how many are connected (${btToggle().subtitle})`);
     await screenshot('01-list');
 
@@ -340,18 +342,43 @@ async function testList() {
     await sync();
     check(item(BUDS).expanded && item(BUDS)._card.mapped, 'a connected row opens its card');
     check(buds.connected, 'opening the card doesn\'t disconnect');
+    check(findAll(item(BUDS)._card, 'turtle-bt-batteries').length === 0,
+        'a single battery shows in the row only, no ring');
+    check(item(BUDS).sideShown, 'an open card keeps its Disconnect button shown');
+    check(item(BUDS)._side.has_style_pseudo_class('expanded') &&
+        item(BUDS)._frame.has_style_pseudo_class('expanded'),
+        'an open card lights its Disconnect button and joins its row');
+    const row = item(BUDS)._row;
+    const side = item(BUDS)._side;
+    const topGap = Math.round(side.y);
+    const rightGap = Math.round(row.width - side.x - side.width);
+    check(Math.abs(topGap - rightGap) <= 1,
+        `the button on the right is as far from the right edge as from the top (${topGap}, ${rightGap})`);
+    await screenshot('01a-open');
+
+    // The mouse's card would only have Customize: its row opens that.
     await input.click(item(MOUSE_PATH)._main);
     await sync();
-    check(item(MOUSE_PATH).expanded && !item(BUDS).expanded, 'opening another card closes the first');
-    check(item(MOUSE_PATH).sideShown, 'an open card keeps its Disconnect button shown');
+    check(item(MOUSE_PATH).expanded && item(MOUSE_PATH)._card.customizing && !item(BUDS).expanded,
+        'a device with nothing else to show opens Edit (and closes the other card)');
+    check(mouse.connected, 'opening Edit doesn\'t disconnect');
     await input.click(item(MOUSE_PATH)._main);
     await sync();
-    check(!item(MOUSE_PATH).expanded, 'clicking the row again closes the card');
+    check(!item(MOUSE_PATH).expanded && !item(MOUSE_PATH)._card.customizing,
+        'clicking the row again closes Edit');
+    await input.click(item(MOUSE_PATH)._main);
+    await sync();
+    const mouseDone = findAll(item(MOUSE_PATH)._card, 'turtle-bt-text-button').find(b => b.label === 'Done');
+    await input.click(mouseDone);
+    await sync();
+    check(!item(MOUSE_PATH).expanded && mouse.connected, 'Done closes it too, still connected');
 
     // Hovered: the button on the right. Connected: Disconnect.
-    await input.move(center(item(BUDS)._main));
+    check(!item(MOUSE_PATH)._side.has_style_pseudo_class('expanded'), 'a closed card\'s button isn\'t lit');
+    await input.move(center(item(BUDS)._side));
     await settle(300);
     check(item(BUDS).sideShown && !item(MOUSE_PATH).sideShown, 'hovering a row shows only its button');
+    check(item(BUDS)._row.hover, 'the row stays lit while on its button');
     check(item(BUDS)._side.child.icon_name === 'bluetooth-disconnected-symbolic',
         'a connected device offers Disconnect');
     await screenshot('01b-hover');
@@ -360,7 +387,7 @@ async function testList() {
     await sync();
     check(client.toggled.includes(MOUSE_PATH), 'Disconnect disconnects');
     check(!item(MOUSE_PATH).expanded, 'disconnecting doesn\'t open the card');
-    check(item(MOUSE_PATH)._status.text === 'Connect', 'the mouse shows as disconnected');
+    check(!item(MOUSE_PATH)._status.visible, 'the mouse shows as disconnected');
     check(item(MOUSE_PATH)._side.child.icon_name === 'document-edit-symbolic',
         'a disconnected device offers Edit');
     check(btToggle().subtitle === 'Galaxy Buds · 68%',
@@ -372,13 +399,25 @@ async function testList() {
     await sync();
     check(!item(MOUSE_PATH).expanded, 'connecting doesn\'t open the card');
 
-    // Edit on a disconnected device: its name and icon, closed by Done.
+    // Edit on a disconnected device: its name and icon, closed by Done, by
+    // Edit again or by its row.
     const keys = item(KEYBOARD_PATH);
     await input.click(keys._side);
     await sync();
     check(keys.expanded && keys._card.customizing, 'Edit opens the name and icon');
     check(!keyboard.connected, 'Edit doesn\'t connect');
+    check(findAll(keys._card, 'turtle-bt-note').length === 0, 'no note under the name');
     await screenshot('01c-edit');
+    await input.click(keys._side);
+    await sync();
+    check(!keys.expanded && !keys._card.customizing, 'Edit again closes it');
+    await input.click(keys._side);
+    await sync();
+    await input.click(keys._main);
+    await sync();
+    check(!keys.expanded && !keyboard.connected, 'its row closes it without connecting');
+    await input.click(keys._side);
+    await sync();
     const done = findAll(keys._card, 'turtle-bt-text-button').find(b => b.label === 'Done');
     await input.click(done);
     await sync();
@@ -448,7 +487,7 @@ async function testBudsLink() {
     check(device.batteries.length === 3, `three batteries (${device.batteries.length})`);
     check(device.batteryText === 'L 80% · R 76%', `the list shows each earbud (${device.batteryText})`);
     check(device.level === 76, 'the lowest earbud sums it up');
-    check(item(BUDS)._battery.text === 'L 80% · R 76%', 'the row shows each earbud');
+    check(item(BUDS)._status.text === 'L 80% · R 76%', 'the row shows each earbud');
 
     const it = item(BUDS);
     it.setExpanded(true);
@@ -458,8 +497,10 @@ async function testBudsLink() {
         'no tip once BudsLink is installed');
     const rings = card.get_children().find(c => c.has_style_class_name('turtle-bt-batteries'));
     check(rings?.get_n_children() === 3, 'three battery rings');
-    const ringLabels = rings.get_children().map(c => c.get_child_at_index(2).text);
-    check(ringLabels.join() === 'Left,Case,Right', `the case between the earbuds (${ringLabels})`);
+    check(rings.get_children().every(c => c.get_n_children() === 2), 'no names under the rings');
+    const ringNames = rings.get_children().map(c => c.accessible_name);
+    check(ringNames.join() === 'Left Earbud 80%,Case · Charging 41%,Right Earbud 76%',
+        `the case between the earbuds (${ringNames})`);
     const widths = rings.get_children().map(c => Math.round(c.width));
     check(Math.max(...widths) - Math.min(...widths) <= 1, `equal battery columns (${widths})`);
     const caseCell = rings.get_child_at_index(1);
@@ -482,6 +523,21 @@ async function testBudsLink() {
         'two choices keep both names');
     check(findAll(card, 'turtle-bt-slider').length === 1, 'the slider shows');
     await screenshot('04-budslink-card');
+
+    // Which battery it is: a tooltip on the ring.
+    await input.move(center(caseCell));
+    const tooltip = () => Main.layoutManager.uiGroup.get_children()
+        .find(c => c.has_style_class_name?.('turtle-bt-tooltip'));
+    await waitFor(() => tooltip()?.opacity === 255, 'the battery\'s tooltip');
+    check(tooltip().text === 'Case · Charging', `the tooltip names it (${tooltip().text})`);
+    const [tipX, tipY] = tooltip().get_transformed_position();
+    const [cellX, cellY] = caseCell.get_transformed_position();
+    check(tipY + tooltip().height <= cellY &&
+        Math.abs(tipX + tooltip().width / 2 - (cellX + caseCell.width / 2)) <= 2,
+        'the tooltip sits centered above the ring');
+    await screenshot('04a-battery-tooltip');
+    await input.move([400, 400]);
+    await waitFor(() => !tooltip(), 'the tooltip to go');
 
     // A mode button sends the action; BudsLink's new state shows.
     await input.click(noise.get_child_at_index(3));
@@ -570,6 +626,28 @@ async function testControls() {
     button.menu.close(false);
     await settle(200);
 
+    check(section.items.every(i => !i.expanded), 'with two devices, the cards started closed');
+
+    // One device: its card opens with the menu.
+    const openMenu = async () => {
+        button.menu.open(false);
+        await waitFor(() => button.menu.isOpen, 'its menu to open');
+        await settle(300);
+        return section.items.filter(i => i.visible);
+    };
+    mouse.connected = false;
+    client.emit('devices-changed');
+    await sync();
+    let shown = await openMenu();
+    check(shown.length === 1 && shown[0].path === BUDS && shown[0].expanded,
+        'a single device opens its card');
+    await screenshot('06b-top-bar-menu-one-device');
+    button.menu.close(false);
+    await settle(200);
+    mouse.connected = true;
+    client.emit('devices-changed');
+    await sync();
+
     // Earbuds gone: Noise Control hides, BudsLink is let go.
     buds.connected = false;
     client.emit('devices-changed');
@@ -577,6 +655,11 @@ async function testControls() {
     check(!noise.visible, 'Noise Control hides without earbuds');
     await waitFor(() => budsLink.callsOf('ReleaseService').length > 0, 'BudsLink to be let go');
     check(devices.visible, 'the mouse keeps Bluetooth Devices shown');
+    shown = await openMenu();
+    check(shown.length === 1 && shown[0].path === MOUSE_PATH && !shown[0].expanded,
+        'a single device with nothing but Edit stays closed');
+    button.menu.close(false);
+    await settle(200);
     mouse.connected = false;
     client.emit('devices-changed');
     await sync();

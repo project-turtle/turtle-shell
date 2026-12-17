@@ -23,50 +23,58 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &, &:insensitive { color: $fg_color; }
 }
 
-// The row: flat, a background only on hover.
+// A device: its row and, while open, its card, sharing one background.
+.turtle-bt-device-frame {
+  border-radius: $base_border_radius * 2.5;
+  &:expanded { background-color: $turtle_bt_button_bg; }
+}
+
+// The row: flat, the whole row lights up on hover (its buttons are clear).
 .turtle-bt-device {
+  border-radius: $base_border_radius * 2.5;
+  // The right button as far from the right edge as from the top: the row
+  // is 51 px tall and the button 31 px (turtleBluetooth checks it).
+  padding-right: 10px;
   spacing: $base_padding * 0.5;
+  &:hover { background-color: $turtle_bt_button_bg; }
+}
+// Inside an open card, a fainter tint: the row still closes it.
+.turtle-bt-device-frame:expanded .turtle-bt-device:hover {
+  background-color: transparentize($fg_color, 0.96);
 }
 
 .turtle-bt-device-main {
   color: $fg_color;
-  border-radius: $base_border_radius * 2;
+  border-radius: $base_border_radius * 2.5;
   padding: $base_padding * 1.2 $base_padding * 1.75;
-  &:hover { background-color: $turtle_bt_button_bg; }
-  &:active { background-color: $turtle_bt_button_hover_bg; }
+  &:active { background-color: $turtle_bt_button_bg; }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
 }
-.turtle-bt-device-main-box { spacing: $base_padding * 1.75; }
+// Rows are the same height with or without the battery line.
+.turtle-bt-device-main-box { spacing: $base_padding * 1.75; min-height: 2.6em; }
 .turtle-bt-device-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 .turtle-bt-device-name { font-weight: bold; }
 .turtle-bt-device-status {
   @extend %caption;
   color: transparentize($fg_color, 0.4);
-}
-.turtle-bt-device-battery {
-  @extend %caption;
-  color: transparentize($fg_color, 0.3);
   &.low { color: $turtle_bt_low_color; }
 }
 
-// Disconnect / Edit, shown on hover or while the card is open.
+// Disconnect / Edit, shown on hover or while the card is open (then lit).
 .turtle-bt-device-side {
   color: $fg_color;
   border-radius: $forced_circular_radius;
   padding: $base_padding * 1.25;
-  &:hover { background-color: $turtle_bt_button_bg; }
-  &:active { background-color: $turtle_bt_button_hover_bg; }
+  &:hover, &:expanded { background-color: $turtle_bt_button_hover_bg; }
+  &:active, &:expanded:hover { background-color: $turtle_bt_button_active_bg; }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
   StIcon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 }
 
-// The card under an open device.
+// The card under an open device (the frame draws its background).
 .turtle-bt-controls { spacing: $base_padding * 2; }
 .turtle-bt-device-card {
-  background-color: $turtle_bt_button_bg;
-  border-radius: $base_border_radius * 2;
-  margin-top: $base_padding * 0.5;
-  padding: $base_padding * 2;
+  padding: $base_padding * 0.5 $base_padding * 2 $base_padding * 2;
   spacing: $base_padding * 2;
 }
 
@@ -75,9 +83,11 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 
 // Equal columns (homogeneous), the case in the middle.
 .turtle-bt-batteries { spacing: $base_padding; }
-.turtle-bt-battery { spacing: 2px; }
+.turtle-bt-battery { spacing: 4px; }
 .turtle-bt-battery-level { @extend %caption; font-weight: bold; }
-.turtle-bt-battery-label { @extend %caption; color: transparentize($fg_color, 0.4); }
+
+// Which battery it is, while the pointer is on it.
+.turtle-bt-tooltip { @extend %tooltip; }
 
 .turtle-bt-ring {
   // The color of what it's in (the menu, the top bar), unless low or charging.
@@ -152,15 +162,18 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 
 // Customize: the name and the icon.
 .turtle-bt-name-entry { min-width: 0; }
-.turtle-bt-note { @extend %caption; color: transparentize($fg_color, 0.4); }
 .turtle-bt-icon-grid {
-  spacing-rows: $base_padding;
-  spacing-columns: $base_padding;
+  spacing-rows: 2px;
+  spacing-columns: 2px;
 }
+// Flat: a background only on hover; the chosen one is filled.
 .turtle-bt-icon-choice {
-  @extend %turtle_bt_button;
+  color: $fg_color;
   border-radius: $base_border_radius * 1.5;
   padding: $base_padding;
+  &:hover { background-color: $turtle_bt_button_bg; }
+  &:active { background-color: $turtle_bt_button_hover_bg; }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
   &:checked { @extend %default_button; }
 }
 .turtle-bt-choice-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
