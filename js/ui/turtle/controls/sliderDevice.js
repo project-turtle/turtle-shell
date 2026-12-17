@@ -14,6 +14,16 @@ import St from 'gi://St';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
 
+// The name over the slider. Only the slider counts toward its width, so a
+// long device name is cut short with "…" instead of widening quick settings.
+const DeviceColumn = GObject.registerClass(
+class DeviceColumn extends St.BoxLayout {
+    vfunc_get_preferred_width(forHeight) {
+        return this._slider?.get_preferred_width(forHeight) ??
+            super.vfunc_get_preferred_width(forHeight);
+    }
+});
+
 /**
  * @param {object|null} device - a Gvc.MixerUIDevice
  * @returns {string|null} its name as the stock device list shows it
@@ -41,7 +51,7 @@ export function addDeviceName(item, activeSignal, openMenu) {
     if (!mixer || !box || !sliderBin || item._turtleDeviceName)
         return;
 
-    const column = new St.BoxLayout({
+    const column = new DeviceColumn({
         style_class: 'turtle-slider-device-box',
         orientation: Clutter.Orientation.VERTICAL,
         x_expand: true,
@@ -68,6 +78,7 @@ export function addDeviceName(item, activeSignal, openMenu) {
     });
     column.add_child(button);
     column.add_child(sliderBin);
+    column._slider = sliderBin;
 
     // The name opens the menu instead. (Kept: stock code binds to it.)
     box.remove_child(item._menuButton);

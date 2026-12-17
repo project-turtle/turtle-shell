@@ -1346,9 +1346,25 @@ async function testSliderDevice() {
         'the speaker icon stays on the left');
     await screenshot('slider-device');
 
+    // A long name is cut short instead of widening quick settings.
+    const qsBox = Main.panel.statusArea.quickSettings.menu.box;
+    const qsWidth = qsBox.width;
+    item._lookupDevice = () => ({
+        description: 'Line Out',
+        origin: 'Starship/Matisse HD Audio Controller With A Much Longer Name',
+    });
+    item._control.emit('active-output-update', 1);
+    await settle(200);
+    check(qsBox.width === qsWidth, `a long name doesn't widen quick settings (${qsWidth} → ${qsBox.width})`);
+    check(rect(name).x + rect(name).width <= rect(item).x + rect(item).width + 1 &&
+        label.clutter_text.get_layout().is_ellipsized(), 'it is cut short with "…" inside its row');
+
     item.menuEnabled = true;
     await settle(200);
     check(name.reactive && name.child.get_last_child().visible, 'with several: a button with an arrow');
+    check(rect(name).x + rect(name).width <= rect(item).x + rect(item).width + 1,
+        'the arrow stays inside the row after a long name');
+    await screenshot('slider-device-long');
     await input.click(center(name));
     await waitFor(() => volume.qsMenu.isOpen, 'the name to open the device list');
     check(volume.qsMenu.sourceActor === item, 'below the row');
