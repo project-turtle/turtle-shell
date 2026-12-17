@@ -77,6 +77,9 @@ const _modes = {
         // turtle-shell: tint GTK4/libadwaita apps with the wallpaper colors
         // (js/ui/turtle/appTint.js)
         appTint: false,
+        // turtle-shell: open the overview when the session starts (stock
+        // behavior); otherwise the desktop zooms in (js/ui/layout.js)
+        startupOverview: false,
         hasRunDialog: false,
         hasWorkspaces: false,
         hasWindows: false,
@@ -127,6 +130,7 @@ const _modes = {
 
     'user': {
         hasOverview: true,
+        startupOverview: true,
         showCalendarEvents: true,
         showWelcomeDialog: true,
         allowSettings: true,
