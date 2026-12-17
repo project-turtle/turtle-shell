@@ -77,7 +77,8 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 }
 
 // Edit (disconnected devices), shown on hover or while open (then lit),
-// or the spinner in its place (.turtle-bt-device-side-slot).
+// or the arrow or the spinner in its place (.turtle-bt-device-side-slot,
+// always Edit's size).
 .turtle-bt-device-side {
   color: $fg_color;
   border-radius: $forced_circular_radius;
@@ -86,6 +87,13 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &:active, &:expanded:hover { background-color: $turtle_bt_button_active_bg; }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
   StIcon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+}
+// A connected device whose row opens a card: like the Quick Settings
+// toggles' menu arrow.
+.turtle-bt-device-arrow {
+  icon-size: $scalable_icon_size;
+  -st-icon-style: symbolic;
+  color: transparentize($fg_color, 0.3);
 }
 
 // "Show N More" at the end of a long list: like a row.

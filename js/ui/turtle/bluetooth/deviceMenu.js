@@ -28,6 +28,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
@@ -245,6 +246,9 @@ function addTooltip(actor, getText) {
             hide();
     });
     actor.connect('destroy', hide);
+    // A click (Disconnect) answers it.
+    if (actor instanceof St.Button)
+        actor.connect('clicked', hide);
 }
 
 // --- Card parts ---
@@ -819,7 +823,9 @@ class TurtleBtDeviceCard extends St.BoxLayout {
  * The row: the device's icon as a small round button (blue while
  * connected: it disconnects, with a "Disconnect" tooltip; flat and part of
  * the row while disconnected), the name and battery, and on the right Edit
- * (disconnected devices) or a spinner while (dis)connecting. The whole row
+ * (disconnected devices), an arrow (connected ones whose row opens a card;
+ * it turns down while the card is open) or a spinner while (dis)connecting,
+ * all in one fixed spot. The whole row
  * lights up on hover and while pressed, under Edit too.
  */
 export const DeviceItem = GObject.registerClass(
@@ -894,8 +900,9 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._main.connect('clicked', () => this._activateMain());
         row.add_child(this._main);
 
-        // Edit (disconnected devices) or the spinner, in the same place.
-        // Edit keeps its space while hidden, so the row doesn't shift.
+        // Edit (disconnected devices), the arrow (connected ones with a
+        // card) or the spinner, in the same place. Edit always keeps its
+        // space (hidden: see-through), so the row never shifts or grows.
         const sideSlot = new St.Widget({
             style_class: 'turtle-bt-device-side-slot',
             layout_manager: new Clutter.BinLayout(),
@@ -909,6 +916,15 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         });
         this._side.connect('clicked', () => this._activateSide());
         sideSlot.add_child(this._side);
+        this._arrow = new St.Icon({
+            style_class: 'turtle-bt-device-arrow',
+            icon_name: 'go-next-symbolic',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            pivot_point: new Graphene.Point({x: 0.5, y: 0.5}),
+            visible: false,
+        });
+        sideSlot.add_child(this._arrow);
         this._spinner = new Spinner(16, {hideOnStop: true});
         this._spinner.set({x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
         sideSlot.add_child(this._spinner);
@@ -1050,13 +1066,16 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._busy = true;
         this._spinner?.play();
         this._syncSide();
+        this._syncArrow();
         try {
             await device.toggleConnected();
         } finally {
             this._busy = false;
             this._spinner?.stop();
-            if (this._spinner)
+            if (this._spinner) {
                 this._syncSide();
+                this._syncArrow();
+            }
         }
     }
 
@@ -1069,6 +1088,31 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
     get sideShown() {
         return this._sideWanted && !this._busy && (this._row.hover || this._expanded ||
             this._main.has_key_focus() || this._side.has_key_focus());
+    }
+
+    /** @returns {boolean} whether the arrow shows: the row opens a card */
+    get arrowShown() {
+        return this._arrow.visible;
+    }
+
+    _syncArrow() {
+        const device = this.device;
+        this._arrow.visible = !!device?.connected && !this._busy && this._card.hasContent;
+        // Points down while the card is open, like a submenu's.
+        const rtl = this._arrow.get_text_direction() === Clutter.TextDirection.RTL;
+        const angle = this._expanded ? (rtl ? -90 : 90) : 0;
+        if (this._arrow.rotation_angle_z === angle)
+            return;
+        if (this._arrow.mapped) {
+            this._arrow.ease({
+                rotation_angle_z: angle,
+                duration: 150,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        } else {
+            this._arrow.remove_all_transitions();
+            this._arrow.rotation_angle_z = angle;
+        }
     }
 
     _syncSide() {
@@ -1128,8 +1172,11 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._sideWanted = !device.connected && !isLocked();
         // Translators: %s is a device name like "MyPhone"
         this._side.accessible_name = _('Edit %s').format(device.name);
-        this._side.visible = this._sideWanted;
+        this._side.can_focus = this._sideWanted;
+        if (!this._sideWanted && this._side.has_key_focus())
+            this._main.grab_key_focus();
         this._syncSide();
+        this._syncArrow();
         this._syncRow();
 
         for (const actor of [this._frame, this._row, this._side])
