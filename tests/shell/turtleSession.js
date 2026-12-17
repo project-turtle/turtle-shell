@@ -705,6 +705,7 @@ export async function run() {
             });
         });
     }
+    check(!Main.overview.visible, 'the session starts on the desktop, not the overview');
     await showOverview(false);
     // The test tool's helper quits after 30 idle seconds; this test is longer.
     await Scripting.disableHelperAutoExit();

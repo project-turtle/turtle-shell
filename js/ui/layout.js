@@ -777,7 +777,8 @@ export const LayoutManager = GObject.registerClass({
 
             const monitor = this.primaryMonitor;
 
-            if (!Main.sessionMode.hasOverview) {
+            // turtle-shell: modes can start on the desktop (startupOverview)
+            if (!this._startupOverview()) {
                 const x = monitor.x + monitor.width / 2.0;
                 const y = monitor.y + monitor.height / 2.0;
 
@@ -815,8 +816,13 @@ export const LayoutManager = GObject.registerClass({
         }).catch(logErrorUnlessCancelled);
     }
 
+    // turtle-shell: whether the session starts in the overview
+    _startupOverview() {
+        return Main.sessionMode.hasOverview && Main.sessionMode.startupOverview;
+    }
+
     async _startupAnimationSession() {
-        if (Main.sessionMode.hasOverview) {
+        if (this._startupOverview()) {
             await Main.overview.runStartupAnimation();
         } else {
             await this.uiGroup.easeAsync({

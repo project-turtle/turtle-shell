@@ -15,5 +15,6 @@
     "backgroundClick": true,
     "pip": true,
     "appTint": true,
+    "startupOverview": false,
     "showWelcomeDialog": false
 }
