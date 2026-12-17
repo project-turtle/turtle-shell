@@ -22,13 +22,20 @@ import * as IBusManager from '../misc/ibusManager.js';
 import * as WorkspaceAnimation from './workspaceAnimation.js';
 
 import * as Main from './main.js';
+import {adjustAnimationTime} from '../misc/animationUtils.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as Genie from './turtle/genie.js';
+import * as WindowInert from './turtle/windowInert.js';
 
 export const SHELL_KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
 
 export const MINIMIZE_WINDOW_ANIMATION_TIME = 400;
 export const MINIMIZE_WINDOW_ANIMATION_MODE = Clutter.AnimationMode.EASE_OUT_EXPO;
+// turtle-shell: how far into an unminimize the window takes input again
+// (turtle/windowInert.js): the genie at 70 %, the stock ease-out-expo,
+// which looks finished much sooner, at 40 %.
+const UNMINIMIZE_GENIE_INPUT_AT = 0.7;
+const UNMINIMIZE_EASE_INPUT_AT = 0.4;
 export const SHOW_WINDOW_ANIMATION_TIME = 150;
 export const DIALOG_SHOW_WINDOW_ANIMATION_TIME = 100;
 export const DESTROY_WINDOW_ANIMATION_TIME = 150;
@@ -1178,6 +1185,8 @@ export class WindowManager {
         actor.set_scale(1.0, 1.0);
 
         this._minimizing.add(actor);
+        // turtle-shell: clicks go through it from the first frame.
+        WindowInert.makeInert(actor);
 
         const {reducedMotion} = St.Settings.get();
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
@@ -1206,7 +1215,7 @@ export class WindowManager {
             } else {
                 const monitor = Main.layoutManager.monitors[actor.meta_window.get_monitor()];
                 if (!monitor) {
-                    this._minimizeWindowDone();
+                    this._minimizeWindowDone(shellwm, actor);
                     return;
                 }
                 xDest = monitor.x;
@@ -1232,6 +1241,7 @@ export class WindowManager {
 
     _minimizeWindowDone(shellwm, actor) {
         if (this._minimizing.delete(actor)) {
+            WindowInert.release(actor);
             Genie.stop(actor);
             actor.remove_all_transitions();
             actor.set_scale(1.0, 1.0);
@@ -1254,6 +1264,9 @@ export class WindowManager {
         }
 
         this._unminimizing.add(actor);
+        // turtle-shell: no input until most of it has played (released
+        // below, or when it ends).
+        WindowInert.makeInert(actor);
 
         const {reducedMotion} = St.Settings.get();
         const useMotion = reducedMotion !== St.ReducedMotion.REDUCE;
@@ -1264,7 +1277,14 @@ export class WindowManager {
         if (success && useMotion &&
             Genie.unminimize(actor, geom, () => this._unminimizeWindowDone(shellwm, actor))) {
             // turtle-shell: comes out of the dock icon (turtle/genie.js).
-        } else if (fadeOnly || !useMotion) {
+            WindowInert.releaseAfter(actor,
+                UNMINIMIZE_GENIE_INPUT_AT * Genie.runningDuration(actor));
+            return;
+        }
+
+        WindowInert.releaseAfter(actor,
+            UNMINIMIZE_EASE_INPUT_AT * adjustAnimationTime(MINIMIZE_WINDOW_ANIMATION_TIME));
+        if (fadeOnly || !useMotion) {
             actor.opacity = 0;
             actor.set_scale(1.0, 1.0);
             actor.ease({
@@ -1283,7 +1303,7 @@ export class WindowManager {
                 const monitor = Main.layoutManager.monitors[actor.meta_window.get_monitor()];
                 if (!monitor) {
                     actor.show();
-                    this._unminimizeWindowDone();
+                    this._unminimizeWindowDone(shellwm, actor);
                     return;
                 }
                 actor.set_position(monitor.x, monitor.y);
@@ -1310,6 +1330,7 @@ export class WindowManager {
 
     _unminimizeWindowDone(shellwm, actor) {
         if (this._unminimizing.delete(actor)) {
+            WindowInert.release(actor);
             Genie.stop(actor);
             actor.remove_all_transitions();
             actor.set_scale(1.0, 1.0);

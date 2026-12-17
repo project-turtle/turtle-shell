@@ -316,6 +316,15 @@ export function unminimize(actor, iconRect, onDone) {
 }
 
 /**
+ * @param {Clutter.Actor} actor
+ * @returns {number} how long the genie running on `actor` takes, in
+ *   milliseconds (0 when none runs)
+ */
+export function runningDuration(actor) {
+    return _running.get(actor)?.timeline.get_duration() ?? 0;
+}
+
+/**
  * Stops a running genie (without calling its onDone) and resets the
  * actor's transform. Safe to call for any actor.
  *
