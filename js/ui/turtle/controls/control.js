@@ -76,6 +76,8 @@ const DESCRIPTOR_DEFAULTS = {
     defaultShowText: false,
     hasStatusIcon: false,
     defaultCompactClick: ClickAction.MENU,
+    // What a click on its 2×1 tile does (tileLayout.js).
+    defaultLargeClick: ClickAction.TOGGLE,
     lockPolicy: LockPolicy.HIDDEN,
     hasSlider: false,
     // A toggleable control's menu header has a switch.

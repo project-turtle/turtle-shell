@@ -1933,9 +1933,10 @@ class NMWiredToggle extends NMDeviceToggle {
     constructor() {
         super(NM.DeviceType.ETHERNET);
 
-        this.menu.setHeader('network-wired-symbolic', _('Wired Connections'));
-        this.menuButtonAccessibleName = _('Open wired connections menu');
-        this.menu.addSettingsAction(_('Wired Settings'),
+        // turtle-shell: "Ethernet", not "Wired" (the name Turtle uses).
+        this.menu.setHeader('network-wired-symbolic', _('Ethernet'));
+        this.menuButtonAccessibleName = _('Open Ethernet menu');
+        this.menu.addSettingsAction(_('Ethernet Settings'),
             'gnome-network-panel.desktop');
     }
 

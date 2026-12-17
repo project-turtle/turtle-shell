@@ -5,7 +5,8 @@
 // de-duplication), the top bar dropdown borrowing the quick settings menu
 // (header switch, inline slider, items closing it, closeQuickSettings(),
 // gliding between dropdowns),
-// click actions, the context menu, Edit Mode (palette drags, removal, the
+// click actions, the context menu, the layouts of 2×1 tiles, the sound
+// device named above the volume slider, Edit Mode (palette drags, removal, the
 // held bar, Escape, drags showing their drop as they go without flipping
 // back and forth), Super+drag reordering, the lock screen, and Caffeine's
 // and Touchpad's logic. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
@@ -21,6 +22,7 @@ import * as AnimationUtils from 'resource:///org/gnome/shell/misc/animationUtils
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import {QuickMenuToggle} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
 import {actorCenter as center, actorRect, createTestHelpers} from './turtleHelpers.js';
 
@@ -1135,6 +1137,8 @@ async function testTouchpad() {
     const touchpad = registry.get('turtle.touchpad');
     const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.peripherals.touchpad'});
     check(touchpad.visible, 'Touchpad shows with a touchpad (TURTLE_FAKE_TOUCHPAD)');
+    check(!touchpad.hasMenu && !(touchpad.largeTile instanceof QuickMenuToggle),
+        'Touchpad is a plain toggle, no menu');
     settings.set_boolean('disable-while-typing', true);
     settings.set_string('send-events', 'enabled');
     await settle();
@@ -1146,8 +1150,7 @@ async function testTouchpad() {
     touchpad.activate();
     check(settings.get_boolean('disable-while-typing'), 'and back');
 
-    const labels = touchpad.getContextSettings().map(e => e.label);
-    check(!labels.some(l => /Enabled/.test(l ?? '')), 'it never offers turning the touchpad off');
+    check(touchpad.getContextSettings().length === 0, 'and no settings of its own in the right-click menu');
     settings.set_string('send-events', 'disabled');
     await settle();
     check(touchpad.subtitle === 'Off' && !touchpad.active, 'a touchpad turned off elsewhere shows as Off');
@@ -1177,6 +1180,188 @@ async function testNetworkPrimary() {
     fake.destroy();
     await settle(100);
     check(!controls.qsLayout._syncLaterId, 'the status icons synced before the next frame');
+}
+
+// The layouts of a 2×1 tile that toggles and has a menu (tileLayout.js),
+// on Caffeine's tile: Click Action × Split Button.
+async function testTileLayouts() {
+    const caffeine = registry.get('turtle.caffeine');
+    const tile = caffeine.largeTile;
+    const menus = controls.contextMenus;
+    for (const [id, largeClick] of [['gnome.bluetooth', 'menu'], ['gnome.wifi', 'menu'],
+        ['gnome.wired', 'menu'], ['gnome.power-mode', 'menu'], ['gnome.vpn', 'toggle'],
+        ['gnome.keyboard-backlight', 'toggle']]) {
+        const control = registry.get(id);
+        if (!control)
+            continue;
+        const prefs = registry.prefs(control);
+        check(prefs.largeClick === largeClick && prefs.largeSplit,
+            `${id}: a click on its tile defaults to ${largeClick}, split`);
+    }
+    const keyboard = registry.get('gnome.keyboard-backlight');
+    if (keyboard) {
+        check(keyboard.largeTile.iconName === 'keyboard-brightness-symbolic',
+            'Keyboard has the keyboard brightness icon');
+    }
+    const wired = registry.get('gnome.wired');
+    if (wired) {
+        console.log(`controls test: Wired tile: "${wired.title}" / "${wired.subtitle}" ` +
+            `(visible: ${wired.visible})`);
+    }
+    const prefs = registry.prefs(caffeine);
+    check(prefs.largeClick === 'toggle' && prefs.largeSplit, 'tiles toggle and are split by default');
+
+    await openQs();
+    const stockChild = tile.child;
+    const width = tile.width;
+    const height = tile.height;
+    check(tile._menuButton.mapped, 'the default layout is the stock one, with its arrow');
+    const sameSize = what => check(Math.abs(tile.width - width) <= 1 && Math.abs(tile.height - height) <= 1,
+        `${what}: the tile keeps its size (${width}×${height} → ${tile.width}×${tile.height})`);
+    const closeMenu = async () => {
+        caffeine.qsMenu.close({animate: false});
+        await waitFor(() => !caffeine.qsMenu.isOpen, 'the menu to close');
+        await settle(300);
+    };
+    const tileRect = () => rect(tile);
+    // A point on the body, clear of the badge.
+    const bodyPoint = () => {
+        const r = tileRect();
+        return [r.x + r.width * 0.75, r.y + r.height / 2];
+    };
+
+    // Open Menu, split: the badge toggles, the rest opens the menu.
+    registry.setPref(caffeine, 'largeClick', 'menu');
+    await settle(300);
+    const layout = tile._turtleLayout;
+    check(layout && tile.child !== stockChild && !tile._menuButton.mapped,
+        'Open Menu swaps in a layout without the arrow');
+    check(layout._badge.mapped && !layout._icon.visible && !layout._chevron.visible,
+        `split: the icon is a badge, no chevron (badge ${layout._badge.visible}/${layout._badge.mapped}, ` +
+        `icon ${layout._icon.visible}, chevron ${layout._chevron.visible})`);
+    sameSize('Open Menu, split');
+    await screenshot('tile-menu-split-off');
+    const badgeRect = rect(layout._badge);
+    const r = tileRect();
+    check(badgeRect.x >= r.x && badgeRect.x + badgeRect.width < r.x + r.width / 3,
+        `the badge is at the start of the tile (${JSON.stringify(badgeRect)} in ${JSON.stringify(r)})`);
+    await input.click(center(layout._badge));
+    await waitFor(() => caffeine.active, 'a click on the badge to turn Caffeine on');
+    check(!caffeine.qsMenu.isOpen, 'without opening the menu');
+    check(layout._badge.checked && !layout._body.checked, 'only the badge is lit');
+    await screenshot('tile-menu-split');
+    await input.click(bodyPoint());
+    await waitFor(() => caffeine.qsMenu.isOpen, 'a click on the rest to open the menu');
+    check(caffeine.qsMenu.sourceActor === tile && caffeine.active, 'below the tile, still on');
+    await settle(300);
+    await screenshot('tile-menu-split-open');
+    await closeMenu();
+    await input.click(bodyPoint(), Clutter.BUTTON_MIDDLE);
+    await waitFor(() => !caffeine.active, 'a middle click on the body to toggle');
+    check(!caffeine.qsMenu.isOpen, 'without opening the menu');
+
+    // Open Menu, not split: the whole tile opens the menu, with a chevron.
+    registry.setPref(caffeine, 'largeSplit', false);
+    await settle(300);
+    check(!layout._badge.visible && layout._icon.mapped && layout._chevron.mapped,
+        'not split: the icon on the tile and a chevron at its end');
+    sameSize('Open Menu');
+    await input.click(center(layout._icon));
+    await waitFor(() => caffeine.qsMenu.isOpen, 'a click on the icon to open the menu too');
+    check(!caffeine.active, 'without toggling');
+    await closeMenu();
+    caffeine.turnOn(0);
+    await settle(200);
+    check(layout._body.checked, 'when on, the whole tile is lit');
+    await screenshot('tile-menu');
+    caffeine.turnOff();
+
+    // Toggle, not split: the whole tile toggles; Show Menu in its menu.
+    registry.setPref(caffeine, 'largeClick', 'toggle');
+    await settle(300);
+    check(tile.child === layout._body.get_parent() && !layout._chevron.visible && !tile._menuButton.mapped,
+        'Toggle, not split: no arrow, no chevron');
+    sameSize('Toggle');
+    await input.click(bodyPoint());
+    await waitFor(() => caffeine.active, 'a click on the tile to toggle');
+    check(!caffeine.qsMenu.isOpen, 'without opening the menu');
+    await screenshot('tile-toggle');
+    await input.click(bodyPoint(), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on the tile');
+    await settle(300);
+    const labels = menuLabels(menus.menu);
+    check(labels[1] === 'Show Menu', `the whole tile toggles: Show Menu first (${labels})`);
+    check(labels.includes('Click Action') && labels.includes('Split Button') &&
+        labels.indexOf('Split Button') === labels.indexOf('Toggle') + 1,
+    `Click Action, then Split Button (${labels})`);
+    await screenshot('tile-context-menu');
+    const showMenu = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Menu');
+    await input.click(center(showMenu));
+    await waitFor(() => caffeine.qsMenu.isOpen, 'Show Menu to open the menu');
+    await closeMenu();
+    caffeine.turnOff();
+
+    // The split switch from the right-click menu brings the stock one back.
+    await input.click(bodyPoint(), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on the tile again');
+    await settle(300);
+    const split = menus.menu._getMenuItems().find(i => i.label?.text === 'Split Button');
+    check(split && !split.state, 'Split Button shows off');
+    await input.click(center(split));
+    await waitFor(() => registry.prefs(caffeine).largeSplit, 'Split Button to turn on');
+    await settle(300);
+    check(tile.child === stockChild && tile._menuButton.mapped, 'Toggle, split is the stock tile again');
+    sameSize('back to stock');
+    await waitFor(() => !menus.menu, 'the menu to close');
+    await closeQs();
+}
+
+// The sound device named above the volume slider (sliderDevice.js).
+async function testSliderDevice() {
+    const volume = registry.get('gnome.volume-output');
+    const item = volume.sliderTile;
+    const name = item._turtleDeviceName;
+    check(name, 'the volume row names its device');
+    check(registry.get('gnome.volume-input').sliderTile._turtleDeviceName,
+        'so does the microphone row');
+    check(!registry.get('gnome.brightness')?.sliderTile?._turtleDeviceName,
+        'but not brightness');
+    check(!item._menuButton.get_parent(), 'the row has no arrow button');
+
+    // Headless there's no sound card, so no stream and no icon: stand in both.
+    const lookup = item._lookupDevice;
+    const iconName = item.iconName;
+    item._lookupDevice = () => ({description: 'Speakers', origin: 'Built-in Audio'});
+    item.iconName = 'audio-volume-medium-symbolic';
+    const enabled = item.menuEnabled;
+    item.menuEnabled = false;
+    item._control.emit('active-output-update', 1);
+    await openQs();
+    const label = name.child.get_first_child();
+    check(name.mapped && label.text === 'Speakers – Built-in Audio', `the device's name shows (${label.text})`);
+    check(!name.reactive && !name.child.get_last_child().visible, 'with one device: a label, no arrow');
+    const sliderBin = item.slider.get_parent();
+    check(rect(name).y + rect(name).height <= rect(sliderBin).y + 1, 'above the slider');
+    check(item._iconButton.mapped && rect(item._iconButton).x + rect(item._iconButton).width <= rect(name).x + 1,
+        'the speaker icon stays on the left');
+    await screenshot('slider-device');
+
+    item.menuEnabled = true;
+    await settle(200);
+    check(name.reactive && name.child.get_last_child().visible, 'with several: a button with an arrow');
+    await input.click(center(name));
+    await waitFor(() => volume.qsMenu.isOpen, 'the name to open the device list');
+    check(volume.qsMenu.sourceActor === item, 'below the row');
+    await settle(300);
+    await screenshot('slider-device-menu');
+    volume.qsMenu.close({animate: false});
+    await settle(300);
+    await closeQs();
+
+    item._lookupDevice = lookup;
+    item.iconName = iconName;
+    item.menuEnabled = enabled;
+    item._control.emit('active-output-update', 0);
 }
 
 async function testCaffeine() {
@@ -1236,6 +1421,8 @@ export async function run() {
     await testTray();
     await testHoverSwitch();
     await testContextMenu();
+    await testTileLayouts();
+    await testSliderDevice();
     await testEditMode();
     await testSuperDrag();
     await testLockScreen();

@@ -4,6 +4,8 @@
 //  - compact views (top bar, 1×1, top row) of controls that toggle and have
 //    a menu, when a click toggles: Show Menu (first), and Click Action
 //    (Open Menu / Toggle);
+//  - 2×1 tiles of those: Click Action and Split Button (tileLayout.js), and
+//    Show Menu first when the whole tile toggles;
 //  - quick settings: Style (Large / Small / Slider, when it has several),
 //    Top Bar Status Icon (Off / When Active / Always; not while it's in the
 //    top bar), Remove from Quick Settings;
@@ -24,6 +26,7 @@ import * as Main from '../../main.js';
 import * as PopupMenu from '../../popupMenu.js';
 
 import {ClickAction, StatusIconMode, View, Zone} from './control.js';
+import {hasTileLayouts} from './tileLayout.js';
 
 /**
  * Runs a context menu action once the menu's grab is gone.
@@ -191,11 +194,17 @@ export class ContextMenus {
         const set = (key, value) => registry.setPref(control, key, value);
         const inPanel = zone === Zone.PANEL;
         const clickMenu = (inPanel || compact) && control.toggleable && control.hasMenu;
+        // A 2×1 tile that toggles and has a menu (tileLayout.js).
+        const largeLayouts = zone === Zone.QS_GRID && !compact &&
+            hasTileLayouts(control) && control.hasMenu;
 
         this._section(menu, control.name);
 
-        // A click toggles it: its menu is here.
-        if (!editing && clickMenu && prefs.compactClick === ClickAction.TOGGLE) {
+        // A click toggles it: its menu is here (a 2×1 tile: unless the
+        // arrow is there).
+        const toggles = (clickMenu && prefs.compactClick === ClickAction.TOGGLE) ||
+            (largeLayouts && prefs.largeClick === ClickAction.TOGGLE && !prefs.largeSplit);
+        if (!editing && toggles) {
             const view = this._menuView(target);
             if (view) {
                 menu.addAction(_('Show Menu'),
@@ -209,6 +218,17 @@ export class ContextMenus {
                 value: v,
                 label: VIEW_LABELS[v](),
             })), prefs.qsView, v => set('qsView', v));
+        }
+
+        if (largeLayouts) {
+            this._section(menu, _('Click Action'));
+            this._radio(menu, [
+                {value: ClickAction.MENU, label: _('Open Menu')},
+                {value: ClickAction.TOGGLE, label: _('Toggle')},
+            ], prefs.largeClick, a => set('largeClick', a));
+            const split = new PopupMenu.PopupSwitchMenuItem(_('Split Button'), prefs.largeSplit);
+            split.connect('toggled', (_i, state) => set('largeSplit', state));
+            menu.addMenuItem(split);
         }
 
         // Options that can't change right now aren't shown: the status
