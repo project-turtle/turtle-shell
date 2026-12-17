@@ -28,6 +28,8 @@ const ADDITIONAL_BOTTOM_MARGIN_EXPANDED_GROUP = 15;
 const WIDTH_OFFSET_STACKED = 6;
 const HEIGHT_OFFSET_STACKED = 10;
 const HEIGHT_OFFSET_REDUCTION_STACKED = 1.4;
+// turtle-shell: room for a stacked message's shadow (clipStackedMessage())
+const STACK_CLIP_BLEED = 64;
 
 const MAX_TITLE_LENGTH = 150;
 const MAX_BODY_LENGTH = 850;
@@ -1417,7 +1419,9 @@ const MessageGroupExpanderLayout = GObject.registerClass({
             // The first message is always fully shown
             box.y2 = box.y1 + min;
             top.allocate(box);
+            clipStackedMessage(top, 0);
         }
+        let above = top;
 
         stack.forEach(child => {
             const [min, nat_] = child.get_preferred_height(childWidth);
@@ -1437,9 +1441,37 @@ const MessageGroupExpanderLayout = GObject.registerClass({
             box.y1 = box.y2 - min;
 
             child.allocate(box);
+            clipStackedMessage(child, cardBottom(above) - box.y1);
+            above = child;
         });
     }
 });
+
+// turtle-shell: a stacked message shows only below the message above it.
+// The cards are translucent over the popup's blur (blur.js), so the rest of
+// a message behind would show through the one above. Nothing is cut once
+// the group is expanded (no overlap).
+function cardBottom(item) {
+    // The card itself, without its bottom margin (.message-view .message)
+    return item.allocation.y1 + (item.child?.allocation.y2 ?? item.height);
+}
+
+function clipStackedMessage(item, covered) {
+    if (covered <= 0) {
+        if (item.has_clip)
+            item.remove_clip();
+        return;
+    }
+    const clip = [
+        -STACK_CLIP_BLEED,
+        covered,
+        item.width + 2 * STACK_CLIP_BLEED,
+        item.height - covered + STACK_CLIP_BLEED,
+    ];
+    if (item.has_clip && item.get_clip().every((v, i) => v === clip[i]))
+        return;
+    item.set_clip(...clip);
+}
 
 const MessageViewLayout = GObject.registerClass({
 }, class MessageViewLayout extends Clutter.LayoutManager {

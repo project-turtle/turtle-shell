@@ -38,6 +38,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import * as Blur from 'resource:///org/gnome/shell/ui/turtle/blur.js';
 
@@ -371,6 +372,8 @@ export async function run() {
     check(Main.messageTray._banner.get_effect('turtle-blur')?.enabled, 'banners are blurred');
     await screenshot('banner');
 
+    await checkNotificationStack(dateMenu);
+
     if (Main.spotlight) {
         Main.spotlight.open();
         await waitFor(() => Main.spotlight.visible, 'Spotlight open');
@@ -385,6 +388,49 @@ export async function run() {
 
     checkHighlightsAndCloseButtons();
     await checkScreenshotUI();
+}
+
+// Three notifications from one app stack up in the calendar's list.
+async function checkNotificationStack(dateMenu) {
+    const source = new MessageTray.Source({title: 'Stack Test', iconName: 'mail-unread-symbolic'});
+    Main.messageTray.add(source);
+    for (let i = 1; i <= 3; i++) {
+        source.addNotification(new MessageTray.Notification({
+            source,
+            title: `Stacked notification ${i}`,
+            body: 'A notification in a stack of three',
+        }));
+    }
+    await settle(600);
+    dateMenu.menu.open();
+    await waitFor(() => dateMenu.menu.isOpen, 'calendar open with the stack');
+    await settle(600);
+    await screenshot('notification-stack');
+    const group = findActor(dateMenu.menu.box,
+        a => a.has_style_class_name?.('message-notification-group') && a.source === source);
+    check(!!group, 'the three notifications are one stack');
+    // The translucent cards behind the top one show only below the card
+    // above them, not through it.
+    const items = () => group.get_children().filter(c => c.child?.has_style_class_name?.('message'));
+    const [top, ...behind] = items();
+    check(!top.has_clip && behind.length === 2 && behind.every((item, i) => {
+        const above = i ? behind[i - 1] : top;
+        const [, y] = item.get_clip();
+        return item.has_clip &&
+            Math.abs(item.allocation.y1 + y - (above.allocation.y1 + above.child.allocation.y2)) < 0.5;
+    }), 'stacked notifications are cut off under the one above them');
+    group.emit('expand-toggle-requested');
+    await waitFor(() => group.expanded, 'stack expanded');
+    await settle(600);
+    check(items().every(item => !item.has_clip), 'an expanded stack cuts off nothing');
+    await screenshot('notification-stack-expanded');
+    group.emit('expand-toggle-requested');
+    await waitFor(() => !group.expanded, 'stack collapsed');
+    await settle(600);
+    dateMenu.menu.close();
+    await settle(300);
+    source.destroy();
+    await settle(300);
 }
 
 // Highlights, plain buttons in menus, close buttons and tooltips that the
