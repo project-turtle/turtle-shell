@@ -26,6 +26,7 @@ import * as PopupLayer from './turtle/popupLayer.js';
 import * as ShakeToLocate from './turtle/shakeToLocate.js';
 import * as BackgroundClick from './turtle/backgroundClick.js';
 import * as DragHover from './turtle/dragHover.js';
+import * as KeyDisplay from './turtle/keyDisplay.js';
 import * as Pip from './turtle/pip.js';
 import * as AppTint from './turtle/appTint.js';
 import * as VirtualWorkspaces from './turtle/virtualWorkspaces.js';
@@ -93,6 +94,7 @@ export let backgroundClick = null;
 export let dragHover = null;
 export let pip = null;
 export let appTint = null;
+export let keyDisplay = null;
 export let runDialog = null;
 export let lookingGlass = null;
 export let welcomeDialog = null;
@@ -505,6 +507,16 @@ async function _initializeUI() {
             appTint = AppTint.enable();
         } catch (e) {
             logError(e, 'turtle-app-tint: disabled');
+        }
+    }
+
+    // turtle-shell: the keys of each shortcut on screen, for recording the
+    // README clips only (TURTLE_SHOW_SHORTCUTS=1). Never fatal.
+    if (KeyDisplay.isEnabled()) {
+        try {
+            keyDisplay = new KeyDisplay.KeyDisplay();
+        } catch (e) {
+            logError(e, 'turtle-key-display: disabled');
         }
     }
 
