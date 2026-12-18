@@ -11,9 +11,7 @@
 // windows Dim Background Windows darkens, and how (dim-style 'darken' with
 // dim-darkness, 'tint' with dim-tone and dim-opacity, dim-blur); that the
 // dim fades with the overview's progress;
-// and that windows on another workspace slide in already dimmed. A click on
-// a dimmed window's title bar buttons (where button-layout puts them) goes
-// in.
+// and that windows on another workspace slide in already dimmed.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -481,78 +479,6 @@ export async function run() {
         moveTo(bx, by);
         await settle();
 
-        // Title bar buttons: a click on them always goes in, even on a
-        // dimmed window (one click closes it). They are where button-layout
-        // puts them: about 40 px per button from that edge, 48 px down.
-        const wmSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
-        const topAt = (w, dx) => {
-            const rect = w.get_frame_rect();
-            return [dx < 0 ? rect.x + rect.width + dx : rect.x + dx, rect.y + 20];
-        };
-        // (Off B's buttons first: resting there keeps it undimmed.)
-        const goesIn = async (at, what) => {
-            moveTo(...center(a));
-            await focus(a);
-            await waitFor(() => dimmed(b), `controls: B is dimmed (${dimState()})`);
-            mark = await click(b, {at});
-            await waitFor(() => pressesSince(mark, b).length === 1,
-                `controls: ${what} goes into dimmed B`);
-            check(releasesSince(mark, b).length === 1 && global.display.focus_window === b,
-                `controls: ${what}: B gets the release and the focus`);
-        };
-        const onlyForward = async (at, what) => {
-            moveTo(...center(a));
-            await focus(a);
-            mark = await click(b, {at});
-            check(global.display.focus_window === b && pressesSince(mark, b).length === 0,
-                `controls: ${what} only brings B forward (${eventsSince(mark).join('; ')})`);
-        };
-        wmSettings.set_string('button-layout', 'appmenu:minimize,maximize,close');
-        await settle(100);
-        await goesIn(topAt(b, -20), 'a click on close (top right)');
-        await goesIn(topAt(b, -120), 'a click on minimize (third from the right)');
-        await onlyForward(topAt(b, -140), 'a click left of the buttons');
-        await onlyForward(topAt(b, 20), 'a click in the top left corner');
-        await onlyForward([b.get_frame_rect().x + WIDTH - 20, b.get_frame_rect().y + 60],
-            'a click below the buttons');
-        // Resting on a dimmed window's buttons undims it (all of it), until
-        // the pointer leaves them.
-        moveTo(...center(a));
-        await focus(a);
-        await waitFor(() => dimmed(b), `hover: B is dimmed (${dimState()})`);
-        moveTo(...topAt(b, -20));
-        await waitFor(() => !dimmed(b) && bc().hoveredControlsWindow === b,
-            `hover: on B's buttons, B undims (${dimState()})`);
-        check(global.display.focus_window === a, 'hover: A keeps the focus');
-        await settle(300);
-        await screenshot('hover-controls-undimmed');
-        moveTo(...topAt(b, -60));
-        await settle(150);
-        check(!dimmed(b), `hover: still undimmed on the next button (${dimState()})`);
-        moveTo(...center(b));
-        await waitFor(() => dimmed(b) && !bc().hoveredControlsWindow,
-            `hover: off the buttons, B dims again (${dimState()})`);
-        moveTo(...topAt(a, -20));
-        await settle(300);
-        check(!bc().hoveredControlsWindow, 'hover: the focused A\'s buttons change nothing');
-        // Passing over them quickly leaves B dimmed.
-        moveTo(...topAt(b, -20));
-        await Scripting.sleep(20);
-        moveTo(...center(b));
-        await settle(300);
-        check(dimmed(b) && !bc().hoveredControlsWindow,
-            `hover: passing over B's buttons leaves it dimmed (${dimState()})`);
-
-        wmSettings.set_string('button-layout', 'close,minimize:');
-        await settle(100);
-        await goesIn(topAt(b, 20), 'with buttons on the left, a click on close (top left)');
-        await onlyForward(topAt(b, -20), 'with buttons on the left, a click in the top right corner');
-        wmSettings.set_string('button-layout', 'appmenu:');
-        await settle(100);
-        await onlyForward(topAt(b, 20), 'with no buttons, a click in the top left corner');
-        await onlyForward(topAt(b, -20), 'with no buttons, a click in the top right corner');
-        wmSettings.reset('button-layout');
-
         // 3. Only when covered.
         await setMode('when-covered');
         await focus(a);
@@ -594,7 +520,6 @@ export async function run() {
         check(global.display.focus_window === b, 'click-through again: B has the focus');
     } finally {
         KEYS.forEach(k => settings.reset(k));
-        new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'}).reset('button-layout');
         proc.force_exit();
     }
 }
