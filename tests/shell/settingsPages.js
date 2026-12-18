@@ -244,7 +244,7 @@ export async function run() {
     turtle.set_string('background-click', 'bring-forward');
     turtle.set_boolean('dim-background-windows', true);
     await photograph(input, ['windows'], 'windows', {
-        scrolls: 3,
+        scrolls: 5,
         before: async () => {
             await screenshot('windows-bring-forward');
             turtle.set_string('background-click', 'click-through');
@@ -256,6 +256,16 @@ export async function run() {
     });
     turtle.reset('background-click');
     turtle.reset('dim-background-windows');
+    // Title Bar Buttons and Actions (stock keys): buttons on the left with
+    // maximize hidden, and other title bar actions (toggle-shade, which
+    // Mutter ignores, shows as None).
+    const wm = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
+    wm.set_string('button-layout', 'close,minimize,appmenu:');
+    wm.set_string('action-middle-click-titlebar', 'lower');
+    wm.set_string('action-right-click-titlebar', 'toggle-shade');
+    await photograph(input, ['windows'], 'windows-title-bar', {scrolls: 5});
+    ['button-layout', 'action-middle-click-titlebar', 'action-right-click-titlebar']
+        .forEach(k => wm.reset(k));
     // Minimize → Advanced: Timing (Duration, Clickable At), Genie Shape.
     await photograph(input, ['windows', 'minimize'], 'windows-minimize', {scrolls: 1});
 
