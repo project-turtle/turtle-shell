@@ -385,6 +385,28 @@ async function testList() {
     await settle(200);
     check(item(BUDS)._arrow.rotation_angle_z === 90 && item(MOUSE_PATH)._arrow.rotation_angle_z === 0,
         `the open card's arrow points down (${item(BUDS)._arrow.rotation_angle_z})`);
+
+    // The arrow's spot and the row's edges act like the rest of the row.
+    await input.click(item(BUDS)._arrow);
+    await sync();
+    check(!item(BUDS).expanded && buds.connected, 'clicking the arrow closes the card');
+    await input.press(item(BUDS)._arrow);
+    check(item(BUDS)._row.has_style_pseudo_class('active'), 'pressing the arrow lights the row');
+    await input.release();
+    await sync();
+    check(item(BUDS).expanded, 'and opens it again');
+    const [edgeX, edgeY] = item(BUDS)._row.get_transformed_position();
+    await input.move([edgeX + item(BUDS)._row.width - 2, edgeY + 2], 200);
+    for (const state of [Clutter.ButtonState.PRESSED, Clutter.ButtonState.RELEASED]) {
+        input.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state);
+        // eslint-disable-next-line no-await-in-loop
+        await Scripting.sleep(60);
+    }
+    await sync();
+    check(!item(BUDS).expanded, 'so does the row\'s very edge');
+    await input.click(item(BUDS)._main);
+    await sync();
+    check(item(BUDS).expanded, 'the name opens it again');
     await screenshot('01a-open');
 
     // The mouse's card would only have Customize: its row opens that.

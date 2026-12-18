@@ -940,6 +940,14 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         for (const button of [this._iconButton, this._main])
             button.connect('notify::pressed', () => this._syncRow());
 
+        // The rest of the row (the arrow's spot, Edit's while hidden, the
+        // edges and gaps) acts like the name: the whole row is one target.
+        this._rowClick = new Clutter.ClickGesture();
+        this._rowClick.connect('may-recognize', () => this._onRowItself());
+        this._rowClick.connect('recognize', () => this._activateMain());
+        this._rowClick.connect('notify::pressed', () => this._syncRow());
+        row.add_action(this._rowClick);
+
         this._card = new DeviceCard(this);
         this._card.visible = false;
         content.add_child(this._card);
@@ -1125,9 +1133,25 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         });
     }
 
+    // Whether the row's own click is on the row, not on one of its buttons.
+    _onRowItself() {
+        if (this._rowClick.get_n_points() < 1)
+            return false;
+        const event = this._rowClick.get_point_event(0);
+        if (!event)
+            return false;
+        const type = event.type();
+        if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.BUTTON_RELEASE) &&
+            event.get_button() !== Clutter.BUTTON_PRIMARY)
+            return false;
+        return global.stage.get_event_actor(event) === this._row;
+    }
+
     _syncRow() {
         const connected = !!this.device?.connected;
-        const pressed = this._main.pressed || (!connected && this._iconButton.pressed);
+        const rowPressed = !!this._rowClick?.pressed && this._onRowItself();
+        const pressed = this._main.pressed || rowPressed ||
+            (!connected && this._iconButton.pressed);
         const focused = [this._iconButton, this._main, this._side].some(b => b.has_key_focus());
         setPseudoClass(this._row, 'active', pressed);
         setPseudoClass(this._row, 'focus', this._main.has_key_focus());
