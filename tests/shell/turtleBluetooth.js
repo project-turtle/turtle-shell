@@ -808,7 +808,9 @@ async function testSound() {
     await screenshot('08-sound-row');
     await input.move(center(it._soundButton));
     await waitFor(() => tooltip()?.opacity === 255, 'the lit speaker\'s tooltip');
-    check(tooltip().text === 'Play on Speakers', `it offers the way back (${tooltip().text})`);
+    check(tooltip().text === 'Playing Sound Here', `it says the sound plays here (${tooltip().text})`);
+    check(it._soundButton.accessible_name === 'Play on Speakers',
+        `its accessible name offers the way back (${it._soundButton.accessible_name})`);
     await screenshot('08a-sound-row-tooltip');
 
     // The card has no Sound section (the row's speaker is enough).

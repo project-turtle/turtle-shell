@@ -541,6 +541,17 @@ function soundAction(device, sound) {
     return _('Play Sound Here');
 }
 
+/**
+ * @param {object|null} device - a BtDevice
+ * @returns {string} its speaker button's tooltip: where the sound is
+ * while lit (a click still goes back), the action otherwise
+ */
+function soundTooltip(device) {
+    if (!device)
+        return '';
+    return device.soundActive(SoundDirection.OUTPUT) ? _('Playing Sound Here') : _('Play Sound Here');
+}
+
 const DeviceCard = GObject.registerClass(
 class TurtleBtDeviceCard extends St.BoxLayout {
     constructor(item) {
@@ -945,7 +956,7 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._soundButton.connect('clicked',
             () => this.device?.toggleSound(SoundDirection.OUTPUT));
         addTooltip(this._soundButton,
-            () => soundAction(this.device, this.store.sound));
+            () => soundTooltip(this.device));
         sideSlot.add_child(this._soundButton);
         this._arrow = new St.Icon({
             style_class: 'turtle-bt-device-arrow',
