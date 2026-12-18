@@ -30,7 +30,10 @@
 // Apps draw those buttons themselves, so the shell can't see them; it takes
 // the corner(s) of the window where `button-layout`
 // (org.gnome.desktop.wm.preferences) puts them, a title bar tall (Mutter's
-// own frame) or a header bar tall, about a button wide per button.
+// own frame) or a header bar tall, about a button wide per button. While
+// the pointer rests there (HOVER_DELAY) a dimmed window undims, so the
+// buttons and their hover look are easy to see; it dims again as the
+// pointer leaves.
 //
 // The mechanics live in src/shell-background-click.c: clicks on app windows
 // never reach shell event filters, so libshell wraps Mutter's own filter.
@@ -82,6 +85,9 @@ const CONTROL_BUTTONS = ['minimize', 'maximize', 'close'];
 const CONTROLS_HEIGHT = 48;
 const CONTROLS_BUTTON_WIDTH = 40;
 const CONTROLS_EDGE = 8;
+// How long the pointer rests on a dimmed window's buttons before it undims
+// (so passing over a title bar doesn't flash it).
+const HOVER_DELAY = 80;
 
 export const Mode = {
     CLICK_THROUGH: 'click-through',
@@ -225,6 +231,11 @@ export class BackgroundClick {
         this._dimmed = new Set();
         // Windows kept undimmed (keepUndimmed()).
         this._undimmed = new Set();
+        // The dimmed window whose title bar buttons the pointer is on (kept
+        // undimmed meanwhile), and the one it is waiting HOVER_DELAY for.
+        this._hoverWindow = null;
+        this._hoverPending = null;
+        this._hoverTimeoutId = 0;
         // actor -> {effect, level (0 = normal, 1 = dimmed), timeline}
         this._dimStates = new Map();
 
@@ -481,6 +492,8 @@ export class BackgroundClick {
         this._tracking = want;
 
         if (!want) {
+            global.backend.get_cursor_tracker().disconnectObject(this);
+            this._setHoverWindow(null);
             global.display.disconnectObject(this);
             global.workspace_manager.disconnectObject(this);
             Main.virtualWorkspaces?.disconnectObject(this);
@@ -514,6 +527,77 @@ export class BackgroundClick {
         this._watchOverviewAdjustment();
         for (const window of global.display.list_all_windows())
             this._trackWindow(window);
+        // Undim a window while the pointer is on its title bar buttons.
+        global.backend.get_cursor_tracker().connectObject(
+            'position-invalidated', () => this._syncHover(), this);
+    }
+
+    // The window the pointer is on: the topmost shown one there.
+    _windowAt(x, y) {
+        const shown = global.display.list_all_windows().filter(isShown);
+        return global.display.sort_windows_by_stacking(shown).reverse().find(w => {
+            const r = w.get_frame_rect();
+            return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        }) ?? null;
+    }
+
+    _syncHover() {
+        if (this._dimmed.size === 0 && !this._hoverWindow && !this._hoverPending)
+            return;
+        const [x, y] = global.get_pointer();
+        let hovered = null;
+        if (!Main.overview.visible) {
+            const window = this._windowAt(x, y);
+            const dimmed = window && (window === this._hoverWindow ||
+                this._dimmed.has(window.get_compositor_private()));
+            if (dimmed && this.isOnWindowControls(window, x, y))
+                hovered = window;
+        }
+
+        if (hovered === this._hoverWindow) {
+            this._cancelHoverDelay();
+            return;
+        }
+        if (!hovered) {
+            this._setHoverWindow(null);
+            return;
+        }
+        if (hovered === this._hoverPending)
+            return;
+        this._cancelHoverDelay();
+        this._hoverPending = hovered;
+        this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOVER_DELAY, () => {
+            this._hoverTimeoutId = 0;
+            this._hoverPending = null;
+            this._setHoverWindow(hovered);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelHoverDelay() {
+        if (this._hoverTimeoutId)
+            GLib.source_remove(this._hoverTimeoutId);
+        this._hoverTimeoutId = 0;
+        this._hoverPending = null;
+    }
+
+    _setHoverWindow(window) {
+        this._cancelHoverDelay();
+        if (window === this._hoverWindow)
+            return;
+        this._hoverWindow?.disconnectObject(this._hoverWatch);
+        this._hoverWindow = window;
+        // (Its own object: the window's other signals are connected with
+        // `this` and dropped on their own.)
+        this._hoverWatch ??= {};
+        window?.connectObject('unmanaged', () => this._setHoverWindow(null), this._hoverWatch);
+        this._queueDimUpdate();
+    }
+
+    /** @returns {Meta.Window|null} the dimmed window kept undimmed because
+     *   the pointer is on its title bar buttons */
+    get hoveredControlsWindow() {
+        return this._hoverWindow;
     }
 
     _watchOverviewAdjustment() {
@@ -655,7 +739,7 @@ export class BackgroundClick {
     _updateDim(waiting) {
         const want = new Set();
         for (const window of waiting) {
-            if (this._undimmed.has(window))
+            if (this._undimmed.has(window) || window === this._hoverWindow)
                 continue;
             const actor = window.get_compositor_private();
             // A parent of an attached modal dialog is dimmed already.
@@ -817,6 +901,7 @@ export class BackgroundClick {
         this._dimLaterId = 0;
         this._dim = false;
         this._syncTracking();
+        this._cancelHoverDelay();
         for (const [actor, state] of this._dimStates) {
             state.timeline?.stop();
             actor.disconnectObject(this);
