@@ -56,7 +56,8 @@ static const char *const DIM_STYLE_SUBTITLES[] = {
 };
 
 /* What clicking a title bar can do (the titlebar actions enum), in menu
- * order. Shade (roll up to the title bar) works only for X11 windows. */
+ * order. Not toggle-shade: Mutter 51 does nothing for it (no case in
+ * meta-wayland-gtk-shell.c), so it shows as None. */
 static const char *const TITLE_BAR_ACTIONS[] = {
     "toggle-maximize",
     "toggle-maximize-horizontally",
@@ -64,7 +65,6 @@ static const char *const TITLE_BAR_ACTIONS[] = {
     "minimize",
     "lower",
     "menu",
-    "toggle-shade",
     "none",
 };
 static const char *const TITLE_BAR_ACTION_LABELS[] = {
@@ -74,7 +74,6 @@ static const char *const TITLE_BAR_ACTION_LABELS[] = {
     N_("Minimize"),
     N_("Send to Back"),
     N_("Menu"),
-    N_("Shade"),
     N_("None"),
 };
 G_STATIC_ASSERT (G_N_ELEMENTS (TITLE_BAR_ACTIONS) == G_N_ELEMENTS (TITLE_BAR_ACTION_LABELS));
@@ -382,6 +381,8 @@ title_bar_action_get_mapping (GValue *value, GVariant *variant, gpointer data)
 {
     const char *action = g_variant_get_string (variant, NULL);
 
+    if (g_str_equal (action, "toggle-shade"))
+        action = "none";
     for (guint i = 0; i < G_N_ELEMENTS (TITLE_BAR_ACTIONS); i++) {
         if (g_str_equal (TITLE_BAR_ACTIONS[i], action)) {
             g_value_set_uint (value, i);

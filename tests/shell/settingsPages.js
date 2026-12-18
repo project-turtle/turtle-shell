@@ -257,7 +257,8 @@ export async function run() {
     turtle.reset('background-click');
     turtle.reset('dim-background-windows');
     // Title Bar Buttons and Actions (stock keys): buttons on the left with
-    // maximize hidden, and other title bar actions.
+    // maximize hidden, and other title bar actions (toggle-shade, which
+    // Mutter ignores, shows as None).
     const wm = new Gio.Settings({schema_id: 'org.gnome.desktop.wm.preferences'});
     wm.set_string('button-layout', 'close,minimize,appmenu:');
     wm.set_string('action-middle-click-titlebar', 'lower');
