@@ -2,7 +2,7 @@ using Gtk 4.0;
 using Adw 1;
 
 template $CcDisplaySettings: Box {
-  spacing: 18;
+  spacing: 24;
   orientation: vertical;
 
   ListBox enabled_listbox {
@@ -16,29 +16,17 @@ template $CcDisplaySettings: Box {
     Adw.SwitchRow enabled_row {
       notify::active => $on_enabled_row_active_changed_cb(template);
     }
+
+    Adw.SwitchRow primary_row {
+      title: _("Use as _Main Display");
+      subtitle: _("The top bar and dock appear here");
+      use-underline: true;
+      notify::active => $on_primary_row_active_changed_cb(template);
+    }
   }
 
-  ListBox listbox {
-    hexpand: true;
-    selection-mode: none;
-
-    styles [
-      "boxed-list",
-    ]
-
-    Adw.SwitchRow auto_orientation_row {
-      width-request: 100;
-      title: C_("display setting", "_Auto Rotate");
-      use-underline: true;
-      notify::active => $on_auto_orientation_changed_cb(template);
-    }
-
-    Adw.ComboRow orientation_row {
-      width-request: 100;
-      title: C_("display setting", "_Orientation");
-      use-underline: true;
-      notify::selected-item => $on_orientation_selection_changed_cb(template);
-    }
+  Adw.PreferencesGroup size_group {
+    title: _("Size");
 
     Adw.ComboRow resolution_row {
       width-request: 100;
@@ -47,67 +35,95 @@ template $CcDisplaySettings: Box {
       notify::selected-item => $on_resolution_selection_changed_cb(template);
     }
 
+    Adw.ComboRow scale_combo_row {
+      width-request: 100;
+      title: C_("display setting", "_Scale");
+      subtitle: _("Makes everything bigger or smaller");
+      use-underline: true;
+      notify::selected-item => $on_scale_selection_changed_cb(template);
+    }
+  }
+
+  Adw.PreferencesGroup rotation_group {
+    title: _("Rotation");
+
+    Adw.SwitchRow auto_orientation_row {
+      width-request: 100;
+      title: C_("display setting", "_Rotate Automatically");
+      subtitle: _("Follows how you hold the device");
+      use-underline: true;
+      notify::active => $on_auto_orientation_changed_cb(template);
+    }
+
+    $CcTurtleChoiceRow orientation_row {
+      notify::selected => $on_orientation_selection_changed_cb(template);
+    }
+  }
+
+  Adw.PreferencesGroup motion_group {
+    title: _("Motion");
+
     Adw.ComboRow refresh_rate_row {
       width-request: 100;
       title: _("R_efresh Rate");
+      subtitle: _("How many times a second the picture updates");
       use-underline: true;
       notify::selected-item => $on_refresh_rate_selection_changed_cb(template);
     }
 
-    Adw.ExpanderRow refresh_rate_expander_row {
+    Adw.SwitchRow variable_refresh_rate_row {
       width-request: 100;
-      title: _("R_efresh Rate");
+      title: _("Smooth _Motion");
       use-underline: true;
+      notify::active => $on_variable_refresh_rate_active_changed_cb(template);
+    }
+  }
+
+  Adw.PreferencesGroup color_group {
+    title: _("Color");
+
+    $CcTurtleChoiceRow color_mode_row {
+      notify::selected => $on_color_mode_selection_changed_cb(template);
+    }
+
+    Adw.ActionRow demo_row {
+      title: _("See the _Difference");
+      subtitle: _("Compare standard and wide colors on this display");
+      use-underline: true;
+      activatable: true;
+      activated => $on_demo_row_activated_cb(template);
 
       [suffix]
-      Label refresh_rate_expander_suffix_label {}
-
-      Adw.SwitchRow variable_refresh_rate_row {
-        width-request: 100;
-        title: _("_Variable Refresh Rate");
-        use-underline: true;
-        notify::active => $on_variable_refresh_rate_active_changed_cb(template);
-      }
-
-      Adw.ComboRow preferred_refresh_rate_row {
-        width-request: 100;
-        title: _("Re_fresh Rate");
-        use-underline: true;
-        selected: bind refresh_rate_row.selected no-sync-create bidirectional;
+      Image {
+        icon-name: "go-next-symbolic";
       }
     }
+  }
 
-    Adw.SwitchRow hdr_row {
-      width-request: 100;
-      title: _("_HDR (High Dynamic Range)");
-      use-underline: true;
-      notify::active => $on_hdr_row_active_changed_cb(template);
-    }
+  Adw.PreferencesGroup advanced_group {
+    title: _("Advanced");
 
     Adw.SwitchRow underscanning_row {
       width-request: 100;
-      title: _("Adjust for _TV");
+      title: _("Shrink Picture to Fit _TV");
+      subtitle: _("Turn on if the edges of the picture are cut off");
       use-underline: true;
       notify::active => $on_underscanning_row_active_changed_cb(template);
     }
+  }
 
-    Adw.ActionRow scale_buttons_row {
-      width-request: 100;
-      title: C_("display setting", "_Scale");
+  Adw.PreferencesGroup about_group {
+    Adw.ActionRow about_row {
+      title: _("_About This Display");
+      subtitle: _("Brightness, colors and other details");
       use-underline: true;
+      activatable: true;
+      activated => $on_about_row_activated_cb(template);
 
-      Adw.ToggleGroup scale_toggle_group {
-        valign: center;
-        homogeneous: true;
-        notify::active => $on_scale_btn_active_changed_cb(template);
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
       }
-    }
-
-    Adw.ComboRow scale_combo_row {
-      width-request: 100;
-      title: C_("display setting", "_Scale");
-      use-underline: true;
-      notify::selected-item => $on_scale_selection_changed_cb(template);
     }
   }
 }

@@ -63,3 +63,4 @@ turtleSession         | vm  | turtle | 0 | 240 | -         | REAL_APPS=1        
 # Turtle Settings built in the VM (./turtle builds it for TURTLE_SETTINGS_APP=1), sharing settings with the shell
 settingsLaunchers     | vm  | user   | 1 | 180 | -         | TURTLE_LAUNCHERS=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile  | core
 settingsPages         | vm  | user   | 1 | 300 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile | core
+settingsDisplays      | vm  | user   | 1 | 180 | -         | TURTLE_SETTINGS_APP=1                                               | core
