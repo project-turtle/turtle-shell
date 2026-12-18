@@ -25,6 +25,13 @@
 //   `background-click`; with Bring Forward too, a held click brings its
 //   window forward on the release instead of the press.
 //
+// A click on a waiting window's title bar buttons (close, minimize,
+// maximize) always goes in, as on macOS: one click closes a dimmed window.
+// Apps draw those buttons themselves, so the shell can't see them; it takes
+// the corner(s) of the window where `button-layout`
+// (org.gnome.desktop.wm.preferences) puts them, a title bar tall (Mutter's
+// own frame) or a header bar tall, about a button wide per button.
+//
 // The mechanics live in src/shell-background-click.c: clicks on app windows
 // never reach shell event filters, so libshell wraps Mutter's own filter.
 // For every plain left press on a window (no Super, no other button down,
@@ -63,6 +70,18 @@ const KEY_DRAG = 'drag-without-bringing-forward';
 const LOOK_KEYS = [KEY_STYLE, KEY_DARKNESS, KEY_TONE, KEY_OPACITY, KEY_BLUR];
 const KEYS = [KEY_MODE, KEY_DIM, KEY_DRAG, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
+const KEY_BUTTON_LAYOUT = 'button-layout';
+
+// The title bar buttons apps draw (GTK, libadwaita, Mutter's frames).
+const CONTROL_BUTTONS = ['minimize', 'maximize', 'close'];
+// Where they are when the app draws its own title bar: a header bar this
+// tall at the top of the window, with each button about this wide plus some
+// space at the window's edge (libadwaita: a 47 px header bar with 6 px
+// padding and 34 px buttons 3 px apart; GTK 3, Firefox and Chromium are
+// close). A click on what is next to them just goes in too.
+const CONTROLS_HEIGHT = 48;
+const CONTROLS_BUTTON_WIDTH = 40;
+const CONTROLS_EDGE = 8;
 
 export const Mode = {
     CLICK_THROUGH: 'click-through',
@@ -220,7 +239,9 @@ export class BackgroundClick {
             else if (KEYS.includes(key))
                 this._sync();
         }, this);
-        this._wmSettings.connectObject('changed::focus-mode', () => this._queueDimUpdate(), this);
+        this._wmSettings.connectObject(
+            'changed::focus-mode', () => this._queueDimUpdate(),
+            `changed::${KEY_BUTTON_LAYOUT}`, () => (this._controls = null), this);
         this._sync();
     }
 
@@ -328,7 +349,53 @@ export class BackgroundClick {
         const shown = global.display.list_all_windows().filter(isShown);
         if (shown.some(w => MENU_TYPES.includes(w.get_window_type())))
             return false;
+        const [x, y] = global.get_pointer();
+        if (this.isOnWindowControls(window, x, y))
+            return false;
         return this._isWaiting(window, shown);
+    }
+
+    // How many title bar buttons button-layout puts in the window's left and
+    // right corners (swapped for right-to-left text, as GTK does).
+    get _controlCounts() {
+        if (!this._controls) {
+            const sides = this._wmSettings.get_string(KEY_BUTTON_LAYOUT).split(':');
+            const count = side => (side ?? '').split(',')
+                .filter(b => CONTROL_BUTTONS.includes(b.trim())).length;
+            this._controls = [count(sides[0]), count(sides[1])];
+            if (Clutter.get_default_text_direction() === Clutter.TextDirection.RTL)
+                this._controls.reverse();
+        }
+        return this._controls;
+    }
+
+    /**
+     * Whether (x, y) is on `window`'s title bar buttons, where a click
+     * always goes in. Apps draw their own, so this is the corner of the
+     * window that button-layout puts them in: as tall as Mutter's title bar
+     * when it draws one, else as a header bar.
+     *
+     * @param {Meta.Window} window
+     * @param {number} x - stage coordinates
+     * @param {number} y
+     * @returns {boolean}
+     */
+    isOnWindowControls(window, x, y) {
+        if (window.is_fullscreen())
+            return false;
+        const [left, right] = this._controlCounts;
+        if (!left && !right)
+            return false;
+
+        const frame = window.get_frame_rect();
+        const client = window.frame_rect_to_client_rect(frame);
+        const height = client.y > frame.y ? client.y - frame.y : CONTROLS_HEIGHT;
+        if (y < frame.y || y >= frame.y + height)
+            return false;
+
+        const width = n => n > 0 ? CONTROLS_EDGE + n * CONTROLS_BUTTON_WIDTH : 0;
+        return (x >= frame.x && x < frame.x + width(left)) ||
+            (x < frame.x + frame.width && x >= frame.x + frame.width - width(right));
     }
 
     _wantsDeferredActivation(window) {

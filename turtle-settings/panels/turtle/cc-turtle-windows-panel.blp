@@ -139,6 +139,19 @@ template $CcTurtleWindowsPanel: $CcPanel {
           }
         }
 
+        Adw.PreferencesGroup title_buttons_group {
+          title: _("Title Bar Buttons");
+          description: _("Drag a button to move or hide it, or click it for options");
+
+          // The editor is added in code (cc-turtle-button-layout.c).
+        }
+
+        Adw.PreferencesGroup title_actions_group {
+          title: _("Title Bar Actions");
+
+          // Double Click, Middle Click and Secondary Click are added in code.
+        }
+
         Adw.PreferencesGroup pip_group {
           visible: false;
           title: _("Picture-in-Picture");

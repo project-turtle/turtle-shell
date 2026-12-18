@@ -5,7 +5,10 @@
  * Background Windows, its Dimming Style and a link to Appearance → Shell
  * Appearance → Advanced), Dragging Files (Drag From Background, Raise on
  * Hover, hover delay), Minimize (Genie / Scale, cc-turtle-minimize-page.c),
- * Edge Tiling and Reopen Windows, and Picture-in-Picture
+ * Edge Tiling and Reopen Windows, Title Bar Buttons (where minimize,
+ * maximize and close go, cc-turtle-button-layout.c) and Title Bar Actions
+ * (what clicking a title bar does; both stock GNOME settings in
+ * org.gnome.desktop.wm.preferences), and Picture-in-Picture
  * (cc-turtle-pip-page.c). Workspace settings and the App Switcher are on the
  * Workspaces panel. Turtle Shell has no hot corner.
  *
@@ -13,6 +16,7 @@
  */
 
 #include "cc-turtle-windows-panel.h"
+#include "cc-turtle-button-layout.h"
 #include "cc-turtle-choice-row.h"
 #include "cc-turtle-minimize-page.h"
 #include "cc-turtle-pip-page.h"
@@ -27,6 +31,7 @@
 #define TURTLE_SCHEMA "org.gnome.shell.turtle"
 #define PIP_SCHEMA "org.gnome.shell.turtle.pip"
 #define MINIMIZE_SCHEMA "org.gnome.shell.turtle.minimize-animation"
+#define WM_SCHEMA "org.gnome.desktop.wm.preferences"
 #define ASSETS "/org/gnome/control-center/turtle/assets/"
 
 /* background-click, in the order of the pictures. */
@@ -50,6 +55,30 @@ static const char *const DIM_STYLE_SUBTITLES[] = {
     NULL,
 };
 
+/* What clicking a title bar can do (the titlebar actions enum), in menu
+ * order. Shade (roll up to the title bar) works only for X11 windows. */
+static const char *const TITLE_BAR_ACTIONS[] = {
+    "toggle-maximize",
+    "toggle-maximize-horizontally",
+    "toggle-maximize-vertically",
+    "minimize",
+    "lower",
+    "menu",
+    "toggle-shade",
+    "none",
+};
+static const char *const TITLE_BAR_ACTION_LABELS[] = {
+    N_("Maximize"),
+    N_("Maximize Horizontally"),
+    N_("Maximize Vertically"),
+    N_("Minimize"),
+    N_("Send to Back"),
+    N_("Menu"),
+    N_("Shade"),
+    N_("None"),
+};
+G_STATIC_ASSERT (G_N_ELEMENTS (TITLE_BAR_ACTIONS) == G_N_ELEMENTS (TITLE_BAR_ACTION_LABELS));
+
 struct _CcTurtleWindowsPanel {
     CcPanel parent_instance;
 
@@ -58,6 +87,7 @@ struct _CcTurtleWindowsPanel {
     GSettings *minimize_settings;
     GSettings *mutter_settings;
     GSettings *session_settings;
+    GSettings *wm_settings;
     gboolean updating;
 
     AdwPreferencesPage *page;
@@ -79,6 +109,9 @@ struct _CcTurtleWindowsPanel {
 
     GtkSwitch *edge_tiling_switch;
     AdwSwitchRow *save_restore_row;
+
+    AdwPreferencesGroup *title_buttons_group;
+    AdwPreferencesGroup *title_actions_group;
 
     AdwPreferencesGroup *pip_group;
     GtkSwitch *pip_enabled_switch;
@@ -334,6 +367,74 @@ check_session_supports_save_restore (CcTurtleWindowsPanel *self)
         query_supports_restore_cb, self);
 }
 
+/* ---- Title Bar Buttons and Actions --------------------------------------- */
+
+static const char *const TITLE_BUTTONS_KEYS[] = { "button-layout", NULL };
+static const char *const TITLE_ACTIONS_KEYS[] = {
+    "action-double-click-titlebar",
+    "action-middle-click-titlebar",
+    "action-right-click-titlebar",
+    NULL,
+};
+
+static gboolean
+title_bar_action_get_mapping (GValue *value, GVariant *variant, gpointer data)
+{
+    const char *action = g_variant_get_string (variant, NULL);
+
+    for (guint i = 0; i < G_N_ELEMENTS (TITLE_BAR_ACTIONS); i++) {
+        if (g_str_equal (TITLE_BAR_ACTIONS[i], action)) {
+            g_value_set_uint (value, i);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static GVariant *
+title_bar_action_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
+{
+    guint selected = g_value_get_uint (value);
+
+    if (selected >= G_N_ELEMENTS (TITLE_BAR_ACTIONS))
+        return NULL;
+    return g_variant_new_string (TITLE_BAR_ACTIONS[selected]);
+}
+
+static void
+add_title_bar_action_row (CcTurtleWindowsPanel *self, const char *key, const char *title)
+{
+    GtkWidget *row = adw_combo_row_new ();
+    g_autoptr(GtkStringList) model = gtk_string_list_new (NULL);
+
+    for (guint i = 0; i < G_N_ELEMENTS (TITLE_BAR_ACTION_LABELS); i++)
+        gtk_string_list_append (model, _(TITLE_BAR_ACTION_LABELS[i]));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+    adw_preferences_row_set_use_underline (ADW_PREFERENCES_ROW (row), TRUE);
+    adw_combo_row_set_model (ADW_COMBO_ROW (row), G_LIST_MODEL (model));
+    g_settings_bind_with_mapping (self->wm_settings, key, row, "selected", G_SETTINGS_BIND_DEFAULT,
+                                  title_bar_action_get_mapping, title_bar_action_set_mapping,
+                                  NULL, NULL);
+    adw_preferences_group_add (self->title_actions_group, row);
+}
+
+static void
+setup_title_bar (CcTurtleWindowsPanel *self)
+{
+    self->wm_settings = g_settings_new (WM_SCHEMA);
+
+    adw_preferences_group_add (self->title_buttons_group,
+                               cc_turtle_button_layout_new (self->wm_settings, "button-layout"));
+    cc_turtle_group_add_restore_defaults (self->title_buttons_group, self->wm_settings,
+                                          TITLE_BUTTONS_KEYS);
+
+    add_title_bar_action_row (self, "action-double-click-titlebar", _("_Double Click"));
+    add_title_bar_action_row (self, "action-middle-click-titlebar", _("_Middle Click"));
+    add_title_bar_action_row (self, "action-right-click-titlebar", _("_Secondary Click"));
+    cc_turtle_group_add_restore_defaults (self->title_actions_group, self->wm_settings,
+                                          TITLE_ACTIONS_KEYS);
+}
+
 /* ---- Picture-in-Picture ------------------------------------------------- */
 
 static void
@@ -373,6 +474,7 @@ cc_turtle_windows_panel_finalize (GObject *object)
     g_clear_object (&self->minimize_settings);
     g_clear_object (&self->mutter_settings);
     g_clear_object (&self->session_settings);
+    g_clear_object (&self->wm_settings);
 
     G_OBJECT_CLASS (cc_turtle_windows_panel_parent_class)->finalize (object);
 }
@@ -445,6 +547,8 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, minimize_effect_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, edge_tiling_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, save_restore_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, title_buttons_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, title_actions_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
@@ -473,6 +577,7 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
                      self->save_restore_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
     check_session_supports_save_restore (self);
+    setup_title_bar (self);
 
     /* Turtle Shell settings. */
     self->settings = cc_turtle_settings_new_if_installed (TURTLE_SCHEMA);
