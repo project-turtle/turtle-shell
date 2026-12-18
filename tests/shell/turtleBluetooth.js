@@ -811,41 +811,27 @@ async function testSound() {
     check(tooltip().text === 'Play on Speakers', `it offers the way back (${tooltip().text})`);
     await screenshot('08a-sound-row-tooltip');
 
-    // The card: Output and Microphone.
+    // The card has no Sound section (the row's speaker is enough).
     await input.click(it._main);
     await sync();
     check(it.expanded, 'the row still opens the card');
-    const [output, mic] = findAll(it._card, 'turtle-bt-sound-button');
-    check(output && mic, 'the card has Output and Microphone');
-    check(output.checked && !mic.checked, 'Output in use, the mic not');
-    const note = findAll(it._card, 'turtle-bt-sound-note')[0];
-    check(!note.visible, 'no call-quality note without the mic');
-    await input.click(mic);
+    check(findAll(it._card, 'turtle-bt-sound-button').length === 0, 'the card has no sound buttons');
+    check(it._soundButton.opacity === 255 && !it.arrowShown, 'the speaker stays in the arrow\'s place');
+    await input.click(it._soundButton);
     await sync();
-    check(fake.active.input === 12 && mic.checked && note.visible,
-        'Microphone uses the earbuds\' mic, with the call-quality note');
-    await screenshot('08b-sound-card-mic');
-    await input.click(mic);
-    await sync();
-    check(fake.active.input === 11 && !mic.checked && !note.visible, 'again: back to the laptop\'s mic');
-    check(fake.calls.some(c => c[0] === 'restore' && c[1] === BUDS_ADDRESS),
-        'and the earbuds back to their best sound');
-    await screenshot('08c-sound-card');
-    await input.click(output);
-    await sync();
-    check(fake.active.output === 1 && !output.checked && !it._soundButton.checked,
-        'Output again: back to the speakers');
+    check(fake.active.output === 1 && !it._soundButton.checked && fake.active.input === 11,
+        'the lit speaker goes back to the speakers');
 
     // Back goes to the last output that wasn't Bluetooth.
     fake.lists.output.push({id: 4, name: 'USB Speakers', port: '', address: null});
     fake.set('output', 4);
     await sync();
-    await input.click(output);
-    await sync();
-    check(fake.active.output === 2, 'Output plays on the earbuds');
     await input.click(it._soundButton);
     await sync();
-    check(fake.active.output === 4, `the row's speaker goes back to the USB speakers used last (${fake.active.output})`);
+    check(fake.active.output === 2, 'the speaker plays on the earbuds again');
+    await input.click(it._soundButton);
+    await sync();
+    check(fake.active.output === 4, `then goes back to the USB speakers used last (${fake.active.output})`);
 
     it.setExpanded(false);
     await closeQs();
