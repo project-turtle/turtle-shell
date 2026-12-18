@@ -11,7 +11,8 @@
 //    they change nothing on the device, in BlueZ or in other apps),
 //  - when Turtle last saw it connect (device-last-connected: BlueZ doesn't
 //    say), for the order of the lists: connected first, then the most
-//    recently connected.
+//    recently connected,
+//  - whether the sound plays on it and its mic is in use (sound.js).
 //
 // The stock Bluetooth indicator hands its client over (attachClient()) in
 // sessions with "turtleBluetooth" (turtle.json) or TURTLE_BLUETOOTH=1; tests
@@ -26,6 +27,10 @@ import * as Main from '../../main.js';
 import * as Signals from '../../../misc/signals.js';
 
 import {BudsLinkClient} from './budsLink.js';
+import {BtSound, Direction, GvcSoundBackend} from './sound.js';
+import {getMixerControl} from '../../status/volume.js';
+
+export {Direction as SoundDirection};
 
 export const SCHEMA_ID = 'org.gnome.shell.turtle.bluetooth';
 
@@ -146,6 +151,34 @@ export class BtDevice extends Signals.EventEmitter {
         return (this.device.type & AUDIO_TYPES) !== 0 || !!this.budsLink;
     }
 
+    /**
+     * @param {string} direction - SoundDirection.OUTPUT or INPUT
+     * @returns {boolean} whether it's connected and has a sound output (or
+     *   a mic)
+     */
+    hasSound(direction) {
+        return this.connected && !!this._store.sound?.has(direction, this.device.address);
+    }
+
+    /**
+     * @param {string} direction
+     * @returns {boolean} whether the sound plays on it (or its mic records)
+     */
+    soundActive(direction) {
+        return this.connected && !!this._store.sound?.isActive(direction, this.device.address);
+    }
+
+    /**
+     * Plays (records) on it, or back where it was before when it already
+     * does.
+     *
+     * @param {string} direction
+     */
+    toggleSound(direction) {
+        if (this.connected)
+            this._store.sound?.toggle(direction, this.device.address);
+    }
+
     /** @returns {BudsLinkDevice|null} what BudsLink knows about it */
     get budsLink() {
         if (!this.connected)
@@ -226,6 +259,7 @@ export class BtDeviceStore extends Signals.EventEmitter {
     /**
      * @param {object} [params]
      * @param {BudsLinkClient} [params.budsLink] - for tests
+     * @param {BtSound} [params.sound] - for tests
      */
     constructor(params = {}) {
         super();
@@ -247,6 +281,31 @@ export class BtDeviceStore extends Signals.EventEmitter {
         this._loadLastConnected();
         this._budsLink = null;
         this.setBudsLink(params.budsLink ?? null);
+        this._sound = null;
+        this.setSound(params.sound ?? null);
+    }
+
+    /**
+     * Follows where the sound plays: the mixer's (null), or a fake one's in
+     * tests.
+     *
+     * @param {BtSound|null} sound
+     */
+    setSound(sound) {
+        this._sound?.disconnectObject(this);
+        if (this._ownsSound) {
+            const backend = this._sound?.backend;
+            this._sound?.destroy();
+            backend?.destroy();
+        }
+        this._ownsSound = !sound;
+        this._sound = sound ?? new BtSound(new GvcSoundBackend(getMixerControl()));
+        this._sound.connectObject('changed', () => this._queueChanged(), this);
+        this._queueChanged();
+    }
+
+    get sound() {
+        return this._sound;
     }
 
     /**
@@ -504,6 +563,13 @@ export class BtDeviceStore extends Signals.EventEmitter {
         if (this._ownsBudsLink)
             this._budsLink?.destroy();
         this._budsLink = null;
+        this._sound?.disconnectObject(this);
+        if (this._ownsSound) {
+            const backend = this._sound?.backend;
+            this._sound?.destroy();
+            backend?.destroy();
+        }
+        this._sound = null;
         this.disconnectAll();
     }
 }

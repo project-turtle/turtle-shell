@@ -94,6 +94,7 @@
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierItem.xml</file>
     <file>ui/turtle/appIndicators/interfaces-xml/StatusNotifierWatcher.xml</file>
     <file>ui/turtle/bluetooth/budsLink.js</file>
+    <file>ui/turtle/bluetooth/sound.js</file>
     <file>ui/turtle/bluetooth/deviceMenu.js</file>
     <file>ui/turtle/bluetooth/store.js</file>
     <file>ui/turtle/blur.js</file>

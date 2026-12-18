@@ -88,6 +88,23 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
   StIcon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
 }
+// A sound device's speaker button, in the arrow's place: lit (blue icon on
+// a blue tint) while the sound plays there, flat on hover otherwise.
+.turtle-bt-device-sound {
+  color: transparentize($fg_color, 0.3);
+  border-radius: $forced_circular_radius;
+  padding: $base_padding * 1.5;
+  &:hover { color: $fg_color; background-color: $turtle_bt_button_hover_bg; }
+  &:active { background-color: $turtle_bt_button_active_bg; }
+  &:checked {
+    color: -st-accent-color;
+    background-color: st-transparentize(-st-accent-color, 0.8);
+    &:hover { background-color: st-transparentize(-st-accent-color, 0.7); }
+    &:active { background-color: st-transparentize(-st-accent-color, 0.6); }
+  }
+  &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+  StIcon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+}
 // A connected device whose row opens a card: like the Quick Settings
 // toggles' menu arrow.
 .turtle-bt-device-arrow {
@@ -181,6 +198,23 @@ $turtle_bt_charging_color: if($variant == 'light', $success_color, #8ff0a4);
 .turtle-bt-tip-text { @extend %caption; color: transparentize($fg_color, 0.2); }
 
 .turtle-bt-footer { spacing: $base_padding; }
+// The card's Sound section: Output and Microphone, blue while in use.
+.turtle-bt-sound { spacing: $base_padding * 1.5; }
+.turtle-bt-sound-button {
+  @extend %turtle_bt_button;
+  border-radius: $forced_circular_radius;
+  padding: $base_padding $base_padding * 2;
+  font-weight: bold;
+  &:checked { @extend %default_button; }
+}
+.turtle-bt-sound-box { spacing: $base_padding; }
+.turtle-bt-sound-icon { icon-size: $scalable_icon_size; -st-icon-style: symbolic; }
+.turtle-bt-sound-note {
+  @extend %caption;
+  color: transparentize($fg_color, 0.35);
+  padding: 0 2px;
+}
+
 .turtle-bt-text-button {
   @extend %turtle_bt_button;
   border-radius: $forced_circular_radius;

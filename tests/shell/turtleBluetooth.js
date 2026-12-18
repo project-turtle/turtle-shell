@@ -26,6 +26,8 @@ import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {BudsLinkClient} from 'resource:///org/gnome/shell/ui/turtle/bluetooth/budsLink.js';
 import {DeviceItem} from 'resource:///org/gnome/shell/ui/turtle/bluetooth/deviceMenu.js';
 import {getStore} from 'resource:///org/gnome/shell/ui/turtle/bluetooth/store.js';
+import {BtSound} from 'resource:///org/gnome/shell/ui/turtle/bluetooth/sound.js';
+import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {actorCenter as center, createTestHelpers} from './turtleHelpers.js';
 
@@ -244,6 +246,50 @@ class FakeBudsLink {
             exported.unexport();
         this.devices.clear();
         this.manager.unexport();
+    }
+}
+
+// A mixer: the laptop's speakers and mic, the earbuds' headphones (music)
+// and headset (calls) outputs and their mic.
+const BUDS_ADDRESS = 'AA:BB:CC:DD:EE:01';
+class FakeSound extends Signals.EventEmitter {
+    constructor() {
+        super();
+        this.lists = {
+            output: [
+                {id: 1, name: 'Speakers', port: 'analog-output-speaker', address: null},
+                {id: 3, name: 'Headset', port: 'headset-output', address: BUDS_ADDRESS},
+                {id: 2, name: 'Headphones', port: 'headphone-output', address: BUDS_ADDRESS},
+            ],
+            input: [
+                {id: 11, name: 'Internal Microphone', port: 'analog-input-mic', address: null},
+                {id: 12, name: 'Headset Microphone', port: 'headset-input', address: BUDS_ADDRESS},
+            ],
+        };
+        this.active = {output: 1, input: 11};
+        this.calls = [];
+    }
+
+    devices(direction) {
+        return this.lists[direction];
+    }
+
+    activeId(direction) {
+        return this.active[direction];
+    }
+
+    activate(direction, id) {
+        this.calls.push(['activate', direction, id]);
+        this.set(direction, id);
+    }
+
+    set(direction, id) {
+        this.active[direction] = id;
+        this.emit('changed');
+    }
+
+    restoreQuality(address) {
+        this.calls.push(['restore', address]);
     }
 }
 
@@ -728,6 +774,84 @@ async function testBudsLink() {
     await closeQs();
 }
 
+async function testSound() {
+    const fake = new FakeSound();
+    store.setSound(new BtSound(fake));
+    await input.move([400, 600]);
+    await openBluetoothMenu();
+    await sync();
+    const it = item(BUDS);
+    it.setExpanded(false);
+    await sync();
+    await settle(300);
+    check(it._soundButton.visible && !it.arrowShown,
+        'a sound device has the speaker button instead of the arrow');
+    check(!item(MOUSE_PATH)._soundButton.visible, 'a mouse has none');
+    check(!it.soundShown && it._soundButton.opacity === 0,
+        'not playing there: the speaker shows only on hover');
+
+    // Hovered: it shows; a click plays the sound there (on the music
+    // output, not the headset one).
+    await input.move(center(it._main));
+    await waitFor(() => it._soundButton.opacity === 255, 'the speaker on hover');
+    await input.move(center(it._soundButton));
+    await waitFor(() => tooltip()?.opacity === 255, 'the speaker\'s tooltip');
+    check(tooltip().text === 'Play Sound Here', `its tooltip (${tooltip().text})`);
+    await input.click(it._soundButton);
+    await sync();
+    check(fake.active.output === 2, `the sound plays on the earbuds' headphones (${fake.active.output})`);
+    check(fake.active.input === 11, 'picking the output leaves the mic alone');
+    check(it._soundButton.checked && !it._expanded, 'the speaker lights up, the card stays closed');
+    await input.move([400, 600]);
+    await settle(400);
+    check(it.soundShown && it._soundButton.opacity === 255, 'and stays shown while the sound plays there');
+    await screenshot('08-sound-row');
+    await input.move(center(it._soundButton));
+    await waitFor(() => tooltip()?.opacity === 255, 'the lit speaker\'s tooltip');
+    check(tooltip().text === 'Play on Speakers', `it offers the way back (${tooltip().text})`);
+    await screenshot('08a-sound-row-tooltip');
+
+    // The card: Output and Microphone.
+    await input.click(it._main);
+    await sync();
+    check(it.expanded, 'the row still opens the card');
+    const [output, mic] = findAll(it._card, 'turtle-bt-sound-button');
+    check(output && mic, 'the card has Output and Microphone');
+    check(output.checked && !mic.checked, 'Output in use, the mic not');
+    const note = findAll(it._card, 'turtle-bt-sound-note')[0];
+    check(!note.visible, 'no call-quality note without the mic');
+    await input.click(mic);
+    await sync();
+    check(fake.active.input === 12 && mic.checked && note.visible,
+        'Microphone uses the earbuds\' mic, with the call-quality note');
+    await screenshot('08b-sound-card-mic');
+    await input.click(mic);
+    await sync();
+    check(fake.active.input === 11 && !mic.checked && !note.visible, 'again: back to the laptop\'s mic');
+    check(fake.calls.some(c => c[0] === 'restore' && c[1] === BUDS_ADDRESS),
+        'and the earbuds back to their best sound');
+    await screenshot('08c-sound-card');
+    await input.click(output);
+    await sync();
+    check(fake.active.output === 1 && !output.checked && !it._soundButton.checked,
+        'Output again: back to the speakers');
+
+    // Back goes to the last output that wasn't Bluetooth.
+    fake.lists.output.push({id: 4, name: 'USB Speakers', port: '', address: null});
+    fake.set('output', 4);
+    await sync();
+    await input.click(output);
+    await sync();
+    check(fake.active.output === 2, 'Output plays on the earbuds');
+    await input.click(it._soundButton);
+    await sync();
+    check(fake.active.output === 4, `the row's speaker goes back to the USB speakers used last (${fake.active.output})`);
+
+    it.setExpanded(false);
+    await closeQs();
+    store.setSound(null);
+}
+
 async function testControls() {
     const registry = Main.turtleControls.registry;
     const noise = registry.get('turtle.noise-control');
@@ -909,6 +1033,7 @@ export async function run() {
         await testFold();
         await testTipAndCustomize();
         await testBudsLink();
+        await testSound();
         await testControls();
     } finally {
         await closeQs().catch(() => {});

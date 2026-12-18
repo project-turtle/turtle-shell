@@ -38,7 +38,7 @@ import {Spinner} from '../../animation.js';
 import {Slider} from '../../slider.js';
 
 import {BudsLinkClient} from './budsLink.js';
-import {LOW_LEVEL, PICKABLE_ICONS} from './store.js';
+import {LOW_LEVEL, PICKABLE_ICONS, SoundDirection} from './store.js';
 
 const ICON_COLUMNS = 6;
 // How the card orders batteries: the case between the earbuds.
@@ -525,6 +525,30 @@ function showsRings(device) {
     return device.batteries.length > 1;
 }
 
+/**
+ * @param {object|null} device - a BtDevice
+ * @param {BtSound} sound
+ * @param {string} direction - SoundDirection.OUTPUT or INPUT
+ * @returns {string} what its Output (Microphone) button does
+ */
+function soundAction(device, sound, direction) {
+    if (!device)
+        return '';
+    const output = direction === SoundDirection.OUTPUT;
+    if (device.soundActive(direction)) {
+        const fallback = sound?.fallback(direction);
+        if (!fallback)
+            return output ? _('Sound Plays Here') : _('Microphone in Use');
+        /* Translators: %s is a sound output or input, like "Speakers" */
+        return output ? _('Play on %s').format(fallback.name) : _('Use %s').format(fallback.name);
+    }
+    return output ? _('Play Sound Here') : _('Use This Microphone');
+}
+
+function soundTooltip(device, sound, direction) {
+    return soundAction(device, sound, direction);
+}
+
 const DeviceCard = GObject.registerClass(
 class TurtleBtDeviceCard extends St.BoxLayout {
     constructor(item) {
@@ -562,6 +586,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                 box.options] : null,
             budsLink: !!budsLink,
             tip: device.showsBudsLinkTip,
+            sound: [device.hasSound(SoundDirection.OUTPUT), device.hasSound(SoundDirection.INPUT)],
             locked: isLocked(),
         });
     }
@@ -581,7 +606,8 @@ class TurtleBtDeviceCard extends St.BoxLayout {
         const device = this.device;
         if (!device || isLocked())
             return false;
-        return !showsRings(device) && !device.budsLink && !device.showsBudsLinkTip;
+        return !showsRings(device) && !device.budsLink && !device.showsBudsLinkTip &&
+            !device.hasSound(SoundDirection.OUTPUT);
     }
 
     sync() {
@@ -608,6 +634,9 @@ class TurtleBtDeviceCard extends St.BoxLayout {
 
         if (showsRings(device))
             this._buildBatteries();
+
+        if (device.hasSound(SoundDirection.OUTPUT) && !isLocked())
+            this._buildSound(device);
 
         if (device.budsLink) {
             const controls = new BudsLinkControls(() => this.device);
@@ -666,6 +695,58 @@ class TurtleBtDeviceCard extends St.BoxLayout {
                     : batteryLabel(battery);
                 cell.box.accessible_name = `${cell.tip} ${cell.level.text}`;
             });
+        });
+    }
+
+    // Output and Microphone: blue while in use; a click uses it, or goes
+    // back to the laptop's (the last output or mic that wasn't Bluetooth).
+    _buildSound(device) {
+        const row = new St.BoxLayout({style_class: 'turtle-bt-sound', x_expand: true});
+        row.layout_manager.homogeneous = true;
+        const sound = this._item.store.sound;
+        const make = (direction, icon, label) => {
+            const content = new St.BoxLayout({
+                style_class: 'turtle-bt-sound-box',
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            content.add_child(new St.Icon({
+                icon_name: icon,
+                style_class: 'turtle-bt-sound-icon',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            const text = new St.Label({text: label, y_align: Clutter.ActorAlign.CENTER});
+            text.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            content.add_child(text);
+            const button = new St.Button({
+                style_class: 'turtle-bt-sound-button',
+                child: content,
+                can_focus: true,
+                x_expand: true,
+            });
+            button.connect('clicked', () => this.device?.toggleSound(direction));
+            addTooltip(button, () => soundTooltip(this.device, sound, direction));
+            row.add_child(button);
+            return button;
+        };
+        const output = make(SoundDirection.OUTPUT, 'audio-volume-high-symbolic', _('Output'));
+        const input = device.hasSound(SoundDirection.INPUT)
+            ? make(SoundDirection.INPUT, 'audio-input-microphone-symbolic', _('Microphone'))
+            : null;
+        const note = new St.Label({
+            style_class: 'turtle-bt-sound-note',
+            text: _('Call quality while the microphone is in use'),
+        });
+        note.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
+        this.add_child(group(_('Sound'), row, note));
+        this._updaters.push(() => {
+            const current = this.device;
+            output.checked = !!current?.soundActive(SoundDirection.OUTPUT);
+            output.accessible_name = soundAction(current, sound, SoundDirection.OUTPUT);
+            if (input) {
+                input.checked = !!current?.soundActive(SoundDirection.INPUT);
+                input.accessible_name = soundAction(current, sound, SoundDirection.INPUT);
+            }
+            note.visible = !!input?.checked;
         });
     }
 
@@ -916,6 +997,21 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         });
         this._side.connect('clicked', () => this._activateSide());
         sideSlot.add_child(this._side);
+        // Sound devices: the speaker button instead of the arrow, lit while
+        // the sound plays here (always shown then), on hover otherwise.
+        this._soundButton = new St.Button({
+            style_class: 'turtle-bt-device-sound',
+            child: new St.Icon({icon_name: 'audio-volume-high-symbolic'}),
+            can_focus: false,
+            reactive: false,
+            opacity: 0,
+            visible: false,
+        });
+        this._soundButton.connect('clicked',
+            () => this.device?.toggleSound(SoundDirection.OUTPUT));
+        addTooltip(this._soundButton,
+            () => soundTooltip(this.device, this.store.sound, SoundDirection.OUTPUT));
+        sideSlot.add_child(this._soundButton);
         this._arrow = new St.Icon({
             style_class: 'turtle-bt-device-arrow',
             icon_name: 'go-next-symbolic',
@@ -933,7 +1029,7 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
 
         // The row shows the press, focus and hover of its buttons (Edit
         // lights up on its own on top).
-        for (const button of [this._iconButton, this._main, this._side]) {
+        for (const button of [this._iconButton, this._main, this._side, this._soundButton]) {
             button.connect('key-focus-in', () => this._syncRow());
             button.connect('key-focus-out', () => this._syncRow());
         }
@@ -1105,7 +1201,8 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
 
     _syncArrow() {
         const device = this.device;
-        this._arrow.visible = !!device?.connected && !this._busy && this._card.hasContent;
+        this._arrow.visible = !!device?.connected && !this._busy && this._card.hasContent &&
+            !this._soundWanted;
         // Points down while the card is open, like a submenu's.
         const rtl = this._arrow.get_text_direction() === Clutter.TextDirection.RTL;
         const angle = this._expanded ? (rtl ? -90 : 90) : 0;
@@ -1123,11 +1220,25 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         }
     }
 
+    /** @returns {boolean} whether the speaker button shows now */
+    get soundShown() {
+        return !!this._soundWanted && !this._busy && (this._soundButton.checked ||
+            this._row.hover || this._expanded || this._main.has_key_focus() ||
+            this._soundButton.has_key_focus());
+    }
+
     _syncSide() {
         const shown = this.sideShown;
         this._side.reactive = shown;
         this._side.ease({
             opacity: shown ? 255 : 0,
+            duration: 150,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+        const soundShown = this.soundShown;
+        this._soundButton.reactive = soundShown;
+        this._soundButton.ease({
+            opacity: soundShown ? 255 : 0,
             duration: 150,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
@@ -1152,7 +1263,8 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         const rowPressed = !!this._rowClick?.pressed && this._onRowItself();
         const pressed = this._main.pressed || rowPressed ||
             (!connected && this._iconButton.pressed);
-        const focused = [this._iconButton, this._main, this._side].some(b => b.has_key_focus());
+        const focused = [this._iconButton, this._main, this._side, this._soundButton]
+            .some(b => b.has_key_focus());
         setPseudoClass(this._row, 'active', pressed);
         setPseudoClass(this._row, 'focus', this._main.has_key_focus());
         if (focused !== this._focused) {
@@ -1198,6 +1310,15 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._side.accessible_name = _('Edit %s').format(device.name);
         this._side.can_focus = this._sideWanted;
         if (!this._sideWanted && this._side.has_key_focus())
+            this._main.grab_key_focus();
+
+        this._soundWanted = device.hasSound(SoundDirection.OUTPUT) && !isLocked();
+        this._soundButton.visible = this._soundWanted;
+        this._soundButton.can_focus = this._soundWanted;
+        this._soundButton.checked = this._soundWanted && device.soundActive(SoundDirection.OUTPUT);
+        this._soundButton.accessible_name =
+            soundAction(device, this.store.sound, SoundDirection.OUTPUT);
+        if (!this._soundWanted && this._soundButton.has_key_focus())
             this._main.grab_key_focus();
         this._syncSide();
         this._syncArrow();
