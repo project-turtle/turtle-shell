@@ -26,6 +26,7 @@ import {
     Zone,
     toGicon,
 } from './control.js';
+import {PowerMenu} from './powerMenu.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
 
@@ -222,6 +223,28 @@ class BatteryAdapter extends TopRowAdapter {
     }
 }
 
+// Power Off, whose right-click menu picks the items its menu shows
+// (powerMenu.js).
+class PowerAdapter extends TopRowAdapter {
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor(descriptor, item, params, settings) {
+        super(descriptor, item, params);
+        this._powerMenu = new PowerMenu(item, settings);
+    }
+
+    getContextSettings() {
+        return this._powerMenu.getContextSettings();
+    }
+
+    destroy() {
+        this._powerMenu.destroy();
+        super.destroy();
+    }
+}
+
 /**
  * Puts the connected profile's name ("Home", "Wired connection 1") as the
  * Ethernet toggle's subtitle. Stock shows the device's name there, and with one
@@ -246,10 +269,11 @@ function nameWiredProfile(toggle) {
  * Wraps the stock quick settings items once they all exist.
  *
  * @param {object} qs - Main.panel.statusArea.quickSettings
+ * @param {Gio.Settings} settings - org.gnome.shell.turtle.controls
  * @returns {{controls: TurtleControl[], managedItems: Set<Clutter.Actor>,
  *   systemItem: object, backgroundAppsItems: Clutter.Actor[]}}
  */
-export function createAdapters(qs) {
+export function createAdapters(qs, settings) {
     const controls = [];
     const managedItems = new Set();
 
@@ -286,14 +310,14 @@ export function createAdapters(qs) {
         iconName: 'system-lock-screen-symbolic',
         supportedZones: topRowZones,
     }, lockItem));
-    add(new TopRowAdapter({
+    add(new PowerAdapter({
         id: 'gnome.power',
         name: C_('title', 'Power Off'),
         iconName: 'system-shutdown-symbolic',
         menuIconName: 'system-shutdown-symbolic',
         supportedZones: topRowZones,
         defaultCompactClick: ClickAction.MENU,
-    }, shutdownItem));
+    }, shutdownItem, {}, settings));
 
     // Sliders.
     // (deviceSignal: the sound device is named above the slider,

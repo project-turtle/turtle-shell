@@ -8,8 +8,8 @@
 // click actions, the context menu, the layouts of 2×1 tiles, the sound
 // device named above the volume slider, Edit Mode (palette drags, removal, the
 // held bar, Escape, drags showing their drop as they go without flipping
-// back and forth), Super+drag reordering, the lock screen, and Caffeine's
-// and Touchpad's logic. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
+// back and forth), Super+drag reordering, the lock screen, Caffeine's
+// and Touchpad's logic, and which items the Power Off menu shows. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_FAKE_TOUCHPAD=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -1397,6 +1397,95 @@ async function testCaffeine() {
     registry.settings.reset('caffeine-default-duration');
 }
 
+// Power Off's right-click Menu Items: which items its menu shows
+// (powerMenu.js). Which actions exist depends on the machine (polkit,
+// logind), so the checks go by what's available here; Log Out always is.
+async function testPowerMenu() {
+    const power = registry.get('gnome.power');
+    const shutdown = power.item;
+    const powerMenu = power._powerMenu;
+    const settings = registry.settings;
+    const itemFor = id => powerMenu._entries.get(id).item;
+    // Headless there's no logind or gnome-session (only Log Out is
+    // available): stand in for them.
+    const stock = new Map();
+    for (const id of ['suspend', 'restart', 'power-off']) {
+        const entry = powerMenu._entries.get(id);
+        if (!entry.available()) {
+            stock.set(id, entry.available);
+            entry.available = () => true;
+        }
+    }
+    powerMenu._sync();
+    const available = [...powerMenu._entries].filter(([, e]) => e.available()).map(([id]) => id);
+    console.log(`controls test: Power Off actions available (${[...stock.keys()]} faked): ${available}`);
+
+    check(settings.get_strv('power-menu-hidden').join() === 'hibernate', 'Hibernate is hidden by default');
+    check(!itemFor('hibernate').visible, 'so is its item');
+    check(available.includes('logout') && itemFor('logout').visible,
+        'Log Out shows even with a single user');
+    const items = shutdown.menu._getMenuItems();
+    check(items.indexOf(itemFor('hibernate')) === items.indexOf(itemFor('suspend')) + 1,
+        'Hibernate sits after Suspend');
+
+    // Right-click → Menu Items → Log Out.
+    await openQs();
+    const menus = controls.contextMenus;
+    await input.click(center(shutdown), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on Power Off');
+    await settle(300);
+    const sub = menus.menu._getMenuItems().find(i => i.label?.text === 'Menu Items');
+    check(sub, `Power Off's right-click menu has Menu Items (${menuLabels(menus.menu)})`);
+    await input.click(center(sub));
+    await waitFor(() => sub.menu.isOpen, 'Menu Items to expand');
+    await settle(300);
+    const labels = menuLabels(sub.menu);
+    check(labels.includes('Log Out'), `Menu Items lists Log Out (${labels})`);
+    check(labels.includes('Hibernate') === powerMenu._canHibernate,
+        'and Hibernate only where it can hibernate');
+    await screenshot('power-menu-items');
+    const logOut = sub.menu._getMenuItems().find(i => i.label?.text === 'Log Out');
+    await input.click(center(logOut));
+    await waitFor(() => settings.get_strv('power-menu-hidden').includes('logout'),
+        'turning Log Out off to save it');
+    await settle();
+    check(!itemFor('logout').visible, 'turning Log Out off hides it');
+    if (menus.menu)
+        menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
+
+    shutdown.menu.open();
+    await waitFor(() => shutdown.menu.isOpen, 'the Power Off menu to open');
+    await settle(300);
+    await screenshot('power-menu-without-log-out');
+    shutdown.menu.close();
+    await closeQs();
+
+    // Every other available item turned off: the last one stays.
+    settings.set_strv('power-menu-hidden', available.filter(id => id !== 'logout'));
+    await settle();
+    const entries = power.getContextSettings()[0]?.entries ?? [];
+    const logOutEntry = entries.find(e => e.label === 'Log Out');
+    check(logOutEntry?.value && logOutEntry.sensitive === false,
+        'the last shown item can\'t be turned off');
+    check(entries.filter(e => e.label !== 'Log Out').every(e => !e.value && e.sensitive !== false),
+        'the others can be turned back on');
+    check(shutdown.visible && itemFor('logout').visible, 'the button shows with one item');
+
+    // Hidden everywhere (e.g. set elsewhere): the stock button hides.
+    settings.set_strv('power-menu-hidden', available);
+    await settle();
+    check(!shutdown.visible, 'with no item the Power Off button hides, as stock');
+
+    settings.reset('power-menu-hidden');
+    await settle();
+    check(shutdown.visible && itemFor('logout').visible && !itemFor('hibernate').visible,
+        'resetting brings the defaults back');
+    for (const [id, available] of stock)
+        powerMenu._entries.get(id).available = available;
+    powerMenu._sync();
+}
+
 export async function run() {
     if (Main.layoutManager._startingUp) {
         await new Promise(resolve => {
@@ -1444,6 +1533,7 @@ export async function run() {
     await testLockScreen();
     await testTouchpad();
     await testCaffeine();
+    await testPowerMenu();
 
     registry.reset();
     await settle(300);

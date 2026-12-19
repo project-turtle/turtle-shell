@@ -813,6 +813,14 @@
         so one the user removed stays removed.
       </description>
     </key>
+    <key name="power-menu-hidden" type="as">
+      <default>['hibernate']</default>
+      <summary>Items hidden from the Power Off menu</summary>
+      <description>
+        Items the Power Off menu doesn't show, even where they're available:
+        suspend, hibernate, restart, power-off, logout, switch-user.
+      </description>
+    </key>
     <key name="caffeine-default-duration" type="i">
       <range min="0" max="1440"/>
       <default>0</default>

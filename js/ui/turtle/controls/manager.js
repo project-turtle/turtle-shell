@@ -161,7 +161,7 @@ export class TurtleControls extends Signals.EventEmitter {
     _adoptQuickSettings(qs) {
         if (this._qsReady || this._destroyed)
             return;
-        const adapters = createAdapters(qs);
+        const adapters = createAdapters(qs, this.registry.settings);
         this._qsReady = true;
         for (const control of adapters.controls)
             this.registry.register(control);

@@ -113,6 +113,7 @@
     <file>ui/turtle/controls/gnomeAdapters.js</file>
     <file>ui/turtle/controls/manager.js</file>
     <file>ui/turtle/controls/panelLayout.js</file>
+    <file>ui/turtle/controls/powerMenu.js</file>
     <file>ui/turtle/controls/qsLayout.js</file>
     <file>ui/turtle/controls/registry.js</file>
     <file>ui/turtle/controls/sliderDevice.js</file>
