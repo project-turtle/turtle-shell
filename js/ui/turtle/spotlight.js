@@ -4,7 +4,10 @@
 //    (lock, log out, power off...), Turtle Shell commands, Settings pages
 //    and the other two views (spotlightItems.js), as a list with each
 //    item's keyboard shortcut, if it has one, on its right (its description
-//    is a tooltip). Empty, it shows nothing.
+//    is a tooltip). Empty, it shows nothing. Math or a unit conversion
+//    ("1+3", "300F to C") puts its answer first (spotlightCalc.js; off with
+//    the spotlight-calculator key): Enter copies it, its menu copies the
+//    equation or opens it in GNOME Calculator.
 //  - Apps (Super+A, the dock's Show Apps button, a 3-finger swipe down on
 //    the desktop, followed 1:1 by overview.js): a grid of the apps, all of
 //    them (by name) while the search is empty, in a wider panel below the
@@ -79,10 +82,12 @@ import * as Main from '../main.js';
 import * as ParentalControlsManager from '../../misc/parentalControlsManager.js';
 import * as PopupMenu from '../popupMenu.js';
 import * as ShellEntry from '../shellEntry.js';
+import * as Util from '../../misc/util.js';
 import * as SwipeTracker from '../swipeTracker.js';
 import {ensureActorVisibleInScrollView} from '../../misc/animationUtils.js';
 import {desktopFilePath, hasSoftware, openInSoftware, showDesktopFile} from './appMenu.js';
 import * as Blur from './blur.js';
+import * as Calc from './spotlightCalc.js';
 import * as ClipboardHistory from './clipboardHistory.js';
 import * as DockApps from './dockApps.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
@@ -135,6 +140,7 @@ const CATEGORIES = [
 const MAX_RESULTS = 20; // in Search
 export const GRID_COLUMNS = 7;
 const LIST_ICON_SIZE = 32;
+const CALCULATOR_ID = 'org.gnome.Calculator.desktop';
 const GRID_ICON_SIZE = 56;
 const CLIP_IMAGE_SIZE = 48;
 const OPEN_TIME = 200;
@@ -223,7 +229,8 @@ const Result = GObject.registerClass(
 class SpotlightResult extends St.BoxLayout {
     constructor(params) {
         super({
-            style_class: 'turtle-spotlight-result',
+            style_class: params.calc
+                ? 'turtle-spotlight-result turtle-spotlight-calc' : 'turtle-spotlight-result',
             x_expand: true,
             reactive: true,
             // Hover only highlights (:hover, neutral): only the keyboard
@@ -233,6 +240,7 @@ class SpotlightResult extends St.BoxLayout {
         });
         this.app = params.app ?? null;
         this.item = params.item ?? null;
+        this.calc = params.calc ?? null; // (a calculator answer)
         this.tooltip = params.tooltip || null;
 
         this.button = new St.Button({
@@ -266,6 +274,16 @@ class SpotlightResult extends St.BoxLayout {
             }));
         }
         box.add_child(labels);
+        // (a calculator answer: how the query was read, muted)
+        if (params.detail) {
+            const detail = new St.Label({
+                style_class: 'turtle-spotlight-calc-detail',
+                text: params.detail,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            detail.clutter_text.ellipsize = Pango.EllipsizeMode.START;
+            box.add_child(detail);
+        }
         if (params.shortcut) {
             this.shortcut = new St.Label({
                 style_class: 'turtle-spotlight-shortcut',
@@ -581,6 +599,19 @@ export const Spotlight = GObject.registerClass({
                     this._swipeAction = 'none';
                 else if (this._swipeAction === 'none')
                     this._swipeAction = 'apps';
+            }, this);
+        }
+
+        // The calculator (spotlightCalc.js), on unless turned off.
+        this._calculator = true;
+        if (schema.has_key('spotlight-calculator')) {
+            const sync = () => {
+                this._calculator = this._settings.get_boolean('spotlight-calculator');
+            };
+            sync();
+            this._settings.connectObject('changed::spotlight-calculator', () => {
+                sync();
+                this._refreshResults();
             }, this);
         }
 
@@ -1414,6 +1445,8 @@ export const Spotlight = GObject.registerClass({
             this._setList([]);
             return;
         }
+        // A calculation's answer comes first.
+        const answer = this._calculator ? Calc.evaluate(query) : null;
         const prepared = Items.prepareQuery(query);
         const apps = this._findApps(query, prepared).map(r => ({...r, kind: 0}));
         const items = this._items.all().map((item, order) => ({
@@ -1425,8 +1458,65 @@ export const Spotlight = GObject.registerClass({
         // Apps first within a tier (sorted already), then the other items.
         const results = [...apps, ...items]
             .sort((a, b) => a.tier - b.tier || a.kind - b.kind)
-            .slice(0, MAX_RESULTS);
-        this._setList(results.map(r => r.app ? this._appRow(r.app) : this._itemRow(r.item)));
+            .slice(0, answer ? MAX_RESULTS - 1 : MAX_RESULTS);
+        const rows = results.map(r => r.app ? this._appRow(r.app) : this._itemRow(r.item));
+        if (answer)
+            rows.unshift(this._calcRow(answer));
+        this._setList(rows);
+    }
+
+    _calcRow(answer) {
+        const row = new Result({
+            calc: answer,
+            icon: new St.Icon({
+                style_class: 'turtle-spotlight-item-icon',
+                icon_size: LIST_ICON_SIZE,
+                icon_name: answer.conversion
+                    ? 'turtle-convert-symbolic' : 'turtle-calculator-symbolic',
+            }),
+            name: answer.text,
+            detail: answer.expression,
+            tooltip: 'Copy to Clipboard',
+        });
+        row.button.connect('clicked', () => this._activate(row, false));
+        row.connect('notify::hover', () => this._syncTooltip(row));
+        this._addContextMenu(row, menu => this._fillCalcMenu(menu, answer));
+        return row;
+    }
+
+    // Copy Result, Copy Equation, Open in Calculator.
+    _fillCalcMenu(menu, answer) {
+        menu.addAction('Copy Result', () => this._copyAnswer(answer.copy));
+        menu.addAction('Copy Equation', () => this._copyAnswer(answer.equation));
+        const calculator = this._appSystem.lookup_app(CALCULATOR_ID);
+        if (!calculator)
+            return;
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addAction('Open in Calculator', () => {
+            this._closeAndLeaveOverview();
+            this._openInCalculator(calculator, answer.input);
+        });
+    }
+
+    _copyAnswer(text) {
+        console.log('turtle-spotlight: copied a calculator answer');
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+        this.close();
+    }
+
+    // Starts GNOME Calculator with the math (--equation), or just opens it.
+    _openInCalculator(calculator, input) {
+        const commandLine = calculator.app_info.get_commandline();
+        if (input && commandLine) {
+            try {
+                const [, argv] = GLib.shell_parse_argv(commandLine.replace(/\s%[a-zA-Z]/g, ''));
+                Util.spawn([...argv, `--equation=${input}`]);
+                return;
+            } catch (e) {
+                logError(e, 'turtle-spotlight: opening Calculator');
+            }
+        }
+        calculator.activate();
     }
 
     // An app's launcher shortcut: its Open one, else its New Window one.
@@ -1910,6 +2000,8 @@ export const Spotlight = GObject.registerClass({
                 app.open_new_window(-1);
             else
                 app.activate();
+        } else if (result.calc) {
+            this._copyAnswer(result.calc.copy);
         } else if (this._mode === Mode.CLIPBOARD) {
             this.clipboard.select(result.item);
             this.close();

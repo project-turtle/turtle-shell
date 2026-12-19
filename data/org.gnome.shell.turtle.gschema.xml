@@ -389,6 +389,14 @@
         'apps' (Spotlight Apps grid, default), or 'search' (Spotlight Search).
       </description>
     </key>
+    <key name="spotlight-calculator" type="b">
+      <default>true</default>
+      <summary>Calculator in Spotlight</summary>
+      <description>
+        Shows the answer to math and unit conversions typed in Spotlight's
+        search ("1+3", "sqrt(2)", "300F to C") as its first result.
+      </description>
+    </key>
     <key name="toggle-spotlight" type="as">
       <default>['&lt;Super&gt;space']</default>
       <summary>Spotlight</summary>

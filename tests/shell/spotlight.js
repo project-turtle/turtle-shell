@@ -13,6 +13,7 @@ import St from 'gi://St';
 import System from 'system';
 
 import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
+import * as Calc from 'resource:///org/gnome/shell/ui/turtle/spotlightCalc.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
@@ -580,6 +581,84 @@ function checkLayout(spotlight) {
 function readClipboard() {
     return new Promise(resolve => St.Clipboard.get_default().get_text(
         St.ClipboardType.CLIPBOARD, (_c, text) => resolve(text)));
+}
+
+// The calculator (spotlightCalc.js): its answers (copy: locale-free), then
+// the answer row in Search, Enter, its menu and the on/off setting.
+async function testCalculator(spotlight, input) {
+    const answers = [
+        ['1+3', '4'], ['sqrt(2', '1.414213562'], ['2^10', '1024'], ['5!', '120'],
+        ['0.1+0.2', '0.3'], ['15% of 80', '12'], ['80 + 15%', '92'], ['3x4', '12'],
+        ['2pi', '6.283185307'], ['-2^2', '-4'], ['sin(90)', '1'], ['cos(180)', '-1'],
+        ['sin(90) in rad', '0.8939966636'], ['sin(0.25) in tau', '1'], ['asin(1)', '90'],
+        ['300F to C', '148.889'], ['300f', '148.889'], ['5 km', '3.10686'],
+        ['5 kg in lb', '11.0231'], ['2h to min', '120'], ['2 in in cm', '5.08'],
+        ['90 deg to rad', '1.5708'], ['37c', '98.6'], ['2^100', '1.2676506e30'],
+        // not calculations
+        ['2048', null], ['e', null], ['pi', null], ['-5', null], ['100%', null],
+        ['1/0', null], ['tan(90)', null], ['1+', null], ['sqrt(', null], ['firefox', null],
+        ['log out', null], ['1password', null], ['7 days to die', null], ['3d', null],
+        ['5 km to banana', null], ['2 m to kg', null], ['20 usd to eur', null],
+    ];
+    const wrong = answers.filter(([q, want]) => (Calc.evaluate(q)?.copy ?? null) !== want)
+        .map(([q, want]) => `${q}: ${Calc.evaluate(q)?.copy ?? null} (want ${want})`);
+    check(wrong.length === 0, `the calculator's answers (${wrong.join('; ') || 'all right'})`);
+
+    const calcRow = () => spotlight._results[0]?.calc ? spotlight._results[0] : null;
+    await openWith(input, spotlight, Clutter.KEY_space, 'search');
+    await input.type('1+3');
+    let row = calcRow();
+    check(row && row.calc.text === '4' && row.calc.expression === '1 + 3' &&
+        spotlight._selected === 0, `"1+3" answers 4, first and selected (${row?.calc.text})`);
+    check(row.has_style_class_name('turtle-spotlight-calc'), 'the answer row has its style');
+    await screenshot('calc');
+    await input.tap(Clutter.KEY_Return);
+    await waitClosed(spotlight, 'Enter on the answer to close Spotlight');
+    check(await readClipboard() === '4', 'Enter copies the answer');
+
+    await openWith(input, spotlight, Clutter.KEY_space, 'search');
+    await input.type('300F to C');
+    row = calcRow();
+    check(row?.calc.text === '148.889 °C' && row.calc.expression === '300 °F → °C',
+        `"300F to C" converts (${row?.calc.text}, ${row?.calc.expression})`);
+    await screenshot('calc-convert');
+    await clear(spotlight);
+    await input.type('sin(90) in rad');
+    row = calcRow();
+    check(row?.calc.copy === '0.8939966636' && row.calc.expression.endsWith('radians'),
+        `"in rad" reads the angle in radians (${row?.calc.text}, ${row?.calc.expression})`);
+    await clear(spotlight);
+    await input.type('2048');
+    check(!calcRow(), 'a lone number gives no answer');
+
+    // Its menu: Copy Equation.
+    await clear(spotlight);
+    await input.type('2+2');
+    row = calcRow();
+    check(row, 'an answer for "2+2"');
+    await input.tap(Clutter.KEY_Menu);
+    await waitFor(() => row.menu?.isOpen, 'the Menu key to open the answer\'s menu');
+    await screenshot('calc-menu');
+    const labels = row.menu._getMenuItems().map(i => i.label?.text).filter(Boolean);
+    check(labels[0] === 'Copy Result' && labels[1] === 'Copy Equation',
+        `the menu copies the result or the equation (${labels})`);
+    await clickMenuItem(input, row.menu, 'Copy Equation');
+    await waitClosed(spotlight, 'Copy Equation to close Spotlight');
+    check(await readClipboard() === '2 + 2 = 4', 'Copy Equation copies "2 + 2 = 4"');
+
+    // Off in Settings: no answers.
+    spotlight._settings.set_boolean('spotlight-calculator', false);
+    await openWith(input, spotlight, Clutter.KEY_space, 'search');
+    await input.type('1+3');
+    check(!calcRow(), 'with the calculator off, "1+3" gives no answer');
+    spotlight._settings.reset('spotlight-calculator');
+    await Scripting.sleep(100);
+    check(calcRow()?.calc.text === '4', 'turned back on, the answer shows again');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+    // (off the list again, for the next tests)
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(), 40, global.stage.height - 40);
+    await Scripting.sleep(100);
 }
 
 async function clickMenuItem(input, menu, label) {
@@ -1248,6 +1327,7 @@ export async function run() {
     await waitClosed(spotlight, 'Spotlight to close');
 
     await testViews(spotlight, input);
+    await testCalculator(spotlight, input);
     await testClipboard(spotlight, input);
     await testDrags(spotlight, input);
     await testMenus(spotlight, input);

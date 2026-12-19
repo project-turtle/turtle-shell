@@ -20,6 +20,7 @@ Use these names consistently in code, Settings UI, docs, and replies:
 - **Bring Forward / Click Through / waiting window:** clicking a background window either only focuses and raises it (**Bring Forward**) or passes straight to the app (**Click Through**). A window whose next click only brings it forward is a **waiting** window; **Dim Background Windows** darkens or tints waiting windows. (Never say "First Click Brings Forward", "Dim Until Clicked", "focus-first", or "click shield".)
 - **App indicators (tray icons):** StatusNotifierItem/AppIndicator and XEmbed tray icons in the top bar (`js/ui/turtle/appIndicators.js`).
 - **Spotlight:** the search overlay (`js/ui/turtle/spotlight.js`) with three **views**: **Search** (`Super+Space`), **Apps** (`Super+A`, Show Apps, 3-finger swipe down), and **Clipboard** (`Super+V`).
+- **Calculator:** Spotlight Search's answer row for math and unit conversions (`js/ui/turtle/spotlightCalc.js`); call it the calculator, not a "search provider".
 - **Clipboard history:** copied items shown in Spotlight's Clipboard view (`js/ui/turtle/clipboardHistory.js`).
 - **Controls / Turtle Extensions:** placeable top-bar and quick-settings items (`js/ui/turtle/controls/`) and installable plugins that add them (`js/ui/turtle/extensions/`).
 - **BudsLink / device card:** optional Flathub companion app (`io.github.maniacx.BudsLink`, never shipped by Turtle) used over D-Bus (`js/ui/turtle/bluetooth/budsLink.js`) for per-earbud batteries and **Noise Control** inside a Bluetooth **device card**.

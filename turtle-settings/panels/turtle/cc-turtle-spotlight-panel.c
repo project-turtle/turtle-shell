@@ -1,7 +1,8 @@
 /* cc-turtle-spotlight-panel.c
  *
- * Spotlight panel: Spotlight's keyboard shortcut and Clipboard History (an
- * expander row: its switch turns the history on, its rows tune it).
+ * Spotlight panel: Spotlight's keyboard shortcut, its calculator
+ * (spotlight-calculator) and Clipboard History (an expander row: its switch
+ * turns the history on, its rows tune it).
  * Spotlight's three-finger swipe down is on the Touchpad page
  * (cc-mouse-panel.c).
  *
@@ -31,6 +32,7 @@ struct _CcTurtleSpotlightPanel {
     AdwPreferencesPage *page;
 
     GtkShortcutLabel *spotlight_shortcut_label;
+    AdwSwitchRow *calculator_row;
 
     AdwPreferencesGroup *clipboard_group;
     AdwExpanderRow *clipboard_enabled_row;
@@ -198,6 +200,7 @@ cc_turtle_spotlight_panel_class_init (CcTurtleSpotlightPanelClass *klass)
 
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, spotlight_shortcut_label);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, calculator_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_enabled_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_images_row);
@@ -230,6 +233,14 @@ cc_turtle_spotlight_panel_init (CcTurtleSpotlightPanel *self)
         g_warning ("Missing GSettings schema %s; Spotlight shortcut hidden", TURTLE_SCHEMA);
     }
     sync_shortcut (self, self->spotlight_shortcut_label, "toggle-spotlight");
+
+    /* (hidden with an older Turtle Shell, without the key) */
+    if (has_key (self->settings, "spotlight-calculator"))
+        g_settings_bind (self->settings, "spotlight-calculator",
+                         self->calculator_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->calculator_row), FALSE);
 
     setup_clipboard (self);
 }

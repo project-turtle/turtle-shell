@@ -16,7 +16,18 @@ Three views sharing one search box (`js/ui/turtle/spotlight.js`):
 - **Switching views:** each view's shortcut opens it, switches to it, or closes Spotlight if already shown. Prefix `a ` / `v ` switches to Apps / Clipboard; Backspace in empty Apps/Clipboard returns to Search.
 - **Animation:** fades in while sliding down (1:1 with 3-finger swipe); in Apps/Clipboard the results panel grows below the search box without scaling.
 - **Selection & keys:** ↑/↓/Tab (and ←/→ in grid). Keyboard selection uses accent color; pointer hover only gives a neutral highlight. `Enter` opens/focuses (slides workspace if running), `Ctrl+Enter` opens new window, `Esc`/outside click closes.
-- **Speed guarantee (settled — push back on anything that breaks it):** all searchable data stays in memory and ranks synchronously per keystroke (capped at 20 in Search). No external/async search providers (Files, Calculator, Software, emoji), no recent files, no clipboard items in Search, no window-by-title matches.
+- **Speed guarantee (settled — push back on anything that breaks it):** all searchable data stays in memory and ranks synchronously per keystroke (capped at 20 in Search). No external/async search providers (Files, GNOME Calculator's provider, Software, emoji), no recent files, no clipboard items in Search, no window-by-title matches. The built-in calculator below is allowed because it runs synchronously in the shell.
+
+## Calculator (in Search)
+
+- `js/ui/turtle/spotlightCalc.js`, a small parser (no `eval()`). Math or a unit conversion puts its answer as the **first row, already selected**: calculator icon (conversion arrows for units), the answer in large bold text, and how the query was read, muted, on the right (`1 + 3`, `300 °F → °C`, `sin(90) · degrees`). Matching apps and commands follow below.
+- **Only real calculations answer:** a lone number (`2048`), constant (`e`, `pi`), percent, or unknown word shows nothing, so app searches aren't taken over. Invalid or unfinished math (`1+`, `1/0`, `tan(90)`) shows nothing (no error rows). Missing closing brackets are added (`sqrt(2` answers while typing).
+- **Math:** `+ − × ÷ ^ ** % !`, brackets, `x` between numbers, implicit multiplication (`2pi`, `3(4+1)`), `15% of 80`, `80 + 15%` (= 92), constants `pi π tau τ e`, functions `sqrt √ cbrt sin cos tan asin acos atan sinh cosh tanh ln log log2 exp abs round floor ceil`.
+- **Angles in degrees** by default; ending with `in rad`, `in tau`/`in turns` or `in deg` reads that calculation's angles in that unit (`sin(90) in rad`). Inverse trig answers carry the unit (`asin(1)` = `90°`).
+- **Conversions:** `<amount> <unit> to|in|as|→ <unit>` for length, mass, temperature, volume (US measures), area, speed, time, data size (kB/MB decimal, KiB/MiB binary) and angle. A bare amount converts to its usual partner (`5 km` → mi, `300F` → °C, `kg` ↔ `lb`); time and data have no partner. **No currencies** (would need the network).
+- **Numbers:** 10 significant digits for math (so `0.1+0.2` = `0.3`), 6 for conversions, scientific form beyond 10¹⁵ or below 10⁻⁹ (`1.2676506 × 10³⁰`). Shown in the locale's format; copied plain (no grouping, `.` decimal).
+- **Actions:** `Enter`/click copies the answer (number only) and closes; it lands in Clipboard history like any copy. Never pastes. Right-click / `Menu`: **Copy Result**, **Copy Equation** (`2 + 2 = 4`), **Open in Calculator** (GNOME Calculator with `--equation` for math; just opens it for conversions or `in rad`; hidden if Calculator isn't installed).
+- **Setting:** Settings → Spotlight → **Calculator** switch (`spotlight-calculator`, on by default).
 - **Dragging apps out (list or grid):** fades Spotlight away and raises the dock. Drop on dock → pin; drop on desktop, overview workspace, strip thumbnail, or gap → opens a new window there. Cancelled drag (`Esc`) restores Spotlight.
 
 ## App/command right-click menu & shortcut recorder
