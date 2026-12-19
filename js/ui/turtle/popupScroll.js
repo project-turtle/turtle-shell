@@ -36,6 +36,11 @@ class MenuScrollView extends St.ScrollView {
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
             // No room kept for a scrollbar a menu that fits never shows.
             overlay_scrollbars: true,
+            // The BoxPointer's bin only stretches a child that expands; the
+            // box (the menu's card) fills the BoxPointer as it did before,
+            // so .popup-menu's min-width still widens it.
+            x_expand: true,
+            y_expand: true,
             child: menu.box,
         });
         this._menu = menu;
