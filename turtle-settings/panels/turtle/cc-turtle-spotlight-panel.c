@@ -36,6 +36,7 @@ struct _CcTurtleSpotlightPanel {
     AdwExpanderRow *clipboard_enabled_row;
     AdwSwitchRow *clipboard_images_row;
     AdwSpinRow *clipboard_max_items_row;
+    AdwSpinRow *clipboard_max_memory_row;
     AdwSwitchRow *clipboard_persist_row;
     AdwActionRow *clipboard_shortcut_row;
     GtkShortcutLabel *clipboard_shortcut_label;
@@ -99,6 +100,30 @@ on_setting_changed (GSettings *settings, const char *key, CcTurtleSpotlightPanel
 
 /* ---- Clipboard History -------------------------------------------------- */
 
+/* The memory limit reads "100 MB"; typing "250" or "250 MB" works. */
+static gboolean
+on_memory_output (AdwSpinRow *row)
+{
+    g_autofree char *text =
+        g_strdup_printf (_("%d MB"), (int) adw_spin_row_get_value (row));
+
+    gtk_editable_set_text (GTK_EDITABLE (row), text);
+    return TRUE;
+}
+
+static int
+on_memory_input (AdwSpinRow *row, double *new_value)
+{
+    const char *text = gtk_editable_get_text (GTK_EDITABLE (row));
+    char *end = NULL;
+    double value = g_ascii_strtod (text, &end);
+
+    if (end == text)
+        return GTK_INPUT_ERROR;
+    *new_value = value;
+    return TRUE;
+}
+
 static void
 setup_clipboard (CcTurtleSpotlightPanel *self)
 {
@@ -124,6 +149,12 @@ setup_clipboard (CcTurtleSpotlightPanel *self)
     g_settings_bind (self->clipboard_settings, "max-items",
                      self->clipboard_max_items_row, "value",
                      G_SETTINGS_BIND_DEFAULT);
+    if (has_key (self->clipboard_settings, "max-memory"))
+        g_settings_bind (self->clipboard_settings, "max-memory",
+                         self->clipboard_max_memory_row, "value",
+                         G_SETTINGS_BIND_DEFAULT);
+    else
+        gtk_widget_set_visible (GTK_WIDGET (self->clipboard_max_memory_row), FALSE);
     g_settings_bind (self->clipboard_settings, "persist",
                      self->clipboard_persist_row, "active",
                      G_SETTINGS_BIND_DEFAULT);
@@ -202,11 +233,14 @@ cc_turtle_spotlight_panel_class_init (CcTurtleSpotlightPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_enabled_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_images_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_max_items_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_max_memory_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_persist_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_shortcut_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_shortcut_label);
 
     gtk_widget_class_bind_template_callback (widget_class, on_shortcut_row_activated);
+    gtk_widget_class_bind_template_callback (widget_class, on_memory_input);
+    gtk_widget_class_bind_template_callback (widget_class, on_memory_output);
 }
 
 static void

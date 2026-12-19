@@ -29,7 +29,7 @@ Three views sharing one search box (`js/ui/turtle/spotlight.js`):
 
 ## Clipboard history rules
 
-- Settings (`org.gnome.shell.turtle.clipboard`, Settings → Spotlight → Clipboard): enabled by default (turning off clears unpinned items, keeping pinned), save images off by default, max 20 unpinned items (pinned exempt), persist history across logouts off by default (pinned always saved in `$XDG_DATA_HOME/turtle-shell/clipboard/` with `0600` permissions; pause state persists).
+- Settings (`org.gnome.shell.turtle.clipboard`, Settings → Spotlight → Clipboard): enabled by default (turning off clears unpinned items, keeping pinned), save images off by default, max 20 unpinned items (pinned exempt), unpinned items in memory capped at 100 MB (`max-memory`, Settings → `Memory Limit`; oldest images dropped first, then oldest text, never the newest copy; images saved to disk don't count), persist history across logouts off by default (pinned always saved in `$XDG_DATA_HOME/turtle-shell/clipboard/` with `0600` permissions; pause state persists).
 - Never records secret copies (`x-kde-passwordManagerHint`) or copies on the lock screen. Prefers text when an item offers both text and image.
 
 ## Custom Launchers

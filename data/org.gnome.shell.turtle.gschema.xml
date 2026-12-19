@@ -738,6 +738,17 @@
         don't count and are never removed automatically.
       </description>
     </key>
+    <key name="max-memory" type="i">
+      <range min="10" max="1000"/>
+      <default>100</default>
+      <summary>Maximum memory for the history (MB)</summary>
+      <description>
+        How much memory unpinned items may use: text, and images not saved
+        to disk (as when the history isn't kept after logging out). Past it,
+        the oldest images go first, then the oldest text; the newest copy
+        always stays.
+      </description>
+    </key>
     <key name="persist" type="b">
       <default>false</default>
       <summary>Keep the clipboard history after logging out</summary>
