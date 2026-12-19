@@ -85,10 +85,16 @@ export XDG_DATA_HOME="$RUN_TMP/xdg/data"
 export XDG_CONFIG_HOME="$RUN_TMP/xdg/config"
 export XDG_STATE_HOME="$RUN_TMP/xdg/state"
 CHILD_PGID=""
+LOG_FILE=""
+LOG_FLUSHED=0
 
 cleanup_run() {
     if [ -n "$CHILD_PGID" ]; then
         kill -9 -- "-$CHILD_PGID" 2>/dev/null || true
+    fi
+    if [ "$LOG_FLUSHED" = "0" ] && [ -n "$LOG_FILE" ] && [ -s "$LOG_FILE" ]; then
+        cat "$LOG_FILE"
+        LOG_FLUSHED=1
     fi
     # Kill any detached descendants (e.g. dbus-daemon, dbusmock, nautilus, drop-helper)
     # tagged with this run's unique TURTLE_RUN_ID without touching sibling test runs.
@@ -211,13 +217,13 @@ exit $rc
 EOF
     chmod +x "$INNER"
     # shellcheck disable=SC2086
-    setsid timeout -s INT "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
+    setsid timeout -s INT -k 10 "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
         "$INNER" "$B/src/gnome-shell-test-tool" --headless --wrap "$WRAP" $EXTRA_OPTS "$SCRIPT" "$@" \
         > "$LOG_FILE" 2>&1 &
     CHILD_PGID=$!
 else
     # shellcheck disable=SC2086
-    setsid timeout -s INT "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
+    setsid timeout -s INT -k 10 "$TIMEOUT" "$B/tests/gnome-shell-dbus-runner.py" \
         "$B/src/gnome-shell-test-tool" --headless --wrap "$WRAP" $EXTRA_OPTS "$SCRIPT" "$@" \
         > "$LOG_FILE" 2>&1 &
     CHILD_PGID=$!
@@ -226,6 +232,13 @@ fi
 wait "$CHILD_PGID"
 rc=$?
 cat "$LOG_FILE"
+LOG_FLUSHED=1
+
+if [ "$rc" -eq 124 ]; then
+    echo "vm-run-test.sh: timed out after ${TIMEOUT}s" >&2
+elif [ "$rc" -gt 128 ]; then
+    echo "vm-run-test.sh: test process terminated by signal $((rc - 128)) (rc=$rc)" >&2
+fi
 
 # Check for silent JS errors / CRITICALs when fatal-warnings is off (e.g. turtleSession).
 if [ "$rc" -eq 0 ] && [ "$STRICT_LOG" = "1" ] && [ "$FATAL" != "1" ]; then

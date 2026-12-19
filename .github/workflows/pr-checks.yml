@@ -1,0 +1,34 @@
+name: PR Sanity Checks
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sanity:
+    name: Fast sanity checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure glib-compile-schemas is available
+        run: |
+          if ! command -v glib-compile-schemas >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends libglib2.0-bin
+          fi
+
+      - name: Run sanity checks
+        run: |
+          python3 turtle-tools/pr-check.py \
+            --commits "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"

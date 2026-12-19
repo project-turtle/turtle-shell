@@ -131,11 +131,10 @@ def _close_ssh_control(name: str) -> None:
     sock.unlink(missing_ok=True)
 
 
-def _ssh_base(name: str) -> List[str]:
+def _ssh_base(name: str, *, multiplex: bool = True) -> List[str]:
     cfg = _vm_cfg(name)
     tpl = _template_cfg()
-    sock = _ssh_control_path(name)
-    return [
+    cmd = [
         "ssh",
         "-q",
         "-o", "StrictHostKeyChecking=no",
@@ -145,13 +144,25 @@ def _ssh_base(name: str) -> List[str]:
         "-o", "ConnectTimeout=5",
         "-o", "ServerAliveInterval=15",
         "-o", "ServerAliveCountMax=4",
-        "-o", "ControlMaster=auto",
-        "-o", f"ControlPath={sock}",
-        "-o", "ControlPersist=120",
+    ]
+    if multiplex:
+        sock = _ssh_control_path(name)
+        cmd.extend([
+            "-o", "ControlMaster=auto",
+            "-o", f"ControlPath={sock}",
+            "-o", "ControlPersist=120",
+        ])
+    else:
+        cmd.extend([
+            "-o", "ControlMaster=no",
+            "-o", "ControlPath=none",
+        ])
+    cmd.extend([
         "-p", str(cfg["port"]),
         "-i", str(_ssh_key()),
         f"{tpl['user']}@127.0.0.1",
-    ]
+    ])
+    return cmd
 
 
 def _ssh_rsh(name: str) -> str:
@@ -232,14 +243,32 @@ def is_ssh_ready(name: str) -> bool:
     return res.returncode == 0
 
 
-def ssh_run(name: str, cmd: str, capture: bool = False, check: bool = True) -> subprocess.CompletedProcess:
+def ssh_run(
+    name: str,
+    cmd: str,
+    capture: bool = False,
+    check: bool = True,
+    *,
+    multiplex: bool = True,
+) -> subprocess.CompletedProcess:
     res = subprocess.run(
-        [*_ssh_base(name), cmd],
+        [*_ssh_base(name, multiplex=multiplex), cmd],
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.STDOUT if capture else None,
         text=True,
         check=False,
     )
+    # A stale or overloaded ControlMaster socket exits 255 with empty output.
+    # Tear it down and retry once on a direct SSH connection.
+    if multiplex and res.returncode == 255:
+        _close_ssh_control(name)
+        res = subprocess.run(
+            [*_ssh_base(name, multiplex=False), cmd],
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.STDOUT if capture else None,
+            text=True,
+            check=False,
+        )
     if check and res.returncode != 0:
         out = (res.stdout or "").strip()
         raise TurtleError(f"{name}: command failed (rc={res.returncode})" + (f"\n{out}" if out else ""), res.returncode)
@@ -866,6 +895,46 @@ def push_file(name: str, local: Path, remote: str) -> None:
         raise TurtleError(f"copy to {name} failed:\n{res.stdout.strip()}")
 
 
+def _parse_push_specs(pushes: Optional[List[str]]) -> List[Tuple[Path, str]]:
+    """Validate `--push LOCAL:REMOTE` arguments before taking a VM lock."""
+    parsed: List[Tuple[Path, str]] = []
+    for raw in pushes or []:
+        local_s, sep, remote = raw.partition(":")
+        if not sep or not local_s or not remote:
+            raise TurtleError(f"invalid --push '{raw}' (expected LOCAL:REMOTE)", 2)
+        local = Path(local_s).expanduser().resolve()
+        if not local.exists():
+            raise TurtleError(f"--push path not found: {local}", 2)
+        parsed.append((local, remote))
+    return parsed
+
+
+def _apply_pushes(name: str, pushes: List[Tuple[Path, str]]) -> None:
+    """Copy files or directories into `name` under the current VM lease."""
+    tpl = _template_cfg()
+    rsh = _ssh_rsh(name)
+    for local, remote in pushes:
+        if local.is_dir():
+            rdir = remote.rstrip("/")
+            ssh_run(name, f"mkdir -p {shlex.quote(rdir)}", capture=True, check=True)
+            res = subprocess.run(
+                [
+                    "rsync", "-a", "--delete", "--exclude", ".git",
+                    "-e", rsh,
+                    f"{local}/",
+                    f"{tpl['user']}@127.0.0.1:{rdir}/",
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+            )
+            if res.returncode != 0:
+                raise TurtleError(f"copy dir to {name} failed ({local} -> {remote}):\n{res.stdout.strip()}")
+        else:
+            parent = str(Path(remote).parent)
+            if parent and parent not in (".", "/"):
+                ssh_run(name, f"mkdir -p {shlex.quote(parent)}", capture=True, check=True)
+            push_file(name, local, remote)
+
+
 def pull_file(name: str, remote: str, local: Path) -> None:
     tpl = _template_cfg()
     res = subprocess.run(
@@ -891,11 +960,14 @@ def _filter_log(raw: str, max_lines: int = 80) -> str:
 # Approximate run-time ordering so heavy tests start first in the dynamic queue.
 _TEST_WEIGHTS: Dict[str, int] = {
     "turtleSession": 100,
+    "settingsPages": 90,
     "overviewWorkspaces": 70,
     "turtlePanel": 65,
+    "settingsLaunchers": 65,
     "windowDrop": 60,
     "spotlight": 58,
     "dock": 55,
+    "turtleExtensions": 55,
     "dockFolders": 52,
     "monitorLayouts": 50,
     "dockDrop": 40,
@@ -907,8 +979,8 @@ _TEST_WEIGHTS: Dict[str, int] = {
 _RUN_ID_RE = re.compile(r"^(\d{8}-\d{6})-")
 
 
-def _prune_work_artifacts(keep_runs: int = 50) -> None:
-    """Keep the newest `keep_runs` run IDs under _work/logs and _work/shots."""
+def _prune_work_artifacts(keep_runs: int = 50, tmp_max_age_days: int = 7) -> None:
+    """Keep the newest `keep_runs` run IDs under _work/logs and _work/shots, and expire old _work/tmp files."""
     for subdir in (work_dir() / "logs", shots_root()):
         if not subdir.is_dir():
             continue
@@ -930,13 +1002,26 @@ def _prune_work_artifacts(keep_runs: int = 50) -> None:
                 except OSError:
                     pass
 
+    tmp_dir = work_dir() / "tmp"
+    if tmp_dir.is_dir():
+        cutoff = time.time() - tmp_max_age_days * 86400
+        for entry in tmp_dir.iterdir():
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    if entry.is_dir():
+                        shutil.rmtree(entry, ignore_errors=True)
+                    else:
+                        entry.unlink(missing_ok=True)
+            except OSError:
+                pass
+
 
 def _sweep_vm_tests(name: str) -> None:
     """Kill any orphaned test processes from a crashed previous run before starting a suite."""
     ssh_run(
         name,
-        "pkill -9 -x gnome-shell Xwayland gnome-shell-per wireplumber pipewire ibus-daemon "
-        "nautilus gnome-text-edit 2>/dev/null || true; "
+        "for p in gnome-shell Xwayland gnome-shell-per wireplumber pipewire ibus-daemon "
+        "nautilus gnome-text-edit; do pkill -9 -x \"$p\" 2>/dev/null || true; done; "
         "pkill -9 -f '[d]busmock' 2>/dev/null || true; "
         "pkill -9 -f '[d]bus-daemon.*mutter-testroot' 2>/dev/null || true; "
         "pkill -9 -f 'turtle-dock-drop-helper' 2>/dev/null || true; "
@@ -1004,11 +1089,37 @@ def run_one_test(
         prep_shots = ""
     remote_cmd = f"{prep_shots}{' '.join(env_parts)} $HOME/turtle-tools/vm-run-test.sh \"{script_path}\""
 
-    res = ssh_run(name, remote_cmd, capture=True, check=False)
+    # Dedicated SSH connection per test avoids ControlMaster channel drops under
+    # parallel suite slots. Retry once if the SSH transport itself drops (rc=255).
+    res = ssh_run(name, remote_cmd, capture=True, check=False, multiplex=False)
+    retried = False
+    if res.returncode == 255:
+        retried = True
+        ensure_vm_up(name)
+        res = ssh_run(name, remote_cmd, capture=True, check=False, multiplex=False)
+
+    log_text = res.stdout or ""
+    if res.returncode != 0:
+        diag = f"[turtle] test '{test_name}' on {name} exited with rc={res.returncode}"
+        if retried:
+            diag += " (after 1 SSH transport retry)"
+        if res.returncode == 255:
+            diag += " — SSH connection dropped before the VM returned test output"
+        elif res.returncode == 124:
+            diag += f" — timed out after {timeout}s"
+        elif res.returncode == 137:
+            diag += " — killed with SIGKILL (OOM or timeout kill)"
+        elif res.returncode == 139:
+            diag += " — segmentation fault (SIGSEGV)"
+        if not log_text.strip():
+            log_text = diag + "\n"
+        else:
+            log_text = log_text.rstrip("\n") + "\n" + diag + "\n"
+
     logs_dir = work_dir() / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_path = logs_dir / f"{rid}-{name}-{test_name}.log"
-    log_path.write_text(res.stdout or "", encoding="utf-8")
+    log_path.write_text(log_text, encoding="utf-8")
 
     shots: List[Path] = []
     if capture_shots:
@@ -1022,7 +1133,7 @@ def run_one_test(
         ssh_run(name, f"rm -rf {shlex.quote(remote_shots)}", capture=True, check=False)
 
     passed = res.returncode == 0
-    return passed, log_path, shots, _filter_log(res.stdout or "")
+    return passed, log_path, shots, _filter_log(log_text)
 
 
 def _write_session_stamp(fp: dict, vm_name: str, shots_dir: Path) -> None:
@@ -1062,11 +1173,13 @@ def cmd_test(
     do_build: bool,
     clean_build: bool,
     capture_shots: bool = True,
+    pushes: Optional[List[str]] = None,
     wait_secs: int,
     owner: Optional[str],
 ) -> None:
     src = source_dir(src_override)
     specs = load_tests(src)
+    push_specs = _parse_push_specs(pushes)
     # Resolve every name before taking a VM.
     resolved: List[Tuple[str, Optional[TestSpec], Optional[Path]]] = []
     for t in test_names:
@@ -1085,6 +1198,8 @@ def cmd_test(
         _prepare(target, src, do_sync=do_sync, do_build=do_build, clean=clean_build)
         if do_build and any(needs_settings(spec) for _, spec, _ in resolved):
             build_settings_vm(target, src, clean=clean_build)
+        if push_specs:
+            _apply_pushes(target, push_specs)
 
         rid = datetime.now().strftime("%Y%m%d-%H%M%S")
         failed: List[str] = []
@@ -1220,8 +1335,12 @@ def cmd_suite(
                 except queue.Empty:
                     sem.release()
                     return
-                # Real-app tests get the whole VM.
-                exclusive = spec.env.get("REAL_APPS") == "1" or spec.name == "turtleSession"
+                # Real-app and Settings tests get the whole VM so CPU/llvmpipe contention doesn't flake them.
+                exclusive = (
+                    spec.env.get("REAL_APPS") == "1"
+                    or spec.env.get("TURTLE_SETTINGS_APP") == "1"
+                    or spec.name == "turtleSession"
+                )
                 permits = cap if exclusive else 1
                 if exclusive and cap > 1:
                     sem.release()
@@ -1271,6 +1390,7 @@ def cmd_probe(
     src_override: Optional[str],
     do_sync: bool,
     do_build: bool,
+    pushes: Optional[List[str]] = None,
     wait_secs: int,
     owner: Optional[str],
 ) -> None:
@@ -1279,10 +1399,13 @@ def cmd_probe(
         raise TurtleError(f"unknown scenario '{scenario}' (valid: {', '.join(names)})", 2)
     if eval_arg and eval_arg.endswith(".js") and not Path(eval_arg).is_file():
         raise TurtleError(f"--eval file not found: {eval_arg}", 2)
+    push_specs = _parse_push_specs(pushes)
     src = source_dir(src_override)
     with vm_lease(owner) as lease:
         target = lease.take(vm or "vm", wait_secs=wait_secs, note=f"probe {scenario}")
         _prepare(target, src, do_sync=do_sync, do_build=do_build)
+        if push_specs:
+            _apply_pushes(target, push_specs)
         _run_probe(target, scenario, eval_arg=eval_arg, mode=mode, bg=bg)
 
 
@@ -1331,6 +1454,7 @@ def cmd_negative_test(
     *,
     revert_ref: Optional[str],
     patch_file: Optional[str],
+    allow_dirty: bool = False,
     vm: Optional[str],
     src_override: Optional[str],
     wait_secs: int,
@@ -1349,6 +1473,20 @@ def cmd_negative_test(
         raise TurtleError("specify --revert <git-ref> (e.g. HEAD~1) or --patch <file.diff>", 2)
     if patch_file and not Path(patch_file).is_file():
         raise TurtleError(f"patch file not found: {patch_file}", 2)
+    if revert_ref and revert_ref != "HEAD" and not allow_dirty:
+        dirty = subprocess.run(
+            ["git", "-C", str(src), "status", "--porcelain", "--", ".",
+             ":(exclude)tests/", ":(exclude)turtle-tools/", ":(exclude).agents/",
+             ":(exclude)*.md", ":(exclude)docs/"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=False,
+        ).stdout.strip()
+        if dirty:
+            raise TurtleError(
+                f"uncommitted shell changes detected while using --revert {revert_ref}:\n{dirty}\n"
+                "Commit your fix first to compare against HEAD~1, pass --revert HEAD to undo only "
+                "your uncommitted edits, or pass --allow-dirty if reverting both is intentional.",
+                2,
+            )
 
     with vm_lease(owner) as lease:
         target = lease.take(vm or "vm", wait_secs=wait_secs, note=f"negative-test {test_name}")
