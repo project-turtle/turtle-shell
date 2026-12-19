@@ -54,6 +54,15 @@ template $CcTurtleSpotlightPanel: $CcPanel {
             adjustment: clipboard_max_items_adjustment;
           }
 
+          Adw.SpinRow clipboard_max_memory_row {
+            title: _("_Memory Limit");
+            subtitle: _("When reached, the oldest images are removed first");
+            use-underline: true;
+            adjustment: clipboard_max_memory_adjustment;
+            input => $on_memory_input();
+            output => $on_memory_output();
+          }
+
           Adw.SwitchRow clipboard_persist_row {
             title: _("Keep After _Logout");
             subtitle: _("Keep unpinned items after logging out or restarting");
@@ -93,4 +102,12 @@ Adjustment clipboard_max_items_adjustment {
   step-increment: 1.0;
   page-increment: 10.0;
   value: 20.0;
+}
+
+Adjustment clipboard_max_memory_adjustment {
+  lower: 10.0;
+  upper: 1000.0;
+  step-increment: 10.0;
+  page-increment: 100.0;
+  value: 100.0;
 }
