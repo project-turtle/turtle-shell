@@ -145,6 +145,7 @@ const MIN_TOP = 44; // St px, at least, on short monitors (below the top bar)
 const MARGIN = 24; // St px kept clear below the results
 const LIST_ROWS = 5.5; // the list's max height, in results
 const CLIPBOARD_HEIGHT_RATIO = 0.6; // the clipboard list's, of the monitor
+const CLIP_THUMB_UNLOAD_DELAY_S = 30; // seconds after closing before unloading image thumbnails
 const GRID_ROWS = 7.5; // the grid's max height, in rows
 const GRID_ROWS_WANTED = 5.5; // rows that the box moves up to fit
 const TOOLTIP_TIME = 500;
@@ -432,6 +433,7 @@ export const Spotlight = GObject.registerClass({
         this._category = null; // the Apps view's filter
         this._settingText = false;
         this._monitorRect = null;
+        this._clipUnloadId = 0;
 
         this.clipboard = null;
         if (ClipboardHistory.isAvailable()) {
@@ -860,7 +862,10 @@ export const Spotlight = GObject.registerClass({
         this._text.connect('text-changed', restart);
         this._text.connect('key-focus-in', restart);
         this._text.connect('key-focus-out', () => this._stopBlink());
-        this._text.connect('destroy', () => this._stopBlink());
+        this._text.connect('destroy', () => {
+            this._stopBlink();
+            this._cancelClipThumbUnload();
+        });
     }
 
     _restartBlink() {
@@ -976,7 +981,12 @@ export const Spotlight = GObject.registerClass({
     setMode(mode, text = '') {
         if (mode === Mode.CLIPBOARD && !this.clipboard)
             return;
+        const wasClipboard = this._mode === Mode.CLIPBOARD;
         this._mode = mode;
+        if (mode === Mode.CLIPBOARD)
+            this._cancelClipThumbUnload();
+        else if (wasClipboard)
+            this._scheduleClipThumbUnload();
         this._entry.hint_text = HINTS[mode];
         this._modeIcon.icon_name = MODE_ICONS[mode];
         this._moreButton.visible = mode === Mode.CLIPBOARD;
@@ -1248,7 +1258,28 @@ export const Spotlight = GObject.registerClass({
         this._category = null;
         this._syncCategoryButtons();
         this._setText('');
+        this._scheduleClipThumbUnload();
         this.emit('closed');
+    }
+
+    _cancelClipThumbUnload() {
+        if (this._clipUnloadId) {
+            GLib.source_remove(this._clipUnloadId);
+            this._clipUnloadId = 0;
+        }
+    }
+
+    _scheduleClipThumbUnload() {
+        if (!this.clipboard || this._clipUnloadId)
+            return;
+        this._clipUnloadId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW,
+            CLIP_THUMB_UNLOAD_DELAY_S, () => {
+                this._clipUnloadId = 0;
+                if (!this.visible || this._mode !== Mode.CLIPBOARD)
+                    this.clipboard?.clearThumbnails();
+                return GLib.SOURCE_REMOVE;
+            });
+        GLib.Source.set_name_by_id(this._clipUnloadId, '[gnome-shell] turtle-spotlight clip-thumb-unload');
     }
 
     _closeAndLeaveOverview() {

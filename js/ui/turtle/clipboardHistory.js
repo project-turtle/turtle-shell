@@ -81,10 +81,15 @@ class Item {
         this.pinned = !!params.pinned;
         this.time = params.time ?? Date.now();
         this._thumbnail = null; // {size, content, callbacks}
+        this._writing = false;
     }
 
     get isImage() {
         return this.kind === 'image';
+    }
+
+    clearThumbnail() {
+        this._thumbnail = null;
     }
 
     // Calls back with the image scaled to fit size×size (stage px), as a
@@ -121,9 +126,11 @@ class Item {
                     try {
                         pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(result);
                     } catch (e) {
+                        stream.close_async(GLib.PRIORITY_DEFAULT, null, null);
                         fail(e);
                         return;
                     }
+                    stream.close_async(GLib.PRIORITY_DEFAULT, null, null);
                     const content = St.ImageContent.new_with_preferred_size(
                         pixbuf.width, pixbuf.height);
                     try {
@@ -265,6 +272,13 @@ export class ClipboardHistory extends Signals.EventEmitter {
     // Clears the history; pinned items stay.
     clear() {
         this._removeWhere(item => !item.pinned);
+    }
+
+    // Releases decoded image thumbnails (re-decoded lazily next time the
+    // Clipboard view opens).
+    clearThumbnails() {
+        for (const item of this._items)
+            item.clearThumbnail();
     }
 
     // --- recording -----------------------------------------------------
@@ -423,9 +437,26 @@ export class ClipboardHistory extends Signals.EventEmitter {
                     return {...entry, text: item.text};
                 keep.add(item.hash);
                 const path = GLib.build_filenamev([this._dir, item.hash]);
-                if (!item.file) {
-                    this._write(path, item.bytes);
-                    item.file = path;
+                if (!item.file && !item._writing && item.bytes) {
+                    item._writing = true;
+                    this._write(path, item.bytes, ok => {
+                        item._writing = false;
+                        if (!ok)
+                            return;
+                        const stillPersisted = this._items.includes(item) &&
+                            (item.pinned || this._settings.get_boolean('persist'));
+                        if (stillPersisted) {
+                            item.file = path;
+                            item.bytes = null;
+                        } else if (!this._items.some(i => i.isImage && i.hash === item.hash &&
+                                (i.pinned || this._settings.get_boolean('persist')))) {
+                            try {
+                                Gio.File.new_for_path(path).delete(null);
+                            } catch {
+                                // ignore
+                            }
+                        }
+                    });
                 }
                 return {
                     ...entry, mimetype: item.mimetype, hash: item.hash, size: item.size,
@@ -457,14 +488,16 @@ export class ClipboardHistory extends Signals.EventEmitter {
         }
     }
 
-    _write(path, bytes) {
+    _write(path, bytes, onDone = null) {
         Gio.File.new_for_path(path).replace_contents_bytes_async(bytes, null, false,
             Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null,
             (file, res) => {
                 try {
                     file.replace_contents_finish(res);
+                    onDone?.(true);
                 } catch (e) {
                     console.warn(`turtle-clipboard: can't write ${path}: ${e.message}`);
+                    onDone?.(false);
                 }
             });
     }
