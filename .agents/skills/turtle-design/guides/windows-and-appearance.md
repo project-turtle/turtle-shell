@@ -1,0 +1,42 @@
+# Windows, blur, PiP, Tag Along, and pointer
+
+## Blur & Transparency
+
+- **Live blurred surfaces:** dock, popovers (quick settings, calendar/notifications, right-click menus, window picker, app indicator menus), notification banners, Spotlight, OSDs, switchers, modal dialogs, dock labels, window drop strip, folder popups, and screenshot UI controls.
+- **Overview & screenshot window picker:** blurred wallpaper behind workspaces (strip thumbnails use translucent fill over blur, no wallpaper). Screenshot window choices exclude non-overview windows (drop helper, folder popups).
+- **Never blur behind app windows.**
+- **Settings:** `transparent-ui` (`Transparency & Blur`, Appearance → Shell Appearance) disables live blur and makes shell surfaces opaque (still tinted if tinting is on) without affecting Top Bar `Style`. Detailed blur, border, drop shadow, surface tones, dimming, and seam color controls live in **Appearance → Shell Appearance → Advanced** (see [settings](settings.md)).
+
+## Bring Forward & Dim Background Windows
+
+- **Terminology:** **Bring Forward** vs **Click Through**; a window whose next click only focuses/raises it is a **waiting** window; **Dim Background Windows** darkens or tints waiting windows.
+- **Settings (Windows → Background Windows, live):** `background-click` choice cards: **Click Through** (`'click-through'`, default), **Bring Forward** (`'bring-forward'`: first left click on unfocused window only focuses/raises), **When Covered** (`'when-covered'`: only while overlapped by another normal window/dialog/toolbar by ≥1 px on frame rects, ignoring shadows/PiP/menus/shell chrome/helpers).
+- **Behavior:** only left clicks (and touchpad taps) are held back. Hover, scroll, right/middle click, touch, and pen pass through. **Press-and-drag works in one go** (moving past drag threshold replays press to app). Never held back for Super+click, open app menus, drops, PiP/helper windows, or focus-follows-mouse. **Pause Hover Effects** was tried and rejected — do not re-add without asking.
+- **Dim Background Windows (`dim-background-windows`, hidden under Click Through):** 200 ms fade on waiting windows. `dim-style` is `'darken'` (`dim-darkness` default `0.15`) or `'tint'` (`dim-tone` default `14`, `dim-opacity` default `0.25`, derived from wallpaper palette even when shell Dynamic Tinting is off), plus optional 4 px actor-bounds `dim-blur` (default off). Fades out/in 1:1 with overview progress; skipped on parents already dimmed for attached modals; parked workspaces pre-apply dim so windows slide in already dimmed.
+
+## Dragging files
+
+Two separate illustrated switches in **Windows → Dragging Files** (both on by default; `Advanced` holds `bring-forward-while-dragging-delay`, default `600 ms`):
+
+- **Drag From Background (`drag-without-bringing-forward`):** left press on unfocused window goes to the app immediately without focusing/raising; focuses and raises on release, ~250 ms past drag threshold if no file drag started (e.g. text selection), or immediately on Mutter move/resize grab. Same exceptions as Bring Forward.
+- **Raise on Hover (`bring-forward-while-dragging`):** lingering a dragged file over a window **lifts** it to the front; moving to another window restores the previous window's exact stack order and lifts the new one. Moving over shell chrome (dock/top bar) or cancelling restores immediately. The dropped-on window always focuses and raises. Disabled in overview, Spotlight, and window-move drags.
+
+## Picture-in-picture windows (`pip.js`)
+
+Matched by exact title (`org.gnome.shell.turtle.pip`, **Windows → Picture-in-Picture** + **Advanced** for titles and overview size):
+
+- Always on top (Mutter TOP layer, above fullscreen; no toggle). Tags along on every workspace of its monitor when `all-workspaces` is on (default).
+- Cannot be hidden/minimized (no Hide menu item, `Super+H` ignored, un-minimizes if app hides it). Window menu omits Pin to Top, and omits Tag Along while the setting controls it.
+- Excluded from dock dots/picker, `Super+Tab`/`Alt+Tab` (from PiP, first press returns to prior window), and app activation. Takes focus only while clicked, returning focus on release.
+- Dock dodges PiP like normal windows; dragging a tagging-along PiP does not drop the workspace strip; stays put above sliding desktop workspaces.
+- **Overview (when tagging along):** no workspace preview; a click-through copy floats above the overview in its monitor's nearest corner at `overview-scale` (default `100%`, capped by `overview-max-size` default `0.25`), turning translucent on pointer hover scaled 1:1 with overview progress. Non-tag-along PiP behaves as a normal overview window.
+
+## Tag-along windows & window menu
+
+- **Tag-along windows (`isTagAlongWindow()`):** ordinary windows pinned to every workspace via window menu **Tag Along** (normal dock/Super+Tab/focus behavior; PiP excluded). Stays put in its stack position during desktop workspace slides; omitted from workspace strip thumbnails; in overview, every workspace reserves a slot and it glides 1:1 behind other windows while moving (back to normal stack at rest, raises on hover).
+- **Window menu (`js/ui/windowMenu.js`, plain text items top→bottom):** Take Screenshot | Hide (omitted for PiP), Maximize/Restore, Full Screen | Pin to Top, Tag Along | Close. Maximizing or going fullscreen turns off and grays out Pin to Top and Tag Along (only PiP restores them on exit). Move, Resize, Move to Workspace/Monitor, and icon-button rows are intentionally removed.
+
+## Pointer & touchpad speed
+
+- **Shake to Find Pointer (`shakeToLocate.js`, Mouse & Touchpad → Mouse):** rapid horizontal/diagonal shaking replaces cursor with a crisp vector arrow (hotspot at tip) growing smoothly up to 5× (fixed 3.5× with reduced motion), shrinking back ~0.5 s after stopping. Drawn above all chrome on every monitor. Suppressed while buttons held, during window/shell drags, hidden cursor, fullscreen monitor, lock screen, or magnifier. Settings: `shake-to-enlarge` (on) and `shake-to-enlarge-sensitivity` (low/medium/high).
+- **Touchpad speed (Mouse & Touchpad → Touchpad → Speed):** **Scroll Speed** (`org.gnome.desktop.peripherals.touchpad` `scroll-speed`) and **Gesture Speed** (`touchpad-gesture-speed`), log scale ~0.1×–4× live, plus **Calibrate…** (3 two-finger full-pad upward swipes: full pad ≈ 800 logical px scroll, half pad ≈ 1 workspace/view gesture).

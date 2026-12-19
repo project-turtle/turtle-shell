@@ -1,6 +1,6 @@
 # Turtle Settings Design Guidelines
 
-Design rules for Turtle Settings (`turtle-settings/`, libadwaita + GNOME HIG). Apply these to every panel, subpage, row, label, and illustration. Keep terminology aligned with the **Terms** glossary in `AGENTS.md`.
+Design rules for Turtle Settings (`turtle-settings/`, libadwaita + GNOME HIG). Apply these to every panel, subpage, row, label, and illustration. Keep terminology aligned with the [glossary](glossary.md).
 
 ## 1. Organization & Information Architecture
 
@@ -73,7 +73,7 @@ Use `AdwExpanderRow` with `show-enable-switch: true` when an on/off feature dire
   - Say "supported apps", not "GTK 4 apps".
   - Say "picture-in-picture windows" in full, never "PiP" or "video popout". ("Floating video players" only explains what they are.)
   - Say "Transparency & Blur", not "Transparent UI"; "Color" for the unified swatch group (single row: wallpaper swatches | GNOME presets | Custom) with "Custom Hue" revealed when Custom is picked, followed by the 3-step illustrated `Apply Color To` row (`Accent Only` | `Shell` | `Shell & Apps`), conditional `Intensity` slider, and conditional `Flatpak Apps` prompt.
-  - Follow `AGENTS.md` terms: `Bring Forward`, `Click Through`, `Tag Along`, `Seam`, `Top Bar`, `Dock`, `Spotlight`.
+  - Follow [glossary](glossary.md) terms: `Bring Forward`, `Click Through`, `Tag Along`, `Seam`, `Top Bar`, `Dock`, `Spotlight`.
 - **Dynamic subtitles:** for `AdwComboRow` or segmented choices whose effect varies by mode, update the row subtitle to explain the currently selected option.
 
 ## 6. Animated Illustrations

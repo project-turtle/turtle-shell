@@ -201,6 +201,18 @@ def cmd_test(tests: List[str], wait_secs: int, owner: Optional[str]) -> None:
         _turtlectl(f"test {arg}".strip())
 
 
+def _current_laptop_source() -> Optional[str]:
+    """Read the currently deployed `branch@sha...` label from the laptop, if any."""
+    res = _turtlectl("status", capture=True, check=False)
+    if res.returncode != 0:
+        return None
+    for line in (res.stdout or "").splitlines():
+        if line.startswith("current:"):
+            parts = line.split(None, 2)
+            return parts[2].strip() if len(parts) >= 3 else None
+    return None
+
+
 def cmd_deploy(
     *,
     src_override: Optional[str],
@@ -214,6 +226,14 @@ def cmd_deploy(
     _check_session_gate(fp, skip=skip_session_check)
 
     with _laptop_lease(owner, wait_secs, "laptop deploy"):
+        prev_src = _current_laptop_source()
+        if prev_src and "@" in prev_src:
+            prev_branch = prev_src.split("@", 1)[0]
+            if prev_branch and prev_branch != fp["branch"]:
+                print(warn(
+                    f"note: replacing live laptop build from branch '{prev_branch}' ({prev_src}) "
+                    f"with '{fp['branch']}' ({source_label(fp)})"
+                ))
         sync_laptop(src)
         build_id = _build(src, fp)
         print(f"  staged build: {info(build_id)} ({source_label(fp)})")

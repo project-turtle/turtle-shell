@@ -52,7 +52,7 @@ dockFolders           | all | user   | 1 | 150 | -         | -                  
 # Upstream GNOME Shell regression tests
 minimal               | all | user   | 1 | 90  | -         | -                                                                   | upstream
 basic                 | all | user   | 1 | 90  | -         | -                                                                   | upstream
-closeWithActiveWindows| all | user   | 1 | 90  | -         | -                                                                   | upstream
+closeWithActiveWindows | all | user  | 1 | 90  | -         | -                                                                   | upstream
 multiMonitor          | all | user   | 1 | 90  | -         | -                                                                   | upstream
 uiGroupSize           | all | user   | 1 | 90  | -         | -                                                                   | upstream
 fittsy                | all | user   | 1 | 90  | -         | -                                                                   | upstream

@@ -22,16 +22,17 @@ the main checkout's _work/, and the code tested is the checkout you run it from.
 Tests (each command takes a free VM, and gives it back when done):
   ./turtle vm test <name|file.js>...       sync, build and run tests on one VM
         [--vm VM] [--bg striped|PATH] [--mode user|turtle] [--fatal 0|1]
-        [--clean-build] [--no-sync] [--no-build] [--no-shots] [--wait SECS]
+        [--push LOCAL:REMOTE ...] [--clean-build] [--no-sync] [--no-build]
+        [--no-shots] [--wait SECS]
   ./turtle vm session [same options]       real-app turtleSession (Nautilus + Text Editor);
                                            a pass is required before a laptop deploy
   ./turtle vm suite [--all] [--bg ..] [--no-sync] [--no-build] [--wait SECS]
                                            core tests + turtleSession across all free VMs
                                            (--all adds the settled and upstream tiers)
-  ./turtle vm negative-test <test> (--revert REF | --patch FILE) [--vm VM]
+  ./turtle vm negative-test <test> (--revert REF | --patch FILE) [--allow-dirty] [--vm VM]
                                            check the test fails without your fix
-  ./turtle vm probe <scenario> [--eval JS|file.js] [--bg ..] [--mode ..] [--vm VM]
-                                           start a scenario and take screenshots
+  ./turtle vm probe <scenario> [--eval JS|file.js] [--push LOCAL:REMOTE ...]
+        [--bg ..] [--mode ..] [--vm VM]    start a scenario and take screenshots
   ./turtle tests | scenarios               list tests (tests.list) or probe scenarios
 
 VMs:
@@ -266,6 +267,8 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
         p.add_argument("--no-build", action="store_true")
         p.add_argument("--clean-build", action="store_true", help="delete the VM's build dir first")
         p.add_argument("--no-shots", action="store_true", help="skip screenshots (except turtleSession)")
+        p.add_argument("--push", action="append", default=[], metavar="LOCAL:REMOTE",
+                       help="copy a local file or directory into the same VM before running (repeatable)")
         p.add_argument("--wait", type=int, default=300, help="seconds to wait for a free VM")
         ns = p.parse_args(rest)
         vms.cmd_test(
@@ -279,6 +282,7 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
             do_build=not ns.no_build,
             clean_build=ns.clean_build,
             capture_shots=not ns.no_shots,
+            pushes=ns.push,
             wait_secs=ns.wait,
             owner=owner,
         )
@@ -310,6 +314,8 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
         p.add_argument("--vm", default=None)
         p.add_argument("--no-sync", action="store_true")
         p.add_argument("--no-build", action="store_true")
+        p.add_argument("--push", action="append", default=[], metavar="LOCAL:REMOTE",
+                       help="copy a local file or directory into the same VM before running (repeatable)")
         p.add_argument("--wait", type=int, default=300)
         ns = p.parse_args(rest)
         vms.cmd_probe(
@@ -321,6 +327,7 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
             src_override=src,
             do_sync=not ns.no_sync,
             do_build=not ns.no_build,
+            pushes=ns.push,
             wait_secs=ns.wait,
             owner=owner,
         )
@@ -330,6 +337,8 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
         p.add_argument("test")
         p.add_argument("--revert", default=None, help="git ref before the fix (e.g. HEAD~1)")
         p.add_argument("--patch", default=None, help="diff that disables the fix")
+        p.add_argument("--allow-dirty", action="store_true",
+                       help="allow --revert <non-HEAD> even when tracked shell files have uncommitted edits")
         p.add_argument("--vm", default=None)
         p.add_argument("--wait", type=int, default=300)
         ns = p.parse_args(rest)
@@ -337,6 +346,7 @@ def _run_vm(args: List[str], src: Optional[str], owner: Optional[str]) -> None:
             ns.test,
             revert_ref=ns.revert,
             patch_file=ns.patch,
+            allow_dirty=ns.allow_dirty,
             vm=ns.vm,
             src_override=src,
             wait_secs=ns.wait,
