@@ -1,13 +1,15 @@
 // turtle-shell: shake the pointer to enlarge it (macOS "shake to locate").
 //
 // Detection: the cursor tracker's `position-invalidated` (every pointer
-// motion, also over app windows) only sets a flag and queues one
-// BEFORE_REDRAW later, so the pointer is sampled at most once per frame
-// however fast the mouse reports. Each sample feeds a small state machine
-// that counts horizontal (and diagonal) direction reversals: a reversal
-// counts when the stroke before it was long and fast enough, and enough of
-// them within WINDOW_MS start the effect (thresholds per sensitivity notch
-// in SENSITIVITIES).
+// motion, also over app windows) samples directly at most once per
+// SAMPLE_INTERVAL_US while idle — without scheduling a BEFORE_REDRAW later,
+// so Mutter can keep using the hardware cursor plane without waking the
+// compositor. Once a shake starts the effect, a BEFORE_REDRAW later drives
+// the arrow animation every frame until it ends. Each sample feeds a small
+// state machine that counts horizontal (and diagonal) direction reversals: a
+// reversal counts when the stroke before it was long and fast enough, and
+// enough of them within WINDOW_MS start the effect (thresholds per
+// sensitivity notch in SENSITIVITIES).
 //
 // Effect: the system cursor is hidden for a moment
 // (inhibit_cursor_visibility(), refcounted and shared with the lock screen
@@ -66,6 +68,7 @@ const SPEED_TIME_CONSTANT_MS = 120; // smoothing of the pointer speed
 const SHRINK_MS = 320; // shrinking back to the cursor's size
 const WATCHDOG_MS = 500; // checks that frames still come while the cursor is hidden
 const STALL_MS = 1500; // no frame for this long: give the cursor back
+const SAMPLE_INTERVAL_US = 16000; // idle detection cap (~62.5 Hz)
 
 const BUTTONS_MASK = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK |
@@ -189,12 +192,12 @@ export class ShakeToLocate extends Signals.EventEmitter {
             schema_id: 'org.gnome.desktop.interface',
         });
 
-        this._arrow = new ArrowActor();
-        Main.uiGroup.add_child(this._arrow.actor);
+        this._arrow = null;
 
         this._positionId = 0;
         this._laterId = 0;
         this._watchdogId = 0;
+        this._lastSampleUs = 0;
         this._cursorHidden = false;
         this._unredirectDisabled = false;
         this._active = false;
@@ -236,7 +239,15 @@ export class ShakeToLocate extends Signals.EventEmitter {
 
     /** @returns {Clutter.Actor} the enlarged arrow */
     get arrowActor() {
-        return this._arrow.actor;
+        return this._ensureArrow().actor;
+    }
+
+    _ensureArrow() {
+        if (!this._arrow) {
+            this._arrow = new ArrowActor();
+            Main.uiGroup.add_child(this._arrow.actor);
+        }
+        return this._arrow;
     }
 
     _syncSensitivity() {
@@ -253,7 +264,7 @@ export class ShakeToLocate extends Signals.EventEmitter {
 
         if (enabled) {
             this._positionId = this._tracker.connect('position-invalidated',
-                () => this._queueSample());
+                () => this._onPositionInvalidated());
         } else {
             this._tracker.disconnect(this._positionId);
             this._positionId = 0;
@@ -265,6 +276,7 @@ export class ShakeToLocate extends Signals.EventEmitter {
 
     _resetDetection() {
         this._lastSample = null; // {x, y, t}
+        this._lastSampleUs = 0;
         this._strokeDir = 0;
         this._strokeStart = 0;
         this._strokeX = 0; // horizontal travel of the current stroke
@@ -272,6 +284,25 @@ export class ShakeToLocate extends Signals.EventEmitter {
         this._reversals = []; // times (ms) of counted reversals
         this._lastReversal = 0;
         this._speed = 0; // smoothed pointer speed, px/s
+    }
+
+    _onPositionInvalidated() {
+        if (this._active) {
+            this._queueSample();
+            return;
+        }
+        const now = GLib.get_monotonic_time();
+        if (now - this._lastSampleUs < SAMPLE_INTERVAL_US)
+            return;
+        this._lastSampleUs = now;
+        try {
+            if (this._frame() === GLib.SOURCE_CONTINUE)
+                this._queueSample();
+        } catch (e) {
+            logError(e, 'turtle-shake: ending the effect');
+            this._endEffect();
+            this._resetDetection();
+        }
     }
 
     _queueSample() {
@@ -310,23 +341,35 @@ export class ShakeToLocate extends Signals.EventEmitter {
         this._lastFrame = t;
         const [x, y, mods] = global.get_pointer();
 
-        if (this._isSuppressed(mods)) {
-            this._endEffect();
+        if (this._active) {
+            if (this._isSuppressed(mods)) {
+                this._endEffect();
+                this._resetDetection();
+                return GLib.SOURCE_REMOVE;
+            }
+            if (this._detect(x, y, t))
+                this._onShake(t);
+            return this._animate(x, y, t);
+        }
+
+        // Fast path while idle: check zero-cost JS conditions first, and only
+        // query Mutter/Shell suppression state when a fast reversal occurs.
+        if ((mods & BUTTONS_MASK) ||
+            Main.sessionMode.isLocked || Main.screenShield?.active) {
             this._resetDetection();
             return GLib.SOURCE_REMOVE;
         }
 
         const counted = this._detect(x, y, t);
-        if (!this._active) {
-            if (this._reversals.length >= this._thresholds.reversals)
-                this._startEffect(t);
-            else
-                return GLib.SOURCE_REMOVE;
-        } else if (counted) {
-            this._onShake(t);
+        if (counted && this._isSuppressed(mods)) {
+            this._resetDetection();
+            return GLib.SOURCE_REMOVE;
         }
-
-        return this._animate(x, y, t);
+        if (this._reversals.length >= this._thresholds.reversals) {
+            this._startEffect(t);
+            return this._animate(x, y, t);
+        }
+        return GLib.SOURCE_REMOVE;
     }
 
     // Updates the stroke state with a sample; returns whether a counted
@@ -434,7 +477,7 @@ export class ShakeToLocate extends Signals.EventEmitter {
 
         // Above everything in the shell, including chrome raised later
         // (the screenshot UI raises itself when it opens).
-        Main.uiGroup.set_child_above_sibling(this._arrow.actor, null);
+        Main.uiGroup.set_child_above_sibling(this._ensureArrow().actor, null);
         this._hideSystemCursor();
         if (!this._unredirectDisabled) {
             // Mutter scans a monitor-covering window out directly, which
@@ -514,7 +557,7 @@ export class ShakeToLocate extends Signals.EventEmitter {
         const wasActive = this._active;
         this._active = false;
         this._shrinkFrom = 0;
-        this._arrow.actor.hide();
+        this._arrow?.actor.hide();
         if (this._watchdogId) {
             GLib.source_remove(this._watchdogId);
             this._watchdogId = 0;
@@ -559,6 +602,7 @@ export class ShakeToLocate extends Signals.EventEmitter {
         this._settings.disconnectObject(this);
         Main.sessionMode.disconnectObject(this);
         Main.screenShield?.disconnectObject(this);
-        this._arrow.destroy();
+        this._arrow?.destroy();
+        this._arrow = null;
     }
 }
