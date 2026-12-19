@@ -21,6 +21,7 @@ import {VersionControl} from './builtin/version.js';
 import {ClickAction, LockPolicy, Zone} from './control.js';
 import {ContextMenus} from './contextMenu.js';
 import {Editor} from './editMode.js';
+import {AreaSettings} from './areaSettings.js';
 import {createAdapters} from './gnomeAdapters.js';
 import {PanelLayout} from './panelLayout.js';
 import {QsLayout} from './qsLayout.js';
@@ -61,6 +62,8 @@ export class TurtleControls extends Signals.EventEmitter {
         this.qsLayout = new QsLayout(this);
         this.contextMenus = new ContextMenus(this);
         this.editMode = new Editor(this);
+        // The clock's and quick settings' own options, once quick settings exist.
+        this.areaSettings = null;
         this._qsReady = false;
 
         this.registry.connectObject(
@@ -162,6 +165,7 @@ export class TurtleControls extends Signals.EventEmitter {
         if (this._qsReady || this._destroyed)
             return;
         const adapters = createAdapters(qs, this.registry.settings);
+        this.areaSettings = new AreaSettings(this.registry.settings, qs);
         this._qsReady = true;
         for (const control of adapters.controls)
             this.registry.register(control);
@@ -252,6 +256,8 @@ export class TurtleControls extends Signals.EventEmitter {
         this.contextMenus.destroy();
         this.panelLayout.destroy();
         this.qsLayout.destroy();
+        this.areaSettings?.destroy();
+        this.areaSettings = null;
         for (const control of this.registry.controls)
             control.destroy();
         this.registry.disconnectObject(this);

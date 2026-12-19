@@ -17,7 +17,9 @@
 // own entries, like the dock folders' Show All). What changes the layout (Style, Remove) is only
 // offered in Edit Mode; outside it the menu ends with Edit Layout…, which
 // is all the empty top bar offers. (In Edit Mode the empty bar has no
-// menu, and Show Menu isn't offered: menus don't open then.)
+// menu, and Show Menu isn't offered: menus don't open then.) The clock and
+// quick settings outside its controls have options too (areaSettings.js),
+// offered outside Edit Mode only.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -104,8 +106,9 @@ export class ContextMenus {
     }
 
     /**
-     * @param {object|null} target - {control, zone, actor} or null for the
-     *   top bar itself
+     * @param {object|null} target - {control, zone, actor}, {settings}
+     *   (declarative entries of something that isn't a control: the clock,
+     *   quick settings outside its controls) or null for the top bar itself
      * @param {number} x - stage x of the click
      * @param {number} y - stage y of the click
      */
@@ -115,13 +118,13 @@ export class ContextMenus {
             return;
         const editing = this._controls.editMode.active;
         // In Edit Mode only controls have options.
-        if (editing && !target)
+        if (editing && !target?.control)
             return;
 
         this._target = target;
         this._point = {x, y};
         const sourceActor = target?.actor ?? this._anchor;
-        if (!target) {
+        if (!target?.actor) {
             this._anchor.set_position(Math.round(x), Math.round(y));
             Main.uiGroup.set_child_above_sibling(this._anchor, null);
         }
@@ -134,8 +137,10 @@ export class ContextMenus {
         this._manager = new PopupMenu.PopupMenuManager(sourceActor);
         this._manager.addMenu(menu);
 
-        if (target)
+        if (target?.control)
             this._fillControl(menu, target, editing);
+        for (const entry of target?.settings ?? [])
+            this._addSetting(menu, entry);
         if (!editing) {
             if (target)
                 menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -280,7 +285,7 @@ export class ContextMenus {
 
         let settings = [];
         try {
-            settings = control.getContextSettings() ?? [];
+            settings = control.getContextSettings({zone}) ?? [];
         } catch (e) {
             // An extension's bug doesn't take the menu with it.
             this._controls.extensions?.reportError(control, e);

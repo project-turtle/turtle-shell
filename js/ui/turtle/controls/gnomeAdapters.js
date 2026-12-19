@@ -13,6 +13,7 @@
 // so a synthetic click is emitted instead of setting "checked".
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 
 import {QuickMenuToggle, QuickSlider, QuickToggle} from '../../quickSettings.js';
@@ -29,6 +30,8 @@ import {
 import {PowerMenu} from './powerMenu.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
+
+const BATTERY_PERCENTAGE_KEY = 'show-battery-percentage';
 
 const ADAPTER_STATUS_MODES = [StatusIconMode.OFF, StatusIconMode.ACTIVE];
 
@@ -220,6 +223,20 @@ class BatteryAdapter extends TopRowAdapter {
         item.bind_property('fallback-icon-name', this, 'fallback-icon-name', SYNC);
         item.bind_property('title', this, 'short-text', SYNC);
         item.bind_property('title', this, 'subtitle', SYNC);
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    }
+
+    // The percentage next to the stock battery icon in the system menu. In
+    // the top bar Show Text does that instead.
+    getContextSettings({zone}) {
+        if (zone === Zone.PANEL)
+            return [];
+        return [{
+            type: 'toggle',
+            label: _('Show Percentage'),
+            value: this._interface.get_boolean(BATTERY_PERCENTAGE_KEY),
+            onChange: value => this._interface.set_boolean(BATTERY_PERCENTAGE_KEY, value),
+        }];
     }
 }
 

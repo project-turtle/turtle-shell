@@ -101,6 +101,7 @@
     <file>ui/turtle/blurPopupStyle.js</file>
     <file>ui/turtle/buildInfo.js</file>
     <file>ui/turtle/clipboardHistory.js</file>
+    <file>ui/turtle/controls/areaSettings.js</file>
     <file>ui/turtle/controls/builtin/bluetoothDevices.js</file>
     <file>ui/turtle/controls/builtin/caffeine.js</file>
     <file>ui/turtle/controls/builtin/noiseControl.js</file>

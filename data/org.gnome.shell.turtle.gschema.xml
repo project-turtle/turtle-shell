@@ -821,6 +821,21 @@
         suspend, hibernate, restart, power-off, logout, switch-user.
       </description>
     </key>
+    <key name="calendar-hidden" type="as">
+      <default>[]</default>
+      <summary>Sections hidden from the calendar</summary>
+      <description>
+        Sections of the clock's menu that don't show, even where they would:
+        events, world-clocks, weather.
+      </description>
+    </key>
+    <key name="show-background-apps" type="b">
+      <default>true</default>
+      <summary>Show Background Apps</summary>
+      <description>
+        Whether quick settings lists apps running without a window.
+      </description>
+    </key>
     <key name="caffeine-default-duration" type="i">
       <range min="0" max="1440"/>
       <default>0</default>

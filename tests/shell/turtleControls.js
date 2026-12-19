@@ -9,7 +9,8 @@
 // device named above the volume slider, Edit Mode (palette drags, removal, the
 // held bar, Escape, drags showing their drop as they go without flipping
 // back and forth), Super+drag reordering, the lock screen, Caffeine's
-// and Touchpad's logic, and which items the Power Off menu shows. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
+// and Touchpad's logic, which items the Power Off menu shows, and the
+// options of Battery, the clock and quick settings (areaSettings.js). Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_FAKE_TOUCHPAD=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -1486,6 +1487,106 @@ async function testPowerMenu() {
     powerMenu._sync();
 }
 
+// Battery's Show Percentage, the clock's right-click options and calendar
+// sections, and the Background Apps switch of quick settings
+// (areaSettings.js).
+async function testAreaSettings() {
+    const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    const settings = registry.settings;
+    const menus = controls.contextMenus;
+
+    // Battery: Show Percentage, except in the top bar (Show Text there).
+    const battery = registry.get('gnome.battery');
+    const percent = battery.getContextSettings({zone: 'qs-top-row'})
+        .find(e => e.label === 'Show Percentage');
+    check(percent, 'Battery offers Show Percentage');
+    const before = iface.get_boolean('show-battery-percentage');
+    percent.onChange(!before);
+    check(iface.get_boolean('show-battery-percentage') === !before, 'which sets the stock key');
+    iface.reset('show-battery-percentage');
+    check(battery.getContextSettings({zone: 'panel'}).length === 0,
+        'but not in the top bar, where Show Text does it');
+
+    // The clock.
+    const clock = Main.panel.statusArea.dateMenu;
+    await input.click(center(clock.container), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on the clock');
+    await settle(300);
+    let labels = menuLabels(menus.menu);
+    for (const label of ['Show Date', 'Show Weekday', 'Show Seconds', '24-Hour Time', 'Edit Layout…'])
+        check(labels.includes(label), `the clock's right-click menu has ${label} (${labels})`);
+    check(!clock.menu.isOpen, 'and its calendar stays closed');
+    await screenshot('clock-menu');
+    const weekday = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Weekday');
+    const hadWeekday = iface.get_boolean('clock-show-weekday');
+    await input.click(center(weekday));
+    await waitFor(() => iface.get_boolean('clock-show-weekday') !== hadWeekday, 'Show Weekday to switch');
+    await waitFor(() => !menus.menu, 'the menu to close');
+    await settle(300);
+    await screenshot('clock-weekday');
+    iface.reset('clock-show-weekday');
+
+    // Calendar sections hide even where stock shows them. (Headless there
+    // are no calendars: a stand-in has one.)
+    const eventSource = clock._eventSource;
+    Object.defineProperty(eventSource, 'hasCalendars', {value: true, configurable: true});
+    clock._eventsItem._sync();
+    check(clock._eventsItem.visible, 'Events shows with a calendar');
+    const sections = {events: clock._eventsItem, 'world-clocks': clock._clocksItem, weather: clock._weatherItem};
+    const stockShown = Object.fromEntries(Object.entries(sections).map(([id, s]) => [id, s.visible]));
+    console.log(`controls test: calendar sections shown here: ${JSON.stringify(stockShown)}`);
+    settings.set_strv('calendar-hidden', Object.keys(sections));
+    await settle();
+    check(Object.values(sections).every(s => !s.visible), 'hidden calendar sections hide');
+    settings.reset('calendar-hidden');
+    await settle();
+    check(Object.entries(sections).every(([id, s]) => s.visible === stockShown[id]),
+        'and come back as stock had them');
+    const menuItems = controls.areaSettings.clockSettings().find(e => e.label === 'Menu Items');
+    const offered = (menuItems?.entries ?? []).map(e => e.label);
+    check(offered.join() === 'Events', `Menu Items lists the sections that would show (${offered})`);
+    menuItems.entries[0].onChange(false);
+    await settle();
+    check(!clock._eventsItem.visible && settings.get_strv('calendar-hidden').join() === 'events',
+        'turning Events off hides it');
+    settings.reset('calendar-hidden');
+    delete eventSource.hasCalendars;
+    clock._eventsItem._sync();
+
+    // Background Apps: a stand-in app keeps the row shown.
+    const bgApps = controls.areaSettings.backgroundAppsItems[0];
+    const proxy = bgApps._proxy;
+    bgApps._proxy = {BackgroundApps: [{}]};
+    bgApps._syncVisibility();
+    check(bgApps.visible, 'the Background Apps row shows with a background app');
+    await openQs();
+    const box = rect(qs().menu.box);
+    const spot = [box.x + 3, box.y + box.height / 2];
+    await input.click(spot, Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on an empty spot of quick settings');
+    await settle(300);
+    labels = menuLabels(menus.menu);
+    check(labels.includes('Background Apps') && labels.at(-1) === 'Edit Layout…',
+        `an empty spot offers Background Apps and Edit Layout… (${labels})`);
+    await screenshot('qs-area-menu');
+    const item = menus.menu._getMenuItems().find(i => i.label?.text === 'Background Apps');
+    await input.click(center(item));
+    await waitFor(() => !settings.get_boolean('show-background-apps'), 'Background Apps to switch off');
+    await settle();
+    check(!bgApps.visible, 'turning it off hides the row');
+    if (menus.menu)
+        menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
+    await settle(300);
+    await screenshot('qs-without-background-apps');
+    await closeQs();
+    settings.reset('show-background-apps');
+    await settle();
+    check(bgApps.visible, 'turning it back on shows it');
+    bgApps._proxy = proxy;
+    bgApps._syncVisibility();
+}
+
 export async function run() {
     if (Main.layoutManager._startingUp) {
         await new Promise(resolve => {
@@ -1534,6 +1635,7 @@ export async function run() {
     await testTouchpad();
     await testCaffeine();
     await testPowerMenu();
+    await testAreaSettings();
 
     registry.reset();
     await settle(300);

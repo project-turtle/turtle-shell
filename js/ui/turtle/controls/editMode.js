@@ -629,6 +629,10 @@ export class Editor {
         if (button === Clutter.BUTTON_SECONDARY) {
             if (hit.tray) // the app's own menu; the box has no options
                 return this._active ? () => {} : null;
+            if (!hit.id && !this._active && this._controls.areaSettings && this._inClock(target)) {
+                const settings = this._controls.areaSettings.clockSettings();
+                return () => this._openContextMenu({settings}, x, y);
+            }
             return () => this._openContextMenu(hit.id ? {...hit, zone: Zone.PANEL} : null, x, y);
         }
         if (button !== Clutter.BUTTON_PRIMARY)
@@ -661,6 +665,10 @@ export class Editor {
     _qsPress({event, target, x, y, button}) {
         const hit = this._qsTarget(target);
         if (button === Clutter.BUTTON_SECONDARY) {
+            if (!hit.id && !this._active && this._qsBackground(target)) {
+                const settings = this._controls.areaSettings.quickSettingsAreaSettings();
+                return () => this._openContextMenu({settings}, x, y);
+            }
             if (!hit.id)
                 return this._active ? () => {} : null;
             const control = this._registry.get(hit.id);
@@ -680,6 +688,32 @@ export class Editor {
         if (hit.id && superHeld(event))
             return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
         return null;
+    }
+
+    _inClock(target) {
+        const clock = Main.panel.statusArea.dateMenu?.container;
+        return !!clock && clock.contains(target);
+    }
+
+    // The Background Apps row, or a spot of quick settings outside any
+    // widget (areaSettings.js).
+    _qsBackground(target) {
+        const layout = this._controls.qsLayout;
+        const menu = layout.menu;
+        const {backgroundAppsItems} = this._controls.areaSettings;
+        // What holds the grid (the box, its scroll view: popupScroll.js).
+        const passive = [];
+        for (let a = layout.gridActor; a && a !== menu.actor; a = a.get_parent())
+            passive.push(a);
+        for (let actor = target; actor; actor = actor.get_parent()) {
+            if (backgroundAppsItems.includes(actor))
+                return true;
+            if (actor === menu.actor)
+                return true;
+            if (actor.reactive && !passive.includes(actor))
+                return false;
+        }
+        return false;
     }
 
     _palettePress({target, x, y, button}) {
