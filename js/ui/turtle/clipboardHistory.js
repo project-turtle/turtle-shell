@@ -168,8 +168,8 @@ class Item {
         if (!this.file)
             return null;
         try {
-            const [, contents] = GLib.file_get_contents(this.file);
-            return new GLib.Bytes(contents);
+            const [bytes] = Gio.File.new_for_path(this.file).load_bytes(null);
+            return bytes;
         } catch (e) {
             console.warn(`turtle-clipboard: can't read ${this.file}: ${e.message}`);
             return null;
@@ -325,17 +325,17 @@ export class ClipboardHistory extends Signals.EventEmitter {
         const size = bytes?.get_size() ?? 0;
         if (size === 0 || size > MAX_IMAGE_SIZE || !this._recording())
             return;
-        // A copy: St frees its bytes once this callback returns (GJS doesn't
-        // take a reference), and they are kept and written later.
-        const data = bytes.get_data();
-        bytes = new GLib.Bytes(data);
+        // Take our own GBytes ref without copying the whole image through JS:
+        // St unrefs its bytes once this callback returns.
+        bytes = GLib.Bytes.new_from_bytes(bytes, 0, size);
         const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
         const existing = this._items.find(item => item.isImage && item.hash === hash);
         if (existing) {
             this._moveToTop(existing);
             return;
         }
-        const {width = 0, height = 0} = pngSize(data) ?? {};
+        const header = size >= 24 ? GLib.Bytes.new_from_bytes(bytes, 0, 24).get_data() : null;
+        const {width = 0, height = 0} = header ? (pngSize(header) ?? {}) : {};
         this._add(new Item({kind: 'image', mimetype, bytes, hash, size, width, height}));
     }
 
