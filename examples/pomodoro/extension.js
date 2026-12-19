@@ -5,7 +5,7 @@
 //    in the top bar ("24:15") and a status icon;
 //  - draw a custom indicator (createIndicatorActor) with an St.DrawingArea;
 //  - build its menu (buildMenu) and right-click settings
-//    (getContextSettings);
+//    (getContextSettings, with a submenu);
 //  - keep settings and state in ctx.store (survives reloads and restarts);
 //  - run a timer with ctx.addInterval (removed by itself on disable);
 //  - split code over several modules (timer.js) that all reload together.
@@ -172,12 +172,16 @@ export default class PomodoroExtension {
                 value: this._ctx.store.get('notify', true),
                 onChange: on => this._ctx.store.set('notify', on),
             },
+            // A row that expands in place, naming the current length.
             {
-                type: 'radio',
-                label: 'Focus Length',
-                value: this._timer.durations[Phase.FOCUS],
-                options: FOCUS_CHOICES.map(m => ({value: m, label: `${m} Minutes`})),
-                onChange: m => this._setFocus(m),
+                type: 'submenu',
+                label: `Focus Length: ${this._timer.durations[Phase.FOCUS]} Minutes`,
+                entries: [{
+                    type: 'radio',
+                    value: this._timer.durations[Phase.FOCUS],
+                    options: FOCUS_CHOICES.map(m => ({value: m, label: `${m} Minutes`})),
+                    onChange: m => this._setFocus(m),
+                }],
             },
         ];
     }

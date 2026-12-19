@@ -215,7 +215,10 @@ export const TurtleControl = GObject.registerClass({
      * Declarative entries for the control's right-click menu:
      * {type: 'toggle', label, value, onChange(bool)},
      * {type: 'radio', label, value, options: [{value, label}], onChange(value)},
-     * {type: 'button', label, onClick()}, {type: 'separator'}
+     * {type: 'button', label, onClick()}, {type: 'separator'},
+     * {type: 'submenu', label, entries: [...]} (a row that expands in place
+     * to show the other kinds of entries; label can name the current
+     * choice, e.g. "Show 20 Newest")
      *
      * @returns {object[]}
      */

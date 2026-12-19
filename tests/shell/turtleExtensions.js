@@ -34,6 +34,7 @@ import St from 'gi://St';
 import * as AnimationUtils from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as ExtDBus from 'resource:///org/gnome/shell/ui/turtle/extensions/dbus.js';
 import {CrashGuard} from 'resource:///org/gnome/shell/ui/turtle/extensions/manager.js';
@@ -699,9 +700,32 @@ export default class {
     check(menuItems.some(i => i.label?.text === 'Reload Extension') &&
         !menuItems.some(i => i.label?.text === 'Auto Reload'),
     'a linked extension\'s control offers Reload Extension (no Auto Reload)');
+    // Focus Length is a submenu entry: a row naming the current length
+    // that expands in place to its choices.
+    const focusRow = menuItems.find(i => i instanceof PopupMenu.PopupSubMenuMenuItem);
+    check(focusRow?.label.text === 'Focus Length: 50 Minutes',
+        `a submenu setting is an expandable row (${focusRow?.label.text})`);
+    focusRow.setSubmenuShown(true);
+    await settle(500);
+    const choices = focusRow.menu._getMenuItems();
+    check(focusRow.menu.isOpen && choices.length === 3 &&
+        choices.find(i => i.label.text === '50 Minutes')?._ornament === PopupMenu.Ornament.DOT,
+    `it opens to its choices, the current one dotted (${choices.map(i => i.label.text).join(', ')})`);
     await screenshot('pomodoro-context-menu');
+    // Pomodoro calls notifyContextSettingsChanged(): the open menu is made
+    // again in place, the row naming the new length.
+    choices.find(i => i.label.text === '25 Minutes').activate(Clutter.get_current_event());
+    await settle(500);
+    const rebuilt = controls.contextMenus.menu?._getMenuItems()
+        .find(i => i instanceof PopupMenu.PopupSubMenuMenuItem);
+    check(ext.store.get('durations')?.focus === 25 && controls.contextMenus.menu?.isOpen &&
+        rebuilt?.label.text === 'Focus Length: 25 Minutes' && !rebuilt.menu.isOpen,
+    `choosing in it changes the setting; the menu stays, the row says so (${rebuilt?.label.text})`);
+    await screenshot('pomodoro-context-menu-chosen');
     controls.contextMenus.close();
     await settle(300);
+    check(!controls.contextMenus.menu && Main.actionMode === Shell.ActionMode.NORMAL,
+        'and it closes with no grab left');
     await manager.setAutoReload(id, true);
     await settle(200);
     check(manager.watcher(id), 'Auto Reload watches the folder');
