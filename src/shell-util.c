@@ -12,7 +12,11 @@
 #ifdef HAVE_SYS_RESOURCE_H
 #include <sys/resource.h>
 #endif
+#ifdef HAVE_MALLOC_TRIM
+#include <malloc.h>
+#endif
 
+#include <gjs/gjs.h>
 #include <GL/gl.h>
 #include <cogl/cogl.h>
 
@@ -1150,4 +1154,74 @@ shell_util_spawn_async (const char          *working_directory,
 {
   return shell_util_spawn_async_with_pipes (working_directory, argv, envp,
                                             flags, NULL, NULL, NULL, error);
+}
+
+static guint heap_trim_timeout_id = 0;
+static guint heap_trim_idle_id = 0;
+static GWeakRef heap_trim_context;
+
+/**
+ * shell_util_trim_heap:
+ *
+ * Returns free memory in the C heap to the OS when supported by the C library.
+ */
+void
+shell_util_trim_heap (void)
+{
+#ifdef HAVE_MALLOC_TRIM
+  malloc_trim (0);
+#endif
+}
+
+static gboolean
+on_heap_trim_idle (gpointer user_data G_GNUC_UNUSED)
+{
+  heap_trim_idle_id = 0;
+  shell_util_trim_heap ();
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean
+on_heap_trim_timeout (gpointer user_data G_GNUC_UNUSED)
+{
+  g_autoptr (GjsContext) context = NULL;
+
+  heap_trim_timeout_id = 0;
+
+  context = g_weak_ref_get (&heap_trim_context);
+  if (context != NULL)
+    gjs_context_gc (context);
+
+  g_clear_handle_id (&heap_trim_idle_id, g_source_remove);
+  heap_trim_idle_id = g_idle_add_full (G_PRIORITY_LOW,
+                                       on_heap_trim_idle,
+                                       NULL,
+                                       NULL);
+  g_source_set_name_by_id (heap_trim_idle_id, "[gnome-shell] heap-trim-idle");
+
+  return G_SOURCE_REMOVE;
+}
+
+/**
+ * shell_util_queue_trim_heap:
+ *
+ * Schedules a low-priority garbage collection and C heap trim after a short
+ * idle delay, coalescing repeated calls so active UI work pays no cost.
+ */
+void
+shell_util_queue_trim_heap (void)
+{
+  GjsContext *context = gjs_context_get_current ();
+
+  if (context != NULL)
+    g_weak_ref_set (&heap_trim_context, context);
+
+  g_clear_handle_id (&heap_trim_idle_id, g_source_remove);
+  g_clear_handle_id (&heap_trim_timeout_id, g_source_remove);
+  heap_trim_timeout_id = g_timeout_add_full (G_PRIORITY_LOW,
+                                             1500,
+                                             on_heap_trim_timeout,
+                                             NULL,
+                                             NULL);
+  g_source_set_name_by_id (heap_trim_timeout_id, "[gnome-shell] heap-trim");
 }

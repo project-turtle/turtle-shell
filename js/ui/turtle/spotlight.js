@@ -1259,6 +1259,7 @@ export const Spotlight = GObject.registerClass({
         this._syncCategoryButtons();
         this._setText('');
         this._scheduleClipThumbUnload();
+        Shell.util_queue_trim_heap();
         this.emit('closed');
     }
 

@@ -166,6 +166,8 @@ export class DockDrop extends Signals.EventEmitter {
         // A transparent surface: no GL context, no accessibility bus.
         launcher.setenv('GSK_RENDERER', 'cairo', true);
         launcher.setenv('GTK_A11Y', 'none', true);
+        // Return large freed folder-thumbnail buffers straight to the OS.
+        launcher.setenv('MALLOC_MMAP_THRESHOLD_', '131072', false);
 
         try {
             this._client = Meta.WaylandClient.new_subprocess(global.context,

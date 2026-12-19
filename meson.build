@@ -183,6 +183,7 @@ cdata.set('HAVE_XWAYLAND', have_xwayland)
 cdata.set('HAVE_FDWALK', cc.has_function('fdwalk'))
 cdata.set('HAVE_MALLINFO', cc.has_function('mallinfo'))
 cdata.set('HAVE_MALLINFO2', cc.has_function('mallinfo2'))
+cdata.set('HAVE_MALLOC_TRIM', cc.has_function('malloc_trim'))
 cdata.set('HAVE_SYS_RESOURCE_H', cc.has_header('sys/resource.h'))
 cdata.set('HAVE_EXE_INTROSPECTION',
   cc.has_header('elf.h') and

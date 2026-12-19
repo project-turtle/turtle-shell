@@ -147,4 +147,7 @@ GPid shell_util_spawn_async (const char          *working_directory,
                              GSpawnFlags          flags,
                              GError             **error);
 
+void shell_util_trim_heap (void);
+void shell_util_queue_trim_heap (void);
+
 G_END_DECLS

@@ -610,11 +610,15 @@ async function _initializeUI() {
 
         LoginManager.registerDisplayWithGDM();
 
+        Shell.util_queue_trim_heap();
+
         if (perfModule) {
             const perfOutput = GLib.getenv('SHELL_PERF_OUTPUT');
             Scripting.runPerfScript(perfModule, perfOutput);
         }
     });
+
+    overview.connect('hidden', () => Shell.util_queue_trim_heap());
 }
 
 function _handleShowWelcomeScreen() {

@@ -993,6 +993,7 @@ export class Editor {
         this._controls.contextMenus.close();
         this._palette.hide();
         this._palette.clear();
+        Shell.util_queue_trim_heap();
         this._hideDim();
         if (this._grab) {
             Main.popModal(this._grab);

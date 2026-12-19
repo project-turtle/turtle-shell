@@ -27,6 +27,7 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Signals from '../../misc/signals.js';
@@ -89,7 +90,10 @@ class Item {
     }
 
     clearThumbnail() {
+        if (!this._thumbnail)
+            return false;
         this._thumbnail = null;
+        return true;
     }
 
     // Calls back with the image scaled to fit size×size (stage px), as a
@@ -277,8 +281,13 @@ export class ClipboardHistory extends Signals.EventEmitter {
     // Releases decoded image thumbnails (re-decoded lazily next time the
     // Clipboard view opens).
     clearThumbnails() {
-        for (const item of this._items)
-            item.clearThumbnail();
+        let cleared = false;
+        for (const item of this._items) {
+            if (item.clearThumbnail())
+                cleared = true;
+        }
+        if (cleared)
+            Shell.util_queue_trim_heap();
     }
 
     // --- recording -----------------------------------------------------
@@ -366,8 +375,10 @@ export class ClipboardHistory extends Signals.EventEmitter {
     _removeWhere(predicate) {
         const n = this._items.length;
         this._items = this._items.filter(item => !predicate(item));
-        if (this._items.length !== n)
+        if (this._items.length !== n) {
             this._changed();
+            Shell.util_queue_trim_heap();
+        }
     }
 
     _changed() {
@@ -448,6 +459,7 @@ export class ClipboardHistory extends Signals.EventEmitter {
                         if (stillPersisted) {
                             item.file = path;
                             item.bytes = null;
+                            Shell.util_queue_trim_heap();
                         } else if (!this._items.some(i => i.isImage && i.hash === item.hash &&
                                 (i.pinned || this._settings.get_boolean('persist')))) {
                             try {
