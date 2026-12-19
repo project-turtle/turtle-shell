@@ -323,7 +323,8 @@ class EventsSection extends St.Button {
     }
 
     _sync() {
-        this.visible = this._eventSource && this._eventSource.hasCalendars;
+        // turtle-shell: hidden from the menu (js/ui/turtle/controls/areaSettings.js)
+        this.visible = !!this._eventSource?.hasCalendars && !this.turtleHidden;
         this.reactive = this._calendarApp !== null;
     }
 });
@@ -382,7 +383,8 @@ class WorldClocksSection extends St.Button {
 
     _sync() {
         this._clocksApp = this._appSystem.lookup_app('org.gnome.clocks.desktop');
-        this.visible = this._clocksApp != null;
+        // turtle-shell: hidden from the menu (js/ui/turtle/controls/areaSettings.js)
+        this.visible = this._clocksApp != null && !this.turtleHidden;
     }
 
     _clocksChanged() {
@@ -716,7 +718,8 @@ class WeatherSection extends St.Button {
     }
 
     _sync() {
-        this.visible = this._weatherClient.available;
+        // turtle-shell: hidden from the menu (js/ui/turtle/controls/areaSettings.js)
+        this.visible = this._weatherClient.available && !this.turtleHidden;
 
         if (!this.visible)
             return;

@@ -241,6 +241,12 @@ const SystemActions = GObject.registerClass({
         return this._actions.get(LOGOUT_ACTION_ID).available;
     }
 
+    // turtle-shell: see _updateLogout()
+    set turtleAlwaysShowLogOut(show) {
+        this._turtleAlwaysShowLogOut = show;
+        this._updateLogout();
+    }
+
     get canLockOrientation() {
         return this._actions.get(LOCK_ORIENTATION_ACTION_ID).available;
     }
@@ -445,7 +451,10 @@ const SystemActions = GObject.registerClass({
         const multiSession = Gdm.get_session_ids().length > 1;
         const shouldShowInMode = !Main.sessionMode.isLocked && !Main.sessionMode.isGreeter;
 
-        const visible = allowLogout && (alwaysShow || multiUser || multiSession || systemAccount || !localAccount) && shouldShowInMode;
+        // turtle-shell: Turtle's Power Off menu shows Log Out whenever it's
+        // allowed, not only with several users (js/ui/turtle/controls/powerMenu.js)
+        const visible = allowLogout && (alwaysShow || this._turtleAlwaysShowLogOut ||
+            multiUser || multiSession || systemAccount || !localAccount) && shouldShowInMode;
         this._actions.get(LOGOUT_ACTION_ID).available = visible;
         this.notify('can-logout');
 

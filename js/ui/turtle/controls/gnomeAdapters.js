@@ -13,6 +13,7 @@
 // so a synthetic click is emitted instead of setting "checked".
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 
 import {QuickMenuToggle, QuickSlider, QuickToggle} from '../../quickSettings.js';
@@ -26,8 +27,11 @@ import {
     Zone,
     toGicon,
 } from './control.js';
+import {PowerMenu} from './powerMenu.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
+
+const BATTERY_PERCENTAGE_KEY = 'show-battery-percentage';
 
 const ADAPTER_STATUS_MODES = [StatusIconMode.OFF, StatusIconMode.ACTIVE];
 
@@ -219,6 +223,42 @@ class BatteryAdapter extends TopRowAdapter {
         item.bind_property('fallback-icon-name', this, 'fallback-icon-name', SYNC);
         item.bind_property('title', this, 'short-text', SYNC);
         item.bind_property('title', this, 'subtitle', SYNC);
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    }
+
+    // The percentage next to the stock battery icon in the system menu. In
+    // the top bar Show Text does that instead.
+    getContextSettings({zone}) {
+        if (zone === Zone.PANEL)
+            return [];
+        return [{
+            type: 'toggle',
+            label: _('Show Percentage'),
+            value: this._interface.get_boolean(BATTERY_PERCENTAGE_KEY),
+            onChange: value => this._interface.set_boolean(BATTERY_PERCENTAGE_KEY, value),
+        }];
+    }
+}
+
+// Power Off, whose right-click menu picks the items its menu shows
+// (powerMenu.js).
+class PowerAdapter extends TopRowAdapter {
+    static {
+        GObject.registerClass(this);
+    }
+
+    constructor(descriptor, item, params, settings) {
+        super(descriptor, item, params);
+        this._powerMenu = new PowerMenu(item, settings);
+    }
+
+    getContextSettings() {
+        return this._powerMenu.getContextSettings();
+    }
+
+    destroy() {
+        this._powerMenu.destroy();
+        super.destroy();
     }
 }
 
@@ -246,10 +286,11 @@ function nameWiredProfile(toggle) {
  * Wraps the stock quick settings items once they all exist.
  *
  * @param {object} qs - Main.panel.statusArea.quickSettings
+ * @param {Gio.Settings} settings - org.gnome.shell.turtle.controls
  * @returns {{controls: TurtleControl[], managedItems: Set<Clutter.Actor>,
  *   systemItem: object, backgroundAppsItems: Clutter.Actor[]}}
  */
-export function createAdapters(qs) {
+export function createAdapters(qs, settings) {
     const controls = [];
     const managedItems = new Set();
 
@@ -286,14 +327,14 @@ export function createAdapters(qs) {
         iconName: 'system-lock-screen-symbolic',
         supportedZones: topRowZones,
     }, lockItem));
-    add(new TopRowAdapter({
+    add(new PowerAdapter({
         id: 'gnome.power',
         name: C_('title', 'Power Off'),
         iconName: 'system-shutdown-symbolic',
         menuIconName: 'system-shutdown-symbolic',
         supportedZones: topRowZones,
         defaultCompactClick: ClickAction.MENU,
-    }, shutdownItem));
+    }, shutdownItem, {}, settings));
 
     // Sliders.
     // (deviceSignal: the sound device is named above the slider,

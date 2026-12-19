@@ -220,9 +220,11 @@ export const TurtleControl = GObject.registerClass({
      * to show the other kinds of entries; label can name the current
      * choice, e.g. "Show 20 Newest")
      *
+     * @param {object} _where
+     * @param {string} _where.zone - where it was right-clicked (Zone)
      * @returns {object[]}
      */
-    getContextSettings() {
+    getContextSettings(_where) {
         return [];
     }
 

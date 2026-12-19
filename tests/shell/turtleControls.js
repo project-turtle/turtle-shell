@@ -8,8 +8,9 @@
 // click actions, the context menu, the layouts of 2×1 tiles, the sound
 // device named above the volume slider, Edit Mode (palette drags, removal, the
 // held bar, Escape, drags showing their drop as they go without flipping
-// back and forth), Super+drag reordering, the lock screen, and Caffeine's
-// and Touchpad's logic. Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
+// back and forth), Super+drag reordering, the lock screen, Caffeine's
+// and Touchpad's logic, which items the Power Off menu shows, and the
+// options of Battery, the clock and quick settings (areaSettings.js). Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 TURTLE_FAKE_TOUCHPAD=1 (tests/meson.build).
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
@@ -1397,6 +1398,195 @@ async function testCaffeine() {
     registry.settings.reset('caffeine-default-duration');
 }
 
+// Power Off's right-click Menu Items: which items its menu shows
+// (powerMenu.js). Which actions exist depends on the machine (polkit,
+// logind), so the checks go by what's available here; Log Out always is.
+async function testPowerMenu() {
+    const power = registry.get('gnome.power');
+    const shutdown = power.item;
+    const powerMenu = power._powerMenu;
+    const settings = registry.settings;
+    const itemFor = id => powerMenu._entries.get(id).item;
+    // Headless there's no logind or gnome-session (only Log Out is
+    // available): stand in for them.
+    const stock = new Map();
+    for (const id of ['suspend', 'restart', 'power-off']) {
+        const entry = powerMenu._entries.get(id);
+        if (!entry.available()) {
+            stock.set(id, entry.available);
+            entry.available = () => true;
+        }
+    }
+    powerMenu._sync();
+    const available = [...powerMenu._entries].filter(([, e]) => e.available()).map(([id]) => id);
+    console.log(`controls test: Power Off actions available (${[...stock.keys()]} faked): ${available}`);
+
+    check(settings.get_strv('power-menu-hidden').join() === 'hibernate', 'Hibernate is hidden by default');
+    check(!itemFor('hibernate').visible, 'so is its item');
+    check(available.includes('logout') && itemFor('logout').visible,
+        'Log Out shows even with a single user');
+    const items = shutdown.menu._getMenuItems();
+    check(items.indexOf(itemFor('hibernate')) === items.indexOf(itemFor('suspend')) + 1,
+        'Hibernate sits after Suspend');
+
+    // Right-click → Menu Items → Log Out.
+    await openQs();
+    const menus = controls.contextMenus;
+    await input.click(center(shutdown), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on Power Off');
+    await settle(300);
+    const sub = menus.menu._getMenuItems().find(i => i.label?.text === 'Menu Items');
+    check(sub, `Power Off's right-click menu has Menu Items (${menuLabels(menus.menu)})`);
+    await input.click(center(sub));
+    await waitFor(() => sub.menu.isOpen, 'Menu Items to expand');
+    await settle(300);
+    const labels = menuLabels(sub.menu);
+    check(labels.includes('Log Out'), `Menu Items lists Log Out (${labels})`);
+    check(labels.includes('Hibernate') === powerMenu._canHibernate,
+        'and Hibernate only where it can hibernate');
+    await screenshot('power-menu-items');
+    const logOut = sub.menu._getMenuItems().find(i => i.label?.text === 'Log Out');
+    await input.click(center(logOut));
+    await waitFor(() => settings.get_strv('power-menu-hidden').includes('logout'),
+        'turning Log Out off to save it');
+    await settle();
+    check(!itemFor('logout').visible, 'turning Log Out off hides it');
+    if (menus.menu)
+        menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
+
+    shutdown.menu.open();
+    await waitFor(() => shutdown.menu.isOpen, 'the Power Off menu to open');
+    await settle(300);
+    await screenshot('power-menu-without-log-out');
+    shutdown.menu.close();
+    await closeQs();
+
+    // Every other available item turned off: the last one stays.
+    settings.set_strv('power-menu-hidden', available.filter(id => id !== 'logout'));
+    await settle();
+    const entries = power.getContextSettings()[0]?.entries ?? [];
+    const logOutEntry = entries.find(e => e.label === 'Log Out');
+    check(logOutEntry?.value && logOutEntry.sensitive === false,
+        'the last shown item can\'t be turned off');
+    check(entries.filter(e => e.label !== 'Log Out').every(e => !e.value && e.sensitive !== false),
+        'the others can be turned back on');
+    check(shutdown.visible && itemFor('logout').visible, 'the button shows with one item');
+
+    // Hidden everywhere (e.g. set elsewhere): the stock button hides.
+    settings.set_strv('power-menu-hidden', available);
+    await settle();
+    check(!shutdown.visible, 'with no item the Power Off button hides, as stock');
+
+    settings.reset('power-menu-hidden');
+    await settle();
+    check(shutdown.visible && itemFor('logout').visible && !itemFor('hibernate').visible,
+        'resetting brings the defaults back');
+    for (const [id, available] of stock)
+        powerMenu._entries.get(id).available = available;
+    powerMenu._sync();
+}
+
+// Battery's Show Percentage, the clock's right-click options and calendar
+// sections, and the Background Apps switch of quick settings
+// (areaSettings.js).
+async function testAreaSettings() {
+    const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    const settings = registry.settings;
+    const menus = controls.contextMenus;
+
+    // Battery: Show Percentage, except in the top bar (Show Text there).
+    const battery = registry.get('gnome.battery');
+    const percent = battery.getContextSettings({zone: 'qs-top-row'})
+        .find(e => e.label === 'Show Percentage');
+    check(percent, 'Battery offers Show Percentage');
+    const before = iface.get_boolean('show-battery-percentage');
+    percent.onChange(!before);
+    check(iface.get_boolean('show-battery-percentage') === !before, 'which sets the stock key');
+    iface.reset('show-battery-percentage');
+    check(battery.getContextSettings({zone: 'panel'}).length === 0,
+        'but not in the top bar, where Show Text does it');
+
+    // The clock.
+    const clock = Main.panel.statusArea.dateMenu;
+    await input.click(center(clock.container), Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on the clock');
+    await settle(300);
+    let labels = menuLabels(menus.menu);
+    for (const label of ['Show Date', 'Show Weekday', 'Show Seconds', '24-Hour Time', 'Edit Layout…'])
+        check(labels.includes(label), `the clock's right-click menu has ${label} (${labels})`);
+    check(!clock.menu.isOpen, 'and its calendar stays closed');
+    await screenshot('clock-menu');
+    const weekday = menus.menu._getMenuItems().find(i => i.label?.text === 'Show Weekday');
+    const hadWeekday = iface.get_boolean('clock-show-weekday');
+    await input.click(center(weekday));
+    await waitFor(() => iface.get_boolean('clock-show-weekday') !== hadWeekday, 'Show Weekday to switch');
+    await waitFor(() => !menus.menu, 'the menu to close');
+    await settle(300);
+    await screenshot('clock-weekday');
+    iface.reset('clock-show-weekday');
+
+    // Calendar sections hide even where stock shows them. (Headless there
+    // are no calendars: a stand-in has one.)
+    const eventSource = clock._eventSource;
+    Object.defineProperty(eventSource, 'hasCalendars', {value: true, configurable: true});
+    clock._eventsItem._sync();
+    check(clock._eventsItem.visible, 'Events shows with a calendar');
+    const sections = {events: clock._eventsItem, 'world-clocks': clock._clocksItem, weather: clock._weatherItem};
+    const stockShown = Object.fromEntries(Object.entries(sections).map(([id, s]) => [id, s.visible]));
+    console.log(`controls test: calendar sections shown here: ${JSON.stringify(stockShown)}`);
+    settings.set_strv('calendar-hidden', Object.keys(sections));
+    await settle();
+    check(Object.values(sections).every(s => !s.visible), 'hidden calendar sections hide');
+    settings.reset('calendar-hidden');
+    await settle();
+    check(Object.entries(sections).every(([id, s]) => s.visible === stockShown[id]),
+        'and come back as stock had them');
+    const menuItems = controls.areaSettings.clockSettings().find(e => e.label === 'Menu Items');
+    const offered = (menuItems?.entries ?? []).map(e => e.label);
+    check(offered.join() === 'Events', `Menu Items lists the sections that would show (${offered})`);
+    menuItems.entries[0].onChange(false);
+    await settle();
+    check(!clock._eventsItem.visible && settings.get_strv('calendar-hidden').join() === 'events',
+        'turning Events off hides it');
+    settings.reset('calendar-hidden');
+    delete eventSource.hasCalendars;
+    clock._eventsItem._sync();
+
+    // Background Apps: a stand-in app keeps the row shown.
+    const bgApps = controls.areaSettings.backgroundAppsItems[0];
+    const proxy = bgApps._proxy;
+    bgApps._proxy = {BackgroundApps: [{}]};
+    bgApps._syncVisibility();
+    check(bgApps.visible, 'the Background Apps row shows with a background app');
+    await openQs();
+    const box = rect(qs().menu.box);
+    const spot = [box.x + 3, box.y + box.height / 2];
+    await input.click(spot, Clutter.BUTTON_SECONDARY);
+    await waitFor(() => menus.menu?.isOpen, 'a right click on an empty spot of quick settings');
+    await settle(300);
+    labels = menuLabels(menus.menu);
+    check(labels.includes('Background Apps') && labels.at(-1) === 'Edit Layout…',
+        `an empty spot offers Background Apps and Edit Layout… (${labels})`);
+    await screenshot('qs-area-menu');
+    const item = menus.menu._getMenuItems().find(i => i.label?.text === 'Background Apps');
+    await input.click(center(item));
+    await waitFor(() => !settings.get_boolean('show-background-apps'), 'Background Apps to switch off');
+    await settle();
+    check(!bgApps.visible, 'turning it off hides the row');
+    if (menus.menu)
+        menus.close();
+    await waitFor(() => !menus.menu, 'the menu to close');
+    await settle(300);
+    await screenshot('qs-without-background-apps');
+    await closeQs();
+    settings.reset('show-background-apps');
+    await settle();
+    check(bgApps.visible, 'turning it back on shows it');
+    bgApps._proxy = proxy;
+    bgApps._syncVisibility();
+}
+
 export async function run() {
     if (Main.layoutManager._startingUp) {
         await new Promise(resolve => {
@@ -1444,6 +1634,8 @@ export async function run() {
     await testLockScreen();
     await testTouchpad();
     await testCaffeine();
+    await testPowerMenu();
+    await testAreaSettings();
 
     registry.reset();
     await settle(300);

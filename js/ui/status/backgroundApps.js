@@ -193,7 +193,8 @@ class BackgroundAppsToggle extends QuickToggle {
         // We cannot hide the quick toggle while the menu is open, otherwise
         // the menu position goes bogus. We can't show it in locked sessions
         // either
-        this.visible = !isLocked && (this.menu.isOpen || nBackgroundApps > 0);
+        // turtle-shell: hidden from quick settings (js/ui/turtle/controls/areaSettings.js)
+        this.visible = !isLocked && !this.turtleHidden && (this.menu.isOpen || nBackgroundApps > 0);
     }
 
     _sync() {

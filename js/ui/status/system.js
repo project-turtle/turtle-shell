@@ -177,32 +177,36 @@ class ShutdownItem extends QuickSettingsItem {
 
         this._systemActions = new SystemActions.getDefault();
         this._items = [];
+        // turtle-shell: {id, item, propName, binding} of each action, so
+        // Turtle can hide the ones the user turned off
+        // (js/ui/turtle/controls/powerMenu.js)
+        this.turtleActions = [];
 
         this.menu.setHeader('system-shutdown-symbolic', C_('title', 'Power Off'));
 
-        this._addSystemAction(_('Suspend'), 'can-suspend', () => {
+        this._addSystemAction('suspend', _('Suspend'), 'can-suspend', () => {
             this._systemActions.activateSuspend();
             Main.panel.closeQuickSettings();
         });
 
-        this._addSystemAction(_('Restart…'), 'can-restart', () => {
+        this._addSystemAction('restart', _('Restart…'), 'can-restart', () => {
             this._systemActions.activateRestart();
             Main.panel.closeQuickSettings();
         });
 
-        this._addSystemAction(_('Power Off…'), 'can-power-off', () => {
+        this._addSystemAction('power-off', _('Power Off…'), 'can-power-off', () => {
             this._systemActions.activatePowerOff();
             Main.panel.closeQuickSettings();
         });
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._addSystemAction(_('Log Out…'), 'can-logout', () => {
+        this._addSystemAction('logout', _('Log Out…'), 'can-logout', () => {
             this._systemActions.activateLogout();
             Main.panel.closeQuickSettings();
         });
 
-        this._addSystemAction(_('Switch User…'), 'can-switch-user', () => {
+        this._addSystemAction('switch-user', _('Switch User…'), 'can-switch-user', () => {
             this._systemActions.activateSwitchUser();
             Main.panel.closeQuickSettings();
         });
@@ -222,14 +226,15 @@ class ShutdownItem extends QuickSettingsItem {
         this.connect('popup-menu', () => this.menu.open());
     }
 
-    _addSystemAction(label, propName, callback) {
+    _addSystemAction(id, label, propName, callback) {
         const item = this.menu.addAction(label, callback);
         this._items.push(item);
 
-        this._systemActions.bind_property(propName,
+        const binding = this._systemActions.bind_property(propName,
             item, 'visible',
             GObject.BindingFlags.DEFAULT | GObject.BindingFlags.SYNC_CREATE);
         item.connect('notify::visible', () => this._sync());
+        this.turtleActions.push({id, item, propName, binding}); // turtle-shell
     }
 
     _sync() {
