@@ -579,14 +579,19 @@ class TurtleExtensionControl extends TurtleControl {
         const entries = this._call('getContextSettings') ?? [];
         if (!Array.isArray(entries))
             return [];
-        return entries.map(entry => {
+        const guard = entry => {
+            if (!entry || typeof entry !== 'object')
+                return null;
             const e = {...entry};
             for (const key of ['onChange', 'onClick']) {
                 if (typeof e[key] === 'function')
                     e[key] = this._guard(e[key], `context setting ${key}`);
             }
+            if (e.type === 'submenu')
+                e.entries = Array.isArray(e.entries) ? e.entries.map(guard).filter(Boolean) : [];
             return e;
-        });
+        };
+        return entries.map(guard).filter(Boolean);
     }
 });
 

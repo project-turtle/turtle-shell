@@ -13,7 +13,8 @@
 //    stays on, and isn't offered while it's the only one), Remove from Top
 //    Bar;
 // then the control's own settings (getContextSettings(): toggle, radio,
-// button, separator). What changes the layout (Style, Remove) is only
+// button, separator, and submenu: a row that expands in place to show its
+// own entries, like the dock folders' Show All). What changes the layout (Style, Remove) is only
 // offered in Edit Mode; outside it the menu ends with Edit Layout…, which
 // is all the empty top bar offers. (In Edit Mode the empty bar has no
 // menu, and Show Menu isn't offered: menus don't open then.)
@@ -303,7 +304,9 @@ export class ContextMenus {
         }
     }
 
-    _addSetting(menu, entry) {
+    // inSubmenu: no submenus in a submenu (one level, as in the dock's
+    // folder menus).
+    _addSetting(menu, entry, inSubmenu = false) {
         switch (entry.type) {
         case 'separator':
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(entry.label ?? ''));
@@ -326,6 +329,22 @@ export class ContextMenus {
             const item = menu.addAction(entry.label, () => entry.onClick?.());
             if (entry.sensitive === false)
                 item.setSensitive(false);
+            break;
+        }
+        case 'submenu': {
+            const entries = Array.isArray(entry.entries) ? entry.entries : [];
+            if (inSubmenu) {
+                console.warn('turtle-controls: a context setting submenu can\'t hold another submenu');
+                break;
+            }
+            if (entries.length === 0)
+                break;
+            const item = new PopupMenu.PopupSubMenuMenuItem(entry.label ?? '');
+            for (const child of entries)
+                this._addSetting(item.menu, child, true);
+            if (entry.sensitive === false)
+                item.setSensitive(false);
+            menu.addMenuItem(item);
             break;
         }
         default:

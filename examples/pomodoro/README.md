@@ -24,7 +24,7 @@ Settings → Extensions.
 | `ctx.registerControl({...})` | the Pomodoro control (toggle, menu, text, status icon) |
 | `createIndicatorActor()` | the progress ring (an `St.DrawingArea`) in the top bar |
 | `buildMenu(menu)` | Start/Pause, Skip, Reset, focus length, a custom row (`menu.addWidget`) |
-| `getContextSettings()` | right-click settings |
+| `getContextSettings()` | right-click settings; Focus Length is a `submenu` entry (a row that expands in place) |
 | `handle.rebuildMenu()`, `handle.notifyContextSettingsChanged()` | after the focus length changes |
 | `ctx.store` | durations, notifications, and the timer's state (kept across reloads) |
 | `ctx.addInterval()` | the 1-second tick (removed by itself on disable) |
