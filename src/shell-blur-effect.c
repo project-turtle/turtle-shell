@@ -58,12 +58,24 @@
  * tooltips) are blurred downscaled too (their rounded corners are drawn at
  * the actor's own resolution). The offscreen textures are freed while the
  * actor is unmapped, the effect disabled or the radius 0.
+ *
+ * turtle-shell: while the actor moves or scales (a popup opening or closing,
+ * the dock sliding, Spotlight sliding in), it shows the part of its last blur
+ * that is beneath it now, the blur staying where it was taken (as what it
+ * blurred did), instead of what is beneath being copied and blurred again
+ * each frame (#ShellBlurEffect:frozen). It is blurred again once it holds
+ * still, once it reaches more than half the blur radius past where the last
+ * blur was taken, and once that blur is older than %MAX_FREEZE_US. Each blur
+ * lines up with the last one, so the switches don't show. A blur is only
+ * kept if it holds all of what was beneath the actor (not cut off by the
+ * edge of the stage view).
  */
 
 static const gchar *brightness_glsl_declarations =
 "uniform float brightness;                                                 \n"
 "uniform float corner_radius;                                              \n"
-"uniform vec2 actor_size;                                                  \n";
+"uniform vec2 actor_size;                                                  \n"
+"uniform vec4 tex_rect;                                                    \n";
 
 static const gchar *brightness_glsl =
 "  cogl_color_out.rgb *= brightness;                                       \n"
@@ -71,7 +83,8 @@ static const gchar *brightness_glsl =
 "    {                                                                     \n"
 "      vec2 half_size = actor_size * 0.5;                                  \n"
 "      float r = min (corner_radius, min (half_size.x, half_size.y));      \n"
-"      vec2 p = abs (cogl_tex_coord_in[0].st * actor_size - half_size)     \n"
+"      vec2 st = (cogl_tex_coord_in[0].st - tex_rect.xy) / tex_rect.zw;    \n"
+"      vec2 p = abs (st * actor_size - half_size)                          \n"
 "               - (half_size - vec2 (r));                                  \n"
 "      float d = length (max (p, 0.0)) + min (max (p.x, p.y), 0.0) - r;    \n"
 "      cogl_color_out *= clamp (0.5 - d, 0.0, 1.0);                        \n"
@@ -81,6 +94,10 @@ static const gchar *brightness_glsl =
  * 256, which left every short surface, e.g. the dock, at full size) */
 #define MIN_DOWNSCALE_SIZE 12.f
 #define MAX_RADIUS 12.f
+
+/* turtle-shell: how old a blur a moving actor may show (quick animations;
+ * longer motion, e.g. a slow swipe, is blurred again this often) */
+#define MAX_FREEZE_US (500 * G_USEC_PER_SEC / 1000)
 
 typedef enum
 {
@@ -122,6 +139,7 @@ struct _ShellBlurEffect
   float paint_radius;
   int corner_radius_uniform;
   int actor_size_uniform;
+  int tex_rect_uniform;
 
   /* turtle-shell: what background_fb holds (BACKGROUND mode): the pixels
    * of this rectangle of this framebuffer, if valid. The pointers are only
@@ -131,6 +149,21 @@ struct _ShellBlurEffect
   MtkRectangle background_rect;
   guint redraw_idle_id;
   gulong mapped_id;
+
+  /* turtle-shell: a moving actor showing its last blur (BACKGROUND mode).
+   * paint_rect: where the actor was at its last paint (framebuffer
+   * pixels). blur_reusable: the last blur holds all of what was beneath
+   * blur_rect of blur_source (the pointer is only compared), as of
+   * blur_time_us. following: the last paint showed it. */
+  gboolean has_paint_rect;
+  MtkRectangle paint_rect;
+  unsigned int still_paints;
+  gboolean blur_reusable;
+  MtkRectangle blur_rect;
+  CoglFramebuffer *blur_source;
+  int64_t blur_time_us;
+  gboolean following;
+  gboolean frozen;
 };
 
 G_DEFINE_TYPE (ShellBlurEffect, shell_blur_effect, CLUTTER_TYPE_EFFECT)
@@ -141,6 +174,7 @@ enum {
   PROP_BRIGHTNESS,
   PROP_MODE,
   PROP_CORNER_RADIUS,
+  PROP_FROZEN,
   N_PROPS
 };
 
@@ -231,6 +265,16 @@ update_brightness (ShellBlurEffect *self,
       cogl_pipeline_set_uniform_float (self->brightness_fb.pipeline,
                                        self->actor_size_uniform,
                                        2, 1, size);
+    }
+
+  /* The texture fills the actor (else set_tex_rect ()) */
+  if (self->tex_rect_uniform > -1)
+    {
+      float tex_rect[4] = { 0.f, 0.f, 1.f, 1.f };
+
+      cogl_pipeline_set_uniform_float (self->brightness_fb.pipeline,
+                                       self->tex_rect_uniform,
+                                       4, 1, tex_rect);
     }
 }
 
@@ -382,6 +426,12 @@ clear_framebuffers (ShellBlurEffect *self)
   self->cache_flags = 0;
   self->background_valid = FALSE;
   self->background_source = NULL;
+
+  self->has_paint_rect = FALSE;
+  self->blur_reusable = FALSE;
+  self->blur_source = NULL;
+  self->following = FALSE;
+  self->frozen = FALSE;
 }
 
 static void
@@ -771,7 +821,120 @@ update_background (ShellBlurEffect     *self,
         }
     }
 
+  /* turtle-shell: whether this blur may move with the actor
+   * (follow_motion ()) */
+  self->blur_reusable = self->background_valid &&
+                        !clutter_actor_is_in_clone_paint (self->actor) &&
+                        mtk_rectangle_equal (&capture, &rect);
+  self->blur_rect = rect;
+  self->blur_source = src;
+  self->blur_time_us = g_get_monotonic_time ();
+
   return same_place && repainted && mtk_region_is_empty (repainted);
+}
+
+/* turtle-shell: whether to show the part of the last blur beneath the
+ * actor (add_frozen_pipeline ()) instead of blurring what is beneath it now:
+ * while it moves (it is somewhere else than at its last paint), as long as
+ * that blur is recent and the actor reaches at most half the blur radius
+ * past it. Else it is blurred again, lining up with the last blur. Once it
+ * holds still it is blurred again too (each frozen paint queues a redraw). */
+static gboolean
+follow_motion (ShellBlurEffect     *self,
+               ClutterPaintContext *paint_context,
+               ClutterActorBox     *source_actor_box)
+{
+  ClutterStageView *view;
+  CoglFramebuffer *src;
+  MtkRectangle rect;
+  gboolean moved;
+  int x1, y1, x2, y2;
+  int overflow;
+
+  rect = (MtkRectangle) {
+    .x = (int) source_actor_box->x1,
+    .y = (int) source_actor_box->y1,
+    .width = (int) clutter_actor_box_get_width (source_actor_box),
+    .height = (int) clutter_actor_box_get_height (source_actor_box),
+  };
+
+  moved = self->has_paint_rect && !mtk_rectangle_equal (&rect, &self->paint_rect);
+  self->has_paint_rect = TRUE;
+  self->paint_rect = rect;
+
+  /* Slow or easing out, an actor can stay on the same pixels for a frame
+   * while still moving: it holds still once painted twice in one place. */
+  if (moved)
+    self->still_paints = 0;
+  else
+    self->still_paints++;
+
+  self->following = (moved || (self->following && self->still_paints < 2)) &&
+                    (self->cache_flags & BLUR_APPLIED) &&
+                    self->blur_reusable &&
+                    g_get_monotonic_time () - self->blur_time_us <= MAX_FREEZE_US;
+  if (!self->following)
+    return FALSE;
+
+  view = clutter_paint_context_get_stage_view (paint_context);
+  src = clutter_stage_view_get_framebuffer (view);
+
+  /* How far the visible part of the actor reaches past the last blur
+   * (beyond, the blur's edge stretches). */
+  x1 = MAX (rect.x, 0);
+  y1 = MAX (rect.y, 0);
+  x2 = MIN (rect.x + rect.width, cogl_framebuffer_get_width (src));
+  y2 = MIN (rect.y + rect.height, cogl_framebuffer_get_height (src));
+  overflow = MAX (MAX (self->blur_rect.x - x1, self->blur_rect.y - y1),
+                  MAX (x2 - (self->blur_rect.x + self->blur_rect.width),
+                       y2 - (self->blur_rect.y + self->blur_rect.height)));
+
+  self->following = src == self->blur_source &&
+                    overflow <= self->paint_radius / 2.f;
+  return self->following;
+}
+
+/* turtle-shell: the part of the last blur beneath the actor, which is at
+ * @source_actor_box (framebuffer pixels) */
+static void
+add_frozen_pipeline (ShellBlurEffect  *self,
+                     ClutterPaintNode *node,
+                     uint8_t           paint_opacity,
+                     ClutterActorBox  *source_actor_box)
+{
+  g_autoptr (ClutterPaintNode) pipeline_node = NULL;
+  const MtkRectangle *b = &self->blur_rect;
+  float tx1, ty1, tx2, ty2;
+  float width, height;
+
+  clutter_actor_get_size (self->actor, &width, &height);
+
+  tx1 = (source_actor_box->x1 - b->x) / b->width;
+  ty1 = (source_actor_box->y1 - b->y) / b->height;
+  tx2 = (source_actor_box->x2 - b->x) / b->width;
+  ty2 = (source_actor_box->y2 - b->y) / b->height;
+
+  update_brightness (self, paint_opacity);
+
+  /* The rounded corners are the actor's, not the texture's */
+  if (self->tex_rect_uniform > -1)
+    {
+      float tex_rect[4] = { tx1, ty1, tx2 - tx1, ty2 - ty1 };
+
+      cogl_pipeline_set_uniform_float (self->brightness_fb.pipeline,
+                                       self->tex_rect_uniform,
+                                       4, 1, tex_rect);
+    }
+
+  pipeline_node = clutter_pipeline_node_new (self->brightness_fb.pipeline);
+  clutter_paint_node_set_static_name (pipeline_node, "ShellBlurEffect (frozen)");
+  clutter_paint_node_add_child (node, pipeline_node);
+
+  clutter_paint_node_add_texture_rectangle (pipeline_node,
+                                            &(ClutterActorBox) {
+                                              0.f, 0.f, width, height,
+                                            },
+                                            tx1, ty1, tx2, ty2);
 }
 
 static void
@@ -987,6 +1150,28 @@ shell_blur_effect_paint_node (ClutterEffect           *effect,
 
           update_actor_box (self, paint_context, &source_actor_box);
 
+          /* turtle-shell: moving, the actor shows its last blur. Only on
+           * stage views: a clone paints it elsewhere, a screenshot
+           * offscreen; blur it there, and leave the actor's motion alone. */
+          if (self->mode == SHELL_BLUR_MODE_BACKGROUND &&
+              clutter_paint_context_get_stage_view (paint_context) &&
+              !clutter_actor_is_in_clone_paint (self->actor))
+            {
+              self->frozen = follow_motion (self, paint_context,
+                                            &source_actor_box);
+              if (self->frozen)
+                {
+                  /* What is beneath where it was blurred may change
+                   * meanwhile: copy all of it again, once still. */
+                  self->background_valid = FALSE;
+                  add_frozen_pipeline (self, node, paint_opacity,
+                                       &source_actor_box);
+                  add_actor_node (self, node, -1);
+                  queue_redraw_later (self);
+                  return;
+                }
+            }
+
           /* Failing to create or update the offscreen framebuffers prevents
            * the entire effect to be applied.
            */
@@ -1099,6 +1284,10 @@ shell_blur_effect_get_property (GObject    *object,
       g_value_set_float (value, self->corner_radius);
       break;
 
+    case PROP_FROZEN:
+      g_value_set_boolean (value, self->frozen);
+      break;
+
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -1179,6 +1368,17 @@ shell_blur_effect_class_init (ShellBlurEffectClass *klass)
                         0.f, G_MAXFLOAT, 0.f,
                         G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
+  /**
+   * ShellBlurEffect:frozen:
+   *
+   * turtle-shell: whether the last paint showed part of an earlier blur (the
+   * actor was moving) instead of blurring what is beneath it. Not notified.
+   */
+  properties[PROP_FROZEN] =
+    g_param_spec_boolean ("frozen", NULL, NULL,
+                          FALSE,
+                          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
   g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1198,6 +1398,8 @@ shell_blur_effect_init (ShellBlurEffect *self)
     cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "corner_radius");
   self->actor_size_uniform =
     cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "actor_size");
+  self->tex_rect_uniform =
+    cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "tex_rect");
 }
 
 ShellBlurEffect *
@@ -1327,4 +1529,12 @@ shell_blur_effect_set_corner_radius (ShellBlurEffect *self,
     clutter_effect_queue_repaint (CLUTTER_EFFECT (self));
 
   g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_CORNER_RADIUS]);
+}
+
+gboolean
+shell_blur_effect_get_frozen (ShellBlurEffect *self)
+{
+  g_return_val_if_fail (SHELL_IS_BLUR_EFFECT (self), FALSE);
+
+  return self->frozen;
 }
