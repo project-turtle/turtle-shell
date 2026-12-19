@@ -72,7 +72,9 @@
     <file preprocess="xml-stripblanks">scalable/status/screen-privacy-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/switch-off-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/switch-on-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/turtle-calculator-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/turtle-control-center-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/turtle-convert-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/vcard-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/wellbeing-symbolic.svg</file>
     <!-- turtle-shell: Bluetooth device icons from Bluetooth Battery Meter
