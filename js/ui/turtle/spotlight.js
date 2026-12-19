@@ -145,7 +145,9 @@ const MIN_TOP = 44; // St px, at least, on short monitors (below the top bar)
 const MARGIN = 24; // St px kept clear below the results
 const LIST_ROWS = 5.5; // the list's max height, in results
 const CLIPBOARD_HEIGHT_RATIO = 0.6; // the clipboard list's, of the monitor
-const CLIP_THUMB_UNLOAD_DELAY_S = 30; // seconds after closing before unloading image thumbnails
+// Seconds closed (or out of the view) before unloading the clipboard's image
+// thumbnails and the cached app grid (rebuilt in a few ms when next shown).
+const IDLE_UNLOAD_DELAY_S = 30;
 const GRID_ROWS = 7.5; // the grid's max height, in rows
 const GRID_ROWS_WANTED = 5.5; // rows that the box moves up to fit
 const TOOLTIP_TIME = 500;
@@ -179,6 +181,16 @@ const formatSize = size => size >= 1 << 20
 // "PNG image", from its MIME type.
 const imageTitle = item =>
     `${item.mimetype?.replace(/^image\//, '').toUpperCase() ?? ''} image`.trim();
+
+// Gives actor a menu property that makes its menu (make()) the first time
+// it is read: most results never open theirs. Reading _menu doesn't make it.
+function defineLazyMenu(actor, make) {
+    actor._menu = null;
+    Object.defineProperty(actor, 'menu', {
+        get: () => (actor._menu ??= make()),
+        configurable: true,
+    });
+}
 
 // What an app result gives a drag (as the dock's icons do): the dock pins
 // it (dash.js getAppFromSource()), workspaces open a new window of it.
@@ -297,7 +309,8 @@ class SpotlightResult extends St.BoxLayout {
     }
 
     _syncMore() {
-        const shown = this.hover || !!this.menu?.isOpen;
+        // (_menu: reading menu would make the lazy menu, defineLazyMenu())
+        const shown = this.hover || !!this._menu?.isOpen;
         this.moreButton.opacity = shown ? 255 : 0;
         this.moreButton.reactive = shown;
     }
@@ -433,7 +446,7 @@ export const Spotlight = GObject.registerClass({
         this._category = null; // the Apps view's filter
         this._settingText = false;
         this._monitorRect = null;
-        this._clipUnloadId = 0;
+        this._idleUnloadId = 0;
 
         this.clipboard = null;
         if (ClipboardHistory.isAvailable()) {
@@ -640,7 +653,7 @@ export const Spotlight = GObject.registerClass({
             visible: false,
         });
         header.add_child(this._moreButton);
-        this._moreMenu = this._makeMenu(this._moreButton, menu => {
+        defineLazyMenu(this._moreButton, () => this._makeMenu(this._moreButton, menu => {
             const clipboard = this.clipboard;
             if (clipboard.enabled) {
                 menu.addAction(clipboard.paused ? 'Resume' : 'Pause',
@@ -652,8 +665,13 @@ export const Spotlight = GObject.registerClass({
                 this._closeAndLeaveOverview();
                 Items.openTurtleSettings('clipboard');
             });
-        });
+        }));
         this._moreButton.connect('clicked', () => this._moreMenu.toggle());
+    }
+
+    // The header's ⋯ menu (made the first time it is used).
+    get _moreMenu() {
+        return this._moreButton.menu;
     }
 
     _buildAppsPanel() {
@@ -800,7 +818,7 @@ export const Spotlight = GObject.registerClass({
     // A hovered result's description, after a moment, below it (or above,
     // at the monitor's bottom) where the pointer is.
     _syncTooltip(row) {
-        if (row.hover && row.tooltip && !this._drag && !row.menu?.isOpen) {
+        if (row.hover && row.tooltip && !this._drag && !row._menu?.isOpen) {
             this._hideTooltip();
             this._tooltipTarget = row;
             this._tooltipId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TOOLTIP_TIME, () => {
@@ -864,7 +882,7 @@ export const Spotlight = GObject.registerClass({
         this._text.connect('key-focus-out', () => this._stopBlink());
         this._text.connect('destroy', () => {
             this._stopBlink();
-            this._cancelClipThumbUnload();
+            this._cancelIdleUnload();
         });
     }
 
@@ -984,9 +1002,9 @@ export const Spotlight = GObject.registerClass({
         const wasClipboard = this._mode === Mode.CLIPBOARD;
         this._mode = mode;
         if (mode === Mode.CLIPBOARD)
-            this._cancelClipThumbUnload();
+            this._cancelIdleUnload();
         else if (wasClipboard)
-            this._scheduleClipThumbUnload();
+            this._scheduleIdleUnload();
         this._entry.hint_text = HINTS[mode];
         this._modeIcon.icon_name = MODE_ICONS[mode];
         this._moreButton.visible = mode === Mode.CLIPBOARD;
@@ -1082,6 +1100,7 @@ export const Spotlight = GObject.registerClass({
         if (!monitor)
             return false;
         this._progress.remove_transition('value');
+        this._cancelIdleUnload();
         this.get_parent().set_child_above_sibling(this, null);
         this.show();
         this._monitorRect = monitor;
@@ -1258,29 +1277,44 @@ export const Spotlight = GObject.registerClass({
         this._category = null;
         this._syncCategoryButtons();
         this._setText('');
-        this._scheduleClipThumbUnload();
+        // Hidden, _search() doesn't run: free the list's rows (and their
+        // thumbnails) now. The grid's items stay cached a while.
+        this._setList([]);
+        this._selected = -1;
+        this._scroll.visible = false;
+        this._notice.visible = false;
+        this._scheduleIdleUnload();
         Shell.util_queue_trim_heap();
         this.emit('closed');
     }
 
-    _cancelClipThumbUnload() {
-        if (this._clipUnloadId) {
-            GLib.source_remove(this._clipUnloadId);
-            this._clipUnloadId = 0;
+    _cancelIdleUnload() {
+        if (this._idleUnloadId) {
+            GLib.source_remove(this._idleUnloadId);
+            this._idleUnloadId = 0;
         }
     }
 
-    _scheduleClipThumbUnload() {
-        if (!this.clipboard || this._clipUnloadId)
+    // A while after closing (or leaving the Clipboard view): unload the
+    // clipboard's image thumbnails and the app grid, unless shown again.
+    _scheduleIdleUnload() {
+        if (this._idleUnloadId)
             return;
-        this._clipUnloadId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW,
-            CLIP_THUMB_UNLOAD_DELAY_S, () => {
-                this._clipUnloadId = 0;
+        this._idleUnloadId = GLib.timeout_add_seconds(GLib.PRIORITY_LOW,
+            IDLE_UNLOAD_DELAY_S, () => {
+                this._idleUnloadId = 0;
                 if (!this.visible || this._mode !== Mode.CLIPBOARD)
                     this.clipboard?.clearThumbnails();
+                if (this._gridItems && !this._drag &&
+                    (!this.visible || this._mode !== Mode.APPS)) {
+                    this._destroyGrid();
+                    this._allApps = null;
+                    this._appCategories = null;
+                    Shell.util_queue_trim_heap();
+                }
                 return GLib.SOURCE_REMOVE;
             });
-        GLib.Source.set_name_by_id(this._clipUnloadId, '[gnome-shell] turtle-spotlight clip-thumb-unload');
+        GLib.Source.set_name_by_id(this._idleUnloadId, '[gnome-shell] turtle-spotlight idle-unload');
     }
 
     _closeAndLeaveOverview() {
@@ -1442,7 +1476,7 @@ export const Spotlight = GObject.registerClass({
     // A menu (filled as it opens) on right click, or Menu / Shift+F10
     // while the result is chosen (_onKeyPress()).
     _addContextMenu(actor, fill) {
-        actor.menu = this._makeMenu(actor, fill);
+        defineLazyMenu(actor, () => this._makeMenu(actor, fill));
         const rightClick = new Clutter.ClickGesture();
         rightClick.set_recognize_on_press(true);
         rightClick.set_required_button(Clutter.BUTTON_SECONDARY);
@@ -1702,6 +1736,10 @@ export const Spotlight = GObject.registerClass({
 
     _destroyGrid() {
         this._clearGridRows();
+        if (this._results.some(r => r instanceof GridItem)) {
+            this._results = [];
+            this._selected = -1;
+        }
         for (const item of this._gridItems?.values() ?? [])
             item.destroy();
         this._gridItems = null;
@@ -1779,12 +1817,16 @@ export const Spotlight = GObject.registerClass({
         const row = new Result({item, icon, name, description, pinned: item.pinned, menu: true});
         row.button.connect('clicked', () => this._activate(row, false));
 
-        row.menu = this._makeMenu(row.moreButton, menu => {
-            menu.addAction(item.pinned ? 'Unpin' : 'Pin',
-                () => this.clipboard.setPinned(item, !item.pinned));
-            menu.addAction('Delete', () => this.clipboard.remove(item));
-        }, row);
-        row.menu.connect('open-state-changed', () => row._syncMore());
+        // (destroyed with moreButton, _makeMenu())
+        defineLazyMenu(row, () => {
+            const menu = this._makeMenu(row.moreButton, m => {
+                m.addAction(item.pinned ? 'Unpin' : 'Pin',
+                    () => this.clipboard.setPinned(item, !item.pinned));
+                m.addAction('Delete', () => this.clipboard.remove(item));
+            }, row);
+            menu.connect('open-state-changed', () => row._syncMore());
+            return menu;
+        });
         row.moreButton.connect('clicked', () => row.menu.toggle());
         const rightClick = new Clutter.ClickGesture();
         rightClick.set_recognize_on_press(true);
