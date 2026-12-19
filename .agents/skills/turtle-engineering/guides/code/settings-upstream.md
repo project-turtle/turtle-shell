@@ -22,7 +22,7 @@ git merge vendor/gnome-control-center           # resolve conflicts in turtle-se
 
 1. `./turtle settings vendor <tag>` fetches the tag in a scratch repo under `_work/` (a depth-1 fetch in the main repo would make it shallow), copies the objects over, and adds one commit to the vendor branch. It doesn't touch any checkout, worktree, or index. It also prints upstream's gvc commit: put that in `turtle-settings/subprojects/gvc.wrap` (`revision=`) as part of the merge.
 2. Resolve conflicts like any merge. Turtle's changes in upstream files are mostly in `panels/turtle/`, `panels/mouse/`, `panels/keyboard/`, `panels/multitasking/`, `panels/search/`, and `shell/`.
-3. Build Turtle Settings on the laptop (`./turtle laptop build`) and open the Turtle Shell panel before merging.
+3. Run `./turtle vm test settingsPages` (and `settingsLaunchers` if keyboard shortcuts changed) and inspect the screenshots before merging.
 4. Push the vendor branch along with the PR: `git push origin vendor/gnome-control-center`. If it isn't pushed, the next update on another machine starts from an older snapshot.
 
 **Trial runs:** `./turtle settings vendor <tag> --branch _try` extends a scratch branch instead (create it first: `git branch _try vendor/gnome-control-center`). Preview the merge without a checkout with `git merge-tree --write-tree --name-only --messages main _try`, then `git branch -D _try`.

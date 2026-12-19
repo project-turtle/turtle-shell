@@ -1,6 +1,6 @@
 # Testing on the test device (laptop)
 
-The test device is a real Fedora machine (same gnome-shell/mutter version as the VMs) with a separate `turtle` login. It is set in `.turtle.local.json` (`laptop.host`, `laptop.remote_dir`); setup: [docs/turtle/laptop-setup.md](../../../../../docs/turtle/laptop-setup.md). Read [safety](../workflow/safety.md) first.
+The test device is a real Fedora machine (same gnome-shell/mutter version as the VMs) with a separate `turtle` login. Configured in `.turtle.local.json` (`laptop.host`, `laptop.remote_dir`); setup: [docs/turtle/laptop-setup.md](../../../../../docs/turtle/laptop-setup.md). Read [safety](../workflow/safety.md) first.
 
 ## Layout on the device
 
@@ -28,9 +28,9 @@ The test device is a real Fedora machine (same gnome-shell/mutter version as the
 ./turtle laptop prune [keep]        # delete old builds (default keep 5)
 ```
 
-- `deploy` needs a `./turtle vm session` pass for the exact code being deployed (any branch or worktree; the record is keyed on the files, not the commit). `--skip-session-check` only when the user says so.
-- It smoke-tests the new build against the device's libmutter before switching, and prints the live `current:` line. Report that ID.
-- The build records `branch@commit` (`+dirty` for uncommitted changes) so `status` shows what is live. Prefer deploying committed code.
+- **Check `./turtle laptop status` first** whenever investigating a bug reported from the laptop — another branch's deploy may have replaced the live build.
+- `deploy` needs a `./turtle vm session` pass for the exact code being deployed (`--skip-session-check` only when the user says so), warns when overwriting a live build from a different branch, smoke-tests against the device's libmutter, and prints the live `current:` line. Report that ID.
+- The build records `branch@commit` (`+dirty` for uncommitted changes). Prefer deploying committed code.
 - Deploying never interrupts a running Turtle session; the new build starts at the next Turtle login.
 - If the device is offline, commands fail fast with "cannot reach". Don't retry in a loop; tell the user.
 
@@ -45,4 +45,4 @@ The test device is a real Fedora machine (same gnome-shell/mutter version as the
 
 - Run them from a terminal **inside** the Turtle desktop, not over SSH (no display there).
 - Nautilus is single-instance: `nautilus -q` first, or `GDK_BACKEND=x11 nautilus --new-window ~` opens in the running Wayland instance. Check with `xlsclients`.
-- On HiDPI screens, X11 → Wayland drops (including onto the dock) fail: an upstream Mutter 51 bug ([pitfalls](../code/mutter-and-shell-pitfalls.md)).
+- On HiDPI screens, X11 → Wayland drops (including onto the dock) fail: an upstream Mutter 51 bug ([pitfalls-tests-and-gtk](../code/pitfalls-tests-and-gtk.md)).

@@ -10,19 +10,21 @@ Read [safety](../turtle-engineering/guides/workflow/safety.md) and [laptop-devic
 
 1. **From your worktree, check what you're deploying.** `git status`: only your own changes, ideally committed on your branch. Never deploy the main checkout while other agents may be editing it.
 
-2. **Pass the VM tests for this exact code:**
+2. **Pass the VM session check for this exact code:**
    ```sh
-   ./turtle vm suite        # core tests + turtleSession (real Nautilus and Text Editor)
+   ./turtle vm session      # or ./turtle vm suite for shared core changes
    ```
-   (`./turtle vm session` alone is enough after a re-run of a small fix.) Open the `turtleSession` screenshots it lists. The pass is recorded for these exact files; editing anything but docs means running it again.
+   Open the `turtleSession` screenshots it lists. The pass is keyed on the file contents; editing anything other than docs invalidates it.
 
-3. **Check the device (read-only):** `./turtle laptop status`. If its `host` mutter/gnome-shell versions differ from `image`, run `./turtle laptop image` first.
+3. **Check the device (read-only):** `./turtle laptop status`.
+   - Confirm what branch is currently live (if you're investigating a bug reported from the laptop, check this *first* so you don't chase another branch's build).
+   - If `host` mutter/gnome-shell versions differ from `image`, run `./turtle laptop image` first.
 
-4. **Deploy:** `./turtle laptop deploy`. It checks the VM pass, waits for the laptop lock, syncs, builds in the container, smoke-tests the build against the device's libmutter, makes it live only if that passes, and prints the live `current:` line.
+4. **Deploy:** `./turtle laptop deploy`. It checks the VM pass, flags if it is replacing a live build from a different branch, waits for the laptop lock, syncs, builds in the container, smoke-tests against the device's libmutter, switches `/opt/turtle-shell/current`, and prints the live `current:` line.
 
 5. **Tell the user:**
-   - the build ID from the `current:` line and its branch@commit,
+   - the build ID from the `current:` line and its `branch@commit`,
    - to log out of Turtle and back in,
-   - a short list of what only real hardware can check (touchpad feel, HiDPI, hotplug…).
+   - a short list of what only real hardware can verify (touchpad feel, HiDPI, hotplug…).
 
 6. **If they report breakage:** `./turtle laptop rollback` first, then `./turtle laptop logs` (`--raw -b -1` after a freeze or reboot).

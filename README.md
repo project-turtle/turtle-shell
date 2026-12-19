@@ -168,7 +168,7 @@ GNOME Shell cannot run safely inside your active desktop session, so development
 | `turtle-tools/` | `./turtle` (`turtle_cli/`), the VM test runner and scenarios, test-device tooling |
 | `examples/` | Example Turtle Extensions |
 | `docs/turtle/` | Setup guides, the redesign mockup, research notes |
-| `AGENTS.md`, `.agents/skills/` | Agent instructions, [architecture](.agents/skills/turtle-engineering/guides/code/architecture.md), and [pitfalls](.agents/skills/turtle-engineering/guides/code/mutter-and-shell-pitfalls.md) |
+| `AGENTS.md`, `.agents/skills/` | Agent instructions, [architecture](.agents/skills/turtle-engineering/guides/code/architecture.md), and [engineering guides](.agents/skills/turtle-engineering/SKILL.md) |
 
 
 ## Credits & License
