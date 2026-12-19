@@ -402,8 +402,8 @@ class Dock extends St.Bin {
     }
 
     _setupOverviewIntegration() {
-        // The overview's own dash is kept alive (the search controller and
-        // keyboard shortcuts use its Show Apps button) but hidden.
+        // The overview's own dash is a hidden stand-in (overviewControls.js)
+        // whose Show Apps button holds the overview's state.
         const overviewDash = Main.overview.dash;
         overviewDash.hide();
 
