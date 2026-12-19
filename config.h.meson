@@ -16,6 +16,9 @@
 /* Define to 1 if you have the `mallinfo2' function. */
 #mesondefine HAVE_MALLINFO2
 
+/* Define to 1 if you have the `malloc_trim' function. */
+#mesondefine HAVE_MALLOC_TRIM
+
 /* Define to 1 fi you have the <sys/resource.h> header file. */
 #mesondefine HAVE_SYS_RESOURCE_H
 

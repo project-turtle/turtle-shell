@@ -201,6 +201,11 @@ class StripThumbnail extends St.Widget {
         this.empty = this._windows.get_n_children() === 0;
     }
 
+    clear() {
+        this._windows.destroy_all_children();
+        this.empty = true;
+    }
+
     vfunc_allocate(box) {
         this.set_allocation(box);
         const monitor = Main.layoutManager.monitors[this._monitorIndex];
@@ -272,6 +277,8 @@ export const WorkspaceStrip = GObject.registerClass({
         this.connect('notify::mapped', () => {
             if (this.mapped)
                 this._sync(true);
+            else if (!this._dragMonitor)
+                this._thumbnails.forEach(thumbnail => thumbnail.clear());
         });
         this.connect('destroy', () => this._onDestroy());
     }

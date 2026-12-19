@@ -7,7 +7,6 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as AppDisplay from './appDisplay.js';
-import * as Dash from './dash.js';
 import * as Main from './main.js';
 import * as Overview from './overview.js';
 import * as Search from './search.js';
@@ -38,6 +37,121 @@ export const ControlsState = {
     WINDOW_PICKER: 1,
     APP_GRID: 2,
 };
+
+// turtle-shell: the dock (main.js makes it for every session with an
+// overview) replaces the overview's dash. What's left of it is what other
+// code uses: a hidden Show Apps toggle (the overview's state, mirrored by
+// the dock's button) and the icon size. Its parent is the controls, so the
+// dock can queue their relayout (dock.js).
+const HiddenDash = GObject.registerClass(
+class HiddenDash extends Clutter.Actor {
+    _init() {
+        super._init({visible: false});
+
+        this.showAppsButton = new St.Button({toggle_mode: true});
+        this.add_child(this.showAppsButton);
+    }
+
+    get iconSize() {
+        return Main.dock?.dash?.iconSize ?? 64;
+    }
+
+    setMaxSize() {
+    }
+});
+
+// turtle-shell: Spotlight replaces the app grid and the overview's search,
+// so the overview gets neither. Stands in for the search controller: typing
+// in the overview opens Spotlight, Escape leaves the overview.
+const SpotlightKeyBridge = GObject.registerClass({
+    Properties: {
+        'search-active': GObject.ParamSpec.boolean(
+            'search-active', null, null,
+            GObject.ParamFlags.READABLE,
+            false),
+    },
+}, class SpotlightKeyBridge extends Clutter.Actor {
+    _init() {
+        super._init({visible: false});
+
+        this._stageKeyController = new Clutter.KeyController();
+        this._stageKeyController.connect('key-press',
+            () => this._onStageKeyPress());
+
+        Main.overview.connectObject(
+            'showing', () => this._setListening(true),
+            'hiding', () => this._setListening(false),
+            this);
+
+        this.connect('destroy', () => this._setListening(false));
+    }
+
+    _setListening(listening) {
+        // The stage warns when removing an action it doesn't have.
+        if (this._stageKeyController.get_actor() === global.stage) {
+            if (!listening)
+                global.stage.remove_action(this._stageKeyController);
+        } else if (listening) {
+            global.stage.add_action(this._stageKeyController);
+        }
+    }
+
+    get searchActive() {
+        return false;
+    }
+
+    prepareToEnterOverview() {
+        this.reset();
+    }
+
+    prepareToLeaveOverview() {
+    }
+
+    reset() {
+        // Like SearchController.reset(): drop the key focus, unless
+        // anything but the overview has pushed a modal.
+        if (Main.modalCount <= 1)
+            global.stage.set_key_focus(null);
+    }
+
+    _onStageKeyPress() {
+        // Ignore events while anything but the overview has
+        // pushed a modal (system modals, looking glass, ...)
+        if (Main.modalCount > 1)
+            return Clutter.EVENT_PROPAGATE;
+
+        const [, symbol, , unicode] = this._stageKeyController.get_key();
+
+        if (symbol === Clutter.KEY_Escape) {
+            Main.overview.hide();
+            return Clutter.EVENT_STOP;
+        }
+
+        const [, pressed, latched, locked] = this._stageKeyController.get_state();
+        const modifiers = Clutter.ModifierType.CONTROL_MASK |
+            Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
+            Clutter.ModifierType.MOD4_MASK;
+        const ch = typeof unicode === 'number'
+            ? (unicode ? String.fromCodePoint(unicode) : '') : unicode ?? '';
+        if (Main.spotlight && !((pressed | latched | locked) & modifiers) &&
+            ch.trim() !== '' && !/\p{C}/u.test(ch)) {
+            Main.spotlight.open({text: ch});
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+});
+
+// turtle-shell: an app grid that is never shown (see SpotlightKeyBridge).
+const NoAppDisplay = GObject.registerClass(
+class NoAppDisplay extends Clutter.Actor {
+    _init() {
+        super._init({visible: false});
+    }
+
+    selectApp() {
+    }
+});
 
 const ControlsManagerLayout = GObject.registerClass(
 class ControlsManagerLayout extends Clutter.LayoutManager {
@@ -335,30 +449,35 @@ class ControlsManager extends St.Widget {
 
         this._ignoreShowAppsButtonToggle = false;
 
-        this._searchEntry = new Search.SearchEntry({
-            style_class: 'search-entry',
-            /* Translators: this is the text displayed
-               in the search entry when no search is
-               active; it should not exceed ~30
-               characters. */
-            hint_text: _('Type to search'),
-            track_hover: true,
-            can_focus: true,
-        });
-        this._searchEntry.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
-        this._searchEntryBin = new St.Bin({
-            child: this._searchEntry,
-            x_align: Clutter.ActorAlign.CENTER,
-        });
         // turtle-shell: typing in the overview opens Spotlight instead, and
-        // Spotlight replaces the app grid: the overview has one state.
+        // Spotlight replaces the app grid: the overview has one state, and
+        // no search entry, search results or app grid (hidden stand-ins).
         this._hasAppGrid = !Spotlight.isEnabled();
         this._maxState = this._hasAppGrid
             ? ControlsState.APP_GRID : ControlsState.WINDOW_PICKER;
-        if (!this._hasAppGrid)
-            this._searchEntryBin.hide();
 
-        this.dash = new Dash.Dash();
+        if (this._hasAppGrid) {
+            this._searchEntry = new Search.SearchEntry({
+                style_class: 'search-entry',
+                /* Translators: this is the text displayed
+                   in the search entry when no search is
+                   active; it should not exceed ~30
+                   characters. */
+                hint_text: _('Type to search'),
+                track_hover: true,
+                can_focus: true,
+            });
+            this._searchEntry.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
+            this._searchEntryBin = new St.Bin({
+                child: this._searchEntry,
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+        } else {
+            this._searchEntry = null;
+            this._searchEntryBin = new Clutter.Actor({visible: false});
+        }
+
+        this.dash = new HiddenDash();
 
         this._workspaceAdjustment = Main.createWorkspacesAdjustment(this);
 
@@ -366,9 +485,11 @@ class ControlsManager extends St.Widget {
         this._stateAdjustment.connectObject('notify::value',
             () => this._update(), this);
 
-        this._searchController = new SearchController.SearchController(
-            this._searchEntry,
-            this.dash.showAppsButton);
+        this._searchController = this._hasAppGrid
+            ? new SearchController.SearchController(
+                this._searchEntry,
+                this.dash.showAppsButton)
+            : new SpotlightKeyBridge();
         this._searchController.connectObject('notify::search-active',
             () => this._onSearchChanged(), this);
 
@@ -393,7 +514,8 @@ class ControlsManager extends St.Widget {
             this,
             this._workspaceAdjustment,
             this._stateAdjustment);
-        this._appDisplay = new AppDisplay.AppDisplay();
+        this._appDisplay = this._hasAppGrid
+            ? new AppDisplay.AppDisplay() : new NoAppDisplay();
 
         this.add_child(this._searchEntryBin);
         this.add_child(this._appDisplay);
@@ -605,7 +727,7 @@ class ControlsManager extends St.Widget {
         const {initialState, finalState} = stateTransitionParams;
         const state = Math.max(initialState, finalState);
 
-        this._appDisplay.visible =
+        this._appDisplay.visible = this._hasAppGrid &&
             state > ControlsState.WINDOW_PICKER &&
             !this._searchController.searchActive;
     }
@@ -889,15 +1011,19 @@ class ControlsManager extends St.Widget {
         }
 
         // The Dash rises from the bottom. This is the last animation to finish,
-        // so resolve the promise there.
-        this.dash.translation_y = this.dash.height + this.dash.margin_bottom;
-        startupPromises.push(
-            this.dash.easeAsync({
-                translation_y: 0,
-                delay: STARTUP_ANIMATION_TIME,
-                duration: STARTUP_ANIMATION_TIME,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            }));
+        // so resolve the promise there. (turtle-shell: the dash is always
+        // hidden, the dock replaces it; easing a hidden actor finishes at
+        // once anyway.)
+        if (this.dash.visible) {
+            this.dash.translation_y = this.dash.height + this.dash.margin_bottom;
+            startupPromises.push(
+                this.dash.easeAsync({
+                    translation_y: 0,
+                    delay: STARTUP_ANIMATION_TIME,
+                    duration: STARTUP_ANIMATION_TIME,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                }));
+        }
 
         return Promise.allSettled(startupPromises);
     }

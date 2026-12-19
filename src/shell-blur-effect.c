@@ -52,6 +52,12 @@
  * are read from the stage view itself, also while an ancestor is painted
  * offscreen (e.g. a menu fading in), and the blur fades with the actor's
  * paint opacity. #ShellBlurEffect:corner-radius rounds its corners.
+ *
+ * turtle-shell: when nothing beneath the actor was repainted since the last
+ * blur, the last blur is drawn again. Short surfaces (the dock, banners,
+ * tooltips) are blurred downscaled too (their rounded corners are drawn at
+ * the actor's own resolution). The offscreen textures are freed while the
+ * actor is unmapped, the effect disabled or the radius 0.
  */
 
 static const gchar *brightness_glsl_declarations =
@@ -71,7 +77,9 @@ static const gchar *brightness_glsl =
 "      cogl_color_out *= clamp (0.5 - d, 0.0, 1.0);                        \n"
 "    }                                                                     \n";
 
-#define MIN_DOWNSCALE_SIZE 256.f
+/* turtle-shell: the smallest side a downscaled texture may have (upstream
+ * 256, which left every short surface, e.g. the dock, at full size) */
+#define MIN_DOWNSCALE_SIZE 12.f
 #define MAX_RADIUS 12.f
 
 typedef enum
@@ -122,6 +130,7 @@ struct _ShellBlurEffect
   CoglFramebuffer *background_source;
   MtkRectangle background_rect;
   guint redraw_idle_id;
+  gulong mapped_id;
 };
 
 G_DEFINE_TYPE (ShellBlurEffect, shell_blur_effect, CLUTTER_TYPE_EFFECT)
@@ -258,8 +267,8 @@ update_fbo (FramebufferData *data,
   g_clear_object (&data->texture);
   g_clear_object (&data->framebuffer);
 
-  float new_width = floorf (width / downscale_factor);
-  float new_height = floorf (height / downscale_factor);
+  float new_width = MAX (1.f, floorf (width / downscale_factor));
+  float new_height = MAX (1.f, floorf (height / downscale_factor));
 
   data->texture = cogl_texture_2d_new_with_size (ctx, new_width, new_height);
   if (!data->texture)
@@ -313,6 +322,9 @@ update_brightness_fbo (ShellBlurEffect *self,
       return TRUE;
     }
 
+  /* turtle-shell: a new texture holds no blur yet */
+  self->cache_flags &= ~BLUR_APPLIED;
+
   return update_fbo (&self->brightness_fb,
                      width, height,
                      downscale_factor);
@@ -344,8 +356,41 @@ update_background_fbo (ShellBlurEffect *self,
 static void
 clear_framebuffer_data (FramebufferData *fb_data)
 {
+  /* turtle-shell: the pipeline mustn't keep the texture alive */
+  if (fb_data->pipeline)
+    cogl_pipeline_set_layer_null_texture (fb_data->pipeline, 0);
+
   g_clear_object (&fb_data->texture);
   g_clear_object (&fb_data->framebuffer);
+}
+
+/* turtle-shell: free all offscreen textures (unmapped, disabled, radius 0);
+ * the next paint makes them again. */
+static void
+clear_framebuffers (ShellBlurEffect *self)
+{
+  g_clear_handle_id (&self->redraw_idle_id, g_source_remove);
+
+  clear_framebuffer_data (&self->actor_fb);
+  clear_framebuffer_data (&self->background_fb);
+  clear_framebuffer_data (&self->brightness_fb);
+
+  self->tex_width = 0;
+  self->tex_height = 0;
+  self->downscale_factor = 0.f;
+  self->paint_radius = 0.f;
+  self->cache_flags = 0;
+  self->background_valid = FALSE;
+  self->background_source = NULL;
+}
+
+static void
+on_mapped_changed (ClutterActor    *actor,
+                   GParamSpec      *pspec,
+                   ShellBlurEffect *self)
+{
+  if (!clutter_actor_is_mapped (actor))
+    clear_framebuffers (self);
 }
 
 static float
@@ -363,8 +408,8 @@ calculate_downscale_factor (float width,
    * small.
    */
   while (scaled_radius > MAX_RADIUS &&
-         scaled_width > MIN_DOWNSCALE_SIZE &&
-         scaled_height > MIN_DOWNSCALE_SIZE)
+         scaled_width / 2.f >= MIN_DOWNSCALE_SIZE &&
+         scaled_height / 2.f >= MIN_DOWNSCALE_SIZE)
     {
       downscale_factor *= 2.f;
 
@@ -383,17 +428,40 @@ shell_blur_effect_set_actor (ClutterActorMeta *meta,
   ShellBlurEffect *self = SHELL_BLUR_EFFECT (meta);
   ClutterActorMetaClass *meta_class;
 
+  /* turtle-shell: the previous actor is still alive here (also when it is
+   * being destroyed) */
+  g_clear_signal_handler (&self->mapped_id, self->actor);
+
   meta_class = CLUTTER_ACTOR_META_CLASS (shell_blur_effect_parent_class);
   meta_class->set_actor (meta, actor);
 
   /* clear out the previous state */
-  clear_framebuffer_data (&self->actor_fb);
-  clear_framebuffer_data (&self->background_fb);
-  clear_framebuffer_data (&self->brightness_fb);
-  self->background_valid = FALSE;
+  clear_framebuffers (self);
 
   /* we keep a back pointer here, to avoid going through the ActorMeta */
   self->actor = clutter_actor_meta_get_actor (meta);
+
+  if (self->actor)
+    {
+      self->mapped_id = g_signal_connect (self->actor, "notify::mapped",
+                                          G_CALLBACK (on_mapped_changed),
+                                          self);
+    }
+}
+
+static void
+shell_blur_effect_set_enabled (ClutterActorMeta *meta,
+                               gboolean          enabled)
+{
+  ShellBlurEffect *self = SHELL_BLUR_EFFECT (meta);
+  ClutterActorMetaClass *meta_class;
+
+  meta_class = CLUTTER_ACTOR_META_CLASS (shell_blur_effect_parent_class);
+  meta_class->set_enabled (meta, enabled);
+
+  /* turtle-shell */
+  if (!enabled)
+    clear_framebuffers (self);
 }
 
 static void
@@ -495,8 +563,9 @@ create_blur_nodes (ShellBlurEffect  *self,
                                       width, height,
                                     });
 
-  blur_node = clutter_blur_node_new (self->tex_width / self->downscale_factor,
-                                     self->tex_height / self->downscale_factor,
+  /* turtle-shell: the size of the (downscaled) texture itself */
+  blur_node = clutter_blur_node_new (cogl_texture_get_width (self->brightness_fb.texture),
+                                     cogl_texture_get_height (self->brightness_fb.texture),
                                      self->paint_radius / self->downscale_factor);
   clutter_paint_node_set_static_name (blur_node, "ShellBlurEffect (blur)");
   clutter_paint_node_add_child (brightness_node, blur_node);
@@ -613,13 +682,14 @@ blit_background (ShellBlurEffect *self,
                error->message);
 }
 
-static void
-paint_background (ShellBlurEffect     *self,
-                  ClutterPaintNode    *node,
-                  ClutterPaintContext *paint_context,
-                  ClutterActorBox     *source_actor_box)
+/* turtle-shell: brings background_fb up to date with what is beneath the
+ * actor. Returns TRUE if it holds the same pixels as at the last paint
+ * (nothing beneath the actor was repainted since). */
+static gboolean
+update_background (ShellBlurEffect     *self,
+                   ClutterPaintContext *paint_context,
+                   ClutterActorBox     *source_actor_box)
 {
-  g_autoptr (ClutterPaintNode) background_node = NULL;
   g_autoptr (MtkRegion) repainted = NULL;
   g_autoptr (MtkRegion) uncovered = NULL;
   const MtkRegion *redraw_clip;
@@ -701,15 +771,24 @@ paint_background (ShellBlurEffect     *self,
         }
     }
 
-  /* Background node */
+  return same_place && repainted && mtk_region_is_empty (repainted);
+}
+
+static void
+add_background_node (ShellBlurEffect  *self,
+                     ClutterPaintNode *node)
+{
+  g_autoptr (ClutterPaintNode) background_node = NULL;
+
+  /* Background node, downscaled to the whole blur texture */
   background_node = clutter_pipeline_node_new (self->background_fb.pipeline);
   clutter_paint_node_set_static_name (background_node, "ShellBlurEffect (background)");
   clutter_paint_node_add_child (node, background_node);
   clutter_paint_node_add_rectangle (background_node,
                                     &(ClutterActorBox) {
                                       0.f, 0.f,
-                                      self->tex_width / self->downscale_factor,
-                                      self->tex_height / self->downscale_factor,
+                                      cogl_texture_get_width (self->brightness_fb.texture),
+                                      cogl_texture_get_height (self->brightness_fb.texture),
                                     });
 }
 
@@ -725,13 +804,25 @@ update_framebuffers (ShellBlurEffect     *self,
 
   clutter_actor_box_get_size (source_actor_box, &width, &height);
 
+  /* turtle-shell: nothing to blur (and no texture of no pixels) */
+  if (width < 1.f || height < 1.f)
+    return FALSE;
+
   downscale_factor = calculate_downscale_factor (width, height, self->paint_radius);
 
-  updated = update_actor_fbo (self, width, height, downscale_factor) &&
-            update_brightness_fbo (self, width, height, downscale_factor);
+  updated = update_brightness_fbo (self, width, height, downscale_factor);
 
-  if (self->mode == SHELL_BLUR_MODE_BACKGROUND)
-    updated = updated && update_background_fbo (self, width, height);
+  /* turtle-shell: each mode allocates only the texture it paints from */
+  switch (self->mode)
+    {
+    case SHELL_BLUR_MODE_ACTOR:
+      updated = updated && update_actor_fbo (self, width, height, downscale_factor);
+      break;
+
+    case SHELL_BLUR_MODE_BACKGROUND:
+      updated = updated && update_background_fbo (self, width, height);
+      break;
+    }
 
   self->tex_width = width;
   self->tex_height = height;
@@ -757,8 +848,13 @@ paint_actor_offscreen (ShellBlurEffect         *self,
                        ClutterEffectPaintFlags  flags)
 {
   gboolean actor_dirty;
+  float texture_width, texture_height;
 
   actor_dirty = (flags & CLUTTER_EFFECT_PAINT_ACTOR_DIRTY) != 0;
+
+  /* turtle-shell: the size of the (downscaled) texture itself */
+  texture_width = cogl_texture_get_width (self->actor_fb.texture);
+  texture_height = cogl_texture_get_height (self->actor_fb.texture);
 
   /* The actor offscreen framebuffer is updated already */
   if (actor_dirty || !(self->cache_flags & ACTOR_PAINTED))
@@ -775,14 +871,14 @@ paint_actor_offscreen (ShellBlurEffect         *self,
       clutter_paint_node_add_rectangle (layer_node,
                                         &(ClutterActorBox) {
                                           0.f, 0.f,
-                                          self->tex_width / self->downscale_factor,
-                                          self->tex_height / self->downscale_factor,
+                                          texture_width,
+                                          texture_height,
                                         });
 
-      /* Transform node */
+      /* Transform node: the actor fills the texture */
       graphene_matrix_init_scale (&transform,
-                                  1.f / self->downscale_factor,
-                                  1.f / self->downscale_factor,
+                                  texture_width / self->tex_width,
+                                  texture_height / self->tex_height,
                                   1.f);
       transform_node = clutter_transform_node_new (&transform);
       clutter_paint_node_set_static_name (transform_node, "ShellBlurEffect (downscale)");
@@ -804,8 +900,8 @@ paint_actor_offscreen (ShellBlurEffect         *self,
       clutter_paint_node_add_rectangle (pipeline_node,
                                         &(ClutterActorBox) {
                                           0.f, 0.f,
-                                          self->tex_width / self->downscale_factor,
-                                          self->tex_height / self->downscale_factor,
+                                          texture_width,
+                                          texture_height,
                                         });
     }
 }
@@ -866,14 +962,23 @@ shell_blur_effect_paint_node (ClutterEffect           *effect,
           break;
         }
 
+      float paint_radius;
+
       /* turtle-shell: the background is blurred in framebuffer pixels;
        * keep the radius in stage pixels on scaled stage views. */
-      self->paint_radius = self->radius;
+      paint_radius = self->radius;
       if (self->mode == SHELL_BLUR_MODE_BACKGROUND &&
           clutter_paint_context_get_stage_view (paint_context))
         {
-          self->paint_radius *=
+          paint_radius *=
             clutter_stage_view_get_scale (clutter_paint_context_get_stage_view (paint_context));
+        }
+
+      /* turtle-shell: e.g. moved to a monitor of another scale */
+      if (paint_radius != self->paint_radius)
+        {
+          self->paint_radius = paint_radius;
+          self->cache_flags &= ~BLUR_APPLIED;
         }
 
       if (needs_repaint (self, flags))
@@ -886,18 +991,31 @@ shell_blur_effect_paint_node (ClutterEffect           *effect,
            * the entire effect to be applied.
            */
           if (!update_framebuffers (self, paint_context, &source_actor_box))
-            goto fail;
-
-          blur_node = create_blur_nodes (self, node, paint_opacity);
+            {
+              self->cache_flags &= ~BLUR_APPLIED;
+              goto fail;
+            }
 
           switch (self->mode)
             {
             case SHELL_BLUR_MODE_ACTOR:
+              blur_node = create_blur_nodes (self, node, paint_opacity);
               paint_actor_offscreen (self, blur_node, flags);
               break;
 
             case SHELL_BLUR_MODE_BACKGROUND:
-              paint_background (self, blur_node, paint_context, &source_actor_box);
+              /* turtle-shell: nothing beneath changed, the last blur
+               * still holds */
+              if (update_background (self, paint_context, &source_actor_box) &&
+                  (self->cache_flags & BLUR_APPLIED))
+                {
+                  add_blurred_pipeline (self, node, paint_opacity);
+                }
+              else
+                {
+                  blur_node = create_blur_nodes (self, node, paint_opacity);
+                  add_background_node (self, blur_node);
+                }
               break;
             }
         }
@@ -931,14 +1049,22 @@ fail:
 }
 
 static void
+shell_blur_effect_dispose (GObject *object)
+{
+  ShellBlurEffect *self = (ShellBlurEffect *)object;
+
+  /* turtle-shell: normally gone already (set_actor (NULL)) */
+  g_clear_signal_handler (&self->mapped_id, self->actor);
+
+  G_OBJECT_CLASS (shell_blur_effect_parent_class)->dispose (object);
+}
+
+static void
 shell_blur_effect_finalize (GObject *object)
 {
   ShellBlurEffect *self = (ShellBlurEffect *)object;
 
-  g_clear_handle_id (&self->redraw_idle_id, g_source_remove);
-  clear_framebuffer_data (&self->actor_fb);
-  clear_framebuffer_data (&self->background_fb);
-  clear_framebuffer_data (&self->brightness_fb);
+  clear_framebuffers (self);
 
   g_clear_object (&self->actor_fb.pipeline);
   g_clear_object (&self->background_fb.pipeline);
@@ -1016,11 +1142,13 @@ shell_blur_effect_class_init (ShellBlurEffectClass *klass)
   ClutterActorMetaClass *meta_class = CLUTTER_ACTOR_META_CLASS (klass);
   ClutterEffectClass *effect_class = CLUTTER_EFFECT_CLASS (klass);
 
+  object_class->dispose = shell_blur_effect_dispose;
   object_class->finalize = shell_blur_effect_finalize;
   object_class->get_property = shell_blur_effect_get_property;
   object_class->set_property = shell_blur_effect_set_property;
 
   meta_class->set_actor = shell_blur_effect_set_actor;
+  meta_class->set_enabled = shell_blur_effect_set_enabled;
 
   effect_class->paint_node = shell_blur_effect_paint_node;
 
@@ -1098,6 +1226,10 @@ shell_blur_effect_set_radius (ShellBlurEffect *self,
   self->radius = radius;
   self->cache_flags &= ~BLUR_APPLIED;
 
+  /* turtle-shell: nothing to blur */
+  if (radius <= 0)
+    clear_framebuffers (self);
+
   if (self->actor)
     clutter_effect_queue_repaint (CLUTTER_EFFECT (self));
 
@@ -1159,7 +1291,9 @@ shell_blur_effect_set_mode (ShellBlurEffect *self,
 
     case SHELL_BLUR_MODE_BACKGROUND:
     default:
-      /* Do nothing */
+      /* turtle-shell: only the actor mode paints the actor offscreen */
+      clear_framebuffer_data (&self->actor_fb);
+      self->cache_flags &= ~ACTOR_PAINTED;
       break;
     }
 

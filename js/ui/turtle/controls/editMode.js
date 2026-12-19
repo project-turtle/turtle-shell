@@ -415,6 +415,13 @@ class Palette extends St.BoxLayout {
         this._rebuild();
     }
 
+    clear() {
+        this._entries = [];
+        this._sections.destroy_all_children();
+        this._empty.visible = false;
+        this._scroll.visible = true;
+    }
+
     clearSearch() {
         this.searchEntry.text = '';
     }
@@ -985,6 +992,8 @@ export class Editor {
         this._drag?.cancel();
         this._controls.contextMenus.close();
         this._palette.hide();
+        this._palette.clear();
+        Shell.util_queue_trim_heap();
         this._hideDim();
         if (this._grab) {
             Main.popModal(this._grab);

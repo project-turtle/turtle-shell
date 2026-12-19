@@ -101,7 +101,10 @@ export class DockDrop extends Signals.EventEmitter {
             this._dnd.connect('dnd-leave', () => this._onDragEnd()),
         ];
         dock.connectObject(
-            'notify::translation-y', queueSync,
+            'notify::translation-y', () => {
+                if (this._dragActive)
+                    this._queueSync();
+            },
             'notify::visible', queueSync,
             'destroy', () => this.destroy(),
             this);
@@ -163,6 +166,8 @@ export class DockDrop extends Signals.EventEmitter {
         // A transparent surface: no GL context, no accessibility bus.
         launcher.setenv('GSK_RENDERER', 'cairo', true);
         launcher.setenv('GTK_A11Y', 'none', true);
+        // Return large freed folder-thumbnail buffers straight to the OS.
+        launcher.setenv('MALLOC_MMAP_THRESHOLD_', '131072', false);
 
         try {
             this._client = Meta.WaylandClient.new_subprocess(global.context,
@@ -379,7 +384,8 @@ export class DockDrop extends Signals.EventEmitter {
             this._ready = true;
             this._restarts = 0;
             console.log('turtle-dock-drop: helper ready');
-            this._sendTargets();
+            if (this._dragActive)
+                this._sendTargets();
             this.emit('helper-ready');
             break;
         case 'enter':
@@ -595,7 +601,8 @@ export class DockDrop extends Signals.EventEmitter {
                 rect.x, rect.y, rect.width, rect.height);
             this._windowRect = rect;
         }
-        this._sendTargets();
+        if (this._dragActive)
+            this._sendTargets();
         this._setMapped(valid && this._dragActive && this._canShow());
         // After the first map, show the holder once inhibit_mapped() took.
         // Until mutter actually hides the window (it defers that, e.g.

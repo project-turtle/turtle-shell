@@ -446,8 +446,13 @@ export class Overview extends Signals.EventEmitter {
     }
 
     focusSearch() {
+        // turtle-shell: Spotlight replaces the overview's search entry.
+        if (Main.spotlight) {
+            Main.spotlight.open();
+            return;
+        }
         this.show();
-        this._overview.searchEntry.grab_key_focus();
+        this._overview.searchEntry?.grab_key_focus();
     }
 
     // Checks if the Activities button is currently sensitive to

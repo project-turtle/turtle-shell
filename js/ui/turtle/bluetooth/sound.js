@@ -55,6 +55,7 @@ export class GvcSoundBackend extends Signals.EventEmitter {
         super();
         this._control = control;
         this._ids = {output: new Set(), input: new Set()};
+        this._btStreamIds = new Set();
         this._changedId = 0;
         control.connectObject(
             'state-changed', () => this._onStateChanged(),
@@ -66,8 +67,8 @@ export class GvcSoundBackend extends Signals.EventEmitter {
             'active-input-update', () => this._queueChanged(),
             'card-added', () => this._queueChanged(),
             'card-removed', () => this._queueChanged(),
-            'stream-added', () => this._queueChanged(),
-            'stream-removed', () => this._queueChanged(),
+            'stream-added', (_c, id) => this._onStreamAdded(id),
+            'stream-removed', (_c, id) => this._onStreamRemoved(id),
             this);
         this._onStateChanged();
     }
@@ -78,6 +79,11 @@ export class GvcSoundBackend extends Signals.EventEmitter {
 
     _onStateChanged() {
         if (this.ready) {
+            this._btStreamIds.clear();
+            for (const stream of this._control.get_streams()) {
+                if (addressOfStream(stream.get_name()))
+                    this._btStreamIds.add(stream.get_id());
+            }
             for (let id = 1; id <= PROBED_IDS; id++) {
                 if (this._control.lookup_output_id(id))
                     this._ids.output.add(id);
@@ -86,6 +92,19 @@ export class GvcSoundBackend extends Signals.EventEmitter {
             }
         }
         this._queueChanged();
+    }
+
+    _onStreamAdded(id) {
+        const stream = this._control.lookup_stream_id(id);
+        if (stream && addressOfStream(stream.get_name())) {
+            this._btStreamIds.add(id);
+            this._queueChanged();
+        }
+    }
+
+    _onStreamRemoved(id) {
+        if (this._btStreamIds.delete(id))
+            this._queueChanged();
     }
 
     _add(direction, id) {
@@ -222,6 +241,7 @@ export class BtSound extends Signals.EventEmitter {
         this._backend = backend;
         this._last = {output: null, input: null}; // the last non-Bluetooth ones
         this._state = {output: {devices: [], active: null}, input: {devices: [], active: null}};
+        this._fingerprint = null;
         backend.connectObject('changed', () => this._sync(), this);
         this._sync();
     }
@@ -231,6 +251,7 @@ export class BtSound extends Signals.EventEmitter {
     }
 
     _sync() {
+        const summary = {};
         for (const direction of DIRECTIONS) {
             const devices = this._backend.devices(direction);
             const activeId = this._backend.activeId(direction);
@@ -238,7 +259,19 @@ export class BtSound extends Signals.EventEmitter {
             if (active && !active.address)
                 this._last[direction] = active.id;
             this._state[direction] = {devices, active};
+            const fallback = this.fallback(direction);
+            summary[direction] = {
+                active: active?.address ?? null,
+                fallback: fallback ? `${fallback.id}:${fallback.name}` : null,
+                bt: devices
+                    .filter(d => d.address)
+                    .map(d => `${d.id}:${d.address}:${d.port}:${d.name}`),
+            };
         }
+        const fingerprint = JSON.stringify(summary);
+        if (fingerprint === this._fingerprint)
+            return;
+        this._fingerprint = fingerprint;
         this.emit('changed');
     }
 

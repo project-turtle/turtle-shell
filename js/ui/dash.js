@@ -99,8 +99,6 @@ class DashItemContainer extends St.Widget {
         this._labelText = '';
         this.label = new St.Label({style_class: 'dash-label'});
         this.label.hide();
-        // turtle-shell: blur behind the dock's labels (turtle/blur.js)
-        Blur.track(this.label, Blur.Group.POPUPS);
         Main.layoutManager.addChrome(this.label);
         this.label.connectObject('destroy', () => (this.label = null), this);
 
@@ -138,6 +136,11 @@ class DashItemContainer extends St.Widget {
     showLabel() {
         if (!this._labelText)
             return;
+
+        // turtle-shell: blur behind the dock's labels (turtle/blur.js), from
+        // the first time one shows (before it is measured: the blur's style
+        // class sets its look). Tracking twice does nothing.
+        Blur.track(this.label, Blur.Group.POPUPS);
 
         this.label.set_text(this._labelText);
         this.label.opacity = 0;
