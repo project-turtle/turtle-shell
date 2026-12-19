@@ -1,8 +1,10 @@
 /* cc-turtle-spotlight-panel.c
  *
  * Spotlight panel: Spotlight's keyboard shortcut, its calculator
- * (spotlight-calculator) and Clipboard History (an expander row: its switch
- * turns the history on, its rows tune it).
+ * (spotlight-calculator), the Apps view's row of recent apps
+ * (spotlight-recent-apps, and spotlight-recent-dock-apps shown only while
+ * it is on) and Clipboard History (an expander row: its switch turns the
+ * history on, its rows tune it).
  * Spotlight's three-finger swipe down is on the Touchpad page
  * (cc-mouse-panel.c).
  *
@@ -33,6 +35,8 @@ struct _CcTurtleSpotlightPanel {
 
     GtkShortcutLabel *spotlight_shortcut_label;
     AdwSwitchRow *calculator_row;
+    AdwSwitchRow *recent_apps_row;
+    AdwSwitchRow *recent_dock_apps_row;
 
     AdwPreferencesGroup *clipboard_group;
     AdwExpanderRow *clipboard_enabled_row;
@@ -232,6 +236,8 @@ cc_turtle_spotlight_panel_class_init (CcTurtleSpotlightPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, spotlight_shortcut_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, calculator_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, recent_apps_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, recent_dock_apps_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_enabled_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, clipboard_images_row);
@@ -275,6 +281,23 @@ cc_turtle_spotlight_panel_init (CcTurtleSpotlightPanel *self)
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->calculator_row), FALSE);
+
+    if (has_key (self->settings, "spotlight-recent-apps") &&
+        has_key (self->settings, "spotlight-recent-dock-apps")) {
+        g_settings_bind (self->settings, "spotlight-recent-apps",
+                         self->recent_apps_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+        g_settings_bind (self->settings, "spotlight-recent-dock-apps",
+                         self->recent_dock_apps_row, "active",
+                         G_SETTINGS_BIND_DEFAULT);
+        /* (no effect without the row of recent apps: hidden) */
+        g_object_bind_property (self->recent_apps_row, "active",
+                                self->recent_dock_apps_row, "visible",
+                                G_BINDING_SYNC_CREATE);
+    } else {
+        gtk_widget_set_visible (GTK_WIDGET (self->recent_apps_row), FALSE);
+        gtk_widget_set_visible (GTK_WIDGET (self->recent_dock_apps_row), FALSE);
+    }
 
     setup_clipboard (self);
 }

@@ -141,6 +141,7 @@
     <file>ui/turtle/popupScroll.js</file>
     <file>ui/turtle/spotlight.js</file>
     <file>ui/turtle/spotlightCalc.js</file>
+    <file>ui/turtle/recentApps.js</file>
     <file>ui/turtle/launchers.js</file>
     <file>ui/turtle/shortcuts.js</file>
     <file>ui/turtle/spotlightItems.js</file>

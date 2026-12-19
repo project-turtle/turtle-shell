@@ -183,6 +183,13 @@ $_spotlight_shadow_blur: 28px;
 .turtle-spotlight-grid { spacing: 6px; }
 .turtle-spotlight-grid-row { spacing: 0.4em; }
 
+// Between the row of recent apps and all apps.
+.turtle-spotlight-grid-divider {
+  height: 1px;
+  background-color: $osd_borders_color;
+  margin: 4px 8px;
+}
+
 .turtle-spotlight-grid-empty {
   color: transparentize($osd_fg_color, 0.4);
   padding: 24px;

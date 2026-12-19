@@ -276,14 +276,17 @@ async function testViews(spotlight, input) {
     await waitFor(() => spotlight.mode === 'apps', 'choosing Apps to show the grid');
     check(spotlight.isOpen && spotlight._text.text === '', 'Apps opens the grid, emptied');
 
-    // The grid: all the apps, by name.
-    const all = spotlight._results.map(r => r.app);
+    // The grid: the recent apps (testRecents()), then all the apps, by name.
+    const nRecent = recentRow(spotlight).length;
+    check(nRecent > 0, `recent apps come first (${recentRow(spotlight)})`);
+    const all = spotlight._results.slice(nRecent).map(r => r.app);
     check(all.length >= 2 && all.length === spotlight._allApps.length &&
         all.includes(Shell.AppSystem.get_default().lookup_app(`${TEST_ID}.desktop`)),
     `the empty grid shows every app (${all.length})`);
     check(all.every((app, i) => i === 0 || all[i - 1].get_name().localeCompare(app.get_name()) <= 0),
         'by name');
-    check(spotlight._grid.get_n_children() === Math.ceil(all.length / 7), 'in rows of 7');
+    check(spotlight._grid.get_n_children() === 2 + Math.ceil(all.length / 7),
+        'in rows of 7, below the recent apps and a line');
     // Its own wider panel below the search box, whose placeholder is the
     // view's title, next to the view's icon (in place of the search icon).
     const panel = spotlight._appsPanel;
@@ -292,7 +295,7 @@ async function testViews(spotlight, input) {
     `the grid is in a wider panel below the search box (${panel.width} > ${spotlight._box.width})`);
     check(spotlight._entry.hint_text === 'Applications' &&
         spotlight._entry.primary_icon === spotlight._modeIcon &&
-        spotlight._modeIcon.icon_name === 'view-app-grid-symbolic' &&
+        spotlight._modeIcon.icon_name === 'turtle-apps-symbolic' &&
         spotlight._modeIcon.style_class === 'turtle-spotlight-entry-icon',
     `the box says "Applications", with the grid icon (${spotlight._entry.hint_text})`);
     check(spotlight._selected === -1, 'no app is selected while browsing');
@@ -505,6 +508,118 @@ async function testViews(spotlight, input) {
     await waitClosed(spotlight, 'Spotlight to close');
     for (const w of windowsOf(chosen))
         w.delete(global.display.get_current_time_roundtrip());
+}
+
+// The apps in the Apps view's row of recent apps (none when it isn't shown).
+function recentRow(spotlight) {
+    const row = spotlight._grid.get_children()
+        .find(c => c.has_style_class_name('turtle-spotlight-recents'));
+    return row?.get_children().map(item => item.app.get_id()) ?? [];
+}
+
+// The Apps view's row of recent apps (recentApps.js): the latest launched
+// first, kept when another app's window is brought back, saved to a file;
+// an app shows there and in the grid; apps pinned to the dock only with
+// spotlight-recent-dock-apps; none with spotlight-recent-apps off. Up and
+// Down keep the column across it.
+async function testRecents(spotlight, input) {
+    const appSystem = Shell.AppSystem.get_default();
+    const favorites = AppFavorites.getAppFavorites();
+    const testId = `${TEST_ID}.desktop`;
+    const otherId = `${OTHER_ID}.desktop`;
+    for (const id of [testId, otherId]) {
+        if (favorites.isFavorite(id))
+            favorites.removeFavorite(id);
+    }
+    // Both stopped, then launched: Other, then Test.
+    for (const name of [TEST_ID, OTHER_ID]) {
+        for (const w of windowsOf(name))
+            w.delete(global.display.get_current_time_roundtrip());
+    }
+    for (const id of [testId, otherId]) {
+        await waitFor(() => appSystem.lookup_app(id).state === Shell.AppState.STOPPED, // eslint-disable-line no-await-in-loop
+            `${id} to stop`, 10000);
+    }
+    for (const [name, id] of [[OTHER_ID, otherId], [TEST_ID, testId]]) {
+        appSystem.lookup_app(id).activate();
+        await waitFor(() => windowsOf(name).length === 1, `${id} to launch`, 15000); // eslint-disable-line no-await-in-loop
+    }
+    // Bringing Other's window back doesn't make it more recent.
+    const otherWindow = windowsOf(OTHER_ID)[0];
+    otherWindow.activate(global.display.get_current_time_roundtrip());
+    await waitFor(() => global.display.focus_window === otherWindow, 'Other\'s window to be focused');
+
+    await openWith(input, spotlight, Clutter.KEY_a, 'apps');
+    check(recentRow(spotlight).slice(0, 2).join() === `${testId},${otherId}`,
+        `the recent apps, the latest launched first, not by focus (${recentRow(spotlight)})`);
+    check(recentRow(spotlight).length <= 7, 'one row at most');
+    const divider = spotlight._grid.get_child_at_index(1);
+    check(divider?.has_style_class_name('turtle-spotlight-grid-divider') && divider.height > 0,
+        'a line under them');
+    const [first, length] = spotlight._gridRows[0];
+    const gridApps = spotlight._results.slice(first + length).map(r => r.app.get_id());
+    check(gridApps.includes(testId) && gridApps.includes(otherId) &&
+        spotlight._results[0] !== spotlight._results[first + length + gridApps.indexOf(testId)],
+    'a recent app is in the grid too');
+    await screenshot('apps-recents');
+
+    // Up/Down keep the column (Right selects the first app, then the second).
+    await input.tap(Clutter.KEY_Right);
+    await input.tap(Clutter.KEY_Right);
+    check(spotlight._selected === 1, `Right selects the second recent app (${spotlight._selected})`);
+    await input.tap(Clutter.KEY_Down);
+    const below = spotlight._gridRows[1][0] + 1;
+    check(spotlight._selected === below,
+        `Down goes to the same column of the first grid row (${spotlight._selected}, ${below})`);
+    await input.tap(Clutter.KEY_Up);
+    check(spotlight._selected === 1, `and Up back (${spotlight._selected})`);
+
+    // Searching or filtering hides them.
+    await input.type('turtle');
+    check(recentRow(spotlight).length === 0, 'no recent apps while searching');
+    await clear(spotlight);
+    check(recentRow(spotlight).length > 0, 'back when the search is cleared');
+
+    // Pinned to the dock: left out, unless asked.
+    favorites.addFavorite(testId);
+    await waitFor(() => !recentRow(spotlight).includes(testId),
+        'pinning an app to leave it out of the recent apps');
+    check(recentRow(spotlight)[0] === otherId, `the next one moves up (${recentRow(spotlight)})`);
+    spotlight._settings.set_boolean('spotlight-recent-dock-apps', true);
+    await waitFor(() => recentRow(spotlight)[0] === testId,
+        'spotlight-recent-dock-apps to show the pinned app again');
+    spotlight._settings.reset('spotlight-recent-dock-apps');
+    favorites.removeFavorite(testId);
+
+    // Off.
+    spotlight._settings.set_boolean('spotlight-recent-apps', false);
+    await waitFor(() => recentRow(spotlight).length === 0 &&
+        spotlight._results.length === spotlight._allApps.length,
+    'spotlight-recent-apps off to remove the row');
+    check(!spotlight._grid.get_children().some(c =>
+        c.has_style_class_name('turtle-spotlight-grid-divider')), 'and its line');
+    spotlight._settings.reset('spotlight-recent-apps');
+    await waitFor(() => recentRow(spotlight)[0] === testId, 'the row to come back');
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
+
+    // Saved for the next login.
+    const path = GLib.build_filenamev([GLib.get_user_state_dir(), 'turtle-shell', 'recent-apps']);
+    await waitFor(() => {
+        try {
+            const text = new TextDecoder().decode(GLib.file_get_contents(path)[1]);
+            return text.startsWith(`${testId}\n${otherId}\n`);
+        } catch {
+            return false;
+        }
+    }, 'the recent apps to be saved', 5000);
+    check(true, 'the recent apps are saved');
+
+    for (const name of [TEST_ID, OTHER_ID]) {
+        for (const w of windowsOf(name))
+            w.delete(global.display.get_current_time_roundtrip());
+    }
+    await Scripting.sleep(300);
 }
 
 // The label with that text inside an actor, if any.
@@ -1367,6 +1482,7 @@ export async function run() {
     await input.tap(Clutter.KEY_Escape);
     await waitClosed(spotlight, 'Spotlight to close');
 
+    await testRecents(spotlight, input);
     await testViews(spotlight, input);
     await testCalculator(spotlight, input);
     await testClipboard(spotlight, input);

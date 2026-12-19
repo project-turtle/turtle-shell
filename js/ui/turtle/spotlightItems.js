@@ -255,7 +255,7 @@ export class Items {
             id: 'mode:apps',
             name: 'Apps',
             description: 'All apps',
-            iconName: 'view-app-grid-symbolic',
+            iconName: 'turtle-apps-symbolic',
             keywords: tokenize('apps applications grid all programs launcher'),
             ...withBinding(SHELL_KEYBINDINGS, 'toggle-application-view'),
             available: () => true,

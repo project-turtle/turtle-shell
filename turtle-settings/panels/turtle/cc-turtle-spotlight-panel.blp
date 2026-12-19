@@ -37,6 +37,18 @@ template $CcTurtleSpotlightPanel: $CcPanel {
           subtitle: _("Show answers to math and unit conversions, like 1+3 or 300F to C");
           use-underline: true;
         }
+
+        Adw.SwitchRow recent_apps_row {
+          title: _("_Recent Apps");
+          subtitle: _("Show recently opened apps above all apps");
+          use-underline: true;
+        }
+
+        Adw.SwitchRow recent_dock_apps_row {
+          title: _("Include _Dock Apps");
+          subtitle: _("Also show recent apps that are pinned to the dock");
+          use-underline: true;
+        }
       }
 
       Adw.PreferencesGroup clipboard_group {
