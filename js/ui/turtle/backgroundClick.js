@@ -374,7 +374,7 @@ export class BackgroundClick {
      *   the focus (by default: now)
      * @returns {boolean}
      */
-    _isWaiting(window, shown, isFocused = hasFocus) {
+    _isWaiting(window, shown, isFocused = hasFocus, sorted = null) {
         if (!this._enabled)
             return false;
         if (isFocused(window))
@@ -387,12 +387,12 @@ export class BackgroundClick {
             return false;
 
         if (this._mode === Mode.WHEN_COVERED)
-            return this._isCovered(window, shown);
+            return this._isCovered(window, shown, sorted);
         return true;
     }
 
-    _isCovered(window, shown) {
-        const sorted = global.display.sort_windows_by_stacking(shown);
+    _isCovered(window, shown, sorted = null) {
+        sorted ??= global.display.sort_windows_by_stacking(shown);
         const index = sorted.indexOf(window);
         if (index < 0)
             return false;
@@ -466,9 +466,13 @@ export class BackgroundClick {
 
     _trackWindow(window) {
         const queue = () => this._queueDimUpdate();
+        const queueGeom = () => {
+            if (this._mode === Mode.WHEN_COVERED)
+                this._queueDimUpdate();
+        };
         window.connectObject(
-            'position-changed', queue,
-            'size-changed', queue,
+            'position-changed', queueGeom,
+            'size-changed', queueGeom,
             'notify::minimized', queue,
             'workspace-changed', queue,
             'shown', queue,
@@ -536,8 +540,10 @@ export class BackgroundClick {
         }
         const all = global.display.list_all_windows();
         const shown = all.filter(isShown);
+        const sorted = this._mode === Mode.WHEN_COVERED
+            ? global.display.sort_windows_by_stacking(shown) : null;
         this._updateDim([
-            ...shown.filter(w => this._isWaiting(w, shown)),
+            ...shown.filter(w => this._isWaiting(w, shown, hasFocus, sorted)),
             ...this._waitingParked(all, shown),
         ]);
     }
@@ -577,8 +583,10 @@ export class BackgroundClick {
             // switch (other monitors', tag-along windows).
             const onScreen = [...windows,
                 ...shown.filter(w => vws.isWindowOnWorkspace(w, monitor, ws))];
+            const sorted = this._mode === Mode.WHEN_COVERED
+                ? global.display.sort_windows_by_stacking(onScreen) : null;
             for (const window of windows) {
-                if (this._isWaiting(window, onScreen, w => w === focused))
+                if (this._isWaiting(window, onScreen, w => w === focused, sorted))
                     waiting.push(window);
             }
         }

@@ -161,6 +161,7 @@ transfer_bytes_cb (MetaSelection *selection,
   ((StClipboardContentCallbackFunc) data->callback) (data->clipboard, bytes,
                                                      data->user_data);
   g_object_unref (data->stream);
+  g_free (data);
   g_clear_pointer (&bytes, g_bytes_unref);
 }
 

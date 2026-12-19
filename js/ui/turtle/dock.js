@@ -482,14 +482,18 @@ class Dock extends St.Bin {
 
     _trackWindow(window) {
         const queue = () => this._queueUpdateVisibility();
+        const queuePrimary = () => {
+            if (window.get_monitor() === Main.layoutManager.primaryIndex)
+                queue();
+        };
         // Whether a window is on screen changes the app's dot.
         const queueAll = () => {
             queue();
             this._queueUpdateDots();
         };
         window.connectObject(
-            'position-changed', queue,
-            'size-changed', queue,
+            'position-changed', queuePrimary,
+            'size-changed', queuePrimary,
             'shown', queueAll,
             'workspace-changed', queueAll,
             'notify::minimized', () => {
@@ -587,13 +591,13 @@ class Dock extends St.Bin {
 
     // Whether a window covers the dock's pill on the primary monitor's
     // (index) workspace ws (in 'dodge-active', the focused window only).
-    _windowOverlapsDash(index, ws) {
+    _windowOverlapsDash(index, ws, windows = global.display.list_all_windows()) {
         const dash = this._getPillRect();
         if (dash.width <= 0 || dash.height <= 0)
             return false;
 
         const active = this._hideMode === 'dodge-active' ? this._activeWindows() : null;
-        return global.display.list_all_windows().some(window => {
+        return windows.some(window => {
             if (active?.has(window) === false ||
                 this._ignoredWindows.has(window) ||
                 window.is_override_redirect() ||
@@ -611,12 +615,12 @@ class Dock extends St.Bin {
     // Whether any window covers the entire primary monitor (including a
     // maximized window when the top bar releases its strut), making mutter
     // eligible for direct scanout.
-    _windowCoversMonitor(index, ws) {
+    _windowCoversMonitor(index, ws, windows = global.display.list_all_windows()) {
         const mon = Main.layoutManager.monitors[index];
         if (!mon)
             return false;
 
-        return global.display.list_all_windows().some(window => {
+        return windows.some(window => {
             if (this._ignoredWindows.has(window) ||
                 window.is_override_redirect() ||
                 !window.showing_on_its_workspace() ||
@@ -665,10 +669,11 @@ class Dock extends St.Bin {
         const fullscreenOn = ws => Main.sessionMode.hasWindows &&
             SwitchProgress.fullscreenOn(index, ws);
         const desktop = 1 - SwitchProgress.overviewProgress();
+        const windows = desktop > 0 ? global.display.list_all_windows() : [];
         this._fullscreen = desktop * SwitchProgress.blend(index,
             ws => fullscreenOn(ws) ? 1 : 0);
         this._coversMonitor = desktop * SwitchProgress.blend(index,
-            ws => (fullscreenOn(ws) || this._windowCoversMonitor(index, ws)) ? 1 : 0);
+            ws => (fullscreenOn(ws) || this._windowCoversMonitor(index, ws, windows)) ? 1 : 0);
         const hidden = desktop * SwitchProgress.blend(index, ws => {
             if (this._hideMode === 'overview-only')
                 return 1;
@@ -678,7 +683,7 @@ class Dock extends St.Bin {
                 return 0;
             if (this._hideMode === 'always-hide')
                 return 1;
-            return this._windowOverlapsDash(index, ws) ? 1 : 0;
+            return this._windowOverlapsDash(index, ws, windows) ? 1 : 0;
         });
         // Shown before it slides in: unmapped actors don't animate.
         if (hidden < 1 && !this.visible)

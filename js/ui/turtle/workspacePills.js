@@ -319,13 +319,19 @@ class WorkspacePill extends St.Bin {
         if (this._destroyed)
             return;
         const index = this.monitorIndex;
+        const overlapCache = new Map();
+        const overlaps = ws => {
+            if (!overlapCache.has(ws))
+                overlapCache.set(ws, this._windowOverlaps(ws));
+            return overlapCache.get(ws);
+        };
         const kept = this._revealed || this.hovered || this._manager.held;
         const desktop = 1 - SwitchProgress.overviewProgress();
         const hidden = kept ? 0
-            : desktop * SwitchProgress.blend(index, ws => this._windowOverlaps(ws) ? 1 : 0);
+            : desktop * SwitchProgress.blend(index, ws => overlaps(ws) ? 1 : 0);
         this._setHidden(hidden, !SwitchProgress.driven(index));
         this._syncUnredirect();
-        this.syncBackdrop();
+        this.syncBackdrop(overlaps);
     }
 
     // Slides the pill up by value (0..1) of its height.
@@ -367,7 +373,7 @@ class WorkspacePill extends St.Bin {
     // while a switch runs on it) and the overview's progress, like the top
     // bar's (panelLook.js): while either moves it follows directly; at rest
     // changes ease.
-    syncBackdrop() {
+    syncBackdrop(overlaps = null) {
         if (this._destroyed)
             return;
         const index = this.monitorIndex;
@@ -375,7 +381,7 @@ class WorkspacePill extends St.Bin {
         const solid = !this._manager.transparent;
         const desktop = solid ? 1 : 1 - SwitchProgress.overviewProgress();
         const covered = solid ? 1 : SwitchProgress.blend(index,
-            ws => this._windowOverlaps(ws) ? 1 : 0);
+            ws => (overlaps ? overlaps(ws) : this._windowOverlaps(ws)) ? 1 : 0);
         const opacity = Math.round(desktop * covered * 255);
         if (!SwitchProgress.driven(index) &&
             St.Settings.get().enable_animations) {
@@ -400,9 +406,10 @@ class WorkspacePill extends St.Bin {
     // shell above it shows. Here, unlike under the top bar, a maximized
     // window does cover it, so while the pill is drawn over a window
     // (shown or sliding), keep mutter compositing.
-    _syncUnredirect(overlapped = this._windowOverlaps()) {
-        const disable = !this._destroyed && this.mapped && this.button.visible &&
-            (this._shown || this._sliding) && overlapped;
+    _syncUnredirect(overlapped = null) {
+        const candidate = !this._destroyed && this.mapped && this.button.visible &&
+            (this._shown || this._sliding);
+        const disable = candidate && (overlapped ?? this._windowOverlaps());
         if (disable === this._unredirectDisabled)
             return;
         this._unredirectDisabled = disable;
@@ -464,8 +471,31 @@ export class WorkspacePills {
             }
         }
 
+        this._windows = new Set();
+        this._tracking = false;
         Main.layoutManager.connectObject('monitors-changed', () => this._rebuild(), this);
         Main.sessionMode.connectObject('updated', () => this._sync(), this);
+        this._rebuild();
+    }
+
+    _syncTracking() {
+        const want = this._pills.length > 0;
+        if (want === this._tracking)
+            return;
+        this._tracking = want;
+
+        if (!want) {
+            Main.overview.disconnectObject(this);
+            global.display.disconnectObject(this);
+            global.workspace_manager.disconnectObject(this);
+            this._vws.disconnectObject(this);
+            SwitchProgress.overviewAdjustment()?.disconnectObject(this);
+            for (const window of this._windows)
+                window.disconnectObject(this);
+            this._windows.clear();
+            return;
+        }
+
         Main.overview.connectObject(
             'showing', () => this._sync(),
             'hiding', () => this._sync(),
@@ -473,7 +503,6 @@ export class WorkspacePills {
             this);
         // Windows the pills may have to dodge.
         const queue = () => this._queueUpdate();
-        this._windows = new Set();
         global.display.connectObject(
             'window-created', (_display, window) => this._watchWindow(window),
             'restacked', queue,
@@ -483,7 +512,7 @@ export class WorkspacePills {
         global.workspace_manager.connectObject('active-workspace-changed', queue, this);
         // A switch's and the overview's steps: the pills (slide and
         // backdrop) follow them in the same step.
-        vws.connectObject(
+        this._vws.connectObject(
             'changed', queue,
             'progress', (_vws, monitor) => this.getPill(monitor)?.updateVisibility(),
             this);
@@ -491,7 +520,6 @@ export class WorkspacePills {
             () => this._pills.forEach(p => p.updateVisibility()), this);
         for (const window of global.display.list_all_windows())
             this._watchWindow(window);
-        this._rebuild();
     }
 
     _queueUpdate() {
@@ -503,9 +531,12 @@ export class WorkspacePills {
             return;
         this._windows.add(window);
         const queue = () => this._queueUpdate();
+        const queueMonitor = () => {
+            this.getPill(window.get_monitor())?.queueUpdateVisibility();
+        };
         window.connectObject(
-            'position-changed', queue,
-            'size-changed', queue,
+            'position-changed', queueMonitor,
+            'size-changed', queueMonitor,
             'shown', queue,
             'workspace-changed', queue,
             'notify::minimized', queue,
@@ -567,6 +598,7 @@ export class WorkspacePills {
         this._pills = [...monitors.keys()]
             .filter(i => i !== primaryIndex)
             .map(i => new WorkspacePill(this, i, this._vws));
+        this._syncTracking();
     }
 
     _sync() {

@@ -233,7 +233,7 @@ export class PanelLook {
                 this._revealed = false;
                 this._removeHideTimeout();
                 this._updateBarrier();
-                this._reconstrainWindows();
+                this._syncConstraints();
                 this._sync();
             }, this);
         }
@@ -418,13 +418,19 @@ export class PanelLook {
         if (this._windows.has(window))
             return;
         this._windows.add(window);
-        if (COUNTED_TYPES.includes(window.get_window_type())) {
+        if (this._hideMode !== 'fullscreen' &&
+            COUNTED_TYPES.includes(window.get_window_type())) {
             window.add_external_constraint(this._constraint);
             this._constrainedWindows.add(window);
         }
+        const queueGeom = () => {
+            if (window.get_monitor() === Main.layoutManager.primaryIndex &&
+                (window.maximized_vertically || window.is_fullscreen()))
+                this._queueSync();
+        };
         window.connectObject(
-            'position-changed', () => this._queueSync(),
-            'size-changed', () => this._queueSync(),
+            'position-changed', queueGeom,
+            'size-changed', queueGeom,
             'workspace-changed', () => this._queueSync(),
             'notify::minimized', () => this._queueSync(),
             'notify::maximized-horizontally', () => {
@@ -546,6 +552,40 @@ export class PanelLook {
                 dropOn = vws ? 0 : active;
         }
         Main.layoutManager.setPanelStrutDroppedOn(dropOn);
+    }
+
+    // Only attach the external constraint while panel-hide-mode can hide the
+    // bar for maximized/tiled windows; in the default 'fullscreen' mode,
+    // mutter doesn't need to call into JS on every window geometry constrain.
+    _syncConstraints() {
+        if (!this._enabled)
+            return;
+        if (this._hideMode === 'fullscreen') {
+            const hadConstrained = [...this._constrainedWindows];
+            for (const window of hadConstrained)
+                window.remove_external_constraint(this._constraint);
+            this._constrainedWindows.clear();
+            const primary = Main.layoutManager.primaryIndex;
+            if (primary >= 0) {
+                for (const window of hadConstrained) {
+                    if (window.get_monitor() !== primary ||
+                        window.is_fullscreen() ||
+                        !window.maximized_vertically)
+                        continue;
+                    const f = window.get_frame_rect();
+                    window.move_resize_frame(false, f.x, f.y, f.width, f.height);
+                }
+            }
+            return;
+        }
+        for (const window of this._windows) {
+            if (!this._constrainedWindows.has(window) &&
+                COUNTED_TYPES.includes(window.get_window_type())) {
+                window.add_external_constraint(this._constraint);
+                this._constrainedWindows.add(window);
+            }
+        }
+        this._reconstrainWindows();
     }
 
     _reconstrainWindows() {

@@ -759,15 +759,41 @@ class ControlPopupMenu extends PopupMenu.PopupMenu {
     }
 }
 
+// Caches the StShadowHelper behind an IndicatorShadow, rebuilding it only
+// when the actor or its child actually redrew (ACTOR_DIRTY) or its size or
+// theme changed. That way an unrelated top-bar paint (the clock ticking,
+// another button hovering) reuses the cached shadow texture instead of
+// rendering and blurring the custom indicator offscreen every frame.
+const IndicatorShadowEffect = GObject.registerClass(
+class IndicatorShadowEffect extends Clutter.Effect {
+    constructor() {
+        super();
+        this._helper = null;
+    }
+
+    invalidate() {
+        this._helper = null;
+    }
+
+    vfunc_paint_node(node, paintContext, flags) {
+        const actor = this.get_actor();
+        const box = actor?._shadowSource();
+        if (box) {
+            const dirty = (flags & Clutter.EffectPaintFlags.ACTOR_DIRTY) !== 0;
+            if (!this._helper || dirty)
+                this._helper = St.ShadowHelper.new(actor._shadow);
+            this._helper.update(actor.child, paintContext);
+            this._helper.paint(node, box, actor.get_paint_opacity());
+        }
+        super.vfunc_paint_node(node, paintContext, flags);
+    }
+});
+
 // An extension's custom indicator (createIndicatorActor()) with the shadow
 // the bar gives its labels and icons (its text-shadow: on the clear bar),
 // made from what the indicator draws, as St does for text and icons
 // (StShadowHelper). St's own shadows inside it are turned off
 // (_turtle-controls.scss), so nothing gets two.
-//
-// Made again at each paint: an StShadowHelper alone is only made again when
-// the size changes, and the drawing changes in place (a meter filling up).
-// It's a small offscreen render and blur, only when the bar repaints there.
 //
 // A horizontal box, like the button's own: the indicator is laid out as if
 // it were in it (y_align FILL takes the bar's height).
@@ -781,11 +807,21 @@ class IndicatorShadow extends St.BoxLayout {
         this.child = child;
         this.add_child(child);
         this._shadow = null;
+        this._shadowEffect = new IndicatorShadowEffect();
+        this._shadowEffect.enabled = false;
+        this.add_effect(this._shadowEffect);
+        this.connect('notify::mapped', () => {
+            if (!this.mapped)
+                this._shadowEffect.invalidate();
+        });
+        this.connect('destroy', () => this._shadowEffect.invalidate());
     }
 
     vfunc_style_changed() {
         super.vfunc_style_changed();
         this._shadow = this.get_theme_node().get_text_shadow();
+        this._shadowEffect.invalidate();
+        this._shadowEffect.enabled = !!this._shadow;
         this.queue_redraw();
     }
 
@@ -807,16 +843,6 @@ class IndicatorShadow extends St.BoxLayout {
             volume.union_box(shadowBox);
         }
         return true;
-    }
-
-    vfunc_paint_node(node, paintContext) {
-        const box = this._shadowSource();
-        if (box) {
-            const helper = St.ShadowHelper.new(this._shadow);
-            helper.update(this.child, paintContext);
-            helper.paint(node, box, this.get_paint_opacity());
-        }
-        super.vfunc_paint_node(node, paintContext);
     }
 });
 
