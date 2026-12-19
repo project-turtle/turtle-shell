@@ -32,6 +32,12 @@ $submenu_bg_color: if($variant == 'light', darken($menu_bg_color, 17%),  lighten
   box-shadow: 0 2px 4px 0 $shadow_color;
 }
 
+// turtle-shell: a menu taller than the screen scrolls (popupScroll.js); its
+// scrollbar stays inside the menu's border and rounded corners
+.turtle-popup-menu-scroll StScrollBar {
+  margin: $modal_radius * 1.25 1px;
+}
+
 // menu items
 .popup-menu-item {
   @include menuitem($bg:$menuitem_bg_color);
