@@ -12,7 +12,11 @@
 //    the desktop, followed 1:1 by overview.js): a grid of the apps, all of
 //    them (by name) while the search is empty, in a wider panel below the
 //    search box, with category filters (a click on one filters, another
-//    click on it shows all apps again).
+//    click on it shows all apps again). Unsearched and unfiltered, a row of
+//    the apps launched most recently (recentApps.js; not those pinned to
+//    the dock unless spotlight-recent-dock-apps is on; none with
+//    spotlight-recent-apps off) comes first, above a line: an app can be
+//    in both.
 //  - Clipboard (Super+V): the clipboard history (clipboardHistory.js),
 //    pinned items first (text without an icon, images as thumbnails).
 //    Choosing an item makes it the clipboard's content (for the user to
@@ -93,6 +97,7 @@ import * as DockApps from './dockApps.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import * as Items from './spotlightItems.js';
 import * as Launchers from './launchers.js';
+import {RecentApps} from './recentApps.js';
 import * as Shortcuts from './shortcuts.js';
 
 export const SCHEMA = 'org.gnome.shell.turtle';
@@ -119,7 +124,7 @@ const HINTS = {
 // The icon at the start of the search box.
 const MODE_ICONS = {
     [Mode.SEARCH]: 'edit-find-symbolic',
-    [Mode.APPS]: 'view-app-grid-symbolic',
+    [Mode.APPS]: 'turtle-apps-symbolic',
     [Mode.CLIPBOARD]: 'edit-paste-symbolic',
 };
 
@@ -460,6 +465,9 @@ export const Spotlight = GObject.registerClass({
         this._gesture = false;
         this._drag = null;
         this._gridItems = null; // app id -> GridItem, built on first use
+        this._recentItems = null; // the same, for the row of recent apps
+        this._gridRows = []; // [first result index, length] of each grid row
+        this._recentApps = new RecentApps();
         this._appCategories = null; // app id -> Set of CATEGORIES ids
         this._category = null; // the Apps view's filter
         this._settingText = false;
@@ -614,6 +622,26 @@ export const Spotlight = GObject.registerClass({
                 this._refreshResults();
             }, this);
         }
+
+        // The Apps view's row of recent apps.
+        this._showRecents = true;
+        this._recentDockApps = false;
+        const syncRecents = () => {
+            if (schema.has_key('spotlight-recent-apps'))
+                this._showRecents = this._settings.get_boolean('spotlight-recent-apps');
+            if (schema.has_key('spotlight-recent-dock-apps'))
+                this._recentDockApps = this._settings.get_boolean('spotlight-recent-dock-apps');
+            if (this._mode === Mode.APPS)
+                this._refreshResults();
+        };
+        syncRecents();
+        this._settings.connectObject(
+            'changed::spotlight-recent-apps', syncRecents,
+            'changed::spotlight-recent-dock-apps', syncRecents, this);
+        AppFavorites.getAppFavorites().connectObject('changed', () => {
+            if (this._mode === Mode.APPS)
+                this._refreshResults();
+        }, this);
 
         this._addKeybinding('toggle-spotlight', Mode.SEARCH);
         if (this.clipboard && schema.has_key('toggle-clipboard'))
@@ -1796,6 +1824,7 @@ export const Spotlight = GObject.registerClass({
         if (this._gridItems)
             return;
         this._gridItems = new Map();
+        this._recentItems = new Map();
         this._appCategories = new Map();
         const apps = this._appSystem.get_installed()
             .filter(info => this._parentalControls.shouldShowApp(info))
@@ -1812,16 +1841,37 @@ export const Spotlight = GObject.registerClass({
         this._syncCategories();
     }
 
-    _gridItem(app) {
-        let item = this._gridItems.get(app.get_id());
+    // The app's item in the grid (cache: this._gridItems), or in the row of
+    // recent apps (this._recentItems; an app can show in both).
+    _gridItem(app, cache = this._gridItems) {
+        let item = cache.get(app.get_id());
         if (!item) {
             item = new GridItem(app);
             item.connect('clicked', () => this._activate(item, false));
             new AppDragSource(this, item, app, item.iconActor);
             this._addContextMenu(item, menu => this._fillAppMenu(menu, app));
-            this._gridItems.set(app.get_id(), item);
+            cache.set(app.get_id(), item);
         }
         return item;
+    }
+
+    // The row of recent apps: the latest launched first, a row's worth,
+    // without the apps pinned to the dock unless asked.
+    _recentRow() {
+        if (!this._showRecents)
+            return [];
+        const favorites = AppFavorites.getAppFavorites();
+        const apps = [];
+        for (const id of this._recentApps.ids) {
+            if (apps.length === GRID_COLUMNS)
+                break;
+            if (!this._recentDockApps && favorites.isFavorite(id))
+                continue;
+            const app = this._appSystem.lookup_app(id);
+            if (app && this._gridItems.has(id))
+                apps.push(app);
+        }
+        return apps;
     }
 
     _destroyGrid() {
@@ -1832,7 +1882,10 @@ export const Spotlight = GObject.registerClass({
         }
         for (const item of this._gridItems?.values() ?? [])
             item.destroy();
+        for (const item of this._recentItems?.values() ?? [])
+            item.destroy();
         this._gridItems = null;
+        this._recentItems = null;
     }
 
     // Empties the rows, keeping the (cached) items.
@@ -1852,19 +1905,44 @@ export const Spotlight = GObject.registerClass({
                 this._appCategories.get(app.get_id())?.has(this._category));
         }
         this._clearGridRows();
-        const items = apps.map(app => this._gridItem(app));
-        let row = null;
-        items.forEach((item, i) => {
-            if (i % GRID_COLUMNS === 0) {
-                row = new St.BoxLayout({style_class: 'turtle-spotlight-grid-row'});
-                this._grid.add_child(row);
+        this._gridRows = [];
+        const results = [];
+        const addRow = (items, styleClass = 'turtle-spotlight-grid-row') => {
+            const row = new St.BoxLayout({style_class: styleClass});
+            for (const item of items) {
+                item.selected = false;
+                row.add_child(item);
             }
-            item.selected = false;
-            row.add_child(item);
-        });
-        this._results = items;
-        this._gridScroll.visible = items.length > 0;
-        this._gridEmpty.visible = items.length === 0;
+            this._grid.add_child(row);
+            this._gridRows.push([results.length, items.length]);
+            results.push(...items);
+        };
+        const recents = !query && !this._category && apps.length > 0
+            ? this._recentRow() : [];
+        if (recents.length > 0) {
+            addRow(recents.map(app => this._gridItem(app, this._recentItems)),
+                'turtle-spotlight-grid-row turtle-spotlight-recents');
+            this._grid.add_child(new St.Widget({style_class: 'turtle-spotlight-grid-divider'}));
+        }
+        const items = apps.map(app => this._gridItem(app));
+        for (let i = 0; i < items.length; i += GRID_COLUMNS)
+            addRow(items.slice(i, i + GRID_COLUMNS));
+        this._results = results;
+        this._gridScroll.visible = results.length > 0;
+        this._gridEmpty.visible = results.length === 0;
+    }
+
+    // The grid result above or below (down) result index, in the same
+    // column or the row's last; the first or the last result past the
+    // grid's top or bottom.
+    _gridStep(index, down) {
+        const rows = this._gridRows;
+        const r = rows.findIndex(([first, length]) => index < first + length);
+        const target = rows[r + (down ? 1 : -1)];
+        if (r < 0 || !target)
+            return down ? this._results.length - 1 : 0;
+        const [first, length] = target;
+        return first + Math.min(index - rows[r][0], length - 1);
     }
 
     // --- the clipboard ---------------------------------------------------
@@ -2026,12 +2104,13 @@ export const Spotlight = GObject.registerClass({
         const ctrl = (pressed | latched | locked) & Clutter.ModifierType.CONTROL_MASK;
         const n = this._results.length;
         const grid = this._mode === Mode.APPS;
+        // (delta: ±1, or ±GRID_COLUMNS for a grid row up or down)
         const move = delta => {
             if (n > 0 && this._selected < 0)
                 this._select(delta > 0 || grid ? 0 : n - 1);
             else if (n > 0)
                 this._select(grid && Math.abs(delta) > 1
-                    ? Math.clamp(this._selected + delta, 0, n - 1)
+                    ? this._gridStep(this._selected, delta > 0)
                     : (this._selected + delta + n) % n);
             return Clutter.EVENT_STOP;
         };

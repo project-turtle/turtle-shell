@@ -397,6 +397,22 @@
         search ("1+3", "sqrt(2)", "300F to C") as its first result.
       </description>
     </key>
+    <key name="spotlight-recent-apps" type="b">
+      <default>true</default>
+      <summary>Recent apps in Spotlight</summary>
+      <description>
+        Shows the apps launched most recently in a row above all apps in
+        Spotlight's Apps view.
+      </description>
+    </key>
+    <key name="spotlight-recent-dock-apps" type="b">
+      <default>false</default>
+      <summary>Dock apps among recent apps</summary>
+      <description>
+        Also shows apps pinned to the dock in Spotlight's row of recent apps
+        (spotlight-recent-apps). Off, they show only in the dock.
+      </description>
+    </key>
     <key name="toggle-spotlight" type="as">
       <default>['&lt;Super&gt;space']</default>
       <summary>Spotlight</summary>
