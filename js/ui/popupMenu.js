@@ -11,6 +11,7 @@ import * as BoxPointer from './boxpointer.js';
 import * as Main from './main.js';
 import * as Params from '../misc/params.js';
 import {openSettingsApp} from './turtle/settingsPanels.js';
+import * as PopupScroll from './turtle/popupScroll.js';
 
 /** @enum {number} */
 export const Ornament = {
@@ -1035,7 +1036,9 @@ export class PopupMenu extends PopupMenuBase {
         this.actor._delegate = this;
         this.actor.style_class = 'popup-menu-boxpointer';
 
-        this._boxPointer.bin.set_child(this.box);
+        // turtle-shell: menus taller than the screen scroll (popupScroll.js)
+        this._turtleScroll = PopupScroll.wrap(this);
+        this._boxPointer.bin.set_child(this._turtleScroll);
         this.actor.add_style_class_name('popup-menu');
         this.actor.set_keynav_flags(St.KeynavFlags.WRAP_VERTICALLY);
 
@@ -1147,6 +1150,7 @@ export class PopupMenu extends PopupMenuBase {
         }
 
         const animate = this._getPopupAnimationFromParams(params);
+        PopupScroll.fit(this._turtleScroll); // turtle-shell
         this._boxPointer.setPosition(this.sourceActor, this._arrowAlignment);
         this._boxPointer.open(animate);
 

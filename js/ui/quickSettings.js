@@ -852,6 +852,9 @@ export const QuickSettingsMenu = class extends PopupMenu.PopupMenu {
         this.box.connect('notify::y',  () => updateOffset(yConstraint, 'y'));
         this._boxPointer.bin.connect('notify::y',
             () => updateOffset(yConstraint, 'y'));
+        // turtle-shell: a menu taller than the screen scrolls (popupScroll.js)
+        this._turtleScroll.vadjustment.connect('notify::value',
+            () => updateOffset(yConstraint, 'y'));
 
         this._overlay.add_constraint(xConstraint);
         this._overlay.add_constraint(yConstraint);
