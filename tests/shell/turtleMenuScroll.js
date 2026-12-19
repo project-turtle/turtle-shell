@@ -5,7 +5,8 @@
 // from the bottom of the screen (pointing down, like the dock's) and a top
 // bar menu, each with far more items than fit: each stays inside the work
 // area, scrolls, and the keyboard brings the last item into view. A short
-// menu is as before: no cap, nothing to scroll.
+// menu is as before: no cap, nothing to scroll, and its box (the card) fills
+// the menu's min-width.
 // Screenshots go to $TURTLE_SCREENSHOT_DIR.
 
 import Clutter from 'gi://Clutter';
@@ -211,6 +212,15 @@ export async function run() {
         check(!view.vscrollbar_visible, 'a short menu shows no scrollbar');
         const [, natural] = short.box.get_preferred_height(-1);
         check(Math.abs(short.box.height - natural) < 1, 'a short menu is its natural height');
+        // Its box fills the BoxPointer, which keeps .popup-menu's min-width
+        // (the items alone are far narrower).
+        const bin = short._boxPointer.bin;
+        const binWidth = bin.get_theme_node().get_content_box(bin.get_allocation_box()).get_width();
+        const [, itemsWidth] = short.box.get_children()[0].get_preferred_width(-1);
+        check(Math.abs(short.box.width - binWidth) < 1,
+            `a short menu's box fills its BoxPointer (${short.box.width} of ${binWidth})`);
+        check(short.box.width > itemsWidth + 20,
+            `a short menu is wider than its items (${short.box.width}, items ${itemsWidth})`);
         short.close({animate: false});
         await settle();
     } finally {
