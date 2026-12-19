@@ -13,6 +13,11 @@
 // always saved to disk, the rest only with the persist setting, in
 // $XDG_DATA_HOME/turtle-shell/clipboard/ (readable only by the user).
 //
+// Unpinned items held in memory (text, and images not saved to disk, as
+// when persist is off) are also capped at max-memory MB: past it, the
+// oldest images go first, then the oldest text. The newest copy always
+// stays.
+//
 // Choosing an item (select()) makes it the clipboard's content, for the
 // user to paste: nothing is pasted for them.
 //
@@ -46,6 +51,7 @@ const TEXT_MIMETYPES = [
 const IMAGE_MIMETYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'];
 const MAX_TEXT_LENGTH = 1 << 20; // characters
 const MAX_IMAGE_SIZE = 10 << 20; // bytes
+const MB = 1 << 20; // max-memory's unit
 const SAVE_DELAY = 500; // ms
 const INDEX_FILE = 'history.json';
 
@@ -87,6 +93,12 @@ class Item {
 
     get isImage() {
         return this.kind === 'image';
+    }
+
+    // Roughly how many bytes it holds in memory (an image saved to disk:
+    // none; thumbnails are small and not counted).
+    get memorySize() {
+        return this.isImage ? this.bytes?.get_size() ?? 0 : this.text.length;
     }
 
     clearThumbnail() {
@@ -203,10 +215,8 @@ export class ClipboardHistory extends Signals.EventEmitter {
                 this.emit('changed');
             },
             'changed::paused', () => this.emit('changed'),
-            'changed::max-items', () => {
-                this._trim();
-                this.emit('changed');
-            },
+            'changed::max-items', () => this._trimAndNotify(),
+            'changed::max-memory', () => this._trimAndNotify(),
             'changed::save-images', () => {
                 if (!this._settings.get_boolean('save-images'))
                     this._removeWhere(item => item.isImage && !item.pinned);
@@ -365,11 +375,40 @@ export class ClipboardHistory extends Signals.EventEmitter {
         this._changed();
     }
 
-    // Drops the oldest unpinned items beyond max-items.
+    // Drops the oldest unpinned items beyond max-items, then, while unpinned
+    // items hold more than max-memory, the oldest unpinned images, then the
+    // oldest unpinned text (never the newest item). Returns whether it
+    // dropped any.
     _trim() {
+        const n = this._items.length;
         const max = this._settings.get_int('max-items');
         let unpinned = 0;
         this._items = this._items.filter(item => item.pinned || ++unpinned <= max);
+
+        const cap = this._settings.get_int('max-memory') * MB;
+        let used = 0;
+        for (const item of this._items)
+            used += item.pinned ? 0 : item.memorySize;
+        let freedImages = false;
+        for (const kind of ['image', 'text']) {
+            for (let i = this._items.length - 1; i > 0 && used > cap; i--) {
+                const item = this._items[i];
+                if (item.pinned || item.kind !== kind || item.memorySize === 0)
+                    continue;
+                used -= item.memorySize;
+                freedImages ||= item.isImage;
+                this._items.splice(i, 1);
+                console.log(`turtle-clipboard: over max-memory, dropped ${item.kind} item ${item.id}`);
+            }
+        }
+        if (freedImages)
+            Shell.util_queue_trim_heap();
+        return this._items.length !== n;
+    }
+
+    _trimAndNotify() {
+        if (this._trim())
+            this._changed();
     }
 
     _removeWhere(predicate) {
@@ -477,13 +516,19 @@ export class ClipboardHistory extends Signals.EventEmitter {
             });
             this._write(GLib.build_filenamev([this._dir, INDEX_FILE]),
                 new GLib.Bytes(new TextEncoder().encode(JSON.stringify(entries))));
-            // Images that aren't saved anymore live in memory only.
+            // Images that aren't saved anymore live in memory only (and
+            // count toward max-memory).
+            let loaded = false;
             for (const item of this._items) {
                 if (item.isImage && item.file && !keep.has(item.hash)) {
                     item.bytes = item.getBytes();
                     item.file = null;
+                    loaded = true;
                 }
             }
+            // (Trimmed items aren't in the index: no need to save again.)
+            if (loaded && this._trim())
+                this.emit('changed');
             const children = dir.enumerate_children('standard::name',
                 Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
             let info;

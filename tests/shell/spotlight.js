@@ -717,6 +717,46 @@ async function testClipboardImage(spotlight, input, history, clipboard) {
     settings.reset('save-images');
 }
 
+// The memory cap: unpinned images kept in memory (persist off) past
+// max-memory drop, the oldest first, before any text; pinned ones stay.
+async function testClipboardMemory(history) {
+    const settings = history.settings;
+    const MB = 1 << 20;
+    const image = n => {
+        const data = new Uint8Array(4 * MB);
+        data[0] = n; // (a different hash each)
+        history._addImage('image/png', new GLib.Bytes(data));
+        return history._items[0];
+    };
+    const labels = () => history.items.map(i => i.text || `image ${i.id}`);
+    const pinned = image(1);
+    history.setPinned(pinned, true);
+    const oldest = image(2);
+    history._addText('turtle clip memory');
+    const older = image(3);
+    const newer = image(4);
+    check([pinned, oldest, older, newer].every(i => history._items.includes(i)),
+        `under the default 100 MB, all images stay (${labels()})`);
+
+    // Lowered to 10 MB: 12 MB of unpinned images, so the oldest goes.
+    settings.set_int('max-memory', 10);
+    await Scripting.sleep(100);
+    let kept = history.items;
+    check(!kept.includes(oldest) && kept.includes(older) && kept.includes(newer) &&
+        kept.includes(pinned) && kept.some(i => i.text === 'turtle clip memory'),
+    `past max-memory, the oldest unpinned image goes first; text and pinned stay (${labels()})`);
+
+    // A new copy past the cap pushes out the next oldest image.
+    const newest = image(5);
+    kept = history.items;
+    check(!kept.includes(older) && kept.includes(newer) && kept.includes(newest) &&
+        kept.some(i => i.text === 'turtle clip memory'),
+    `a new image past max-memory drops the oldest image, not text (${labels()})`);
+    settings.reset('max-memory');
+    for (const item of [pinned, newer, newest])
+        history.remove(item);
+}
+
 async function testClipboard(spotlight, input) {
     const history = spotlight.clipboard;
     check(history, 'the clipboard history is on');
@@ -858,6 +898,7 @@ async function testClipboard(spotlight, input) {
     check(true, 'pinned items are always saved, the rest only with persist');
 
     await testClipboardImage(spotlight, input, history, clipboard);
+    await testClipboardMemory(history);
 
     // Clear All keeps pinned items; turned off, the history is cleared.
     await openWith(input, spotlight, Clutter.KEY_v, 'clipboard');
