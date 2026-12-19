@@ -34,6 +34,7 @@ Hard-won lessons on `turtle-dock-drop-helper.js`, dock drag/popup UI, X11→Wayl
 - **`PerfHelper` auto-exits after 30 s idle.** Call `Scripting.disableHelperAutoExit()` at startup in any test that can run >25 s.
 - **`Scripting.waitLeisure()` / `H.settle()` wait for animations to finish.** Sample mid-animation states with plain `Scripting.sleep()`.
 - **Check drawn state, not just `metaWindow.is_hidden()`.** Verify `actor.visible` (`painted()`), non-zero window/popup geometry, and inspect screenshots.
+- **`Mtk.Region.get_extents()` segfaults the shell from JS** (GJS crashes copying the returned `Mtk.Rectangle`, e.g. on a paint context's redraw clip in a test probe). Use `contains_point()`, `is_empty()` or `subtract()` instead.
 - **`console.warn()` is fatal in headless tests** (`G_DEBUG=fatal-warnings`). Use `console.log()` for expected non-fatal paths.
 - **Pending timers during test shutdown crash on disposed actors.** `main.js` runs a shutdown main loop; pending timeouts (like the 4 s "Screen Lock disabled" banner) can fire after actors are disposed. Always cancel timeouts on destroy.
 - **Mutter rejects 2× scale on 1280×720 virtual monitors** (640×360 logical is below minimum). Use `H.applyLayout('scaled-2x')` (2560×1440 monitor).

@@ -10,6 +10,9 @@
 //    changed), the whole dock is repainted on the next frame, so the blur of
 //    what changed reaches all of it and its own last drawing is never
 //    blurred into it;
+//  - moving (the dock sliding, a popover growing in), a surface keeps the
+//    blur it had instead of blurring what is behind it each frame, and is
+//    blurred again once still;
 //  - the dock's icons have no tile behind them;
 //  - settings apply live (blur off, background color);
 //  - the overview's background is the blurred wallpaper (a striped one is
@@ -102,6 +105,28 @@ class PaintProbe extends Clutter.Effect {
         node.add_child(new Clutter.ActorNode(actor, -1));
     }
 });
+
+// Runs action, and returns for each frame in which actor was painted
+// whether its blur moved its last blur with it (ShellBlurEffect:frozen)
+// instead of blurring what is behind it.
+async function recordFrozen(actor, action) {
+    const probe = new PaintProbe();
+    actor.add_effect_with_name('turtle-blur-test-frozen', probe);
+    const frames = [];
+    const id = global.stage.connect('after-paint', () => {
+        if (probe.paints.length === 0)
+            return;
+        probe.paints = [];
+        frames.push(!!actor.get_effect('turtle-blur')?.frozen);
+    });
+    try {
+        await action();
+    } finally {
+        global.stage.disconnect(id);
+        actor.remove_effect(probe);
+    }
+    return frames;
+}
 
 async function openClientWindows() {
     const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-blur-test-client.js']);
@@ -237,6 +262,50 @@ export async function run() {
             check(followed, 'every partial repaint of the dock is followed by a whole one');
         }
 
+        // Sliding, the dock keeps the blur it had (not blurred again each
+        // frame), and is blurred again once still: what changed under it
+        // meanwhile shows.
+        red.raise();
+        await settle(200);
+        const slide = await recordFrozen(bg, async () => {
+            dock.ease({
+                translation_y: 12,
+                duration: 400,
+                mode: Clutter.AnimationMode.LINEAR,
+            });
+            await Scripting.sleep(150);
+            blue.raise();
+            await waitFor(() => !dock.get_transition('translation-y'), 'dock slid');
+            await settle(150);
+        });
+        console.log(`turtleBlur: dock slide paints ${slide.map(f => (f ? 'F' : 'L')).join('')}`);
+        check(slide.filter(f => f).length >= 3, 'sliding, the dock keeps its blur');
+        check(slide.length > 0 && !slide.at(-1), 'and is blurred again once still');
+        const afterSlide = await pickColor(sampleX, sampleY + 12);
+        check(afterSlide.blue > afterSlide.red + 20,
+            `once still, the dock shows the window now behind it (${colorStr(afterSlide)})`);
+        dock.translation_y = 0;
+        await settle(200);
+
+        // Sliding further than half the blur radius past where its blur was
+        // taken (up: down, it goes off the screen), it is blurred again on
+        // the way (lining up with the last blur), and keeps that one.
+        const far = await recordFrozen(bg, async () => {
+            dock.ease({
+                translation_y: -60,
+                duration: 400,
+                mode: Clutter.AnimationMode.LINEAR,
+            });
+            await waitFor(() => !dock.get_transition('translation-y'), 'dock slid');
+            await settle(150);
+        });
+        console.log(`turtleBlur: far dock slide paints ${far.map(f => (f ? 'F' : 'L')).join('')}`);
+        const farLive = far.slice(1, -1).filter(f => !f).length;
+        check(farLive >= 2 && far.filter(f => f).length > far.length / 2,
+            `sliding far, the dock is blurred again on the way (${farLive} times)`);
+        dock.translation_y = 0;
+        await settle(200);
+
         // Settings apply live.
         const tintSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
         tintSettings.set_boolean('enabled', false);
@@ -337,10 +406,19 @@ export async function run() {
 
     // --- Popovers, banners, Spotlight ----------------------------------------
     const quickSettings = Main.panel.statusArea.quickSettings;
-    quickSettings.menu.open();
-    await waitFor(() => quickSettings.menu.isOpen, 'quick settings open');
-    await settle(300);
     const qsBox = quickSettings.menu.box;
+    // Growing in, the popover keeps its first blur (then blurs again).
+    const opening = await recordFrozen(qsBox, async () => {
+        quickSettings.menu.open();
+        await waitFor(() => quickSettings.menu.isOpen, 'quick settings open');
+        await settle(300);
+    });
+    console.log(`turtleBlur: quick settings opening paints ${
+        opening.map(f => (f ? 'F' : 'L')).join('')}`);
+    if (St.Settings.get().enable_animations) {
+        check(opening.some(f => f), 'opening, quick settings keep their first blur');
+        check(opening.length > 0 && !opening.at(-1), 'and are blurred again once open');
+    }
     const qsEffect = qsBox.get_effect('turtle-blur');
     check(qsEffect?.enabled && qsEffect.corner_radius > 0, 'quick settings are blurred, rounded');
     check(qsEffect.radius === effect.radius, 'with the blur radius of the dock');
