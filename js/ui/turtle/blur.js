@@ -392,6 +392,8 @@ class Surface {
 
     _syncShadow(style) {
         const scale = scaleFactor();
+        // Off, it paints nothing and adds nothing to the paint volume.
+        this._shadow.enabled = Boolean(style.shadow && style.shadowOpacity > 0);
         this._shadow.set({
             x: 0,
             y: Math.round(style.shadowSize / 4) * scale,
