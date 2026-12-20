@@ -4,7 +4,7 @@
 //  - Reuses the stock Dash widget (favorites + running apps, DND, app menus,
 //    running-dot indicators) instead of copying dash-to-dock's code.
 //  - The dock is a full-width, non-reactive strip along the bottom of the
-//    primary monitor. Only the centered Dash inside it is reactive.
+//    primary monitor. Only the Dash's pill (DockDash) takes the pointer.
 //  - It reserves no screen space (no strut): maximized windows use the full
 //    height. On the desktop it slides away while a window overlaps it, and
 //    comes back when the pointer pushes against the bottom edge
@@ -95,6 +95,29 @@ const DODGE_WINDOW_TYPES = [
     Meta.WindowType.SPLASHSCREEN,
 ];
 
+// The dock's Dash. It spans the monitor's width (to center the pill and
+// give it room to grow), but only the pill, down to the screen's edge,
+// takes the pointer: hovering, clicking or dropping beside it reaches the
+// windows below and doesn't keep the dock up. (The pick context's mode is
+// hidden from JS, so drags get the pill only too.)
+const DockDash = GObject.registerClass(
+class DockDash extends Dash.Dash {
+    vfunc_pick(context) {
+        if (this.reactive) {
+            const pill = this._background.get_allocation_box();
+            this.pick_box(context, new Clutter.ActorBox({
+                x1: pill.x1,
+                y1: pill.y1,
+                x2: pill.x2,
+                y2: this.height,
+            }));
+        }
+        // Overriding pick() means picking the children ourselves.
+        for (const child of this)
+            child.pick(context);
+    }
+});
+
 export const Dock = GObject.registerClass(
 class Dock extends St.Bin {
     _init() {
@@ -106,7 +129,7 @@ class Dock extends St.Bin {
             y_align: Clutter.ActorAlign.END,
         });
 
-        this.dash = new Dash.Dash();
+        this.dash = new DockDash();
         this.dash.animateOutsideOverview = true;
         // Right-clicking an app: Turtle's app menu (appMenu.js).
         this.dash.appMenuClass = DockAppMenu;

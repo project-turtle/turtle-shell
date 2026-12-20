@@ -281,6 +281,9 @@ export async function run() {
     await waitFor(() => isHidden(), 'revealed dock to hide without the pointer', 3000);
     check(isHidden(), 'revealed dock hides again without the pointer');
 
+    // Beside the pill the pointer neither keeps it up nor is caught by it.
+    await testPointerBesidePill(maximized);
+
     // Minimizing the window brings the dock back.
     maximized.minimize();
     await waitFor(() => isShown(), 'dock to return when overlapping window is minimized');
@@ -521,6 +524,47 @@ function overviewPreview(win) {
 
 // Entering the overview, the minimized window grows out of its dock icon
 // into its place; leaving it, it shrinks back into the icon.
+// After an edge push, the pointer moving up beside the pill (not over it)
+// doesn't keep the dock up, and the window below gets it; over the pill it
+// does keep it up.
+async function testPointerBesidePill(window) {
+    const dock = Main.dock;
+    const m = Main.layoutManager.primaryMonitor;
+    const seat = global.stage.context.get_backend().get_default_seat();
+    pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+    pointerAt = [m.x + m.width / 2, m.y + m.height / 3];
+    await moveTo(...pointerAt, 1);
+
+    dock._reveal();
+    await waitFor(() => isShown(), 'the edge push to reveal the dock');
+    const pill = dock._getPillRect();
+    const beside = [Math.max(m.x + 20, pill.x - 150), pill.y + pill.height / 2];
+    check(beside[0] < pill.x, `a point left of the pill (${beside[0]} < ${pill.x})`);
+    await moveTo(...beside, 8);
+    const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, ...beside);
+    check(!dock.contains(picked),
+        `the dock doesn't catch the pointer beside its pill (${picked})`);
+    const windowActor = window.get_compositor_private();
+    check(picked !== null && windowActor.contains(picked),
+        `the window below gets the pointer beside the pill (${picked})`);
+    check(!dock.dash.hover, 'beside the pill doesn\'t count as hovering the dock');
+    await screenshot('02b2-pointer-beside-pill');
+    await waitFor(() => isHidden(), 'the dock to hide with the pointer beside it', 3000);
+    check(isHidden(), 'the dock hides with the pointer resting beside its pill');
+
+    // Over the pill it stays up past the reveal timeout, then hides once
+    // the pointer leaves.
+    dock._reveal();
+    await waitFor(() => isShown(), 'the edge push to reveal the dock again');
+    await moveTo(pill.x + pill.width / 2, pill.y + pill.height - 2, 6);
+    check(dock.dash.hover, 'the pill\'s bottom edge counts as hovering the dock');
+    await Scripting.sleep(2000);
+    check(isShown(), 'the dock stays up while the pointer is over its pill');
+    await moveTo(m.x + m.width / 2, m.y + m.height / 3, 6);
+    await waitFor(() => isHidden(), 'the dock to hide once the pointer leaves', 3000);
+    check(isHidden(), 'the dock hides once the pointer leaves its pill');
+}
+
 async function testOverviewFromIcon(win, app) {
     const icon = Main.dock.itemRect(itemFor(app).child._delegate.icon.icon);
     const iconCenter = [icon.x + icon.width / 2, icon.y + icon.height / 2];
