@@ -657,6 +657,18 @@ export const Spotlight = GObject.registerClass({
                 this._refreshResults();
         }, this);
 
+        // What Super alone opens, when not the overview (overviewControls.js).
+        this._superKeyMode = null;
+        if (schema.has_key('super-key-action')) {
+            const syncSuperKey = () => {
+                const action = this._settings.get_string('super-key-action');
+                this._superKeyMode =
+                    action === Mode.SEARCH || action === Mode.APPS ? action : null;
+            };
+            syncSuperKey();
+            this._settings.connectObject('changed::super-key-action', syncSuperKey, this);
+        }
+
         this._addKeybinding('toggle-spotlight', Mode.SEARCH);
         if (this.clipboard && schema.has_key('toggle-clipboard'))
             this._addKeybinding('toggle-clipboard', Mode.CLIPBOARD);
@@ -677,6 +689,12 @@ export const Spotlight = GObject.registerClass({
             Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
             () => this.keyToggle(mode));
+    }
+
+    // The view that Super alone opens (super-key-action), or null for the
+    // overview.
+    get superKeyMode() {
+        return this._superKeyMode;
     }
 
     // A view's key: toggles it on the desktop, in the overview and over

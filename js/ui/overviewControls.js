@@ -571,6 +571,16 @@ class ControlsManager extends St.Widget {
             if (this._a11ySettings.get_boolean('stickykeys-enable'))
                 return;
 
+            // turtle-shell: Super alone can open a Spotlight view instead
+            // (super-key-action); it also works over Spotlight, a popup.
+            const spotlightMode = Main.spotlight?.superKeyMode;
+            if (spotlightMode) {
+                Main.spotlight.keyToggle(spotlightMode);
+                return;
+            }
+            if (Main.actionMode === Shell.ActionMode.POPUP)
+                return;
+
             const {initialState, finalState, transitioning} =
                 this._stateAdjustment.getStateTransitionParams();
 

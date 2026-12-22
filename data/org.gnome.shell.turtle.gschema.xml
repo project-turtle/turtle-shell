@@ -389,6 +389,21 @@
         'apps' (Spotlight Apps grid, default), or 'search' (Spotlight Search).
       </description>
     </key>
+    <key name="super-key-action" type="s">
+      <choices>
+        <choice value="overview"/>
+        <choice value="search"/>
+        <choice value="apps"/>
+      </choices>
+      <default>'overview'</default>
+      <summary>What pressing Super alone opens</summary>
+      <description>
+        What pressing and releasing Super on its own opens: 'overview' (the
+        overview, default), 'search' (Spotlight Search) or 'apps' (Spotlight
+        Apps). Super does nothing while org.gnome.mutter overlay-key is empty
+        (Settings → Keyboard → Keyboard Shortcuts → Super Key → Off).
+      </description>
+    </key>
     <key name="spotlight-calculator" type="b">
       <default>true</default>
       <summary>Calculator in Spotlight</summary>

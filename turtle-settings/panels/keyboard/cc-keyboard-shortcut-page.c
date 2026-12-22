@@ -38,16 +38,28 @@
 #include "cc-keyboard-shortcut-row.h"
 #include "cc-list-row.h"
 #include "cc-turtle-launchers.h"
+#include "cc-turtle-rows.h"
 #include "cc-util.h"
 #include "keyboard-shortcuts.h"
 
 #define OLD_ACTIVITIES_OVERVIEW_SHORTCUT "Super_L"
 #define DEFAULT_ACTIVITIES_OVERVIEW_SHORTCUT "Super"
 
+/* turtle-shell: the Super Key row's choices, in order. Off empties
+ * org.gnome.mutter overlay-key; the others set it to Super and pick
+ * org.gnome.shell.turtle super-key-action. */
+#define TURTLE_SCHEMA "org.gnome.shell.turtle"
+#define SUPER_KEY_ACTION_KEY "super-key-action"
+static const char *const SUPER_KEY_ACTIONS[] = { "overview", "search", "apps" };
+#define SUPER_KEY_OFF G_N_ELEMENTS (SUPER_KEY_ACTIONS)
+
 struct _CcKeyboardShortcutPage {
     AdwNavigationPage parent_instance;
 
-    AdwSwitchRow *overview_shortcut_row;
+    AdwComboRow *overview_shortcut_row;
+    GSettings *mutter_settings;
+    GSettings *turtle_settings; /* NULL without Turtle Shell's schema */
+    gboolean updating_super_key;
     AdwButtonRow *reset_all_button_row;
     AdwDialog *reset_all_dialog;
     GtkSearchEntry *search_entry;
@@ -379,7 +391,9 @@ on_reset_all_dialog_response_cb (CcKeyboardShortcutPage *self)
     if (cc_keyboard_manager_get_turtle_launchers (self->manager))
         g_settings_reset (cc_keyboard_manager_get_turtle_launchers (self->manager), "launchers");
 
-    adw_switch_row_set_active (self->overview_shortcut_row, TRUE);
+    g_settings_set_string (self->mutter_settings, "overlay-key", DEFAULT_ACTIVITIES_OVERVIEW_SHORTCUT);
+    if (self->turtle_settings)
+        g_settings_reset (self->turtle_settings, SUPER_KEY_ACTION_KEY);
 }
 
 static void
@@ -464,23 +478,46 @@ shortcut_section_row_activated_cb (CcKeyboardShortcutPage *self, GtkListBoxRow *
     shortcut_custom_items_changed (self);
 }
 
-static gboolean
-get_overview_shortcut_setting (GValue *value, GVariant *variant, gpointer user_data)
+static void
+sync_overview_shortcut_row (CcKeyboardShortcutPage *self)
 {
-    const char *overlay_key = g_variant_get_string (variant, NULL);
-    gboolean enabled = g_strcmp0 (overlay_key, DEFAULT_ACTIVITIES_OVERVIEW_SHORTCUT) == 0
-                       || g_strcmp0 (overlay_key, OLD_ACTIVITIES_OVERVIEW_SHORTCUT) == 0;
-    g_value_set_boolean (value, enabled);
+    g_autofree char *overlay_key = g_settings_get_string (self->mutter_settings, "overlay-key");
+    guint selected = SUPER_KEY_OFF;
 
-    return TRUE;
+    if (g_strcmp0 (overlay_key, DEFAULT_ACTIVITIES_OVERVIEW_SHORTCUT) == 0
+        || g_strcmp0 (overlay_key, OLD_ACTIVITIES_OVERVIEW_SHORTCUT) == 0) {
+        selected = 0;
+        if (self->turtle_settings) {
+            g_autofree char *action = g_settings_get_string (self->turtle_settings, SUPER_KEY_ACTION_KEY);
+
+            for (guint i = 0; i < G_N_ELEMENTS (SUPER_KEY_ACTIONS); i++)
+                if (g_strcmp0 (action, SUPER_KEY_ACTIONS[i]) == 0)
+                    selected = i;
+        }
+    }
+
+    self->updating_super_key = TRUE;
+    adw_combo_row_set_selected (self->overview_shortcut_row, selected);
+    self->updating_super_key = FALSE;
 }
 
-static GVariant *
-set_overview_shortcut_setting (const GValue *value, const GVariantType *variant, gpointer user_data)
+static void
+overview_shortcut_changed_cb (CcKeyboardShortcutPage *self)
 {
-    gboolean enabled = g_value_get_boolean (value);
+    guint selected = adw_combo_row_get_selected (self->overview_shortcut_row);
 
-    return g_variant_new_string (enabled ? DEFAULT_ACTIVITIES_OVERVIEW_SHORTCUT : "");
+    if (self->updating_super_key || selected == GTK_INVALID_LIST_POSITION)
+        return;
+
+    if (selected >= SUPER_KEY_OFF) {
+        g_settings_set_string (self->mutter_settings, "overlay-key", "");
+        return;
+    }
+
+    /* Without Turtle Shell, Super can only open the overview. */
+    if (self->turtle_settings)
+        g_settings_set_string (self->turtle_settings, SUPER_KEY_ACTION_KEY, SUPER_KEY_ACTIONS[selected]);
+    g_settings_set_string (self->mutter_settings, "overlay-key", DEFAULT_ACTIVITIES_OVERVIEW_SHORTCUT);
 }
 
 static void
@@ -489,6 +526,8 @@ cc_keyboard_shortcut_page_finalize (GObject *object)
     CcKeyboardShortcutPage *self = CC_KEYBOARD_SHORTCUT_PAGE (object);
 
     g_clear_object (&self->manager);
+    g_clear_object (&self->mutter_settings);
+    g_clear_object (&self->turtle_settings);
     g_clear_object (&self->sections);
     g_clear_pointer (&self->search_terms, g_strfreev);
     g_clear_object (&self->sections);
@@ -526,6 +565,7 @@ cc_keyboard_shortcut_page_class_init (CcKeyboardShortcutPageClass *klass)
 
     gtk_widget_class_bind_template_callback (widget_class, add_custom_shortcut_clicked_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_reset_all_dialog_response_cb);
+    gtk_widget_class_bind_template_callback (widget_class, overview_shortcut_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_shortcut_page_showing_cb);
     gtk_widget_class_bind_template_callback (widget_class, shortcut_search_entry_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, shortcut_search_entry_stopped_cb);
@@ -535,8 +575,6 @@ cc_keyboard_shortcut_page_class_init (CcKeyboardShortcutPageClass *klass)
 static void
 cc_keyboard_shortcut_page_init (CcKeyboardShortcutPage *self)
 {
-    g_autoptr(GSettings) mutter_settings = g_settings_new ("org.gnome.mutter");
-
     gtk_widget_init_template (GTK_WIDGET (self));
 
     self->manager = cc_keyboard_manager_new ();
@@ -553,9 +591,16 @@ cc_keyboard_shortcut_page_init (CcKeyboardShortcutPage *self)
 
     gtk_list_box_bind_model (self->section_list_box, G_LIST_MODEL (self->sections), shortcut_page_row_new, self, NULL);
 
-    g_settings_bind_with_mapping (mutter_settings, "overlay-key", self->overview_shortcut_row, "active",
-                                  G_SETTINGS_BIND_DEFAULT, get_overview_shortcut_setting, set_overview_shortcut_setting,
-                                  NULL, NULL);
+    self->mutter_settings = g_settings_new ("org.gnome.mutter");
+    g_signal_connect_object (self->mutter_settings, "changed::overlay-key", G_CALLBACK (sync_overview_shortcut_row),
+                             self, G_CONNECT_SWAPPED);
+    self->turtle_settings = cc_turtle_settings_new_if_installed (TURTLE_SCHEMA);
+    if (!cc_turtle_settings_has_key (self->turtle_settings, SUPER_KEY_ACTION_KEY))
+        g_clear_object (&self->turtle_settings);
+    if (self->turtle_settings)
+        g_signal_connect_object (self->turtle_settings, "changed::" SUPER_KEY_ACTION_KEY,
+                                 G_CALLBACK (sync_overview_shortcut_row), self, G_CONNECT_SWAPPED);
+    sync_overview_shortcut_row (self);
 }
 
 GtkWidget *

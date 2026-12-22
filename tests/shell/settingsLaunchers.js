@@ -160,8 +160,37 @@ export async function run() {
         await waitFor(() => !Main.overview.visible, 'the overview to hide');
     }
 
+    // The Shortcuts page's Super Key row shows super-key-action as the
+    // shell set it, then follows a change while open (looked at only: the
+    // virtual keyboard isn't reliable in GTK popovers).
+    const turtleSettings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    turtleSettings.set_string('super-key-action', 'apps');
+    let proc = startSettings(['keyboard', 'shortcuts']);
+    await waitFor(() => settingsWindow(), 'Settings to open', 20000);
+    await Scripting.sleep(2000);
+    // Scrolled to the end (where the row is), over the page's margin.
+    const rect = settingsWindow().get_frame_rect();
+    for (let i = 0; i < 4; i++) {
+        keyboard.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
+            rect.x + rect.width - 40 + i, rect.y + rect.height / 2 + i);
+        await Scripting.sleep(60);
+    }
+    await Scripting.sleep(300);
+    for (let i = 0; i < 15; i++) {
+        keyboard.pointer.notify_discrete_scroll(GLib.get_monotonic_time(),
+            Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
+        await Scripting.sleep(40);
+    }
+    await Scripting.sleep(500);
+    await screenshot('super-key-apps');
+    turtleSettings.set_string('super-key-action', 'search');
+    await Scripting.sleep(1000);
+    await screenshot('super-key-search');
+    turtleSettings.reset('super-key-action');
+    await stopSettings(proc);
+
     // The Launchers list: the defaults, and a launcher the shell adds.
-    let proc = startSettings(['keyboard', 'shortcuts', 'turtle-launchers']);
+    proc = startSettings(['keyboard', 'shortcuts', 'turtle-launchers']);
     await waitFor(() => settingsWindow(), 'Settings to open', 20000);
     await Scripting.sleep(2000);
     await screenshot('launchers');

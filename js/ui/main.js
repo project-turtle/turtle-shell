@@ -153,8 +153,11 @@ function _sessionUpdated() {
     if (sessionMode.isPrimary)
         _loadDefaultStylesheet();
 
+    // turtle-shell: POPUP so Super can close Spotlight when it opens it
+    // (overviewControls.js ignores it over other popups).
     wm.allowKeybinding('overlay-key',
-        Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
+        Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW |
+        Shell.ActionMode.POPUP);
 
     wm.allowKeybinding('locate-pointer-key', Shell.ActionMode.ALL);
 
