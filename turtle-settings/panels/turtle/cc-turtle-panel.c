@@ -14,6 +14,7 @@
 #include "shell/cc-window.h"
 
 #include "cc-illustrated-row.h"
+#include "cc-list-row.h"
 
 #include <glib/gi18n.h>
 
@@ -29,6 +30,13 @@ static const char *const DOCK_HIDE_MODES[] = {
     "dodge-active",
     "always-hide",
     "overview-only",
+};
+
+static const char *const DOCK_HIDE_LABELS[] = {
+    N_("Dodge Windows"),
+    N_("Dodge Active Window"),
+    N_("Always Hide"),
+    N_("Overview Only"),
 };
 
 static const char *const DOCK_HIDE_SUBTITLES[] = {
@@ -71,6 +79,12 @@ static const char *const PANEL_HIDE_MODES[] = {
     "fullscreen-maximized-tiled",
 };
 
+static const char *const PANEL_HIDE_LABELS[] = {
+    N_("In Fullscreen"),
+    N_("When Maximized"),
+    N_("Maximized & Tiled"),
+};
+
 static const char *const PANEL_HIDE_SUBTITLES[] = {
     N_("Only hide for fullscreen windows"),
     N_("Hide for maximized and fullscreen windows"),
@@ -108,6 +122,8 @@ struct _CcTurtlePanel {
     gboolean updating;
 
     AdwPreferencesPage *page;
+    CcListRow *dock_nav_row;
+    CcListRow *top_bar_nav_row;
 
     AdwComboRow *dock_hide_mode_row;
     AdwActionRow *dock_reveal_row;
@@ -165,6 +181,7 @@ sync_dock_hide_mode (CcTurtlePanel *self)
 
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->dock_hide_mode_row),
                                  _(DOCK_HIDE_SUBTITLES[idx]));
+    cc_list_row_set_secondary_label (self->dock_nav_row, _(DOCK_HIDE_LABELS[idx]));
     gtk_widget_set_visible (GTK_WIDGET (self->dock_reveal_row),
                             g_strcmp0 (DOCK_HIDE_MODES[idx], "overview-only") != 0);
 }
@@ -327,6 +344,7 @@ sync_panel_controls (CcTurtlePanel *self)
 
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->panel_hide_mode_row),
                                  _(PANEL_HIDE_SUBTITLES[hide_idx]));
+    cc_list_row_set_secondary_label (self->top_bar_nav_row, _(PANEL_HIDE_LABELS[hide_idx]));
     adw_action_row_set_subtitle (ADW_ACTION_ROW (self->panel_edge_reveal_row),
                                  _(PANEL_REVEAL_SUBTITLES[reveal_idx]));
 
@@ -471,6 +489,21 @@ show_extensions_idle (gpointer data)
 }
 
 static void
+select_subpage (CcPanel *panel, const char *tag)
+{
+    g_autoptr(GList) subpages = cc_panel_get_subpages (panel);
+
+    for (GList *l = subpages; l != NULL; l = l->next) {
+        AdwNavigationPage *sub = ADW_NAVIGATION_PAGE (l->data);
+        if (g_strcmp0 (adw_navigation_page_get_tag (sub), tag) == 0) {
+            g_ptr_array_add (cc_panel_get_navigation_stack (panel), sub);
+            return;
+        }
+    }
+    g_warning ("Invalid subpage: '%s'", tag);
+}
+
+static void
 cc_turtle_panel_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
 {
     CcTurtlePanel *self = CC_TURTLE_PANEL (object);
@@ -481,14 +514,17 @@ cc_turtle_panel_set_property (GObject *object, guint prop_id, const GValue *valu
         if (parameters != NULL && g_variant_n_children (parameters) > 0) {
             g_autoptr(GVariant) first = g_variant_get_child_value (parameters, 0);
             g_autoptr(GVariant) inner = g_variant_get_variant (first);
-            if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) &&
-                g_strcmp0 (g_variant_get_string (inner, NULL), "clipboard") == 0) {
-                g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_clipboard_idle,
-                                 g_object_ref (self), g_object_unref);
-            } else if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING) &&
-                       g_strcmp0 (g_variant_get_string (inner, NULL), "extensions") == 0) {
-                g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_extensions_idle,
-                                 g_object_ref (self), g_object_unref);
+            if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING)) {
+                const char *arg = g_variant_get_string (inner, NULL);
+                if (g_strcmp0 (arg, "clipboard") == 0) {
+                    g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_clipboard_idle,
+                                     g_object_ref (self), g_object_unref);
+                } else if (g_strcmp0 (arg, "extensions") == 0) {
+                    g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_extensions_idle,
+                                     g_object_ref (self), g_object_unref);
+                } else {
+                    select_subpage (CC_PANEL (self), arg);
+                }
             }
         }
         break;
@@ -521,11 +557,14 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
 
     g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);
+    g_type_ensure (CC_TYPE_LIST_ROW);
 
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-panel.ui");
 
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, page);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, top_bar_nav_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_hide_mode_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_adjustment);

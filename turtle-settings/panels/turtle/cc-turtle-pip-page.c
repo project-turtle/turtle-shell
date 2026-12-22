@@ -1,10 +1,9 @@
 /* cc-turtle-pip-page.c
  *
- * Picture-in-Picture's Advanced subpage on the Windows page
- * (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js in Turtle Shell): the
- * window titles it recognizes, and how large picture-in-picture windows are
- * in the overview. The main switches are in cc-turtle-windows-panel.blp.
- * Every row applies live.
+ * Picture-in-Picture subpage tuning groups on the Windows panel
+ * (org.gnome.shell.turtle.pip, js/ui/turtle/pip.js in Turtle Shell):
+ * how large picture-in-picture windows are in the overview, and the window
+ * titles it recognizes. Both groups hide while Picture-in-Picture is off.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -75,23 +74,31 @@ cc_turtle_pip_schema_exists (void)
 }
 
 void
-cc_turtle_pip_push_advanced_page (CcPanel *panel)
+cc_turtle_pip_populate_page (AdwPreferencesPage *page)
 {
     g_autoptr(GSettings) settings = cc_turtle_settings_new_if_installed (PIP_SCHEMA);
-    AdwPreferencesPage *page;
-    AdwNavigationPage *nav_page;
-    AdwPreferencesGroup *group;
+    AdwPreferencesGroup *overview_group;
+    AdwPreferencesGroup *titles_group;
     GtkWidget *titles;
 
     if (settings == NULL)
         return;
 
-    nav_page = cc_turtle_subpage_new (_("Picture-in-Picture"), &page);
+    overview_group = cc_turtle_group_new (page, _("Overview"),
+                                          _("How large picture-in-picture windows are in the overview's corner"));
+    cc_turtle_group_add_restore_defaults (overview_group, settings, OVERVIEW_KEYS);
+    cc_turtle_add_percent_scale (settings, overview_group, "overview-scale", _("Overview Scale"),
+                                 _("Their size compared to on the desktop"),
+                                 0.1, 1.0, 0.05);
+    cc_turtle_add_percent_scale (settings, overview_group, "overview-max-size", _("Maximum Size"),
+                                 _("The most of the screen's width and height they may take"),
+                                 0.05, 1.0, 0.01);
+    g_settings_bind (settings, "enabled", overview_group, "visible", G_SETTINGS_BIND_GET);
 
-    group = cc_turtle_group_new (page, _("Window Titles"),
-                                 _("Picture-in-picture windows from Firefox and Chrome are recognized "
-                                   "by their titles. Separate titles with commas."));
-    cc_turtle_group_add_restore_defaults (group, settings, TITLE_KEYS);
+    titles_group = cc_turtle_group_new (page, _("Window Titles"),
+                                        _("Picture-in-picture windows from Firefox and Chrome are recognized "
+                                          "by their titles. Separate titles with commas."));
+    cc_turtle_group_add_restore_defaults (titles_group, settings, TITLE_KEYS);
     titles = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (titles), _("Window Titles"));
     adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (titles), TRUE);
@@ -99,17 +106,9 @@ cc_turtle_pip_push_advanced_page (CcPanel *panel)
     sync_titles (ADW_ENTRY_ROW (titles));
     g_signal_connect (titles, "apply", G_CALLBACK (on_titles_apply), NULL);
     g_signal_connect_object (settings, "changed::titles", G_CALLBACK (on_titles_setting_changed), titles, 0);
-    adw_preferences_group_add (group, titles);
+    adw_preferences_group_add (titles_group, titles);
+    g_settings_bind (settings, "enabled", titles_group, "visible", G_SETTINGS_BIND_GET);
 
-    group = cc_turtle_group_new (page, _("Overview"),
-                                 _("How large picture-in-picture windows are in the overview's corner"));
-    cc_turtle_group_add_restore_defaults (group, settings, OVERVIEW_KEYS);
-    cc_turtle_add_percent_scale (settings, group, "overview-scale", _("Overview Scale"),
-                                 _("Their size compared to on the desktop"),
-                                 0.1, 1.0, 0.05);
-    cc_turtle_add_percent_scale (settings, group, "overview-max-size", _("Maximum Size"),
-                                 _("The most of the screen's width and height they may take"),
-                                 0.05, 1.0, 0.01);
-
-    cc_panel_push_subpage (panel, nav_page);
+    g_object_set_data_full (G_OBJECT (page), "pip-settings",
+                            g_object_ref (settings), g_object_unref);
 }

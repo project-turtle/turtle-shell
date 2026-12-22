@@ -623,6 +623,20 @@ export const Spotlight = GObject.registerClass({
             }, this);
         }
 
+        // Refresh open search results if result category toggles change.
+        for (const key of [
+            'spotlight-search-settings',
+            'spotlight-search-system-actions',
+            'spotlight-search-shell-actions',
+        ]) {
+            if (schema.has_key(key)) {
+                this._settings.connectObject(`changed::${key}`, () => {
+                    if (this._mode === Mode.SEARCH)
+                        this._refreshResults();
+                }, this);
+            }
+        }
+
         // The Apps view's row of recent apps.
         this._showRecents = true;
         this._recentDockApps = false;

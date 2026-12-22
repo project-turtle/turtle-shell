@@ -1,9 +1,9 @@
 /* cc-turtle-workspaces-panel.c
  *
- * Workspaces panel (id "workspaces"): Switching (Slide Wallpaper, the Seam
- * with its width, color style and tone, and a link to its color in
- * Appearance → Shell Appearance → Advanced, Quick Workspace Scroll) and the
- * App Switcher's scope (All Workspaces / Current Workspace).
+ * Workspaces panel (id "workspaces"): a hub with two subpages — Switching
+ * (Motion: Slide Wallpaper, Quick Workspace Scroll; Seam: enable switch,
+ * width, color style, tone, and link to Appearance → Shell Appearance →
+ * Workspace Seam) and App Switcher (All Workspaces / Current Workspace).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -15,6 +15,7 @@
 #include "shell/cc-window.h"
 
 #include "cc-illustrated-row.h"
+#include "cc-list-row.h"
 
 #include <glib/gi18n.h>
 
@@ -38,13 +39,19 @@ struct _CcTurtleWorkspacesPanel {
     GSettings *wm_keybindings_settings;
 
     AdwPreferencesPage *page;
+    CcListRow *switching_nav_row;
+    CcListRow *app_switcher_nav_row;
 
-    AdwPreferencesGroup *switching_group;
-    GtkSwitch *wallpaper_slide_switch;
     CcIllustratedRow *wallpaper_slide_row;
-    AdwExpanderRow *seam_row;
-    GtkWidget *seam_tone_row;
+    GtkSwitch *wallpaper_slide_switch;
     AdwSwitchRow *quick_workspace_scroll_row;
+
+    AdwPreferencesGroup *seam_group;
+    AdwSwitchRow *seam_switch_row;
+    GtkWidget *seam_width_row;
+    GtkWidget *seam_style_row;
+    GtkWidget *seam_tone_row;
+    GtkWidget *seam_advanced_row;
 
     AdwPreferencesGroup *app_switcher_group;
     CcTurtleChoiceRow *app_switcher_row;
@@ -55,10 +62,21 @@ CC_PANEL_REGISTER (CcTurtleWorkspacesPanel, cc_turtle_workspaces_panel)
 /* ---- Seam --------------------------------------------------------------- */
 
 static void
-sync_seam_tone (CcTurtleWorkspacesPanel *self)
+sync_seam_rows (CcTurtleWorkspacesPanel *self)
 {
-    gtk_widget_set_visible (self->seam_tone_row,
-                            g_settings_get_boolean (self->tint_settings, "seam-tint"));
+    gboolean enabled = g_settings_get_boolean (self->settings, "seam");
+    gboolean tinted = self->tint_settings != NULL &&
+                      cc_turtle_settings_has_key (self->tint_settings, "seam-tint") &&
+                      g_settings_get_boolean (self->tint_settings, "seam-tint");
+
+    if (self->seam_width_row != NULL)
+        gtk_widget_set_visible (self->seam_width_row, enabled);
+    if (self->seam_style_row != NULL)
+        gtk_widget_set_visible (self->seam_style_row, enabled);
+    if (self->seam_tone_row != NULL)
+        gtk_widget_set_visible (self->seam_tone_row, enabled && tinted);
+    if (self->seam_advanced_row != NULL)
+        gtk_widget_set_visible (self->seam_advanced_row, enabled);
 }
 
 static void
@@ -84,22 +102,20 @@ setup_seam (CcTurtleWorkspacesPanel *self)
 {
     if (!cc_turtle_settings_has_key (self->settings, "seam") ||
         !cc_turtle_settings_has_key (self->settings, "seam-width")) {
-        gtk_widget_set_visible (GTK_WIDGET (self->seam_row), FALSE);
+        gtk_widget_set_visible (GTK_WIDGET (self->seam_group), FALSE);
         return;
     }
 
-    g_settings_bind (self->settings, "seam", self->seam_row, "enable-expansion", G_SETTINGS_BIND_DEFAULT);
-    adw_expander_row_set_expanded (self->seam_row, FALSE);
+    g_settings_bind (self->settings, "seam", self->seam_switch_row, "active", G_SETTINGS_BIND_DEFAULT);
 
     /* The width stays here; its color is shared with Appearance. */
-    adw_expander_row_add_row (self->seam_row,
-                              cc_turtle_scale_row_new (self->settings, "seam-width", _("Seam _Width"), NULL,
-                                                       0, 400, 5, CC_TURTLE_UNIT_PX));
+    self->seam_width_row = cc_turtle_scale_row_new (self->settings, "seam-width", _("Seam _Width"), NULL,
+                                                    0, 400, 5, CC_TURTLE_UNIT_PX);
+    adw_preferences_group_add (self->seam_group, self->seam_width_row);
 
     if (cc_turtle_settings_has_key (self->tint_settings, "seam-tone")) {
         g_autoptr(GPtrArray) labels = g_ptr_array_new ();
         g_autoptr(GPtrArray) subtitles = g_ptr_array_new ();
-        GtkWidget *row;
 
         for (guint i = 0; SEAM_STYLE_LABELS[i] != NULL; i++) {
             g_ptr_array_add (labels, (gpointer) _(SEAM_STYLE_LABELS[i]));
@@ -108,23 +124,28 @@ setup_seam (CcTurtleWorkspacesPanel *self)
         g_ptr_array_add (labels, NULL);
         g_ptr_array_add (subtitles, NULL);
 
-        adw_expander_row_add_row (self->seam_row,
-                                  cc_turtle_toggle_row_new (self->tint_settings, "seam-tint", _("_Style"), NULL,
-                                                            (const char *const *) labels->pdata,
-                                                            (const char *const *) subtitles->pdata));
+        self->seam_style_row = cc_turtle_toggle_row_new (self->tint_settings, "seam-tint", _("_Style"), NULL,
+                                                         (const char *const *) labels->pdata,
+                                                         (const char *const *) subtitles->pdata);
+        adw_preferences_group_add (self->seam_group, self->seam_style_row);
+
         self->seam_tone_row = cc_turtle_scale_row_new (self->tint_settings, "seam-tone", _("_Tone"),
                                                        _("Lower is darker"), 0, 30, 1, CC_TURTLE_UNIT_NONE);
-        adw_expander_row_add_row (self->seam_row, self->seam_tone_row);
-        g_signal_connect_object (self->tint_settings, "changed::seam-tint",
-                                 G_CALLBACK (sync_seam_tone), self, G_CONNECT_SWAPPED);
-        sync_seam_tone (self);
+        adw_preferences_group_add (self->seam_group, self->seam_tone_row);
 
-        row = cc_turtle_nav_row_new (_("_Advanced"), _("Tune the seam color in Appearance"),
-                                     _("Appearance"));
-        g_signal_connect_object (row, "activated", G_CALLBACK (on_seam_advanced_activated),
+        self->seam_advanced_row = cc_turtle_nav_row_new (_("_Advanced"), _("Tune the seam color in Appearance"),
+                                                         _("Appearance"));
+        g_signal_connect_object (self->seam_advanced_row, "activated", G_CALLBACK (on_seam_advanced_activated),
                                  self, G_CONNECT_SWAPPED);
-        adw_expander_row_add_row (self->seam_row, row);
+        adw_preferences_group_add (self->seam_group, self->seam_advanced_row);
+
+        g_signal_connect_object (self->tint_settings, "changed::seam-tint",
+                                 G_CALLBACK (sync_seam_rows), self, G_CONNECT_SWAPPED);
     }
+
+    g_signal_connect_object (self->settings, "changed::seam",
+                             G_CALLBACK (sync_seam_rows), self, G_CONNECT_SWAPPED);
+    sync_seam_rows (self);
 }
 
 /* ---- App Switcher ------------------------------------------------------- */
@@ -141,6 +162,15 @@ static GVariant *
 app_switcher_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
 {
     return g_variant_new_boolean (g_value_get_uint (value) == 1);
+}
+
+static void
+sync_app_switcher_label (CcTurtleWorkspacesPanel *self)
+{
+    gboolean current_only = g_settings_get_boolean (self->app_switcher_settings, "current-workspace-only");
+
+    cc_list_row_set_secondary_label (self->app_switcher_nav_row,
+                                     current_only ? _("Current Workspace") : _("All Workspaces"));
 }
 
 static void
@@ -174,6 +204,10 @@ setup_app_switcher (CcTurtleWorkspacesPanel *self)
     g_settings_bind_with_mapping (self->app_switcher_settings, "current-workspace-only",
                                   self->app_switcher_row, "selected", G_SETTINGS_BIND_DEFAULT,
                                   app_switcher_get_mapping, app_switcher_set_mapping, NULL, NULL);
+    g_signal_connect_object (self->app_switcher_settings, "changed::current-workspace-only",
+                             G_CALLBACK (sync_app_switcher_label), self, G_CONNECT_SWAPPED);
+    sync_app_switcher_label (self);
+
     self->wm_keybindings_settings = g_settings_new ("org.gnome.desktop.wm.keybindings");
     g_signal_connect_object (self->wm_keybindings_settings, "changed::switch-applications",
                              G_CALLBACK (sync_app_switcher_description), self, G_CONNECT_SWAPPED);
@@ -205,16 +239,19 @@ cc_turtle_workspaces_panel_class_init (CcTurtleWorkspacesPanelClass *klass)
 
     g_type_ensure (CC_TYPE_TURTLE_CHOICE_ROW);
     g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);
+    g_type_ensure (CC_TYPE_LIST_ROW);
 
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-workspaces-panel.ui");
 
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, page);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, switching_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, switching_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, app_switcher_nav_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, wallpaper_slide_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, wallpaper_slide_switch);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, seam_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, quick_workspace_scroll_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, seam_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, seam_switch_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, app_switcher_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, app_switcher_row);
 }
@@ -243,7 +280,7 @@ cc_turtle_workspaces_panel_init (CcTurtleWorkspacesPanel *self)
         else
             gtk_widget_set_visible (GTK_WIDGET (self->quick_workspace_scroll_row), FALSE);
 
-        gtk_widget_set_visible (GTK_WIDGET (self->switching_group), TRUE);
+        gtk_widget_set_visible (GTK_WIDGET (self->switching_nav_row), TRUE);
     }
 
     setup_app_switcher (self);

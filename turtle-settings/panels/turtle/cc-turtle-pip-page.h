@@ -6,15 +6,15 @@
 #pragma once
 
 #include <adwaita.h>
-#include <shell/cc-panel.h>
 
 G_BEGIN_DECLS
 
 /* Whether the running shell has org.gnome.shell.turtle.pip. */
 gboolean cc_turtle_pip_schema_exists (void);
 
-/* Opens Picture-in-Picture's Advanced subpage (window titles, overview size). */
-void cc_turtle_pip_push_advanced_page (CcPanel *panel);
+/* Adds Overview and Window Titles groups to the Picture-in-Picture subpage
+ * (hidden while Picture-in-Picture is off). */
+void cc_turtle_pip_populate_page (AdwPreferencesPage *page);
 
 /* Adds a slider row for a 0..1 setting, showing a percentage. */
 GtkWidget *cc_turtle_add_percent_scale (GSettings *settings, AdwPreferencesGroup *group,

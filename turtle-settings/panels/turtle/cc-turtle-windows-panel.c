@@ -1,16 +1,10 @@
 /* cc-turtle-windows-panel.c
  *
- * Windows panel (id "windows"), in the Mouse & Touchpad picture style:
- * Background Windows (Click Through / Bring Forward / When Covered, Dim
- * Background Windows, its Dimming Style and a link to Appearance → Shell
- * Appearance → Advanced), Dragging Files (Drag From Background, Raise on
- * Hover, hover delay), Minimize (Genie / Scale, cc-turtle-minimize-page.c),
- * Edge Tiling and Reopen Windows, Title Bar Buttons (where minimize,
- * maximize and close go, cc-turtle-button-layout.c) and Title Bar Actions
- * (what clicking a title bar does; both stock GNOME settings in
- * org.gnome.desktop.wm.preferences), and Picture-in-Picture
- * (cc-turtle-pip-page.c). Workspace settings and the App Switcher are on the
- * Workspaces panel. Turtle Shell has no hot corner.
+ * Windows panel (id "windows"): a hub with six subpages — Background Windows
+ * (Click Behavior, Dimming with cross-link to Appearance), Dragging Files
+ * (Behavior, Timing), Title Bar (Buttons editor, Click Actions), Minimize
+ * (Animation, Timing, Genie Shape), Picture-in-Picture (controls, Overview,
+ * Window Titles), and Tiling & Session (Edge Tiling, Reopen Windows).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -25,6 +19,7 @@
 #include "shell/cc-window.h"
 
 #include "cc-illustrated-row.h"
+#include "cc-list-row.h"
 
 #include <glib/gi18n.h>
 
@@ -41,10 +36,21 @@ static const char *const BACKGROUND_CLICK_MODES[] = {
     "when-covered",
 };
 
+static const char *const BACKGROUND_CLICK_LABELS[] = {
+    N_("Click Through"),
+    N_("Bring Forward"),
+    N_("When Covered"),
+};
+
 /* minimize-animation effect, in the order of the pictures. */
 static const char *const MINIMIZE_EFFECTS[] = {
     "genie",
     "scale",
+};
+
+static const char *const MINIMIZE_EFFECT_LABELS[] = {
+    N_("Genie"),
+    N_("Scale"),
 };
 
 static const char *const DIM_STYLES[] = { "darken", "tint", NULL };
@@ -90,20 +96,23 @@ struct _CcTurtleWindowsPanel {
     gboolean updating;
 
     AdwPreferencesPage *page;
+    CcListRow *background_nav_row;
+    CcListRow *dragging_nav_row;
+    CcListRow *minimize_nav_row;
+    CcListRow *pip_nav_row;
 
-    AdwPreferencesGroup *background_group;
     CcTurtleChoiceRow *background_click_row;
+    AdwPreferencesGroup *dim_group;
     CcIllustratedRow *dim_row;
     GtkSwitch *dim_switch;
     GtkWidget *dim_style_row;
     GtkWidget *dim_advanced_row;
 
-    AdwPreferencesGroup *dragging_group;
     GtkSwitch *drag_background_switch;
     GtkSwitch *raise_hover_switch;
-    AdwActionRow *dragging_advanced_row;
+    AdwPreferencesGroup *dragging_timing_group;
 
-    AdwPreferencesGroup *minimize_group;
+    AdwPreferencesPage *minimize_page;
     CcTurtleChoiceRow *minimize_effect_row;
 
     GtkSwitch *edge_tiling_switch;
@@ -112,10 +121,9 @@ struct _CcTurtleWindowsPanel {
     AdwPreferencesGroup *title_buttons_group;
     AdwPreferencesGroup *title_actions_group;
 
-    AdwPreferencesGroup *pip_group;
+    AdwPreferencesPage *pip_page;
     GtkSwitch *pip_enabled_switch;
     AdwSwitchRow *pip_tag_along_row;
-    AdwActionRow *pip_advanced_row;
 };
 
 CC_PANEL_REGISTER (CcTurtleWindowsPanel, cc_turtle_windows_panel)
@@ -130,7 +138,7 @@ find_index (const char *const *values, gsize n, const char *value)
     return 0;
 }
 
-/* Opens Appearance → Shell Appearance → Advanced at `focus`. */
+/* Opens Appearance → Shell Appearance → Background Window Dimming. */
 static void
 open_appearance_advanced (CcPanel *panel, const char *focus)
 {
@@ -163,8 +171,10 @@ sync_background_click (CcTurtleWindowsPanel *self)
     cc_turtle_choice_row_set_selected (self->background_click_row, selected);
     self->updating = FALSE;
 
+    cc_list_row_set_secondary_label (self->background_nav_row, _(BACKGROUND_CLICK_LABELS[selected]));
+
     /* Dimming only matters while clicks are held back. */
-    gtk_widget_set_visible (GTK_WIDGET (self->dim_row), holds_clicks);
+    gtk_widget_set_visible (GTK_WIDGET (self->dim_group), holds_clicks);
     if (self->dim_style_row != NULL)
         gtk_widget_set_visible (self->dim_style_row, dimming);
     if (self->dim_advanced_row != NULL)
@@ -227,14 +237,14 @@ setup_background_windows (CcTurtleWindowsPanel *self)
                                                         DIM_STYLES,
                                                         (const char *const *) labels->pdata,
                                                         (const char *const *) subtitles->pdata);
-        adw_preferences_group_add (self->background_group, self->dim_style_row);
+        adw_preferences_group_add (self->dim_group, self->dim_style_row);
 
         self->dim_advanced_row = cc_turtle_nav_row_new (_("_Advanced"),
                                                         _("Tune dimming tone, opacity, and blur in Appearance"),
                                                         _("Appearance"));
         g_signal_connect_object (self->dim_advanced_row, "activated",
                                  G_CALLBACK (on_dim_advanced_activated), self, G_CONNECT_SWAPPED);
-        adw_preferences_group_add (self->background_group, self->dim_advanced_row);
+        adw_preferences_group_add (self->dim_group, self->dim_advanced_row);
     }
 
     g_signal_connect_object (self->settings, "changed::background-click",
@@ -243,28 +253,12 @@ setup_background_windows (CcTurtleWindowsPanel *self)
                              G_CALLBACK (sync_background_click), self, G_CONNECT_SWAPPED);
     sync_background_click (self);
 
-    gtk_widget_set_visible (GTK_WIDGET (self->background_group), TRUE);
+    gtk_widget_set_visible (GTK_WIDGET (self->background_nav_row), TRUE);
 }
 
 /* ---- Dragging Files ----------------------------------------------------- */
 
-static const char *const DRAGGING_ADVANCED_KEYS[] = { "bring-forward-while-dragging-delay", NULL };
-
-static void
-on_dragging_advanced_activated (CcTurtleWindowsPanel *self)
-{
-    AdwPreferencesPage *page;
-    AdwNavigationPage *nav_page = cc_turtle_subpage_new (_("Dragging Files"), &page);
-    AdwPreferencesGroup *group = cc_turtle_group_new (page, _("Raise on Hover"), NULL);
-
-    cc_turtle_group_add_restore_defaults (group, self->settings, DRAGGING_ADVANCED_KEYS);
-    adw_preferences_group_add (group,
-                               cc_turtle_scale_row_new (self->settings, "bring-forward-while-dragging-delay",
-                                                        _("_Hover Delay"),
-                                                        _("How long to hold a file over a window before it comes forward"),
-                                                        100, 3000, 50, CC_TURTLE_UNIT_MS));
-    cc_panel_push_subpage (CC_PANEL (self), nav_page);
-}
+static const char *const DRAGGING_TIMING_KEYS[] = { "bring-forward-while-dragging-delay", NULL };
 
 static void
 setup_dragging (CcTurtleWindowsPanel *self)
@@ -277,9 +271,20 @@ setup_dragging (CcTurtleWindowsPanel *self)
                      self->drag_background_switch, "active", G_SETTINGS_BIND_DEFAULT);
     g_settings_bind (self->settings, "bring-forward-while-dragging",
                      self->raise_hover_switch, "active", G_SETTINGS_BIND_DEFAULT);
-    gtk_widget_set_visible (GTK_WIDGET (self->dragging_advanced_row),
-                            cc_turtle_settings_has_key (self->settings, "bring-forward-while-dragging-delay"));
-    gtk_widget_set_visible (GTK_WIDGET (self->dragging_group), TRUE);
+
+    if (cc_turtle_settings_has_key (self->settings, "bring-forward-while-dragging-delay")) {
+        cc_turtle_group_add_restore_defaults (self->dragging_timing_group, self->settings,
+                                              DRAGGING_TIMING_KEYS);
+        adw_preferences_group_add (self->dragging_timing_group,
+                                   cc_turtle_scale_row_new (self->settings, "bring-forward-while-dragging-delay",
+                                                            _("_Hover Delay"),
+                                                            _("How long to hold a file over a window before it comes forward"),
+                                                            100, 3000, 50, CC_TURTLE_UNIT_MS));
+        g_settings_bind (self->settings, "bring-forward-while-dragging",
+                         self->dragging_timing_group, "visible", G_SETTINGS_BIND_GET);
+    }
+
+    gtk_widget_set_visible (GTK_WIDGET (self->dragging_nav_row), TRUE);
 }
 
 /* ---- Minimize ----------------------------------------------------------- */
@@ -301,9 +306,12 @@ minimize_effect_set_mapping (const GValue *value, const GVariantType *type, gpoi
 }
 
 static void
-on_minimize_advanced_activated (CcTurtleWindowsPanel *self)
+sync_minimize_label (CcTurtleWindowsPanel *self)
 {
-    cc_turtle_minimize_push_page (CC_PANEL (self));
+    g_autofree char *effect = g_settings_get_string (self->minimize_settings, "effect");
+    guint idx = find_index (MINIMIZE_EFFECTS, G_N_ELEMENTS (MINIMIZE_EFFECTS), effect);
+
+    cc_list_row_set_secondary_label (self->minimize_nav_row, _(MINIMIZE_EFFECT_LABELS[idx]));
 }
 
 static void
@@ -322,7 +330,12 @@ setup_minimize (CcTurtleWindowsPanel *self)
     g_settings_bind_with_mapping (self->minimize_settings, "effect",
                                   self->minimize_effect_row, "selected", G_SETTINGS_BIND_DEFAULT,
                                   minimize_effect_get_mapping, minimize_effect_set_mapping, NULL, NULL);
-    gtk_widget_set_visible (GTK_WIDGET (self->minimize_group), TRUE);
+    g_signal_connect_object (self->minimize_settings, "changed::effect",
+                             G_CALLBACK (sync_minimize_label), self, G_CONNECT_SWAPPED);
+    sync_minimize_label (self);
+
+    cc_turtle_minimize_populate_page (self->minimize_page);
+    gtk_widget_set_visible (GTK_WIDGET (self->minimize_nav_row), TRUE);
 }
 
 /* ---- Reopen windows ----------------------------------------------------- */
@@ -439,6 +452,14 @@ setup_title_bar (CcTurtleWindowsPanel *self)
 /* ---- Picture-in-Picture ------------------------------------------------- */
 
 static void
+sync_pip_label (CcTurtleWindowsPanel *self)
+{
+    gboolean enabled = g_settings_get_boolean (self->pip_settings, "enabled");
+
+    cc_list_row_set_secondary_label (self->pip_nav_row, enabled ? _("On") : _("Off"));
+}
+
+static void
 setup_pip (CcTurtleWindowsPanel *self)
 {
     if (!cc_turtle_pip_schema_exists ())
@@ -449,18 +470,15 @@ setup_pip (CcTurtleWindowsPanel *self)
                      self->pip_enabled_switch, "active", G_SETTINGS_BIND_DEFAULT);
     g_settings_bind (self->pip_settings, "all-workspaces",
                      self->pip_tag_along_row, "active", G_SETTINGS_BIND_DEFAULT);
-    /* Tag Along and Advanced only matter while it is on. */
+    /* Tag Along only matters while Picture-in-Picture is on. */
     g_settings_bind (self->pip_settings, "enabled",
                      self->pip_tag_along_row, "visible", G_SETTINGS_BIND_GET);
-    g_settings_bind (self->pip_settings, "enabled",
-                     self->pip_advanced_row, "visible", G_SETTINGS_BIND_GET);
-    gtk_widget_set_visible (GTK_WIDGET (self->pip_group), TRUE);
-}
+    g_signal_connect_object (self->pip_settings, "changed::enabled",
+                             G_CALLBACK (sync_pip_label), self, G_CONNECT_SWAPPED);
+    sync_pip_label (self);
 
-static void
-on_pip_advanced_activated (CcTurtleWindowsPanel *self)
-{
-    cc_turtle_pip_push_advanced_page (CC_PANEL (self));
+    cc_turtle_pip_populate_page (self->pip_page);
+    gtk_widget_set_visible (GTK_WIDGET (self->pip_nav_row), TRUE);
 }
 
 /* ---- Panel -------------------------------------------------------------- */
@@ -480,44 +498,6 @@ cc_turtle_windows_panel_finalize (GObject *object)
     G_OBJECT_CLASS (cc_turtle_windows_panel_parent_class)->finalize (object);
 }
 
-/* "gnome-control-center windows minimize" opens Minimize → Advanced. */
-enum {
-    PROP_0,
-    PROP_PARAMETERS,
-};
-
-static gboolean
-open_minimize_idle (gpointer data)
-{
-    cc_turtle_minimize_push_page (CC_PANEL (data));
-    return G_SOURCE_REMOVE;
-}
-
-static void
-cc_turtle_windows_panel_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
-{
-    switch (prop_id) {
-    case PROP_PARAMETERS: {
-        GVariant *parameters = g_value_get_variant (value);
-        g_autoptr(GVariant) first = NULL;
-        g_autoptr(GVariant) page = NULL;
-
-        if (parameters == NULL || g_variant_n_children (parameters) == 0)
-            break;
-        first = g_variant_get_child_value (parameters, 0);
-        page = g_variant_get_variant (first);
-        if (g_variant_is_of_type (page, G_VARIANT_TYPE_STRING) &&
-            g_strcmp0 (g_variant_get_string (page, NULL), "minimize") == 0)
-            g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, open_minimize_idle,
-                             g_object_ref (object), g_object_unref);
-        break;
-    }
-
-    default:
-        G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
-    }
-}
-
 static void
 cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
 {
@@ -525,40 +505,37 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
 
     object_class->finalize = cc_turtle_windows_panel_finalize;
-    object_class->set_property = cc_turtle_windows_panel_set_property;
-
-    g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
 
     g_type_ensure (CC_TYPE_TURTLE_CHOICE_ROW);
     g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);
+    g_type_ensure (CC_TYPE_LIST_ROW);
 
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-windows-panel.ui");
 
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, page);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, background_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, background_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dragging_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, minimize_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_nav_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, background_click_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dim_switch);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dragging_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, drag_background_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, raise_hover_switch);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dragging_advanced_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, minimize_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, dragging_timing_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, minimize_page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, minimize_effect_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, edge_tiling_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, save_restore_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, title_buttons_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, title_actions_group);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_advanced_row);
 
     gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed);
-    gtk_widget_class_bind_template_callback (widget_class, on_dragging_advanced_activated);
-    gtk_widget_class_bind_template_callback (widget_class, on_minimize_advanced_activated);
-    gtk_widget_class_bind_template_callback (widget_class, on_pip_advanced_activated);
 }
 
 static void
@@ -567,24 +544,23 @@ cc_turtle_windows_panel_init (CcTurtleWindowsPanel *self)
     g_resources_register (cc_turtle_get_resource ());
     gtk_widget_init_template (GTK_WIDGET (self));
 
-    /* Stock GNOME settings. */
+    self->settings = cc_turtle_settings_new_if_installed (TURTLE_SCHEMA);
+    if (self->settings != NULL) {
+        setup_background_windows (self);
+        setup_dragging (self);
+    }
+
+    setup_minimize (self);
+
     self->mutter_settings = g_settings_new ("org.gnome.mutter");
     g_settings_bind (self->mutter_settings, "edge-tiling",
-                     self->edge_tiling_switch, "active",
-                     G_SETTINGS_BIND_DEFAULT);
+                     self->edge_tiling_switch, "active", G_SETTINGS_BIND_DEFAULT);
 
     self->session_settings = g_settings_new ("org.gnome.desktop.session");
     g_settings_bind (self->session_settings, "save-restore",
-                     self->save_restore_row, "active",
-                     G_SETTINGS_BIND_DEFAULT);
+                     self->save_restore_row, "active", G_SETTINGS_BIND_DEFAULT);
     check_session_supports_save_restore (self);
+
     setup_title_bar (self);
-
-    /* Turtle Shell settings. */
-    self->settings = cc_turtle_settings_new_if_installed (TURTLE_SCHEMA);
-
-    setup_background_windows (self);
-    setup_dragging (self);
-    setup_minimize (self);
     setup_pip (self);
 }

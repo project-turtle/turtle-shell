@@ -1,12 +1,10 @@
 /* cc-turtle-minimize-page.c
  *
- * Minimize's Advanced subpage on the Windows page
+ * Minimize subpage tuning groups on the Windows panel
  * (org.gnome.shell.turtle.minimize-animation, js/ui/turtle/genie.js in
- * Turtle Shell): the duration, how close to its place a restoring window
- * must be before you can click it (js/ui/turtle/windowInert.js; hidden for
- * a shell without the key), and the genie's curve shape (hidden while Scale
- * is picked). Genie / Scale itself is on the Windows page. Every row
- * applies to the next minimize.
+ * Turtle Shell): Timing (duration, how close to its place a restoring window
+ * must be before you can click it) and Genie Shape (hidden while Scale is
+ * picked). Every row applies to the next minimize.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -40,19 +38,15 @@ cc_turtle_minimize_schema_exists (void)
 }
 
 void
-cc_turtle_minimize_push_page (CcPanel *panel)
+cc_turtle_minimize_populate_page (AdwPreferencesPage *page)
 {
     g_autoptr(GSettings) settings = cc_turtle_settings_new_if_installed (MINIMIZE_SCHEMA);
-    AdwNavigationPage *nav_page;
-    AdwPreferencesPage *page;
     AdwPreferencesGroup *group;
     AdwPreferencesGroup *shape;
     gboolean has_input_at;
 
     if (settings == NULL)
         return;
-
-    nav_page = cc_turtle_subpage_new (_("Minimize"), &page);
 
     has_input_at = cc_turtle_settings_has_key (settings, "unminimize-input-at");
     group = cc_turtle_group_new (page, _("Timing"), NULL);
@@ -94,10 +88,7 @@ cc_turtle_minimize_push_page (CcPanel *panel)
     g_signal_connect_object (settings, "changed::effect", G_CALLBACK (sync_genie_rows), shape, 0);
     sync_genie_rows (settings, "effect", GTK_WIDGET (shape));
 
-    /* The rows hold their own references (g_settings_bind); the signal
-     * handler needs it alive as long as the page. */
-    g_object_set_data_full (G_OBJECT (nav_page), "minimize-settings",
+    /* Keep settings alive for the changed::effect signal handler. */
+    g_object_set_data_full (G_OBJECT (page), "minimize-settings",
                             g_object_ref (settings), g_object_unref);
-
-    cc_panel_push_subpage (panel, nav_page);
 }

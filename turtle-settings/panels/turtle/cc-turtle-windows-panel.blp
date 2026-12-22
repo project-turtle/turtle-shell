@@ -2,51 +2,138 @@ using Gtk 4.0;
 using Adw 1;
 
 template $CcTurtleWindowsPanel: $CcPanel {
-  child: Adw.BreakpointBin {
-    width-request: 300;
-    height-request: 200;
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
 
-    Adw.Breakpoint {
-      condition ("max-width: 500sp")
+    content: Adw.PreferencesPage page {
+      Adw.PreferencesGroup {
+        $CcListRow background_nav_row {
+          visible: false;
+          title: _("_Background Windows");
+          subtitle: _("Click behavior and dimming");
+          icon-name: "windows-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'background-windows'";
+        }
 
-      setters {
-        background_click_row.compact: true;
-        minimize_effect_row.compact: true;
+        $CcListRow dragging_nav_row {
+          visible: false;
+          title: _("_Dragging Files");
+          subtitle: _("Drag from background and raise on hover");
+          icon-name: "folder-drag-accept-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'dragging-files'";
+        }
+
+        $CcListRow title_bar_nav_row {
+          title: _("_Title Bar");
+          subtitle: _("Window buttons and click actions");
+          icon-name: "focus-top-bar-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'title-bar'";
+        }
+
+        $CcListRow minimize_nav_row {
+          visible: false;
+          title: _("_Minimize");
+          subtitle: _("Animation style and timing");
+          icon-name: "base-down-arrow-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'minimize'";
+        }
+
+        $CcListRow pip_nav_row {
+          visible: false;
+          title: _("_Picture-in-Picture");
+          subtitle: _("Floating video players and overview size");
+          icon-name: "video-x-generic-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'picture-in-picture'";
+        }
+
+        $CcListRow tiling_nav_row {
+          title: _("T_iling &amp; Session");
+          subtitle: _("Screen edge tiling and reopening windows");
+          icon-name: "view-dual-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'tiling'";
+        }
       }
-    }
+    };
+  };
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "background-windows";
+    title: _("Background Windows");
+
+    child: Adw.BreakpointBin {
+      width-request: 300;
+      height-request: 200;
+
+      Adw.Breakpoint {
+        condition ("max-width: 500sp")
+
+        setters {
+          background_click_row.compact: true;
+        }
+      }
+
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {}
+
+        content: Adw.PreferencesPage {
+          Adw.PreferencesGroup {
+            title: _("Click Behavior");
+
+            // The three options are added in code (cc-turtle-windows-panel.c).
+            $CcTurtleChoiceRow background_click_row {
+              notify::selected => $on_background_click_changed(template);
+            }
+          }
+
+          Adw.PreferencesGroup dim_group {
+            title: _("Dimming");
+
+            $CcIllustratedRow dim_row {
+              title: _("_Dim Background Windows");
+              use-underline: true;
+              subtitle: _("Darken or tint windows that need a click to raise");
+              resource: "/org/gnome/control-center/turtle/assets/dim-background@2x.webm";
+              activatable-widget: "dim_switch";
+
+              Switch dim_switch {
+                valign: center;
+              }
+            }
+
+            // Dimming Style and Advanced are added in code after this row.
+          }
+        };
+      };
+    };
+  }
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "dragging-files";
+    title: _("Dragging Files");
 
     child: Adw.ToolbarView {
       [top]
       Adw.HeaderBar {}
 
-      content: Adw.PreferencesPage page {
-        Adw.PreferencesGroup background_group {
-          visible: false;
-          title: _("Background Windows");
-
-          // The three options are added in code (cc-turtle-windows-panel.c).
-          $CcTurtleChoiceRow background_click_row {
-            notify::selected => $on_background_click_changed(template);
-          }
-
-          $CcIllustratedRow dim_row {
-            title: _("_Dim Background Windows");
-            use-underline: true;
-            subtitle: _("Darken or tint windows that need a click to raise");
-            resource: "/org/gnome/control-center/turtle/assets/dim-background@2x.webm";
-            activatable-widget: "dim_switch";
-
-            Switch dim_switch {
-              valign: center;
-            }
-          }
-
-          // Dimming Style and Advanced are added in code after this row.
-        }
-
-        Adw.PreferencesGroup dragging_group {
-          visible: false;
-          title: _("Dragging Files");
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
+          title: _("Behavior");
 
           $CcIllustratedRow drag_background_row {
             title: _("Drag _From Background");
@@ -71,54 +158,125 @@ template $CcTurtleWindowsPanel: $CcPanel {
               valign: center;
             }
           }
-
-          Adw.ActionRow dragging_advanced_row {
-            visible: false;
-            title: _("Ad_vanced");
-            subtitle: _("Hover delay before raising");
-            use-underline: true;
-            activatable: true;
-            activated => $on_dragging_advanced_activated(template);
-
-            [suffix]
-            Image {
-              icon-name: "go-next-symbolic";
-
-              styles [
-                "dim-label",
-              ]
-            }
-          }
         }
 
-        Adw.PreferencesGroup minimize_group {
+        Adw.PreferencesGroup dragging_timing_group {
           visible: false;
-          title: _("Minimize");
+          title: _("Timing");
 
-          // Genie and Scale are added in code (cc-turtle-windows-panel.c).
-          $CcTurtleChoiceRow minimize_effect_row {}
+          // Hover Delay slider and Restore Defaults are added in code.
+        }
+      };
+    };
+  }
 
-          Adw.ActionRow minimize_advanced_row {
-            title: _("Adva_nced");
-            subtitle: _("Duration and genie curve shape");
+  [subpage]
+  Adw.NavigationPage {
+    tag: "title-bar";
+    title: _("Title Bar");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup title_buttons_group {
+          title: _("Title Bar Buttons");
+          description: _("Drag a button to move or hide it, or click it for options");
+
+          // The editor is added in code (cc-turtle-button-layout.c).
+        }
+
+        Adw.PreferencesGroup title_actions_group {
+          title: _("Click Actions");
+
+          // Double Click, Middle Click and Secondary Click are added in code.
+        }
+      };
+    };
+  }
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "minimize";
+    title: _("Minimize");
+
+    child: Adw.BreakpointBin {
+      width-request: 300;
+      height-request: 200;
+
+      Adw.Breakpoint {
+        condition ("max-width: 500sp")
+
+        setters {
+          minimize_effect_row.compact: true;
+        }
+      }
+
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {}
+
+        content: Adw.PreferencesPage minimize_page {
+          Adw.PreferencesGroup {
+            title: _("Animation");
+
+            // Genie and Scale are added in code (cc-turtle-windows-panel.c).
+            $CcTurtleChoiceRow minimize_effect_row {}
+          }
+
+          // Timing and Genie Shape groups are added in code (cc-turtle-minimize-page.c).
+        };
+      };
+    };
+  }
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "picture-in-picture";
+    title: _("Picture-in-Picture");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage pip_page {
+        Adw.PreferencesGroup {
+          $CcIllustratedRow pip_enabled_row {
+            title: _("_Picture-in-Picture");
             use-underline: true;
-            activatable: true;
-            activated => $on_minimize_advanced_activated(template);
+            subtitle: _("Keep floating video players from browsers on top and out of the way");
+            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
+            activatable-widget: "pip_enabled_switch";
 
-            [suffix]
-            Image {
-              icon-name: "go-next-symbolic";
-
-              styles [
-                "dim-label",
-              ]
+            Switch pip_enabled_switch {
+              valign: center;
             }
+          }
+
+          Adw.SwitchRow pip_tag_along_row {
+            title: _("Tag _Along");
+            subtitle: _("Show picture-in-picture windows on every workspace and above the overview");
+            use-underline: true;
           }
         }
 
-        Adw.PreferencesGroup {
-          title: _("Windows");
+        // Overview and Window Titles groups are added in code (cc-turtle-pip-page.c).
+      };
+    };
+  }
 
+  [subpage]
+  Adw.NavigationPage {
+    tag: "tiling";
+    title: _("Tiling & Session");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
           $CcIllustratedRow edge_tiling_row {
             title: _("Edge _Tiling");
             use-underline: true;
@@ -138,60 +296,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
             use-underline: true;
           }
         }
-
-        Adw.PreferencesGroup title_buttons_group {
-          title: _("Title Bar Buttons");
-          description: _("Drag a button to move or hide it, or click it for options");
-
-          // The editor is added in code (cc-turtle-button-layout.c).
-        }
-
-        Adw.PreferencesGroup title_actions_group {
-          title: _("Title Bar Actions");
-
-          // Double Click, Middle Click and Secondary Click are added in code.
-        }
-
-        Adw.PreferencesGroup pip_group {
-          visible: false;
-          title: _("Picture-in-Picture");
-
-          $CcIllustratedRow pip_enabled_row {
-            title: _("_Picture-in-Picture");
-            use-underline: true;
-            subtitle: _("Keep floating video players from browsers on top and out of the way");
-            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
-            activatable-widget: "pip_enabled_switch";
-
-            Switch pip_enabled_switch {
-              valign: center;
-            }
-          }
-
-          Adw.SwitchRow pip_tag_along_row {
-            title: _("Tag _Along");
-            subtitle: _("Show picture-in-picture windows on every workspace and above the overview");
-            use-underline: true;
-          }
-
-          Adw.ActionRow pip_advanced_row {
-            title: _("Adv_anced");
-            subtitle: _("Window titles and overview size");
-            use-underline: true;
-            activatable: true;
-            activated => $on_pip_advanced_activated(template);
-
-            [suffix]
-            Image {
-              icon-name: "go-next-symbolic";
-
-              styles [
-                "dim-label",
-              ]
-            }
-          }
-        }
       };
     };
-  };
+  }
 }

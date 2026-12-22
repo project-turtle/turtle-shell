@@ -48,6 +48,10 @@ struct _CcMaskPaintable {
     /* turtle-settings: a "…@2x.webm" video is drawn at half its pixel size
      * (sharp on HiDPI screens). */
     int intrinsic_divisor;
+
+    /* turtle-settings: workaround for GTK 4.24 GtkGstMediaFile stalling at
+     * duration instead of looping GResource-backed streams. */
+    gboolean rewinding;
 };
 
 static void cc_mask_paintable_iface_init (GdkPaintableInterface *iface);
@@ -120,6 +124,35 @@ clear_parent_widget (CcMaskPaintable *self)
 }
 
 static void
+on_media_stream_notify (GtkMediaStream *stream, GParamSpec *pspec, CcMaskPaintable *self)
+{
+    gint64 duration;
+    gint64 timestamp;
+    gboolean ended;
+
+    ended = gtk_media_stream_get_ended (stream);
+    if (!gtk_media_stream_get_loop (stream) || (!gtk_media_stream_get_playing (stream) && !ended)) {
+        self->rewinding = FALSE;
+        return;
+    }
+
+    duration = gtk_media_stream_get_duration (stream);
+    timestamp = gtk_media_stream_get_timestamp (stream);
+    if (!ended && (duration <= 0 || timestamp < duration)) {
+        self->rewinding = FALSE;
+        return;
+    }
+
+    if (self->rewinding || gtk_media_stream_is_seeking (stream))
+        return;
+
+    self->rewinding = TRUE;
+    gtk_media_stream_seek (stream, 0);
+    if (ended)
+        gtk_media_stream_play (stream);
+}
+
+static void
 cc_mask_paintable_dispose (GObject *object)
 {
     CcMaskPaintable *self = CC_MASK_PAINTABLE (object);
@@ -129,6 +162,7 @@ cc_mask_paintable_dispose (GObject *object)
     if (self->paintable) {
         g_signal_handlers_disconnect_by_func (self->paintable, gdk_paintable_invalidate_size, self);
         g_signal_handlers_disconnect_by_func (self->paintable, gdk_paintable_invalidate_contents, self);
+        g_signal_handlers_disconnect_by_func (self->paintable, on_media_stream_notify, self);
     }
 
     g_clear_object (&self->paintable);
@@ -308,14 +342,22 @@ cc_mask_paintable_set_paintable (CcMaskPaintable *self, GdkPaintable *paintable)
     if (self->paintable) {
         g_signal_handlers_disconnect_by_func (self->paintable, gdk_paintable_invalidate_size, self);
         g_signal_handlers_disconnect_by_func (self->paintable, gdk_paintable_invalidate_contents, self);
+        g_signal_handlers_disconnect_by_func (self->paintable, on_media_stream_notify, self);
     }
 
+    self->rewinding = FALSE;
     g_set_object (&self->paintable, paintable);
 
     if (self->paintable) {
         g_signal_connect_swapped (self->paintable, "invalidate-size", G_CALLBACK (gdk_paintable_invalidate_size), self);
         g_signal_connect_swapped (self->paintable, "invalidate-contents",
                                   G_CALLBACK (gdk_paintable_invalidate_contents), self);
+        if (GTK_IS_MEDIA_STREAM (self->paintable)) {
+            g_signal_connect (self->paintable, "notify::timestamp", G_CALLBACK (on_media_stream_notify), self);
+            g_signal_connect (self->paintable, "notify::ended", G_CALLBACK (on_media_stream_notify), self);
+            g_signal_connect (self->paintable, "notify::playing", G_CALLBACK (on_media_stream_notify), self);
+            g_signal_connect (self->paintable, "notify::loop", G_CALLBACK (on_media_stream_notify), self);
+        }
     }
 
     gdk_paintable_invalidate_size (GDK_PAINTABLE (self));
