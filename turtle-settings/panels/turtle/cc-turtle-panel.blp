@@ -8,178 +8,236 @@ template $CcTurtlePanel: $CcPanel {
 
     content: Adw.PreferencesPage page {
       Adw.PreferencesGroup {
-        title: _("Dock");
-
-        Adw.ActionRow dock_icon_size_row {
-          title: _("_Icon Size");
-          use-underline: true;
-          activatable-widget: dock_icon_size_scale;
-
-          [suffix]
-          Box {
-            spacing: 12;
-            valign: center;
-
-            Scale dock_icon_size_scale {
-              orientation: horizontal;
-              width-request: 160;
-              draw-value: false;
-              round-digits: 0;
-              adjustment: dock_icon_size_adjustment;
-              value-changed => $on_dock_icon_size_changed(template);
-            }
-
-            Label dock_icon_size_label {
-              width-chars: 5;
-              xalign: 1;
-              styles ["dim-label", "numeric"]
-            }
-          }
+        $CcListRow dock_nav_row {
+          title: _("_Dock");
+          subtitle: _("Size, visibility, behavior, and items");
+          icon-name: "user-desktop-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'dock'";
         }
 
-        Adw.ComboRow dock_hide_mode_row {
-          title: _("_Visibility");
-          use-underline: true;
-
-          model: StringList {
-            strings [
-              _("Dodge Windows"),
-              _("Dodge Active Window"),
-              _("Always Hide"),
-              _("Overview Only"),
-            ]
-          };
-
-          notify::selected => $on_dock_hide_mode_changed(template);
-        }
-
-        Adw.ActionRow dock_reveal_row {
-          title: _("_Reveal Sensitivity");
-          use-underline: true;
-          activatable-widget: dock_reveal_scale;
-
-          [suffix]
-          Scale dock_reveal_scale {
-            orientation: horizontal;
-            valign: center;
-            width-request: 240;
-            draw-value: false;
-            has-origin: false;
-            digits: 0;
-            round-digits: 0;
-            adjustment: dock_reveal_adjustment;
-
-            marks [
-              mark (0, bottom, _("Firm")),
-              mark (1, bottom, _("Normal")),
-              mark (2, bottom, _("Light")),
-              mark (3, bottom, _("Touch")),
-            ]
-
-            value-changed => $on_dock_reveal_changed(template);
-          }
-        }
-
-        Adw.ComboRow dock_click_action_row {
-          title: _("_Click Action");
-          use-underline: true;
-
-          model: StringList {
-            strings [
-              _("Show Previews"),
-              _("Focus, Then Previews"),
-              _("Focus Last Window"),
-            ]
-          };
-
-          notify::selected => $on_dock_click_action_changed(template);
-        }
-
-        $CcIllustratedRow dock_drop_minimize_row {
-          title: _("Drag to _Minimize");
-          use-underline: true;
-          subtitle: _("Drop a window on the dock to minimize it");
-          resource: "/org/gnome/control-center/turtle/assets/drag-minimize@2x.webm";
-          activatable-widget: "dock_drop_minimize_switch";
-
-          Switch dock_drop_minimize_switch {
-            valign: center;
-          }
-        }
-
-        Adw.SwitchRow dock_scroll_workspaces_row {
-          title: _("_Scroll to Switch Workspaces");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow dock_show_apps_button_row {
-          title: _("_Apps Button");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow dock_show_trash_row {
-          title: _("_Trash");
-          use-underline: true;
-        }
-      }
-
-      Adw.PreferencesGroup {
-        title: _("Top Bar");
-
-        Adw.ComboRow panel_hide_mode_row {
-          title: _("Visi_bility");
-          use-underline: true;
-
-          model: StringList {
-            strings [
-              _("In Fullscreen"),
-              _("For Maximized Windows"),
-              _("For Maximized &amp; Tiled"),
-            ]
-          };
-
-          notify::selected => $on_panel_hide_mode_changed(template);
-        }
-
-        Adw.SwitchRow panel_fullscreen_reveal_row {
-          title: _("Reveal in _Fullscreen");
-          subtitle: _("Push the top edge to show the top bar over fullscreen windows");
-          use-underline: true;
-          notify::active => $on_panel_fullscreen_reveal_changed(template);
-        }
-
-        Adw.ComboRow panel_edge_reveal_row {
-          title: _("Reveal at Top _Edge");
-          use-underline: true;
-
-          model: StringList {
-            strings [
-              _("Off"),
-              _("Windowed Only"),
-              _("Always"),
-            ]
-          };
-
-          notify::selected => $on_panel_edge_reveal_changed(template);
-        }
-
-        Adw.ComboRow panel_style_row {
-          title: _("St_yle");
-          use-underline: true;
-
-          model: StringList {
-            strings [
-              _("Transparent"),
-              _("Shadow"),
-              _("Solid"),
-            ]
-          };
-
-          notify::selected => $on_panel_style_changed(template);
+        $CcListRow top_bar_nav_row {
+          title: _("_Top Bar");
+          subtitle: _("Visibility, edge reveal, and style");
+          icon-name: "focus-top-bar-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'top-bar'";
         }
       }
     };
   };
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "dock";
+    title: _("Dock");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
+          title: _("Size &amp; Visibility");
+
+          Adw.ActionRow dock_icon_size_row {
+            title: _("_Icon Size");
+            use-underline: true;
+            activatable-widget: dock_icon_size_scale;
+
+            [suffix]
+            Box {
+              spacing: 12;
+              valign: center;
+
+              Scale dock_icon_size_scale {
+                orientation: horizontal;
+                width-request: 160;
+                draw-value: false;
+                round-digits: 0;
+                adjustment: dock_icon_size_adjustment;
+                value-changed => $on_dock_icon_size_changed(template);
+              }
+
+              Label dock_icon_size_label {
+                width-chars: 5;
+                xalign: 1;
+                styles ["dim-label", "numeric"]
+              }
+            }
+          }
+
+          Adw.ComboRow dock_hide_mode_row {
+            title: _("_Visibility");
+            use-underline: true;
+
+            model: StringList {
+              strings [
+                _("Dodge Windows"),
+                _("Dodge Active Window"),
+                _("Always Hide"),
+                _("Overview Only"),
+              ]
+            };
+
+            notify::selected => $on_dock_hide_mode_changed(template);
+          }
+
+          Adw.ActionRow dock_reveal_row {
+            title: _("_Reveal Sensitivity");
+            use-underline: true;
+            activatable-widget: dock_reveal_scale;
+
+            [suffix]
+            Scale dock_reveal_scale {
+              orientation: horizontal;
+              valign: center;
+              width-request: 240;
+              draw-value: false;
+              has-origin: false;
+              digits: 0;
+              round-digits: 0;
+              adjustment: dock_reveal_adjustment;
+
+              marks [
+                mark (0, bottom, _("Firm")),
+                mark (1, bottom, _("Normal")),
+                mark (2, bottom, _("Light")),
+                mark (3, bottom, _("Touch")),
+              ]
+
+              value-changed => $on_dock_reveal_changed(template);
+            }
+          }
+        }
+
+        Adw.PreferencesGroup {
+          title: _("Behavior");
+
+          Adw.ComboRow dock_click_action_row {
+            title: _("_Click Action");
+            use-underline: true;
+
+            model: StringList {
+              strings [
+                _("Show Previews"),
+                _("Focus, Then Previews"),
+                _("Focus Last Window"),
+              ]
+            };
+
+            notify::selected => $on_dock_click_action_changed(template);
+          }
+
+          $CcIllustratedRow dock_drop_minimize_row {
+            title: _("Drag to _Minimize");
+            use-underline: true;
+            subtitle: _("Drop a window on the dock to minimize it");
+            resource: "/org/gnome/control-center/turtle/assets/drag-minimize@2x.webm";
+            activatable-widget: "dock_drop_minimize_switch";
+
+            Switch dock_drop_minimize_switch {
+              valign: center;
+            }
+          }
+
+          Adw.SwitchRow dock_scroll_workspaces_row {
+            title: _("_Scroll to Switch Workspaces");
+            use-underline: true;
+          }
+        }
+
+        Adw.PreferencesGroup {
+          title: _("Items");
+
+          Adw.SwitchRow dock_show_apps_button_row {
+            title: _("_Apps Button");
+            use-underline: true;
+          }
+
+          Adw.SwitchRow dock_show_trash_row {
+            title: _("_Trash");
+            use-underline: true;
+          }
+        }
+      };
+    };
+  }
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "top-bar";
+    title: _("Top Bar");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
+          title: _("Visibility");
+
+          Adw.ComboRow panel_hide_mode_row {
+            title: _("Visi_bility");
+            use-underline: true;
+
+            model: StringList {
+              strings [
+                _("In Fullscreen"),
+                _("When Maximized"),
+                _("Maximized & Tiled"),
+              ]
+            };
+
+            notify::selected => $on_panel_hide_mode_changed(template);
+          }
+
+          Adw.SwitchRow panel_fullscreen_reveal_row {
+            title: _("Reveal in _Fullscreen");
+            subtitle: _("Push the top edge to show the top bar over fullscreen windows");
+            use-underline: true;
+            notify::active => $on_panel_fullscreen_reveal_changed(template);
+          }
+
+          Adw.ComboRow panel_edge_reveal_row {
+            title: _("Reveal at Top _Edge");
+            use-underline: true;
+
+            model: StringList {
+              strings [
+                _("Off"),
+                _("Windowed Only"),
+                _("Always"),
+              ]
+            };
+
+            notify::selected => $on_panel_edge_reveal_changed(template);
+          }
+        }
+
+        Adw.PreferencesGroup {
+          title: _("Appearance");
+
+          Adw.ComboRow panel_style_row {
+            title: _("St_yle");
+            use-underline: true;
+
+            model: StringList {
+              strings [
+                _("Transparent"),
+                _("Shadow"),
+                _("Solid"),
+              ]
+            };
+
+            notify::selected => $on_panel_style_changed(template);
+          }
+        }
+      };
+    };
+  }
 }
 
 Adjustment dock_reveal_adjustment {

@@ -236,13 +236,23 @@ export class Items {
     // Every item that can show now.
     all() {
         this._panels ??= this._settingsPanels();
-        return [...this._fixed, ...this._panels].filter(item => item.available());
+        const turtle = lookupSettings('org.gnome.shell.turtle');
+        const enabled = key =>
+            !turtle?.settings_schema.has_key(key) || turtle.get_boolean(key);
+        const allow = {
+            settings: enabled('spotlight-search-settings'),
+            system: enabled('spotlight-search-system-actions'),
+            shell: enabled('spotlight-search-shell-actions'),
+        };
+        return [...this._fixed, ...this._panels]
+            .filter(item => (!item.category || allow[item.category]) && item.available());
     }
 
     _modes() {
         const spotlight = this._spotlight;
         return [{
             id: 'mode:clipboard',
+            category: 'shell',
             name: 'Clipboard',
             description: 'Clipboard history',
             iconName: 'edit-paste-symbolic',
@@ -253,6 +263,7 @@ export class Items {
             activate: () => spotlight.setMode('clipboard'),
         }, {
             id: 'mode:apps',
+            category: 'shell',
             name: 'Apps',
             description: 'All apps',
             iconName: 'turtle-apps-symbolic',
@@ -269,6 +280,7 @@ export class Items {
         // (no public list of the actions: their ids, names and keywords)
         return [...actions._actions.keys()].map(id => ({
             id: `system:${id}`,
+            category: 'system',
             get name() {
                 return actions.getName(id);
             },
@@ -289,6 +301,7 @@ export class Items {
         const clipboard = () => spotlight.clipboard;
         return [{
             id: 'turtle:clear-clipboard',
+            category: 'shell',
             name: 'Clear Clipboard History',
             description: 'Turtle Shell',
             iconName: 'edit-clear-all-symbolic',
@@ -298,6 +311,7 @@ export class Items {
             activate: () => clipboard().clear(),
         }, {
             id: 'turtle:pause-clipboard',
+            category: 'shell',
             get name() {
                 return clipboard()?.paused
                     ? 'Resume Clipboard History' : 'Pause Clipboard History';
@@ -313,6 +327,7 @@ export class Items {
             activate: () => (clipboard().paused = !clipboard().paused),
         }, {
             id: 'turtle:empty-trash',
+            category: 'shell',
             name: 'Empty Trash',
             description: 'Turtle Shell',
             iconName: 'user-trash-symbolic',
@@ -322,6 +337,7 @@ export class Items {
             activate: () => DockPlaces.emptyTrash(),
         }, {
             id: 'turtle:overview',
+            category: 'shell',
             name: 'Show Overview',
             description: 'Turtle Shell',
             iconName: 'view-grid-symbolic',
@@ -333,6 +349,7 @@ export class Items {
             activate: () => Main.overview.show(),
         }, {
             id: 'turtle:settings',
+            category: 'settings',
             name: 'Desktop & Dock',
             description: 'Settings',
             iconName: 'preferences-system-symbolic',
@@ -370,6 +387,7 @@ export class Items {
             const info = app.app_info;
             items.push({
                 id: `settings:${panel}`,
+                category: 'settings',
                 name: app.get_name(),
                 description: 'Settings',
                 gicon: info.get_icon(),

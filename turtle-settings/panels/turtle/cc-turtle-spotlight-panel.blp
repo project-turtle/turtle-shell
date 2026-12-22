@@ -31,34 +31,41 @@ template $CcTurtleSpotlightPanel: $CcPanel {
             }
           }
         }
-
-        Adw.SwitchRow calculator_row {
-          title: _("C_alculator");
-          subtitle: _("Show answers to math and unit conversions, like 1+3 or 300F to C");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow recent_apps_row {
-          title: _("_Recent Apps");
-          subtitle: _("Show recently opened apps above all apps");
-          use-underline: true;
-        }
-
-        Adw.SwitchRow recent_dock_apps_row {
-          title: _("Include _Dock Apps");
-          subtitle: _("Also show recent apps that are pinned to the dock");
-          use-underline: true;
-        }
       }
 
-      Adw.PreferencesGroup clipboard_group {
-        title: _("Clipboard");
+      Adw.PreferencesGroup features_group {
+        title: _("Features");
+
+        $CcListRow search_nav_row {
+          visible: false;
+          title: _("_Search");
+          subtitle: _("Calculator, settings pages, system and shell actions");
+          icon-name: "system-search-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'search'";
+        }
+
+        $CcListRow app_grid_nav_row {
+          visible: false;
+          title: _("_App Grid");
+          subtitle: _("Recent apps above the app grid");
+          icon-name: "view-app-grid-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'app-grid'";
+        }
 
         Adw.ExpanderRow clipboard_enabled_row {
           title: _("_Clipboard History");
           subtitle: _("Save copied items to browse in Spotlight");
           use-underline: true;
           show-enable-switch: true;
+
+          [prefix]
+          Image {
+            icon-name: "edit-paste-symbolic";
+          }
 
           Adw.SwitchRow clipboard_images_row {
             title: _("Save _Images");
@@ -112,6 +119,77 @@ template $CcTurtleSpotlightPanel: $CcPanel {
       }
     };
   };
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "search";
+    title: _("Search");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
+          title: _("Search Results");
+          description: _("Choose what appears alongside apps when searching in Spotlight");
+
+          Adw.SwitchRow calculator_row {
+            title: _("C_alculator");
+            subtitle: _("Math and unit conversions, like 1+3 or 300F to C");
+            use-underline: true;
+          }
+
+          Adw.SwitchRow search_settings_row {
+            title: _("_Settings Pages");
+            subtitle: _("Jump directly to Settings pages like Wi-Fi or Displays");
+            use-underline: true;
+          }
+
+          Adw.SwitchRow search_system_row {
+            title: _("S_ystem Actions");
+            subtitle: _("Lock screen, log out, restart, power off, and screenshot");
+            use-underline: true;
+          }
+
+          Adw.SwitchRow search_shell_row {
+            title: _("S_hell Actions");
+            subtitle: _("Clipboard, clear or pause history, empty trash, and overview");
+            use-underline: true;
+          }
+        }
+      };
+    };
+  }
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "app-grid";
+    title: _("App Grid");
+
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
+          title: _("Recent Apps");
+
+          Adw.SwitchRow recent_apps_row {
+            title: _("_Recent Apps");
+            subtitle: _("Show recently opened apps above all apps");
+            use-underline: true;
+          }
+
+          Adw.SwitchRow recent_dock_apps_row {
+            title: _("Include _Dock Apps");
+            subtitle: _("Also show recent apps that are pinned to the dock");
+            use-underline: true;
+          }
+        }
+      };
+    };
+  }
 }
 
 Adjustment clipboard_max_items_adjustment {

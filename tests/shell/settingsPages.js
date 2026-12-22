@@ -128,6 +128,7 @@ async function photograph(input, args, name, {mnemonics = [], scrolls = 1, befor
         await input.tap(keyval, [Clutter.KEY_Alt_L]); // eslint-disable-line no-await-in-loop
         await Scripting.sleep(300); // eslint-disable-line no-await-in-loop
     }
+    check(settingsWindow(), `Settings stayed open (${args.join(' ')})`);
     await screenshot(name);
     if (scrolls > 0) {
         const rect = win.get_frame_rect();
@@ -225,26 +226,35 @@ export async function run() {
     tint.reset('apps');
     tint.reset('extracted-seeds');
 
-    // Shell Appearance → Advanced: Live Blur, Border and Drop Shadow opened.
-    await photograph(input, ['background', 'shell-advanced'], 'advanced', {
+    // Shell Appearance → Advanced: 5-row hub, plus each subpage.
+    await photograph(input, ['background', 'shell-advanced'], 'advanced', {scrolls: 0});
+    await photograph(input, ['background', 'shell-advanced', 'surfaces'], 'advanced-surfaces', {
         mnemonics: [Clutter.KEY_l, Clutter.KEY_b, Clutter.KEY_d],
-        scrolls: 3,
+        scrolls: 2,
     });
-
-    // The Windows and Workspaces pages' links: straight to their group.
+    await photograph(input, ['background', 'shell-advanced', 'tones'], 'advanced-tones', {scrolls: 0});
+    // The Windows and Workspaces pages' links: straight to their subpage.
     // Wallpaper Tint shows Tone and Opacity instead of Darkness.
     turtle.set_string('dim-style', 'tint');
     await photograph(input, ['background', 'shell-advanced', 'dimming'], 'advanced-dimming', {scrolls: 0});
     turtle.reset('dim-style');
     tint.set_boolean('seam-tint', true);
     await photograph(input, ['background', 'shell-advanced', 'seam'], 'advanced-seam', {scrolls: 0});
+    await photograph(input, ['background', 'shell-advanced', 'compat'], 'advanced-compat', {scrolls: 0});
 
-    // Windows: with Bring Forward and dimming on, Dimming Style and its
-    // Advanced link show; with Click Through all three hide.
+    // Desktop & Dock: 2-row hub + Dock and Top Bar subpages.
+    await photograph(input, ['turtle'], 'desktop-dock', {scrolls: 0});
+    await photograph(input, ['turtle', 'dock'], 'dock', {scrolls: 1});
+    await photograph(input, ['turtle', 'top-bar'], 'top-bar', {scrolls: 0});
+
+    // Windows: 6-row hub + each subpage.
+    await photograph(input, ['windows'], 'windows', {scrolls: 0});
+    // Background Windows: with Bring Forward and dimming on, Dimming Style and
+    // its Advanced link show; with Click Through all three hide.
     turtle.set_string('background-click', 'bring-forward');
     turtle.set_boolean('dim-background-windows', true);
-    await photograph(input, ['windows'], 'windows', {
-        scrolls: 5,
+    await photograph(input, ['windows', 'background-windows'], 'windows-background', {
+        scrolls: 1,
         before: async () => {
             await screenshot('windows-bring-forward');
             turtle.set_string('background-click', 'click-through');
@@ -256,6 +266,7 @@ export async function run() {
     });
     turtle.reset('background-click');
     turtle.reset('dim-background-windows');
+    await photograph(input, ['windows', 'dragging-files'], 'windows-dragging-files', {scrolls: 1});
     // Title Bar Buttons and Actions (stock keys): buttons on the left with
     // maximize hidden, and other title bar actions (toggle-shade, which
     // Mutter ignores, shows as None).
@@ -263,22 +274,28 @@ export async function run() {
     wm.set_string('button-layout', 'close,minimize,appmenu:');
     wm.set_string('action-middle-click-titlebar', 'lower');
     wm.set_string('action-right-click-titlebar', 'toggle-shade');
-    await photograph(input, ['windows'], 'windows-title-bar', {scrolls: 5});
+    await photograph(input, ['windows', 'title-bar'], 'windows-title-bar', {scrolls: 1});
     ['button-layout', 'action-middle-click-titlebar', 'action-right-click-titlebar']
         .forEach(k => wm.reset(k));
-    // Minimize → Advanced: Timing (Duration, Clickable At), Genie Shape.
+    // Minimize: Genie | Scale cards + Timing + Genie Shape directly on subpage.
     await photograph(input, ['windows', 'minimize'], 'windows-minimize', {scrolls: 1});
+    await photograph(input, ['windows', 'picture-in-picture'], 'windows-pip', {scrolls: 1});
+    await photograph(input, ['windows', 'tiling'], 'windows-tiling', {scrolls: 0});
 
-    // Workspaces: the Seam opened (Width, Style, Tone with Wallpaper Tint,
-    // Advanced).
-    await photograph(input, ['workspaces'], 'workspaces', {mnemonics: [Clutter.KEY_e], scrolls: 1});
+    // Workspaces: 2-row hub + Switching (Motion + Seam) and App Switcher.
+    await photograph(input, ['workspaces'], 'workspaces', {scrolls: 0});
+    await photograph(input, ['workspaces', 'switching'], 'workspaces-switching', {scrolls: 1});
+    await photograph(input, ['workspaces', 'app-switcher'], 'workspaces-app-switcher', {scrolls: 0});
     tint.reset('seam-tint');
 
-    await photograph(input, ['turtle'], 'desktop-dock', {scrolls: 2});
-    // Clipboard History opened.
+    // Spotlight: Keyboard Shortcut + Features (Search, App Grid, Clipboard History).
     await photograph(input, ['spotlight'], 'spotlight', {mnemonics: [Clutter.KEY_c], scrolls: 0});
     await photograph(input, ['spotlight', 'clipboard'], 'spotlight-clipboard', {scrolls: 0});
+    await photograph(input, ['spotlight', 'search'], 'spotlight-search', {scrolls: 0});
+    await photograph(input, ['spotlight', 'app-grid'], 'spotlight-app-grid', {scrolls: 0});
     await photograph(input, ['extensions'], 'extensions', {scrolls: 1});
+    // Mouse & Touchpad: inline Mouse above General in single-device VM, plus
+    // Touchpad subpage directly.
     await photograph(input, ['mouse'], 'mouse', {scrolls: 1});
     await photograph(input, ['mouse', 'touchpad'], 'touchpad', {scrolls: 1});
 

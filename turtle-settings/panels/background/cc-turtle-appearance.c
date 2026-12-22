@@ -16,6 +16,7 @@
 
 #include "cc-turtle-appearance.h"
 #include "panels/common/cc-content-row.h"
+#include "panels/common/cc-list-row.h"
 #include "panels/common/cc-turtle-rows.h"
 
 #include <errno.h>
@@ -1497,38 +1498,27 @@ add_seam_group (CcTurtleAppearance *self, AdwPreferencesPage *page, AdvancedWidg
     return group;
 }
 
-void
-cc_turtle_appearance_open_advanced (CcTurtleAppearance *self, const char *focus)
+static AdwNavigationPage *
+make_advanced_subpage (CcTurtleAppearance *self, const char *title, AdvancedWidgets **out_widgets)
 {
-    AdwNavigationPage *nav_page;
     AdwPreferencesPage *page;
-    AdwPreferencesGroup *dim_group = NULL;
-    AdwPreferencesGroup *seam_group = NULL;
-    AdvancedWidgets *w;
+    AdwNavigationPage *nav_page = cc_turtle_subpage_new (title, &page);
+    AdvancedWidgets *w = g_new0 (AdvancedWidgets, 1);
 
-    g_return_if_fail (CC_IS_TURTLE_APPEARANCE (self));
-    if (self->panel == NULL)
-        return;
-
-    nav_page = cc_turtle_subpage_new (_("Advanced"), &page);
-    w = g_new0 (AdvancedWidgets, 1);
     w->owner = self;
     g_object_set_data_full (G_OBJECT (nav_page), "turtle-advanced-widgets", w, g_free);
+    g_object_set_data (G_OBJECT (nav_page), "turtle-advanced-page", page);
+    if (out_widgets != NULL)
+        *out_widgets = w;
+    return nav_page;
+}
 
-    if (self->blur_settings != NULL) {
-        add_surfaces_group (self, page, w);
+static void
+finish_advanced_subpage (CcTurtleAppearance *self, AdwNavigationPage *nav_page, AdvancedWidgets *w)
+{
+    if (self->blur_settings != NULL)
         g_signal_connect_object (self->blur_settings, "changed",
                                  G_CALLBACK (on_advanced_setting_changed), nav_page, 0);
-    }
-    if (self->tint_settings != NULL) {
-        add_tones_group (self, page, w);
-        add_app_compat_group (self, page, w);
-    }
-    if (cc_turtle_settings_has_key (self->turtle_settings, "dim-style"))
-        dim_group = add_dimming_group (self, page, w);
-    if (cc_turtle_settings_has_key (self->tint_settings, "seam-tone"))
-        seam_group = add_seam_group (self, page, w);
-
     if (self->tint_settings != NULL)
         g_signal_connect_object (self->tint_settings, "changed",
                                  G_CALLBACK (on_advanced_setting_changed), nav_page, 0);
@@ -1536,11 +1526,193 @@ cc_turtle_appearance_open_advanced (CcTurtleAppearance *self, const char *focus)
         g_signal_connect_object (self->turtle_settings, "changed",
                                  G_CALLBACK (on_advanced_setting_changed), nav_page, 0);
     sync_advanced_visibility (w);
+    cc_panel_push_subpage (self->panel, nav_page);
+}
 
-    if (g_strcmp0 (focus, "dimming") == 0 && dim_group != NULL)
-        cc_turtle_focus_group_when_shown (nav_page, dim_group);
-    else if (g_strcmp0 (focus, "seam") == 0 && seam_group != NULL)
-        cc_turtle_focus_group_when_shown (nav_page, seam_group);
+static void
+push_surfaces_subpage (CcTurtleAppearance *self)
+{
+    AdvancedWidgets *w;
+    AdwNavigationPage *nav_page;
+    AdwPreferencesPage *page;
+
+    if (self->panel == NULL || self->blur_settings == NULL)
+        return;
+
+    nav_page = make_advanced_subpage (self, _("Surfaces & Effects"), &w);
+    page = g_object_get_data (G_OBJECT (nav_page), "turtle-advanced-page");
+    add_surfaces_group (self, page, w);
+    finish_advanced_subpage (self, nav_page, w);
+}
+
+static void
+push_tones_subpage (CcTurtleAppearance *self)
+{
+    AdvancedWidgets *w;
+    AdwNavigationPage *nav_page;
+    AdwPreferencesPage *page;
+
+    if (self->panel == NULL || self->tint_settings == NULL)
+        return;
+
+    nav_page = make_advanced_subpage (self, _("Surface Tones"), &w);
+    page = g_object_get_data (G_OBJECT (nav_page), "turtle-advanced-page");
+    add_tones_group (self, page, w);
+    /* Surface Tones was opened explicitly; keep its group visible even if
+     * tinting is toggled off later, or sync normally. */
+    w->tones_group = NULL;
+    finish_advanced_subpage (self, nav_page, w);
+}
+
+static void
+push_dimming_subpage (CcTurtleAppearance *self)
+{
+    AdvancedWidgets *w;
+    AdwNavigationPage *nav_page;
+    AdwPreferencesPage *page;
+
+    if (self->panel == NULL || !cc_turtle_settings_has_key (self->turtle_settings, "dim-style"))
+        return;
+
+    nav_page = make_advanced_subpage (self, _("Background Window Dimming"), &w);
+    page = g_object_get_data (G_OBJECT (nav_page), "turtle-advanced-page");
+    add_dimming_group (self, page, w);
+    finish_advanced_subpage (self, nav_page, w);
+}
+
+static void
+push_seam_subpage (CcTurtleAppearance *self)
+{
+    AdvancedWidgets *w;
+    AdwNavigationPage *nav_page;
+    AdwPreferencesPage *page;
+
+    if (self->panel == NULL || !cc_turtle_settings_has_key (self->tint_settings, "seam-tone"))
+        return;
+
+    nav_page = make_advanced_subpage (self, _("Workspace Seam"), &w);
+    page = g_object_get_data (G_OBJECT (nav_page), "turtle-advanced-page");
+    add_seam_group (self, page, w);
+    finish_advanced_subpage (self, nav_page, w);
+}
+
+static void
+push_compat_subpage (CcTurtleAppearance *self)
+{
+    AdvancedWidgets *w;
+    AdwNavigationPage *nav_page;
+    AdwPreferencesPage *page;
+
+    if (self->panel == NULL || self->tint_settings == NULL)
+        return;
+
+    nav_page = make_advanced_subpage (self, _("App Styling"), &w);
+    page = g_object_get_data (G_OBJECT (nav_page), "turtle-advanced-page");
+    add_app_compat_group (self, page, w);
+    finish_advanced_subpage (self, nav_page, w);
+}
+
+static GtkWidget *
+make_hub_row (const char *icon_name, const char *title, const char *subtitle,
+              GCallback callback, CcTurtleAppearance *self)
+{
+    GtkWidget *row = g_object_new (CC_TYPE_LIST_ROW,
+                                   "icon-name", icon_name,
+                                   "title", title,
+                                   "subtitle", subtitle,
+                                   "use-underline", TRUE,
+                                   "show-arrow", TRUE,
+                                   NULL);
+
+    g_signal_connect_object (row, "activated", callback, self, G_CONNECT_SWAPPED);
+    return row;
+}
+
+static void
+sync_hub_tones_row (GSettings *settings, const char *key, GtkWidget *row)
+{
+    CcTurtleAppearance *self = g_object_get_data (G_OBJECT (row), "turtle-owner");
+
+    if (self != NULL)
+        gtk_widget_set_visible (row, tint_enabled (self));
+}
+
+void
+cc_turtle_appearance_open_advanced (CcTurtleAppearance *self, const char *focus)
+{
+    AdwNavigationPage *nav_page;
+    AdwPreferencesPage *page;
+    AdwPreferencesGroup *group;
+
+    g_return_if_fail (CC_IS_TURTLE_APPEARANCE (self));
+    if (self->panel == NULL)
+        return;
+
+    /* Direct deep-links from Windows / Workspaces or CLI go straight to the
+     * focused subpage instead of the hub. */
+    if (g_strcmp0 (focus, "surfaces") == 0) {
+        push_surfaces_subpage (self);
+        return;
+    }
+    if (g_strcmp0 (focus, "tones") == 0) {
+        push_tones_subpage (self);
+        return;
+    }
+    if (g_strcmp0 (focus, "dimming") == 0) {
+        push_dimming_subpage (self);
+        return;
+    }
+    if (g_strcmp0 (focus, "seam") == 0) {
+        push_seam_subpage (self);
+        return;
+    }
+    if (g_strcmp0 (focus, "compat") == 0) {
+        push_compat_subpage (self);
+        return;
+    }
+
+    nav_page = cc_turtle_subpage_new (_("Shell Appearance"), &page);
+    group = cc_turtle_group_new (page, NULL, NULL);
+
+    if (self->blur_settings != NULL)
+        adw_preferences_group_add (group,
+                                   make_hub_row ("preferences-desktop-appearance-symbolic",
+                                                 _("_Surfaces &amp; Effects"),
+                                                 _("Live blur, borders, and drop shadows"),
+                                                 G_CALLBACK (push_surfaces_subpage), self));
+
+    if (self->tint_settings != NULL) {
+        GtkWidget *tones_row = make_hub_row ("applications-graphics-symbolic",
+                                             _("Surface _Tones"),
+                                             _("Lightness of dock, popups, and overview"),
+                                             G_CALLBACK (push_tones_subpage), self);
+        g_object_set_data (G_OBJECT (tones_row), "turtle-owner", self);
+        gtk_widget_set_visible (tones_row, tint_enabled (self));
+        g_signal_connect_object (self->tint_settings, "changed::enabled",
+                                 G_CALLBACK (sync_hub_tones_row), tones_row, 0);
+        adw_preferences_group_add (group, tones_row);
+    }
+
+    if (cc_turtle_settings_has_key (self->turtle_settings, "dim-style"))
+        adw_preferences_group_add (group,
+                                   make_hub_row ("weather-clear-night-symbolic",
+                                                 _("Background Window _Dimming"),
+                                                 _("Darkness, tint, and blur for dimmed windows"),
+                                                 G_CALLBACK (push_dimming_subpage), self));
+
+    if (cc_turtle_settings_has_key (self->tint_settings, "seam-tone"))
+        adw_preferences_group_add (group,
+                                   make_hub_row ("view-dual-symbolic",
+                                                 _("Workspace _Seam"),
+                                                 _("Divider bar color between workspaces"),
+                                                 G_CALLBACK (push_seam_subpage), self));
+
+    if (self->tint_settings != NULL)
+        adw_preferences_group_add (group,
+                                   make_hub_row ("applications-system-symbolic",
+                                                 _("_App Styling"),
+                                                 _("GTK 4 stylesheet override and Flatpak apps"),
+                                                 G_CALLBACK (push_compat_subpage), self));
 
     cc_panel_push_subpage (self->panel, nav_page);
 }

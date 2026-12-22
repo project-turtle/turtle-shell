@@ -2,26 +2,46 @@ using Gtk 4.0;
 using Adw 1;
 
 template $CcTurtleWorkspacesPanel: $CcPanel {
-  child: Adw.BreakpointBin {
-    width-request: 300;
-    height-request: 200;
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
 
-    Adw.Breakpoint {
-      condition ("max-width: 500sp")
+    content: Adw.PreferencesPage page {
+      Adw.PreferencesGroup {
+        $CcListRow switching_nav_row {
+          visible: false;
+          title: _("_Switching");
+          subtitle: _("Wallpaper slide, workspace seam, and scroll speed");
+          icon-name: "org.gnome.Settings-workspaces-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'switching'";
+        }
 
-      setters {
-        app_switcher_row.compact: true;
+        $CcListRow app_switcher_nav_row {
+          title: _("_App Switcher");
+          subtitle: _("Which workspaces appear in the app switcher");
+          icon-name: "view-app-grid-symbolic";
+          show-arrow: true;
+          action-name: "navigation.push";
+          action-target: "'app-switcher'";
+        }
       }
-    }
+    };
+  };
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "switching";
+    title: _("Switching");
 
     child: Adw.ToolbarView {
       [top]
       Adw.HeaderBar {}
 
-      content: Adw.PreferencesPage page {
-        Adw.PreferencesGroup switching_group {
-          visible: false;
-          title: _("Switching");
+      content: Adw.PreferencesPage {
+        Adw.PreferencesGroup {
+          title: _("Motion");
 
           $CcIllustratedRow wallpaper_slide_row {
             title: _("Sl_ide Wallpaper");
@@ -35,14 +55,6 @@ template $CcTurtleWorkspacesPanel: $CcPanel {
             }
           }
 
-          // Its rows (Seam Width, Style, Tone, Advanced) are added in code.
-          Adw.ExpanderRow seam_row {
-            title: _("S_eam");
-            subtitle: _("Draw a dividing bar between workspaces while they slide");
-            use-underline: true;
-            show-enable-switch: true;
-          }
-
           Adw.SwitchRow quick_workspace_scroll_row {
             title: _("_Quick Workspace Scroll");
             subtitle: _("Step through workspaces as fast as you scroll");
@@ -50,13 +62,51 @@ template $CcTurtleWorkspacesPanel: $CcPanel {
           }
         }
 
-        Adw.PreferencesGroup app_switcher_group {
-          title: _("App Switcher");
+        Adw.PreferencesGroup seam_group {
+          title: _("Seam");
 
-          // The two options are added in code (cc-turtle-workspaces-panel.c).
-          $CcTurtleChoiceRow app_switcher_row {}
+          Adw.SwitchRow seam_switch_row {
+            title: _("S_eam");
+            subtitle: _("Draw a dividing bar between workspaces while they slide");
+            use-underline: true;
+          }
+
+          // Seam Width, Style, Tone, and Advanced are added in code.
         }
       };
     };
-  };
+  }
+
+  [subpage]
+  Adw.NavigationPage {
+    tag: "app-switcher";
+    title: _("App Switcher");
+
+    child: Adw.BreakpointBin {
+      width-request: 300;
+      height-request: 200;
+
+      Adw.Breakpoint {
+        condition ("max-width: 500sp")
+
+        setters {
+          app_switcher_row.compact: true;
+        }
+      }
+
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {}
+
+        content: Adw.PreferencesPage {
+          Adw.PreferencesGroup app_switcher_group {
+            title: _("Include Applications From");
+
+            // The two options are added in code (cc-turtle-workspaces-panel.c).
+            $CcTurtleChoiceRow app_switcher_row {}
+          }
+        };
+      };
+    };
+  }
 }

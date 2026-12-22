@@ -459,6 +459,31 @@ async function testViews(spotlight, input) {
         await clear(spotlight); // eslint-disable-line no-await-in-loop
     }
 
+    // Search category toggles filter results live.
+    await input.type('empty trash');
+    check(ids(spotlight).includes('turtle:empty-trash'), 'empty trash shown by default');
+    spotlight._settings.set_boolean('spotlight-search-shell-actions', false);
+    await Scripting.sleep(100);
+    check(!ids(spotlight).includes('turtle:empty-trash'),
+        'spotlight-search-shell-actions off hides shell actions live');
+    spotlight._settings.reset('spotlight-search-shell-actions');
+    await Scripting.sleep(100);
+    check(ids(spotlight).includes('turtle:empty-trash'),
+        'spotlight-search-shell-actions back on restores shell actions live');
+    await clear(spotlight);
+
+    await input.type('turtle settings');
+    check(ids(spotlight).includes('turtle:settings'), 'turtle settings shown by default');
+    spotlight._settings.set_boolean('spotlight-search-settings', false);
+    await Scripting.sleep(100);
+    check(!ids(spotlight).includes('turtle:settings'),
+        'spotlight-search-settings off hides settings results live');
+    spotlight._settings.reset('spotlight-search-settings');
+    await Scripting.sleep(100);
+    check(ids(spotlight).includes('turtle:settings'),
+        'spotlight-search-settings back on restores settings results live');
+    await clear(spotlight);
+
     // Descriptions are tooltips, on hover, which only highlights.
     await input.type('turtle spotlight');
     const appRow = spotlight._results.find(r => r.app?.get_id() === `${TEST_ID}.desktop`);
@@ -490,6 +515,14 @@ async function testViews(spotlight, input) {
     checkLayout(spotlight);
     const actions = Main.spotlight._items.all().filter(i => i.id.startsWith('system:'));
     console.log(`spotlight test: system commands here: ${actions.map(i => i.id)}`);
+    if (actions.length > 0) {
+        spotlight._settings.set_boolean('spotlight-search-system-actions', false);
+        check(!Main.spotlight._items.all().some(i => i.id.startsWith('system:')),
+            'spotlight-search-system-actions off hides system actions');
+        spotlight._settings.reset('spotlight-search-system-actions');
+        check(Main.spotlight._items.all().some(i => i.id.startsWith('system:')),
+            'spotlight-search-system-actions back on restores system actions');
+    }
     if (actions.some(i => i.id === 'system:lock-screen')) {
         await input.type('lock screen');
         const row = spotlight._results.find(r => r.item?.id === 'system:lock-screen');

@@ -29,6 +29,7 @@
 #include <math.h>
 
 #include "cc-illustrated-row.h"
+#include "cc-list-row.h"
 #include "cc-list-row-info-button.h"
 #include "cc-split-row.h"
 #include "shell/cc-window.h"
@@ -40,21 +41,48 @@
 #include "gsd-device-manager.h"
 #include "gsd-input-helper.h"
 
+typedef enum {
+    MOUSE_LAYOUT_UNSET = 0,
+    MOUSE_LAYOUT_NONE,
+    MOUSE_LAYOUT_HUB,
+    MOUSE_LAYOUT_INLINE_MOUSE,
+    MOUSE_LAYOUT_INLINE_TOUCHPAD,
+    MOUSE_LAYOUT_INLINE_POINTINGSTICK,
+} MouseLayoutMode;
+
 struct _CcMousePanel {
     CcPanel parent_instance;
 
-    GtkSwitch *mouse_accel_switch;
+    AdwPreferencesPage *main_page;
+    AdwPreferencesGroup *devices_nav_group;
+    CcListRow *mouse_nav_row;
+    CcListRow *touchpad_nav_row;
+    CcListRow *pointingstick_nav_row;
+    AdwPreferencesGroup *general_group;
+    AdwPreferencesGroup *main_test_group;
+
+    AdwPreferencesPage *mouse_subpage_content;
     AdwPreferencesGroup *mouse_group;
+    AdwPreferencesGroup *mouse_test_group;
+    GtkSwitch *mouse_accel_switch;
     CcSplitRow *mouse_scroll_direction_row;
     GtkScale *mouse_speed_scale;
     GtkWindow *mouse_test;
 
     AdwToggleGroup *primary_toggle_group;
+
+    AdwPreferencesPage *touchpad_subpage_content;
+    AdwPreferencesGroup *touchpad_toggle_group;
+    AdwPreferencesGroup *touchpad_speed_group;
+    AdwPreferencesGroup *touchpad_gestures_group;
+    AdwPreferencesGroup *touchpad_scroll_dir_group;
+    AdwPreferencesGroup *touchpad_scroll_method_group;
+    AdwPreferencesGroup *touchpad_click_group;
+    AdwPreferencesGroup *touchpad_secondary_group;
+    AdwPreferencesGroup *touchpad_test_group;
     CcSplitRow *two_finger_push_row;
-    GtkStack *title_stack;
     CcIllustratedRow *tap_to_click_row;
     GtkSwitch *tap_to_click_switch;
-    AdwViewStackPage *touchpad_stack_page;
     CcSplitRow *touchpad_scroll_direction_row;
     CcSplitRow *touchpad_scroll_method_row;
     GtkScale *touchpad_speed_scale;
@@ -68,7 +96,6 @@ struct _CcMousePanel {
     AdwActionRow *shake_sensitivity_row;
     GtkAdjustment *shake_sensitivity_adjustment;
     AdwComboRow *touchpad_swipe_down_row;
-    AdwPreferencesGroup *touchpad_speed_group;
     AdwActionRow *touchpad_scroll_speed_row;
     GtkScale *touchpad_scroll_speed_scale;
     AdwActionRow *touchpad_gesture_speed_row;
@@ -77,10 +104,11 @@ struct _CcMousePanel {
     GSettings *turtle_settings;
     gboolean updating_turtle;
 
+    AdwPreferencesPage *pointingstick_subpage_content;
+    AdwPreferencesGroup *pointingstick_group;
+    AdwPreferencesGroup *pointingstick_test_group;
     GtkSwitch *pointingstick_accel_switch;
-    AdwViewStackPage *pointingstick_stack_page;
     GtkScale *pointingstick_speed_scale;
-    GtkWindow *pointingstick_test;
 
     GSettings *mouse_settings;
     GSettings *touchpad_settings;
@@ -90,64 +118,10 @@ struct _CcMousePanel {
     gboolean have_touchpad;
     gboolean have_touchscreen;
     gboolean have_pointingstick;
-
-    GtkGesture *left_gesture;
-    GtkGesture *right_gesture;
+    MouseLayoutMode layout_mode;
 };
 
 CC_PANEL_REGISTER (CcMousePanel, cc_mouse_panel)
-
-static void
-setup_title_stack (CcMousePanel *self)
-{
-    gboolean have_pointingstick;
-    gboolean have_touchpad;
-
-    have_touchpad = self->have_touchpad;
-    have_pointingstick = self->have_pointingstick;
-
-    if (have_touchpad) {
-        /* show all touchpad knobs */
-        gboolean have_two_finger_scrolling = TRUE;
-        gboolean have_tap_to_click = TRUE;
-
-        gtk_widget_set_visible (GTK_WIDGET (self->touchpad_scroll_method_row), have_two_finger_scrolling);
-        gtk_widget_set_visible (GTK_WIDGET (self->tap_to_click_row), have_tap_to_click);
-    }
-
-    adw_view_stack_page_set_visible (self->touchpad_stack_page, have_touchpad);
-    adw_view_stack_page_set_visible (self->pointingstick_stack_page, have_pointingstick);
-    gtk_stack_set_visible_child_name (self->title_stack, have_pointingstick || have_touchpad ? "switcher" : "title");
-}
-
-static void
-on_primary_button_changed_cb (CcMousePanel *self)
-{
-    const char *active_name;
-
-    active_name = adw_toggle_group_get_active_name (self->primary_toggle_group);
-
-    if (!active_name)
-        return;
-
-    if (g_strcmp0 (active_name, "left") == 0)
-        g_settings_set_boolean (self->mouse_settings, "left-handed", FALSE);
-    else
-        g_settings_set_boolean (self->mouse_settings, "left-handed", TRUE);
-}
-
-static void
-on_touchpad_scroll_method_changed_cb (CcMousePanel *self)
-{
-    gboolean two_finger;
-
-    two_finger = cc_split_row_get_use_default (self->touchpad_scroll_method_row);
-
-    if (g_settings_get_boolean (self->touchpad_settings, "two-finger-scrolling-enabled") == two_finger)
-        return;
-
-    g_settings_set_boolean (self->touchpad_settings, "two-finger-scrolling-enabled", two_finger);
-}
 
 static gboolean
 get_touchpad_enabled (GSettings *settings)
@@ -177,6 +151,171 @@ can_disable_touchpad (CcMousePanel *self)
         return TRUE;
 
     return FALSE;
+}
+
+static void
+sync_touchpad_nav_label (CcMousePanel *self)
+{
+    g_autofree char *val = g_settings_get_string (self->touchpad_settings, "send-events");
+    gboolean enabled = g_strcmp0 (val, "disabled") != 0;
+
+    cc_list_row_set_secondary_label (self->touchpad_nav_row, enabled ? _("On") : _("Off"));
+}
+
+static void
+move_group (AdwPreferencesGroup *group, AdwPreferencesPage *target)
+{
+    AdwPreferencesPage *current;
+
+    g_return_if_fail (ADW_IS_PREFERENCES_GROUP (group));
+    g_return_if_fail (ADW_IS_PREFERENCES_PAGE (target));
+
+    current = ADW_PREFERENCES_PAGE (gtk_widget_get_ancestor (GTK_WIDGET (group), ADW_TYPE_PREFERENCES_PAGE));
+    g_object_ref (group);
+    if (current != NULL)
+        adw_preferences_page_remove (current, group);
+    adw_preferences_page_add (target, group);
+    g_object_unref (group);
+}
+
+/* Adaptive layout:
+ * - 2+ connected pointing devices: Mouse / Touchpad (/ Pointing Stick) appear
+ *   as subpage rows above General on the top-level page.
+ * - 1 connected pointing device: no subpage rows; that device's groups render
+ *   directly inline above General on the top-level page. */
+static void
+sync_device_layout (CcMousePanel *self)
+{
+    int device_count = (self->have_mouse ? 1 : 0) +
+                       (self->have_touchpad ? 1 : 0) +
+                       (self->have_pointingstick ? 1 : 0);
+    MouseLayoutMode desired;
+
+    if (device_count >= 2)
+        desired = MOUSE_LAYOUT_HUB;
+    else if (self->have_mouse)
+        desired = MOUSE_LAYOUT_INLINE_MOUSE;
+    else if (self->have_touchpad)
+        desired = MOUSE_LAYOUT_INLINE_TOUCHPAD;
+    else if (self->have_pointingstick)
+        desired = MOUSE_LAYOUT_INLINE_POINTINGSTICK;
+    else
+        desired = MOUSE_LAYOUT_NONE;
+
+    gtk_widget_set_visible (GTK_WIDGET (self->devices_nav_group), desired == MOUSE_LAYOUT_HUB);
+    gtk_widget_set_visible (GTK_WIDGET (self->mouse_nav_row), self->have_mouse);
+    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_nav_row), self->have_touchpad);
+    gtk_widget_set_visible (GTK_WIDGET (self->pointingstick_nav_row), self->have_pointingstick);
+    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_toggle_group), can_disable_touchpad (self));
+    sync_touchpad_nav_label (self);
+
+    if (desired == self->layout_mode)
+        return;
+
+    /* If hotplugging dropped us from multi-device hub to single-device inline
+     * while viewing a device subpage, return cleanly to the top-level page. */
+    if (self->layout_mode == MOUSE_LAYOUT_HUB && desired != MOUSE_LAYOUT_HUB) {
+        GtkWidget *nav = gtk_widget_get_ancestor (GTK_WIDGET (self), ADW_TYPE_NAVIGATION_VIEW);
+        if (nav != NULL &&
+            adw_navigation_view_get_visible_page (ADW_NAVIGATION_VIEW (nav)) != ADW_NAVIGATION_PAGE (self))
+            adw_navigation_view_pop_to_page (ADW_NAVIGATION_VIEW (nav), ADW_NAVIGATION_PAGE (self));
+    }
+
+    /* 1. Return all device groups to their own subpages in order. */
+    move_group (self->mouse_group, self->mouse_subpage_content);
+    move_group (self->mouse_test_group, self->mouse_subpage_content);
+
+    move_group (self->touchpad_toggle_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_speed_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_gestures_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_scroll_dir_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_scroll_method_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_click_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_secondary_group, self->touchpad_subpage_content);
+    move_group (self->touchpad_test_group, self->touchpad_subpage_content);
+
+    move_group (self->pointingstick_group, self->pointingstick_subpage_content);
+    move_group (self->pointingstick_test_group, self->pointingstick_subpage_content);
+
+    /* 2. Rebuild main_page in order: [devices_nav_group / inline device],
+     *    general_group, main_test_group. */
+    move_group (self->devices_nav_group, self->main_page);
+
+    if (desired == MOUSE_LAYOUT_INLINE_MOUSE) {
+        move_group (self->mouse_group, self->main_page);
+    } else if (desired == MOUSE_LAYOUT_INLINE_TOUCHPAD) {
+        move_group (self->touchpad_toggle_group, self->main_page);
+        move_group (self->touchpad_speed_group, self->main_page);
+        move_group (self->touchpad_gestures_group, self->main_page);
+        move_group (self->touchpad_scroll_dir_group, self->main_page);
+        move_group (self->touchpad_scroll_method_group, self->main_page);
+        move_group (self->touchpad_click_group, self->main_page);
+        move_group (self->touchpad_secondary_group, self->main_page);
+    } else if (desired == MOUSE_LAYOUT_INLINE_POINTINGSTICK) {
+        move_group (self->pointingstick_group, self->main_page);
+    }
+
+    move_group (self->general_group, self->main_page);
+    move_group (self->main_test_group, self->main_page);
+
+    /* Show the device group title only when it sits inline above General; on
+     * its own subpage the header bar already carries the device name. */
+    adw_preferences_group_set_title (self->mouse_group,
+                                     desired == MOUSE_LAYOUT_INLINE_MOUSE ? _("Mouse") : "");
+    adw_preferences_group_set_title (self->pointingstick_group,
+                                     desired == MOUSE_LAYOUT_INLINE_POINTINGSTICK ? _("Pointing Stick") : "");
+
+    self->layout_mode = desired;
+}
+
+static void
+set_split_rows_compact (CcMousePanel *self, gboolean compact)
+{
+    cc_split_row_set_compact (self->mouse_scroll_direction_row, compact);
+    cc_split_row_set_compact (self->touchpad_scroll_direction_row, compact);
+    cc_split_row_set_compact (self->touchpad_scroll_method_row, compact);
+    cc_split_row_set_compact (self->two_finger_push_row, compact);
+}
+
+static void
+on_compact_applied_cb (CcMousePanel *self)
+{
+    set_split_rows_compact (self, TRUE);
+}
+
+static void
+on_compact_unapplied_cb (CcMousePanel *self)
+{
+    set_split_rows_compact (self, FALSE);
+}
+
+static void
+on_primary_button_changed_cb (CcMousePanel *self)
+{
+    const char *active_name;
+
+    active_name = adw_toggle_group_get_active_name (self->primary_toggle_group);
+
+    if (!active_name)
+        return;
+
+    if (g_strcmp0 (active_name, "left") == 0)
+        g_settings_set_boolean (self->mouse_settings, "left-handed", FALSE);
+    else
+        g_settings_set_boolean (self->mouse_settings, "left-handed", TRUE);
+}
+
+static void
+on_touchpad_scroll_method_changed_cb (CcMousePanel *self)
+{
+    gboolean two_finger;
+
+    two_finger = cc_split_row_get_use_default (self->touchpad_scroll_method_row);
+
+    if (g_settings_get_boolean (self->touchpad_settings, "two-finger-scrolling-enabled") == two_finger)
+        return;
+
+    g_settings_set_boolean (self->touchpad_settings, "two-finger-scrolling-enabled", two_finger);
 }
 
 static gboolean
@@ -549,8 +688,6 @@ setup_dialog (CcMousePanel *self)
                      G_SETTINGS_BIND_INVERT_BOOLEAN);
 
     /* Mouse section */
-    gtk_widget_set_visible (GTK_WIDGET (self->mouse_group), self->have_mouse);
-
     g_settings_bind (self->mouse_settings, "speed", gtk_range_get_adjustment (GTK_RANGE (self->mouse_speed_scale)),
                      "value", G_SETTINGS_BIND_DEFAULT);
 
@@ -559,11 +696,12 @@ setup_dialog (CcMousePanel *self)
                                   NULL);
 
     /* Touchpad section */
-    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_toggle_row), can_disable_touchpad (self));
-
     g_settings_bind_with_mapping (self->touchpad_settings, "send-events", self->touchpad_toggle_row, "active",
                                   G_SETTINGS_BIND_DEFAULT, touchpad_enabled_get_mapping, touchpad_enabled_set_mapping,
                                   NULL, NULL);
+
+    g_signal_connect_object (self->touchpad_settings, "changed::send-events",
+                             G_CALLBACK (sync_touchpad_nav_label), self, G_CONNECT_SWAPPED);
 
     g_settings_bind_with_mapping (self->touchpad_settings, "send-events", self->touchpad_typing_row, "sensitive",
                                   G_SETTINGS_BIND_GET, touchpad_enabled_get_mapping, touchpad_enabled_set_mapping, NULL,
@@ -607,21 +745,19 @@ setup_dialog (CcMousePanel *self)
                                   "active", G_SETTINGS_BIND_DEFAULT, pointingstick_accel_get_mapping,
                                   pointingstick_accel_set_mapping, NULL, NULL);
 
-    setup_title_stack (self);
+    sync_device_layout (self);
 }
 
-/* Callback issued when a button is clicked on the dialog */
+/* Callback issued when an input device is added or removed */
 static void
 device_changed (CcMousePanel *self)
 {
+    self->have_mouse = mouse_is_present ();
     self->have_touchpad = touchpad_is_present ();
+    self->have_touchscreen = touchscreen_is_present ();
     self->have_pointingstick = pointingstick_is_present ();
 
-    setup_title_stack (self);
-
-    self->have_mouse = mouse_is_present ();
-    gtk_widget_set_visible (GTK_WIDGET (self->mouse_group), self->have_mouse);
-    gtk_widget_set_visible (GTK_WIDGET (self->touchpad_toggle_row), can_disable_touchpad (self));
+    sync_device_layout (self);
 }
 
 static void
@@ -641,6 +777,7 @@ cc_mouse_panel_dispose (GObject *object)
 
     g_clear_object (&self->mouse_settings);
     g_clear_object (&self->touchpad_settings);
+    g_clear_object (&self->pointingstick_settings);
     g_clear_object (&self->turtle_settings);
     g_clear_pointer (&self->mouse_test, gtk_window_destroy);
 
@@ -698,6 +835,7 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     widget_class->direction_changed = cc_mouse_panel_direction_changed;
 
     g_type_ensure (CC_TYPE_ILLUSTRATED_ROW);
+    g_type_ensure (CC_TYPE_LIST_ROW);
     g_type_ensure (CC_TYPE_SPLIT_ROW);
     g_type_ensure (CC_TYPE_LIST_ROW_INFO_BUTTON);
     g_type_ensure (CC_TYPE_MOUSE_TEST);
@@ -705,20 +843,38 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
 
     gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/control-center/mouse/cc-mouse-panel.ui");
 
-    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_accel_switch);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, main_page);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, devices_nav_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, general_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, main_test_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_subpage_content);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_test_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_accel_switch);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_scroll_direction_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, mouse_speed_scale);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_subpage_content);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_test_group);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_accel_switch);
-    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_stack_page);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, pointingstick_speed_scale);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, primary_toggle_group);
-    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, title_stack);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_subpage_content);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_toggle_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_speed_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_gestures_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_dir_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_method_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_click_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_secondary_group);
+    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_test_group);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, tap_to_click_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, tap_to_click_switch);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_direction_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_method_row);
-    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_stack_page);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_speed_scale);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_toggle_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_typing_row);
@@ -729,13 +885,14 @@ cc_mouse_panel_class_init (CcMousePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, shake_sensitivity_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_swipe_down_row);
-    gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_speed_group);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_scroll_speed_scale);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_gesture_speed_row);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_gesture_speed_scale);
     gtk_widget_class_bind_template_child (widget_class, CcMousePanel, touchpad_calibrate_row);
 
+    gtk_widget_class_bind_template_callback (widget_class, on_compact_applied_cb);
+    gtk_widget_class_bind_template_callback (widget_class, on_compact_unapplied_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_primary_button_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_shake_sensitivity_changed_cb);
     gtk_widget_class_bind_template_callback (widget_class, on_touchpad_swipe_down_changed_cb);

@@ -397,6 +397,30 @@
         search ("1+3", "sqrt(2)", "300F to C") as its first result.
       </description>
     </key>
+    <key name="spotlight-search-settings" type="b">
+      <default>true</default>
+      <summary>Settings pages in Spotlight search</summary>
+      <description>
+        Includes individual Settings pages (such as Wi-Fi, Displays, and
+        Desktop &amp; Dock) in Spotlight search results.
+      </description>
+    </key>
+    <key name="spotlight-search-system-actions" type="b">
+      <default>true</default>
+      <summary>System actions in Spotlight search</summary>
+      <description>
+        Includes system actions (lock screen, log out, restart, power off,
+        suspend, screenshot) in Spotlight search results.
+      </description>
+    </key>
+    <key name="spotlight-search-shell-actions" type="b">
+      <default>true</default>
+      <summary>Shell actions in Spotlight search</summary>
+      <description>
+        Includes Turtle Shell actions (Clipboard, Apps, Clear/Pause Clipboard
+        History, Empty Trash, Show Overview) in Spotlight search results.
+      </description>
+    </key>
     <key name="spotlight-recent-apps" type="b">
       <default>true</default>
       <summary>Recent apps in Spotlight</summary>
