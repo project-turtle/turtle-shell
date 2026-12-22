@@ -87,6 +87,9 @@ RELOCATIONS = [
             'toggle-message-tray': "['<Super>n', '<Super>m']",
             'focus-active-notification': '[]',
             'toggle-application-view': "['<Super>a']",
+            # Super alone can be set to open Spotlight instead
+            # (super-key-action), so the overview keeps a shortcut.
+            'toggle-overview': "['<Alt><Super>space']",
             'show-screenshot-ui': "['<Shift><Super>s']",
             'screenshot': "['Print']",
             'screenshot-window': "['<Super>Print']",

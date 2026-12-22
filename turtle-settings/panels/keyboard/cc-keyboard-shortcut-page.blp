@@ -53,10 +53,21 @@ template $CcKeyboardShortcutPage: Adw.NavigationPage {
         }
 
         Adw.PreferencesGroup {
-          Adw.SwitchRow overview_shortcut_row {
-            title: _("_Overview Shortcut");
+          // turtle-shell: what Super alone opens (cc-keyboard-shortcut-page.c)
+          Adw.ComboRow overview_shortcut_row {
+            title: _("_Super Key");
             use-underline: true;
-            subtitle: _("Press Super to open the Overview");
+            subtitle: _("What pressing Super opens");
+            notify::selected => $overview_shortcut_changed_cb(template);
+
+            model: StringList {
+              strings [
+                _("Overview"),
+                _("Spotlight Search"),
+                _("Spotlight Apps"),
+                _("Off"),
+              ]
+            };
           }
         }
 

@@ -3,7 +3,7 @@
 // turtle-shell: verifies org.gnome.shell.turtle settings end-to-end in a
 // headless shell: dock hiding, dock pressure sensitivity, dock icon size,
 // top bar hiding (fullscreen / tiled / maximized + strut release), top bar
-// always-solid, and Spotlight 3-finger swipe toggle.
+// always-solid, Spotlight 3-finger swipe toggle, and what Super alone opens.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -549,6 +549,33 @@ export async function run() {
     check(spotlight.swipeEnabled === false, 'spotlight swipe disables via legacy spotlight-swipe-enabled');
     settings.set_boolean('spotlight-swipe-enabled', true);
     check(spotlight.swipeEnabled === true, 'spotlight swipe re-enables via legacy spotlight-swipe-enabled');
+
+    // --- 7. What Super alone opens (super-key-action) -----------------------
+    const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const tapSuper = async () => {
+        for (const state of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED]) {
+            keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Super_L, state);
+            await Scripting.sleep(30); // eslint-disable-line no-await-in-loop
+        }
+    };
+    check(settings.get_string('super-key-action') === 'overview', 'Super opens the overview by default');
+    await tapSuper();
+    await waitFor(() => Main.overview.visible && !spotlight.isOpen, 'Super opens the overview');
+    await tapSuper();
+    await waitFor(() => !Main.overview.visible, 'Super again closes the overview');
+    await settle();
+    for (const action of ['search', 'apps']) {
+        settings.set_string('super-key-action', action);
+        await tapSuper(); // eslint-disable-line no-await-in-loop
+        await waitFor(() => spotlight.isOpen && spotlight.mode === action, // eslint-disable-line no-await-in-loop
+            `super-key-action=${action}: Super opens Spotlight ${action}`);
+        check(!Main.overview.visible, `super-key-action=${action}: and not the overview`);
+        await tapSuper(); // eslint-disable-line no-await-in-loop
+        await waitFor(() => !spotlight.isOpen, // eslint-disable-line no-await-in-loop
+            `super-key-action=${action}: Super again closes Spotlight`);
+        await settle(); // eslint-disable-line no-await-in-loop
+    }
+    settings.reset('super-key-action');
 
     console.log('turtleSettings: ALL CHECKS PASSED');
 }
