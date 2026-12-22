@@ -234,18 +234,33 @@ $turtle_badge_inset: ($turtle_tile_height - $turtle_badge_size) * 0.5;
   &:rtl { margin-right: $base_padding; }
 }
 
-// The line above a slider (js/ui/turtle/controls/sliderLabel.js): the sound
-// device on Volume, a control's sliderLabel. With a menu it opens it.
-.turtle-slider-label-box { spacing: 0; }
+// A slider row's header line over its slider
+// (js/ui/turtle/controls/sliderLabel.js): icon, title and, on the right,
+// what it controls (the sound device on Volume; with a menu it opens it).
+// Edges: .slider-bin pads the track by $base_padding on each side, so the
+// icon button's and the right side's outer padding is $base_padding too:
+// the icon starts where the track starts and the right side ends where it
+// ends.
+.quick-slider .turtle-slider-column { spacing: 0; }
+.turtle-slider-header { spacing: $base_padding * 0.5; }
+.quick-slider .turtle-slider-header .icon-button {
+  padding: $base_padding * 0.5 $base_padding;
+  // a device icon while the sound is muted
+  &.turtle-slider-muted .turtle-slider-device-icon { color: transparentize($fg_color, 0.5); }
+}
+.turtle-slider-title { font-weight: bold; }
 .turtle-slider-label {
   @extend %caption;
   color: transparentize($fg_color, 0.25);
-  padding: $base_padding * 0.5 $base_padding * 1.5;
+  padding: $base_padding * 0.5 $base_padding;
+  &:ltr { padding-left: $base_padding * 1.5; }
+  &:rtl { padding-right: $base_padding * 1.5; }
   border-radius: $forced_circular_radius;
   transition-duration: 100ms;
   &:hover { color: $fg_color; background-color: transparentize($fg_color, 0.9); }
   &:active { background-color: transparentize($fg_color, 0.8); }
   &:focus { box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.4); }
+  &:insensitive { color: transparentize($fg_color, 0.25); }
 }
 .turtle-slider-label-arrow {
   icon-size: $scalable_icon_size * 0.75;

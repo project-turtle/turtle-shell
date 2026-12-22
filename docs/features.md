@@ -43,7 +43,7 @@ Every user-facing feature and change Turtle Shell builds on top of GNOME Shell 5
 - **Tray icons.** Built-in AppIndicator, StatusNotifierItem, and legacy XEmbed tray icon support on the right side of the top bar.
 - **Edit Mode.** Right-click the top bar or quick settings and pick Edit Layout to drag controls freely between the top bar and quick settings, resize quick settings tiles (Large 2x1, Small 1x1, Slider), or add and remove items from the searchable Controls Palette. Outside Edit Mode, `Super+drag` reorders controls in place.
 - **Per-control customization.** Configure each tile's click action (Toggle or Open Menu), split-button style, top bar icon or text display, and system menu status icon behavior.
-- **Audio device switching.** Volume and Microphone sliders display the active device name directly above the slider, with a built-in dropdown when multiple devices exist.
+- **Audio device switching.** Quick settings sliders have a title line (icon, title, and what they control on the right). Volume and Microphone show the active device's short name there (a Bluetooth device's Turtle name and icon), with a dropdown when multiple devices exist.
 - **Built-in controls.** Includes Caffeine (timed keep-awake with countdown), Touchpad (keep the touchpad active while typing for games), Connected Devices (top bar battery bars), and Noise Control (when BudsLink is installed).
 
 ## Bluetooth and BudsLink

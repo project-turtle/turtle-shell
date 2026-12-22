@@ -32,7 +32,7 @@ import * as Main from '../../main.js';
 import {LockPolicy, StatusIconMode, View, Zone} from './control.js';
 import {networkPrimaryControl} from './gnomeAdapters.js';
 import {SPACER_ID} from './registry.js';
-import {addDeviceName} from './sliderDevice.js';
+import {addDeviceName, addStockSliderHeader} from './sliderDevice.js';
 import {applyTileLayout, hasTileLayouts} from './tileLayout.js';
 import {
     CompactTile,
@@ -164,10 +164,15 @@ export class QsLayout {
             this._menu.addItem(tile, SPANS[View.LARGE]);
             this._reparent(tile, this._stash);
         }
-        // Stock volume rows name their sound device.
-        if (control.deviceSignal && control.sliderTile) {
-            addDeviceName(control.sliderTile, control.deviceSignal,
-                () => this._controls.openMenu(control, control.sliderTile));
+        // Stock slider rows get a header line; the volume ones name their
+        // sound device in it.
+        if (control.sliderTile && control.item === control.sliderTile) {
+            addStockSliderHeader(control.sliderTile, {
+                title: control.sliderTitle || control.name,
+                openMenu: () => this._controls.openMenu(control, control.sliderTile),
+            });
+            if (control.deviceSignal)
+                addDeviceName(control.sliderTile, control.deviceSignal);
         }
         // Turtle's own slider controls: a 4×1 row like the stock sliders.
         if (control.hasSlider && !control.sliderTile && !control.stockTile) {

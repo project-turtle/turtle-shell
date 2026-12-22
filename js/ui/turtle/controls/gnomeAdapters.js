@@ -337,21 +337,22 @@ export function createAdapters(qs, settings) {
     }, shutdownItem, {}, settings));
 
     // Sliders.
-    // (deviceSignal: the sound device is named above the slider,
-    // sliderDevice.js.)
+    // (sliderTitle: the title over the slider, when not the name;
+    // deviceSignal: the sound device is named next to it, sliderDevice.js.)
     const sliders = [
-        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true, 'audio-volume-high-symbolic',
-            'active-output-update'],
+        ['gnome.volume-output', _('Volume'), qs._volumeOutput, true, 'audio-volume-high-symbolic', {
+            sliderTitle: _('Sound'), deviceSignal: 'active-output-update',
+        }],
         ['gnome.volume-input', _('Microphone'), qs._volumeInput, false,
-            'audio-input-microphone-high-symbolic', 'active-input-update'],
+            'audio-input-microphone-high-symbolic', {deviceSignal: 'active-input-update'}],
         ['gnome.brightness', _('Brightness'), qs._brightness, false, 'display-brightness-symbolic'],
     ];
-    for (const [id, name, indicator, hasStatusIcon, iconName, deviceSignal = null] of sliders) {
+    for (const [id, name, indicator, hasStatusIcon, iconName, extra = {}] of sliders) {
         const item = indicator?.quickSettingsItems[0];
         if (!item)
             continue;
         managedItems.add(item);
-        add(new SliderAdapter({id, name, iconName, deviceSignal}, item,
+        add(new SliderAdapter({id, name, iconName, ...extra}, item,
             {statusIndicator: hasStatusIcon ? indicator : null}));
     }
 
