@@ -1046,8 +1046,9 @@ export default class {
     await waitFor(() => !button.menu.isOpen, 'its menu to close');
     await settle(300);
 
+    // (Not the model's error and its stack frames.)
     const logs = manager._extensions.get(id).logs.filter(l => /(ERROR|WARNING): /.test(l) &&
-        !/model failed on purpose/.test(l));
+        !/model failed on purpose|@(resource|file):\/\//.test(l));
     check(logs.length === 0, `no other errors in its log (${logs.join(' | ')})`);
     await manager.uninstall(id);
     delete globalThis.turtleMeterApi;

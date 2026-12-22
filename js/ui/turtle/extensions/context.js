@@ -437,11 +437,14 @@ export class MenuBuilder {
      *   destroy})
      */
     addMeter(spec = {}) {
+        // Reactive (a non-reactive item looks insensitive), but no click,
+        // focus or hover: it only shows.
         const item = new PopupMenu.PopupBaseMenuItem({
-            reactive: false,
+            activate: false,
             can_focus: false,
             style_class: 'turtle-extension-menu-meter',
         });
+        item.track_hover = false;
         const row = new Meters.MeterRow(spec, {guard: this._guard, resolveIcon: this._resolveIcon});
         item.add_child(row);
         this._add(item);
