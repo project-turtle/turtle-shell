@@ -21,4 +21,9 @@
     <file>assets/drag-minimize@2x.webm</file>
     <file>assets/pip.svg</file>
   </gresource>
+  <gresource prefix="/org/gnome/Settings">
+    <file preprocess="xml-stripblanks">icons/scalable/actions/base-down-arrow-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/heart-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/windows-symbolic.svg</file>
+  </gresource>
 </gresources>

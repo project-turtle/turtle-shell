@@ -1,9 +1,9 @@
 /* cc-turtle-spotlight-panel.c
  *
  * Spotlight panel: Spotlight's keyboard shortcut and a Features group
- * containing Search (subpage: Calculator, Settings Pages, System Actions,
- * Shell Actions), App Grid (subpage: Recent Apps, Include Dock Apps), and
- * Clipboard History (expandable toggle row).
+ * containing expandable groups for Search (Calculator, Settings Pages,
+ * System Actions, Shell Actions), App Grid (Recent Apps, Include Dock Apps),
+ * and Clipboard History (toggleable expander).
  * Spotlight's three-finger swipe down is on the Touchpad page
  * (cc-mouse-panel.c).
  *
@@ -13,8 +13,6 @@
 #include "cc-turtle-spotlight-panel.h"
 #include "cc-turtle-resources.h"
 #include "shell/cc-window.h"
-
-#include "cc-list-row.h"
 
 #include <glib/gi18n.h>
 
@@ -37,8 +35,8 @@ struct _CcTurtleSpotlightPanel {
     GtkShortcutLabel *spotlight_shortcut_label;
 
     AdwPreferencesGroup *features_group;
-    CcListRow *search_nav_row;
-    CcListRow *app_grid_nav_row;
+    AdwExpanderRow *search_expander_row;
+    AdwExpanderRow *app_grid_expander_row;
 
     AdwSwitchRow *calculator_row;
     AdwSwitchRow *search_settings_row;
@@ -189,34 +187,44 @@ setup_clipboard (CcTurtleSpotlightPanel *self)
     return TRUE;
 }
 
-/* "gnome-control-center spotlight clipboard" (Spotlight's Clipboard
- * Settings…) expands and focuses the clipboard history row. */
-static gboolean
-show_clipboard_idle (gpointer data)
-{
-    CcTurtleSpotlightPanel *self = CC_TURTLE_SPOTLIGHT_PANEL (data);
+/* "gnome-control-center spotlight <clipboard|search|app-grid>" expands and
+ * focuses the matching Features expander row. */
+typedef struct {
+    CcTurtleSpotlightPanel *panel;
+    AdwExpanderRow *row;
+} ExpandIdleData;
 
-    if (gtk_widget_get_visible (GTK_WIDGET (self->clipboard_enabled_row))) {
-        if (adw_expander_row_get_enable_expansion (self->clipboard_enabled_row))
-            adw_expander_row_set_expanded (self->clipboard_enabled_row, TRUE);
-        gtk_widget_grab_focus (GTK_WIDGET (self->clipboard_enabled_row));
+static void
+expand_idle_data_free (gpointer data)
+{
+    ExpandIdleData *d = data;
+
+    g_object_unref (d->panel);
+    g_free (d);
+}
+
+static gboolean
+expand_row_idle (gpointer data)
+{
+    ExpandIdleData *d = data;
+
+    if (gtk_widget_get_visible (GTK_WIDGET (d->row))) {
+        if (!adw_expander_row_get_show_enable_switch (d->row) ||
+            adw_expander_row_get_enable_expansion (d->row))
+            adw_expander_row_set_expanded (d->row, TRUE);
+        gtk_widget_grab_focus (GTK_WIDGET (d->row));
     }
     return G_SOURCE_REMOVE;
 }
 
 static void
-select_subpage (CcPanel *panel, const char *tag)
+schedule_expand (CcTurtleSpotlightPanel *self, AdwExpanderRow *row)
 {
-    g_autoptr(GList) subpages = cc_panel_get_subpages (panel);
+    ExpandIdleData *d = g_new0 (ExpandIdleData, 1);
 
-    for (GList *l = subpages; l != NULL; l = l->next) {
-        AdwNavigationPage *sub = ADW_NAVIGATION_PAGE (l->data);
-        if (g_strcmp0 (adw_navigation_page_get_tag (sub), tag) == 0) {
-            g_ptr_array_add (cc_panel_get_navigation_stack (panel), sub);
-            return;
-        }
-    }
-    g_warning ("Invalid subpage: '%s'", tag);
+    d->panel = g_object_ref (self);
+    d->row = row;
+    g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, expand_row_idle, d, expand_idle_data_free);
 }
 
 static void
@@ -232,12 +240,12 @@ cc_turtle_spotlight_panel_set_property (GObject *object, guint prop_id, const GV
             g_autoptr(GVariant) inner = g_variant_get_variant (first);
             if (g_variant_is_of_type (inner, G_VARIANT_TYPE_STRING)) {
                 const char *arg = g_variant_get_string (inner, NULL);
-                if (g_strcmp0 (arg, "clipboard") == 0) {
-                    g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, show_clipboard_idle,
-                                     g_object_ref (self), g_object_unref);
-                } else {
-                    select_subpage (CC_PANEL (self), arg);
-                }
+                if (g_strcmp0 (arg, "clipboard") == 0)
+                    schedule_expand (self, self->clipboard_enabled_row);
+                else if (g_strcmp0 (arg, "search") == 0)
+                    schedule_expand (self, self->search_expander_row);
+                else if (g_strcmp0 (arg, "app-grid") == 0)
+                    schedule_expand (self, self->app_grid_expander_row);
             }
         }
         break;
@@ -270,16 +278,14 @@ cc_turtle_spotlight_panel_class_init (CcTurtleSpotlightPanelClass *klass)
 
     g_object_class_override_property (object_class, PROP_PARAMETERS, "parameters");
 
-    g_type_ensure (CC_TYPE_LIST_ROW);
-
     gtk_widget_class_set_template_from_resource (widget_class,
                                                  "/org/gnome/control-center/turtle/cc-turtle-spotlight-panel.ui");
 
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, spotlight_shortcut_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, features_group);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, search_nav_row);
-    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, app_grid_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, search_expander_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, app_grid_expander_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, calculator_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, search_settings_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleSpotlightPanel, search_system_row);
@@ -324,12 +330,12 @@ cc_turtle_spotlight_panel_init (CcTurtleSpotlightPanel *self)
     }
     sync_shortcut (self, self->spotlight_shortcut_label, "toggle-spotlight");
 
-    /* Search subpage toggles (hidden individually for older Turtle Shell). */
+    /* Search toggles (hidden individually for older Turtle Shell). */
     has_search |= bind_search_toggle (self, "spotlight-calculator", self->calculator_row);
     has_search |= bind_search_toggle (self, "spotlight-search-settings", self->search_settings_row);
     has_search |= bind_search_toggle (self, "spotlight-search-system-actions", self->search_system_row);
     has_search |= bind_search_toggle (self, "spotlight-search-shell-actions", self->search_shell_row);
-    gtk_widget_set_visible (GTK_WIDGET (self->search_nav_row), has_search);
+    gtk_widget_set_visible (GTK_WIDGET (self->search_expander_row), has_search);
 
     if (has_key (self->settings, "spotlight-recent-apps") &&
         has_key (self->settings, "spotlight-recent-dock-apps")) {
@@ -345,7 +351,7 @@ cc_turtle_spotlight_panel_init (CcTurtleSpotlightPanel *self)
                                 G_BINDING_SYNC_CREATE);
         has_app_grid = TRUE;
     }
-    gtk_widget_set_visible (GTK_WIDGET (self->app_grid_nav_row), has_app_grid);
+    gtk_widget_set_visible (GTK_WIDGET (self->app_grid_expander_row), has_app_grid);
 
     has_clipboard = setup_clipboard (self);
     gtk_widget_set_visible (GTK_WIDGET (self->features_group),
