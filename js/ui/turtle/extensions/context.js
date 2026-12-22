@@ -1,4 +1,4 @@
-// turtle-shell: the API Turtle Extensions get (apiVersion 1).
+// turtle-shell: the API Turtle Extensions get (apiVersion "1.1").
 //
 // An extension's entry module exports a class with enable(ctx) / disable()
 // (or enable / disable functions); enable may be async. ctx is an
@@ -26,6 +26,11 @@
 // toggles and radio groups (and addItem(..., {keepOpen: true})) change in
 // place: the menu stays open.
 //
+// ctx.meters (API 1.1) makes the shared top bar meters (bars, gauges,
+// values, rings: meters.js) and menu.addMeter() a meter row in a menu, so
+// extensions look alike. An extension that also runs on API 1.0 checks
+// ctx.hasApi?.('1.1') (or ctx.meters) first.
+//
 // Controls get the id ext:<extension id>:<control id>. GObject classes
 // defined by extensions (St.DrawingArea subclasses…) get a GType name of
 // their own, also across reloads (registerClass wrapper below).
@@ -50,7 +55,8 @@ import {
     Zone,
     toGicon
 } from '../controls/control.js';
-import {API_VERSION, ensureDir, paths, resolveInside} from './manifest.js';
+import {API_VERSION, ensureDir, isApiCompatible, paths, resolveInside} from './manifest.js';
+import * as Meters from './meters.js';
 
 const CONTROL_ID_RE = /^[a-z0-9][a-z0-9._-]*$/;
 
@@ -193,10 +199,13 @@ export class MenuBuilder {
     /**
      * @param {object} menu - a PopupMenuBase (QuickToggleMenu, submenu)
      * @param {Function} guard - wraps callbacks (errors are reported)
+     * @param {Function} [resolveIcon] - an icon name or a path in the
+     *   extension → Gio.Icon
      */
-    constructor(menu, guard) {
+    constructor(menu, guard, resolveIcon = toGicon) {
         this._menu = menu;
         this._guard = guard;
+        this._resolveIcon = resolveIcon;
         this._footer = null;
     }
 
@@ -394,7 +403,7 @@ export class MenuBuilder {
         if (icon)
             item.icon.gicon = toGicon(icon);
         this._add(item);
-        this._guard(populate)(new MenuBuilder(item.menu, this._guard));
+        this._guard(populate)(new MenuBuilder(item.menu, this._guard, this._resolveIcon));
         return wrapItem(item);
     }
 
@@ -415,6 +424,41 @@ export class MenuBuilder {
         actor.x_expand = true;
         this._add(item);
         return wrapItem(item);
+    }
+
+    /**
+     * A meter row (API 1.1): icon, title and value on top, a thin bar, a
+     * subtitle under it ("Resets in 1 h 12 min").
+     *
+     * @param {object} spec - title, icon, iconColor, value (0..1), text
+     *   (the percentage by default), subtitle, color, levels, colors, model
+     *   (see meters.js MeterRow)
+     * @returns {object} the item ({update(patch), setSensitive, visible,
+     *   destroy})
+     */
+    addMeter(spec = {}) {
+        // Reactive (a non-reactive item looks insensitive), but no click,
+        // focus or hover: it only shows.
+        const item = new PopupMenu.PopupBaseMenuItem({
+            activate: false,
+            can_focus: false,
+            style_class: 'turtle-extension-menu-meter',
+        });
+        item.track_hover = false;
+        const row = new Meters.MeterRow(spec, {guard: this._guard, resolveIcon: this._resolveIcon});
+        item.add_child(row);
+        this._add(item);
+        // A rebuilt (or closed and destroyed) menu takes the row with it;
+        // a later update() does nothing.
+        let alive = true;
+        row.connect('destroy', () => (alive = false));
+        return {
+            ...wrapItem(item),
+            update: patch => {
+                if (alive)
+                    row.update(patch);
+            },
+        };
     }
 
     /**
@@ -498,10 +542,11 @@ const REACTIVE = {
 // reloads never register a type).
 const ExtensionControl = GObject.registerClass(
 class TurtleExtensionControl extends TurtleControl {
-    constructor(descriptor, props, spec, guard) {
+    constructor(descriptor, props, spec, guard, resolveIcon) {
         super(descriptor, props);
         this._spec = spec;
         this._guard = guard;
+        this._resolveIcon = resolveIcon;
         this.handle = null;
     }
 
@@ -538,7 +583,7 @@ class TurtleExtensionControl extends TurtleControl {
     }
 
     buildMenu(menu) {
-        this._builder = new MenuBuilder(menu, this._guard);
+        this._builder = new MenuBuilder(menu, this._guard, this._resolveIcon);
         this._call('buildMenu', this._builder, this.handle);
     }
 
@@ -679,7 +724,47 @@ export class ExtensionContext {
         this._stylesheets = [];
         this._storeDisconnects = [];
         this._destroyed = false;
+        this._meters = null;
+        // "1.1" (a string since 1.1; 1.0 had the number 1).
         this.apiVersion = API_VERSION;
+    }
+
+    /**
+     * @param {string} version - "1.1"
+     * @returns {boolean} whether this shell has that API (or a newer
+     *   compatible one)
+     */
+    hasApi(version) {
+        return isApiCompatible(version);
+    }
+
+    /**
+     * The shared meters (API 1.1): create(spec) a top bar meter,
+     * createRow(meters, {tight}) to line them up, createGraph(spec) mini
+     * bars, colors, levels, alertColor()/fillColor(), styleOptions(). See
+     * meters.js for the specs.
+     */
+    get meters() {
+        if (this._meters)
+            return this._meters;
+        const params = () => ({
+            guard: (fn, where) => this.guard(fn, where),
+            resolveIcon: i => this.icon(i),
+        });
+        this._meters = Object.freeze({
+            colors: Meters.Colors,
+            levels: Meters.Levels,
+            styles: Object.freeze([...Meters.STYLES]),
+            create: (spec = {}) => new Meters.Meter(spec, params()),
+            createRow: (children = [], opts = {}) => Meters.createRow(children, opts),
+            createGraph: (spec = {}) => new Meters.MeterGraph(spec, params()),
+            createMenuRow: (spec = {}) => new Meters.MeterRow(spec, params()),
+            alertColor: (fraction, levels) => Meters.alertColor(fraction, levels),
+            fillColor: (fraction, opts) => Meters.fillColor(fraction, opts),
+            resolveColor: color => Meters.resolveColor(color),
+            styleOptions: (styles, opts) => Meters.styleOptions(styles, opts),
+        });
+        return this._meters;
     }
 
     get id() {
@@ -842,7 +927,7 @@ export class ExtensionContext {
                 props[key] = spec[key];
         }
         const control = new ExtensionControl(descriptor, props, spec,
-            (fn, where) => this.guard(fn, `${spec.id}: ${where}`));
+            (fn, where) => this.guard(fn, `${spec.id}: ${where}`), i => this.icon(i));
         control.extensionId = this.id;
         control.icon = this.icon(spec.icon ?? 'application-x-addon-symbolic');
         if (spec.menuIcon)

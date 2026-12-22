@@ -12,7 +12,10 @@
 // new module URL and hot-loads without logging out.
 //
 // GitHub Releases: owner/repo follows /releases/latest; owner/repo@tag pins
-// /releases/tags/<tag> (and turns updates off for it). The release's
+// /releases/tags/<tag> (and turns updates off for it). When the latest
+// release needs a newer extension API than the shell has, the newest
+// release it can run is installed instead (manager.js _fetchRunnable()).
+// The release's
 // *.turtle-ext asset (never the source zipball) is downloaded with a size
 // cap while hashing it, and checked against a SHA-256 pin given with the
 // install request, or the digest GitHub publishes for the asset. Release
@@ -51,6 +54,8 @@ export const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 export const MAX_UNPACKED_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 1000;
 const CHUNK = 64 * 1024;
+// Releases looked through for one this shell can run.
+const RELEASES_PAGE = 30;
 
 let GnomeAutoar = null;
 
@@ -506,6 +511,44 @@ export class GitHubClient {
             };
         }
         return release;
+    }
+
+    /**
+     * Lists a repository's published releases, newest first (to find the
+     * newest one this shell can run when the latest needs a newer API).
+     *
+     * @param {string} repo - owner/repo
+     * @param {Gio.Cancellable} [cancellable]
+     * @returns {Promise<object[]>} the releases (no drafts or pre-releases)
+     */
+    async listReleases(repo, cancellable = null) {
+        if (!isValidRepo(repo))
+            throw new InstallError(`"${repo}" isn't a GitHub repository (owner/repo)`);
+        this._checkRateLimit();
+        const message = Soup.Message.new('GET',
+            `${this._apiBase}/repos/${repo}/releases?per_page=${RELEASES_PAGE}`);
+        const headers = message.get_request_headers();
+        headers.append('Accept', 'application/vnd.github+json');
+        headers.append('X-GitHub-Api-Version', '2022-11-28');
+        let bytes;
+        try {
+            bytes = await this._session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, cancellable);
+        } catch (e) {
+            throw new InstallError(`Can't reach GitHub: ${e.message}`);
+        }
+        this._noteRateLimit(message);
+        const status = message.get_status();
+        if (status !== Soup.Status.OK)
+            throw new InstallError(`GitHub answered ${status} ${message.get_reason_phrase() ?? ''}`.trim());
+        let list;
+        try {
+            list = JSON.parse(new TextDecoder().decode(bytes.toArray()));
+        } catch {
+            throw new InstallError('GitHub sent releases that aren\'t JSON');
+        }
+        if (!Array.isArray(list))
+            throw new InstallError('GitHub sent unexpected releases');
+        return list.filter(r => r && typeof r.tag_name === 'string' && !r.draft && !r.prerelease);
     }
 
     /**

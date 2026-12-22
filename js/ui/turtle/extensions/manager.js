@@ -55,6 +55,7 @@ import {
     compareVersions,
     deleteRecursive,
     ensureDir,
+    incompatibleReason,
     listChildren,
     load as loadManifest,
     paths,
@@ -70,6 +71,8 @@ export const SCHEMA_ID = 'org.gnome.shell.turtle.extensions';
 const LOG_LINES = 200;
 const STARTUP_GRACE_S = 30;
 const UPDATE_TICK_S = 60 * 60;
+// Older releases tried when the latest needs a newer extension API.
+const MAX_FALLBACK_RELEASES = 10;
 
 export const State = {
     ENABLED: 'enabled',
@@ -442,7 +445,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             ext.name = manifest.name;
             if (!manifest.compatible) {
                 ext.state = State.INCOMPATIBLE;
-                ext.error = `It needs API version ${manifest.apiVersion}; this Turtle Shell has 1`;
+                ext.error = incompatibleReason(manifest);
             } else if (ext.state === State.INCOMPATIBLE ||
                        (ext.state === State.ERROR && !ext.instance && ext.error === ext.metadataError)) {
                 // Fixed since.
@@ -566,7 +569,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         if (manifest.id !== ext.id)
             throw new Error(`The manifest's id changed to ${manifest.id}`);
         if (!manifest.compatible)
-            throw new Error(`It needs API version ${manifest.apiVersion}; this Turtle Shell has 1`);
+            throw new Error(incompatibleReason(manifest));
         const entry = resolveInside(dir, manifest.entry);
         const module = await import(entry.get_uri());
         return {module, manifest};
@@ -1016,16 +1019,10 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         const pin = normalizeSha256(sha256);
         const github = this._github_();
         const cache = {};
-        const release = await github.getRelease(repo, tag, cache);
-        const {zip, job, asset, sha256: actual} = await github.fetchReleaseZip(release, {sha256: pin});
-        let result;
-        try {
-            result = await installArchive(zip, {sha256: actual});
-        } finally {
-            try {
-                deleteRecursive(job);
-            } catch {}
-        }
+        const latest = await github.getRelease(repo, tag, cache);
+        // A pinned tag is that release, whatever it needs.
+        const {release, asset, sha256: actual, result} =
+            await this._fetchRunnable(repo, latest, {sha256: pin, fallback: !tag});
         const id = await this._installed(result, {
             type: 'github',
             repo,
@@ -1043,6 +1040,85 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             disableUpdates: !!tag,
         });
         return id;
+    }
+
+    /**
+     * Downloads and unpacks a release. When this shell can't run it (it
+     * needs a newer extension API), the newest older release it can run
+     * instead: installing or updating never picks one that can't run.
+     *
+     * @param {string} repo
+     * @param {object} release - the latest (or pinned) release
+     * @param {object} params
+     * @param {string} [params.expectedId]
+     * @param {string} [params.sha256] - a pin (for release only)
+     * @param {boolean} [params.fallback] - look at older releases
+     * @param {string} [params.stopAt] - the installed tag: only releases
+     *   listed before it
+     * @returns {Promise<object>} {release, asset, sha256, result: what
+     *   installArchive() unpacked, newest: release's when it was skipped};
+     *   result.manifest.compatible is false when no release fits
+     */
+    async _fetchRunnable(repo, release, {expectedId = null, sha256 = null, fallback = true, stopAt = null} = {}) {
+        const github = this._github_();
+        const unpack = async (r, pin, id) => {
+            const {zip, job, asset, sha256: actual} = await github.fetchReleaseZip(r, {sha256: pin});
+            try {
+                const result = await installArchive(zip, {expectedId: id, sha256: actual});
+                return {release: r, asset, sha256: actual, result};
+            } finally {
+                try {
+                    deleteRecursive(job);
+                } catch {}
+            }
+        };
+        const first = await unpack(release, sha256, expectedId);
+        if (first.result.manifest.compatible || !fallback)
+            return first;
+        let list;
+        try {
+            list = await github.listReleases(repo);
+        } catch (e) {
+            console.log(`turtle-extensions: ${repo}: can't list releases: ${e.message}`);
+            return first;
+        }
+        let tries = 0;
+        for (const r of list) {
+            if (r.tag_name === stopAt)
+                break;
+            if (r.tag_name === release.tag_name)
+                continue;
+            if (++tries > MAX_FALLBACK_RELEASES)
+                break;
+            let got;
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                got = await unpack(r, null, first.result.manifest.id);
+            } catch (e) {
+                console.log(`turtle-extensions: ${repo} ${r.tag_name}: ${e.message}`);
+                continue;
+            }
+            if (got.result.manifest.compatible) {
+                this._discardUnpacked(first.result);
+                return {...got, newest: first.result};
+            }
+            this._discardUnpacked(got.result);
+        }
+        return first;
+    }
+
+    // Deletes an unpacked revision nothing uses.
+    _discardUnpacked({manifest, dirName}) {
+        const id = manifest.id;
+        if (this._index.get(id)?.activeDir === dirName)
+            return;
+        try {
+            deleteRecursive(paths.extensions.get_child(id).get_child(dirName));
+        } catch {}
+        try {
+            if (listChildren(paths.extensions.get_child(id)).length === 0)
+                paths.extensions.get_child(id).delete(null);
+        } catch {}
     }
 
     // An archive was unpacked into extensions/<id>/<dirName>: confirm,
@@ -1068,7 +1144,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         }
         if (!manifest.compatible) {
             cleanup();
-            throw new InstallError(`${manifest.name} needs API version ${manifest.apiVersion}; this Turtle Shell has 1`);
+            throw new InstallError(`${manifest.name}: ${incompatibleReason(manifest)}`);
         }
         if (confirm && !await confirmInstall({
             name: manifest.name, id, version: manifest.version,
@@ -1352,22 +1428,31 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             throw new InstallError(`${id} isn't installed from GitHub`);
         const github = this._github_();
         const cache = {...source.etagByUrl ?? {}};
-        const release = await github.getRelease(source.repo, source.pinned ? source.tag : null, cache);
-        if (release.tag_name === source.tag) {
+        const latest = await github.getRelease(source.repo, source.pinned ? source.tag : null, cache);
+        if (latest.tag_name === source.tag) {
             this._index.update(id, {source: {etagByUrl: cache, lastCheckedAt: nowIso(), availableTag: null}});
             return false;
         }
         const pin = source.pinned && source.sha256Pinned ? source.sha256 : null;
-        const {zip, job, asset, sha256} = await github.fetchReleaseZip(release, {sha256: pin});
-        let result;
-        try {
-            result = await installArchive(zip, {expectedId: id, sha256});
-        } finally {
-            try {
-                deleteRecursive(job);
-            } catch {}
-        }
+        const fetched = await this._fetchRunnable(source.repo, latest, {
+            expectedId: id,
+            sha256: pin,
+            fallback: !source.pinned,
+            stopAt: source.tag,
+        });
+        const {release, asset, sha256, result} = fetched;
         const ext = this._extensions.get(id);
+        if (!result.manifest.compatible) {
+            // Nothing newer it can run: not tried again until a newer
+            // release.
+            this._discardUnpacked(result);
+            this._index.update(id, {source: {etagByUrl: cache, lastCheckedAt: nowIso(),
+                skipTag: latest.tag_name, availableTag: null}});
+            this._emitChanged(id);
+            throw new InstallError(`${latest.tag_name}: ${incompatibleReason(result.manifest)}`);
+        }
+        if (ext && release !== latest)
+            this.appendLog(ext, 'info', `${latest.tag_name} needs extension API ${fetched.newest.manifest.apiVersion}; ${release.tag_name} is the newest release this Turtle Shell runs`);
         if (ext)
             this.appendLog(ext, 'info', `updating ${source.tag} → ${release.tag_name}`);
         try {
@@ -1379,12 +1464,13 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
                 etagByUrl: cache,
                 lastCheckedAt: nowIso(),
                 availableTag: null,
-                skipTag: null,
+                // A newer release it can't run isn't offered again.
+                skipTag: release !== latest ? latest.tag_name : null,
                 updatedAt: nowIso(),
             }, {manifest: result.manifest, isUpdate: true}));
         } catch (e) {
             // Not tried again every day.
-            this._index.update(id, {source: {skipTag: release.tag_name, availableTag: null}});
+            this._index.update(id, {source: {skipTag: latest.tag_name, availableTag: null}});
             this._emitChanged(id);
             throw e;
         }

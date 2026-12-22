@@ -12,7 +12,7 @@ import * as ModalDialog from '../../modalDialog.js';
 import {loadInterfaceXML} from '../../../misc/fileUtils.js';
 
 import {InstallCancelled} from './installer.js';
-import {API_VERSION} from './manifest.js';
+import {API_VERSION, parseApiVersion} from './manifest.js';
 
 const IFACE = loadInterfaceXML('org.gnome.Shell.Turtle.Extensions');
 const OBJECT_PATH = '/org/gnome/Shell/Turtle/Extensions';
@@ -197,7 +197,13 @@ export class ExtensionsDBus {
         return this._manager.safeMode;
     }
 
+    // The major version (a "u" since API 1.0).
     get ApiVersion() {
+        return parseApiVersion(API_VERSION).major;
+    }
+
+    // "1.1"
+    get ApiVersionString() {
         return API_VERSION;
     }
 

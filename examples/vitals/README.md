@@ -4,6 +4,11 @@ Shows how the system is doing in the top bar, as compact gauges or numbers,
 with every reading in its menu. It's modeled on the
 [Vitals](https://github.com/corecoding/Vitals) GNOME extension.
 
+This copy stays on API 1.0 (its own `meters.js`) because the shell's tests use
+it. The published System Vitals
+([project-turtle/ext-vitals](https://github.com/project-turtle/ext-vitals))
+uses the shared meters of API 1.1.
+
 ## Try it
 
 ```sh

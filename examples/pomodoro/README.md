@@ -4,6 +4,11 @@ A focus timer for Turtle Shell's top bar and quick settings. It's meant to be
 read: `extension.js` shows the Turtle Extension API (apiVersion 1) and
 `timer.js` holds the timer logic.
 
+This copy stays on API 1.0 (its own ring drawing) because the shell's tests use
+it. The published Pomodoro
+([project-turtle/ext-pomodoro](https://github.com/project-turtle/ext-pomodoro))
+uses the shared ring meter of API 1.1, and its README is the full guide.
+
 ## Try it
 
 ```sh

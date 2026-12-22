@@ -56,7 +56,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/trayIconShadow.js` | Radial drop shadow wrapper behind tray icons on the clear top bar (works for raw `IconPixmap` and XEmbed icons) |
 | `js/ui/turtle/controls/` | **Controls** in top bar & quick settings (`TURTLE_CONTROLS=1`, `org.gnome.shell.turtle.controls`): model, registry, stock adapters, views, grids/tiles, slider device labels, top bar zones, Edit Mode, built-ins (`builtin/`) |
 | `js/ui/turtle/bluetooth/` | **Bluetooth devices** (`TURTLE_BLUETOOTH=1`, `org.gnome.shell.turtle.bluetooth`): merged `BtClient` + optional **BudsLink** D-Bus client + custom names/icons (`store.js`, `budsLink.js`, `deviceMenu.js`, `sound.js`); built-in controls `noiseControl.js` & `bluetoothDevices.js` |
-| `js/ui/turtle/extensions/` | **Turtle Extensions** (`Main.turtleControls.extensions`): manifest, per-extension store, apiVersion 1 context, dev reloader, `.turtle-ext` installer, crash guard, D-Bus API `org.gnome.Shell.Turtle.Extensions` |
+| `js/ui/turtle/extensions/` | **Turtle Extensions** (`Main.turtleControls.extensions`): manifest (`apiVersion` "major.minor", shell API 1.1), per-extension store, extension context, shared meters (`meters.js`: `ctx.meters`, `menu.addMeter()`), dev reloader, `.turtle-ext` installer, crash guard, D-Bus API `org.gnome.Shell.Turtle.Extensions` |
 | `js/ui/turtle/buildInfo.js` | Reads build metadata (version, git SHA, channel) from `$PREFIX/BUILD-INFO` with `Config` fallback |
 | `js/ui/turtle/keyDisplay.js` | Shortcut keycap overlay for README media recording only (`TURTLE_SHOW_SHORTCUTS=1`) |
 | `js/ui/turtle/shakeToLocate.js` | Shake to enlarge pointer (`TURTLE_SHAKE_TO_LOCATE=1`, `shake-to-enlarge*`) |

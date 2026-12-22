@@ -8,7 +8,7 @@
 //     "id": "com.example.pomodoro",       lowercase, dots and dashes
 //     "name": "Pomodoro Timer",
 //     "version": "1.0.0",
-//     "apiVersion": 1,                     the ExtensionContext API it uses
+//     "apiVersion": "1.1",                 the ExtensionContext API it needs
 //     "description": "...", "author": "...", "license": "...",
 //     "homepage": "https://...", "repository": "owner/repo",
 //     "entry": "extension.js",
@@ -20,12 +20,17 @@
 //
 // Where they come from (an install request: GitHub repository, tag, SHA-256
 // pin) is Turtle's own business (extensions.json), never the manifest's.
+//
+// API versions are "major.minor": a new minor version only adds things, a
+// new major version breaks extensions. An extension runs when its major
+// version is the shell's and its minor version isn't newer (a "1.0"
+// extension runs on a "1.1" shell, a "1.2" one doesn't). The integer
+// apiVersion of the first manifests (1) means "1.0".
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-export const API_VERSION = 1;
-export const SUPPORTED_API_VERSIONS = [1];
+export const API_VERSION = '1.1';
 
 const ID_RE = /^[a-z0-9][a-z0-9.-]*[a-z0-9]$/;
 const ID_MAX = 80;
@@ -36,6 +41,40 @@ export class ManifestError extends Error {
         super(message);
         this.name = 'ManifestError';
     }
+}
+
+/**
+ * @param {*} version - "1.1", or an integer (1 is "1.0")
+ * @returns {{major: number, minor: number}|null} null when it isn't one
+ */
+export function parseApiVersion(version) {
+    if (Number.isInteger(version) && version >= 0)
+        return {major: version, minor: 0};
+    const m = typeof version === 'string' ? /^(\d{1,4})\.(\d{1,4})$/.exec(version) : null;
+    return m ? {major: parseInt(m[1], 10), minor: parseInt(m[2], 10)} : null;
+}
+
+/**
+ * @param {*} version - an API version an extension needs
+ * @param {string} [shell] - the shell's (API_VERSION)
+ * @returns {boolean} whether a shell with that API runs it
+ */
+export function isApiCompatible(version, shell = API_VERSION) {
+    const need = parseApiVersion(version);
+    const have = parseApiVersion(shell);
+    return !!need && !!have && need.major === have.major && need.minor <= have.minor;
+}
+
+/**
+ * @param {object} manifest - a validated manifest
+ * @returns {string} why this shell can't run it
+ */
+export function incompatibleReason(manifest) {
+    const need = parseApiVersion(manifest.apiVersion);
+    const have = parseApiVersion(API_VERSION);
+    if (need && need.major < have.major)
+        return `It was made for extension API ${manifest.apiVersion}, which this Turtle Shell (API ${API_VERSION}) no longer runs`;
+    return `It needs extension API ${manifest.apiVersion}; this Turtle Shell has ${API_VERSION}`;
 }
 
 /**
@@ -109,9 +148,11 @@ export function validate(json) {
     const version = str('version');
     if (!version || !/^\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]+)?$/.test(version))
         throw new ManifestError(`"version" must look like 1.2.3 (got ${JSON.stringify(json.version)})`);
-    const apiVersion = json.apiVersion;
-    if (!Number.isInteger(apiVersion))
-        throw new ManifestError('"apiVersion" must be an integer');
+    const api = parseApiVersion(json.apiVersion);
+    if (!api)
+        throw new ManifestError(`"apiVersion" must look like "1.1" (got ${JSON.stringify(json.apiVersion)})`);
+    // Always "major.minor" from here on.
+    const apiVersion = `${api.major}.${api.minor}`;
     const entry = str('entry') ?? 'extension.js';
     if (!isSafeRelativePath(entry) || !entry.endsWith('.js'))
         throw new ManifestError(`"entry" must be a .js file inside the extension (got ${entry})`);
@@ -136,7 +177,7 @@ export function validate(json) {
         entry,
         icon,
         categories,
-        compatible: SUPPORTED_API_VERSIONS.includes(apiVersion),
+        compatible: isApiCompatible(apiVersion),
     };
 }
 
