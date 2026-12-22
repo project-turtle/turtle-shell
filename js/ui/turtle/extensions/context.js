@@ -768,9 +768,10 @@ export class ExtensionContext {
      *   shortText, active, toggleable, hasMenu, visible, sensitive,
      *   hasShortText, defaultShowText (the top bar shows shortText next to
      *   the icon until the user says otherwise), hasStatusIcon, hasSlider,
-     *   sliderValue, sliderMax, sliderLabel (a line above the slider row's
-     *   slider, e.g. the device it controls; with a menu it opens it, in
-     *   place of the row's arrow), supportedZones, supportedViews,
+     *   sliderValue, sliderMax, sliderLabel (on the right of the slider
+     *   row's header line, after its icon and title, e.g. the device it
+     *   controls; with a menu it opens it, in place of the row's arrow),
+     *   supportedZones, supportedViews,
      *   defaultCompactClick ('menu'/'toggle': a click in the top bar or on
      *   a 1×1 tile), defaultLargeClick ('menu'/'toggle': a click on the 2×1
      *   tile) and defaultLargeSplit (true: the tile is split in two, the

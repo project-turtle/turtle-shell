@@ -36,7 +36,7 @@ import {
 import {Slider} from '../../slider.js';
 
 import {LockPolicy} from './control.js';
-import {addSliderLabel} from './sliderLabel.js';
+import {addSliderHeader} from './sliderLabel.js';
 
 const SYNC = GObject.BindingFlags.SYNC_CREATE;
 const TOOLTIP_DELAY = 400;
@@ -349,9 +349,9 @@ export function createLargeTile(control, controls) {
 
 // --- 4×1 slider row of Turtle's own controls ---
 
-// Looks like a stock QuickSlider (icon button, slider, menu button), but its
-// menu is the control's (made by its 2×1 tile), shown below it when it's the
-// control's view in the grid.
+// Looks like a stock QuickSlider as Turtle lays it out (a header line over
+// the slider, sliderLabel.js), but its menu is the control's (made by its
+// 2×1 tile), shown below it when it's the control's view in the grid.
 const SliderTile = GObject.registerClass(
 class TurtleSliderTile extends QuickSettingsItem {
     constructor(control, controls) {
@@ -407,9 +407,11 @@ class TurtleSliderTile extends QuickSettingsItem {
         menuButton.connect('clicked', () => controls.openMenu(control, this));
         box.add_child(menuButton);
 
-        // The control's sliderLabel, above the slider.
-        const {button: labelButton, setText} = addSliderLabel(box, {
+        // A header line with its title and sliderLabel over the slider.
+        const {button: labelButton, setText} = addSliderHeader(box, {
+            iconButton,
             sliderBin: this.slider.get_parent(),
+            title: control.sliderTitle || control.title || control.name,
             menuButton,
             menuSource: control,
             menuProp: 'has-menu',
@@ -555,14 +557,24 @@ class GhostTile extends St.Button {
         if (shape === 'small' || shape === 'top-row') {
             this.set_child(icon);
         } else if (shape === 'slider') {
-            // Looks like the slider row it stands in for (no menu button:
+            // Looks like the slider row it stands in for (its header line
+            // with icon and title, sliderLabel.js; nothing on the right:
             // there's nothing to open), but takes no input.
-            const box = new St.BoxLayout({x_expand: true});
-            box.add_child(new St.Bin({
-                style_class: 'icon-button flat',
-                child: icon,
-                y_expand: true,
-            }));
+            const box = new St.BoxLayout({
+                style_class: 'turtle-slider-column',
+                orientation: Clutter.Orientation.VERTICAL,
+                x_expand: true,
+            });
+            const header = new St.BoxLayout({style_class: 'turtle-slider-header'});
+            header.add_child(new St.Bin({style_class: 'icon-button flat', child: icon}));
+            const title = new St.Label({
+                style_class: 'turtle-slider-title',
+                text: control.sliderTitle || control.title || control.name,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            header.add_child(title);
+            box.add_child(header);
             const slider = new Slider(0);
             slider.set({reactive: false, can_focus: false});
             control.bind_property('slider-max', slider, 'maximum-value', SYNC);

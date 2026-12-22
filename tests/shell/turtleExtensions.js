@@ -368,7 +368,8 @@ export default class {
 
     api.level.sliderLabel = '';
     await settle(200);
-    check(!line.visible && row.menuButton.mapped, 'an empty sliderLabel: the row has its arrow again');
+    check(line.mapped && !line.child.get_first_child().visible && line.child.get_last_child().visible &&
+        !row.menuButton.mapped, 'an empty sliderLabel: just the arrow');
     api.level.sliderLabel = 'Headphones';
     await settle(200);
     check(line.mapped && line.child.get_first_child().text === 'Headphones', 'sliderLabel changes live');

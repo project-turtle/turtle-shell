@@ -24,6 +24,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {QuickMenuToggle} from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import {shortDeviceName} from 'resource:///org/gnome/shell/ui/turtle/controls/sliderDevice.js';
 
 import {actorCenter as center, actorRect, createTestHelpers} from './turtleHelpers.js';
 
@@ -1317,41 +1318,71 @@ async function testTileLayouts() {
     await closeQs();
 }
 
-// The sound device named above the volume slider (sliderDevice.js).
+// The header line of the stock slider rows, and the sound device named on
+// its right (sliderLabel.js, sliderDevice.js).
 async function testSliderDevice() {
+    // Short names.
+    const speakers = {description: 'Speakers', origin: 'Built-in Audio'};
+    const buds = {description: 'Headphones', origin: 'OpenFit Air 2 by Shokz'};
+    check(shortDeviceName(speakers) === 'Speakers', 'a device is named by its port');
+    check(shortDeviceName(speakers, {others: [speakers, {description: 'Speakers', origin: 'USB Audio'}]}) ===
+        'Speakers – Built-in Audio', 'with its card when another device has the same port name');
+    check(shortDeviceName(buds, {bluetooth: true}) === 'OpenFit Air 2 by Shokz',
+        'a Bluetooth device by its own name');
+    check(shortDeviceName(buds, {bluetooth: true, bt: {name: 'OpenFit Air 2'}}) === 'OpenFit Air 2',
+        'or the one the user gave it in Turtle');
+
     const volume = registry.get('gnome.volume-output');
     const item = volume.sliderTile;
     const name = item._turtleDeviceName;
     check(name, 'the volume row names its device');
     check(registry.get('gnome.volume-input').sliderTile._turtleDeviceName,
         'so does the microphone row');
-    check(!registry.get('gnome.brightness')?.sliderTile?._turtleDeviceName,
-        'but not brightness');
+    const brightness = registry.get('gnome.brightness')?.sliderTile;
+    check(!brightness || (brightness._turtleHeader && !brightness._turtleDeviceName),
+        'brightness has a header line, without a device');
 
     // Headless there's no sound card, so no stream and no icon: stand in both.
     const lookup = item._lookupDevice;
     const iconName = item.iconName;
-    item._lookupDevice = () => ({description: 'Speakers', origin: 'Built-in Audio'});
+    item._lookupDevice = () => speakers;
     item.iconName = 'audio-volume-medium-symbolic';
     const enabled = item.menuEnabled;
     item.menuEnabled = false;
     item._control.emit('active-output-update', 1);
     await openQs();
     const label = name.child.get_first_child();
-    check(name.mapped && label.text === 'Speakers – Built-in Audio', `the device's name shows (${label.text})`);
+    const title = item._iconButton.get_parent().get_child_at_index(1);
+    check(title.text === 'Sound', `the row's title (${title.text})`);
+    check(name.mapped && label.text === 'Speakers', `the device's short name shows (${label.text})`);
     check(!name.reactive && !name.child.get_last_child().visible, 'with one device: a label, no arrow');
+
+    // The icon, the title and the name sit on a line over the slider; the
+    // icon starts where the track starts and the name ends where it ends.
     const sliderBin = item.slider.get_parent();
-    check(rect(name).y + rect(name).height <= rect(sliderBin).y + 1, 'above the slider');
-    check(item._iconButton.mapped && rect(item._iconButton).x + rect(item._iconButton).width <= rect(name).x + 1,
-        'the speaker icon stays on the left');
+    const binNode = sliderBin.get_theme_node();
+    const track = {
+        left: rect(sliderBin).x + binNode.get_padding(St.Side.LEFT),
+        right: rect(sliderBin).x + rect(sliderBin).width - binNode.get_padding(St.Side.RIGHT),
+    };
+    const icon = rect(item._icon);
+    const line = rect(name.child);
+    check(rect(name).y + rect(name).height <= rect(sliderBin).y + 1 &&
+        rect(item._iconButton).y + rect(item._iconButton).height <= rect(sliderBin).y + 1,
+        'the header is above the slider');
+    check(rect(item._iconButton).x < rect(title).x && rect(title).x + rect(title).width <= rect(name).x + 1,
+        'icon, title, then the name');
+    check(Math.abs(icon.x - track.left) <= 1, `the icon starts where the track does (${icon.x} vs ${track.left})`);
+    check(Math.abs(line.x + line.width - track.right) <= 1,
+        `the name ends where the track does (${line.x + line.width} vs ${track.right})`);
     await screenshot('slider-device');
 
     // A long name is cut short instead of widening quick settings.
     const qsBox = Main.panel.statusArea.quickSettings.menu.box;
     const qsWidth = qsBox.width;
     item._lookupDevice = () => ({
-        description: 'Line Out',
-        origin: 'Starship/Matisse HD Audio Controller With A Much Longer Name',
+        description: 'Line Out Of The Starship/Matisse HD Audio Controller With A Much Longer Name',
+        origin: 'Built-in Audio',
     });
     item._control.emit('active-output-update', 1);
     await settle(200);
@@ -1363,8 +1394,9 @@ async function testSliderDevice() {
     await settle(200);
     check(name.reactive && name.child.get_last_child().visible && !item._menuButton.mapped,
         'with several: a button with an arrow, in place of the row\'s arrow');
-    check(rect(name).x + rect(name).width <= rect(item).x + rect(item).width + 1,
-        'the arrow stays inside the row after a long name');
+    const arrowLine = rect(name.child);
+    check(Math.abs(arrowLine.x + arrowLine.width - track.right) <= 1,
+        'the arrow ends where the track does');
     await screenshot('slider-device-long');
     await input.click(center(name));
     await waitFor(() => volume.qsMenu.isOpen, 'the name to open the device list');

@@ -13,9 +13,10 @@
 //     header unless the descriptor says headerSwitch: false, e.g. Power
 //     Mode, which isn't on/off), hasMenu, visible (e.g. follows hardware
 //     presence).
-//  2. Optional slider: sliderValue in 0..sliderMax, sliderLabel (a line
-//     above the slider row's slider, e.g. what it controls; with a menu it
-//     opens it), onSliderChanged(), onSliderDragBegin/End(),
+//  2. Optional slider: sliderValue in 0..sliderMax, sliderLabel (on the
+//     right of the slider row's header line, e.g. what it controls; with a
+//     menu it opens it), sliderTitle (the header's title when not title or
+//     name), onSliderChanged(), onSliderDragBegin/End(),
 //     onSliderIconClick().
 //  3. Optional custom indicator: createIndicatorActor({surface}) for top bar
 //     or status icon drawings that aren't a plain icon.
