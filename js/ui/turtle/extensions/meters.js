@@ -8,6 +8,8 @@
 //    - 'gauge': an arc with a needle, the label (or icon) under its pivot;
 //    - 'value': the label (or icon) over the value ("CPU" over "7% 40°");
 //    - 'lines': lines of text after a prefix ("↑66Kb" over "↓754Kb");
+//    - 'ring': a circle that fills clockwise from the top (a timer), with
+//      a dot, an icon or a short label in the middle, or rings inside it;
 //    - 'empty': a + in a circle (an indicator with nothing to show).
 //  - MeterRow: a menu row: icon, title and value, a thin bar, a subtitle
 //    ("Resets in 1 h 12 min").
@@ -56,10 +58,12 @@ export const Levels = Object.freeze({
     load: Object.freeze({warning: 0.7, critical: 1}),
 });
 
-export const STYLES = ['bar', 'gauge', 'value', 'lines', 'empty'];
+export const STYLES = ['bar', 'gauge', 'value', 'lines', 'ring', 'empty'];
 
 // What a style is called in menus (styleOptions()).
-const STYLE_LABELS = {off: 'Off', bar: 'Bar', gauge: 'Gauge', value: 'Value', lines: 'Lines'};
+const STYLE_LABELS = {
+    off: 'Off', bar: 'Bar', gauge: 'Gauge', value: 'Value', lines: 'Lines', ring: 'Ring',
+};
 
 /**
  * @param {*} color - a palette name ('orange'), '#rrggbb', or [r, g, b]
@@ -194,13 +198,21 @@ const VALUE_SIZE = 1.0;
 const CAPTION_GAP = 2.5;
 const LINES_SIZE = 0.78;
 const LINE_GAP = 3;
+// Small: about an icon's size (nothing or a dot inside); large: room for
+// an icon, a short label or more rings inside.
+const RING = {
+    small: {size: 16, line: 2, dot: 2.2, icon: 8},
+    large: {size: 22, line: 2.5, dot: 3, icon: 10},
+    gap: 1.5,
+    labelSize: 0.55,
+};
 // An icon in place of the label, per style.
 const ICON_SIZE = {bar: 16, gauge: 10, value: 10};
 const ICON_GAP = 3;
 
 /**
- * A top bar meter. Its spec: style ('bar', 'gauge', 'value', 'lines' or
- * 'empty'), and
+ * A top bar meter. Its spec: style ('bar', 'gauge', 'value', 'lines',
+ * 'ring' or 'empty'), and
  *  - label: 'CPU' (stacked letters in a bar, under a gauge's pivot, over a
  *    value), labelSize (relative, 0.5 by default), or icon (a Gio.Icon,
  *    icon name or path in the extension) and iconColor in its place;
@@ -209,12 +221,18 @@ const ICON_GAP = 3;
  *    critical}), colors: false for the foreground everywhere;
  *  - bar: extra: [{value, color}] slim bars after the capsule, or bars:
  *    [{value, slim, width, color}] and gap for all of them;
- *  - dot: a color (after a bar, a gauge's pivot, before a value);
+ *  - dot: a color, or true for the foreground (after a bar, a gauge's
+ *    pivot, before a value, in a ring's middle);
  *  - value style: text ('42%') and template (its widest text, so the
  *    width stays put), textColor ('level': yellow or red by value and
  *    levels), or text: [{text, template, color}] for more numbers in a
  *    line; align: 'end' (the default) or 'center';
  *  - lines style: lines: [{prefix, text}], template, prefixGap;
+ *  - ring style: value, color, levels as above; label (up to 3
+ *    characters) or icon in the middle; extra: [{value, color}] rings
+ *    inside it (then only a dot fits in the middle); size: 'small' (16 px)
+ *    or 'large' (22 px), by default large when it holds an icon, a label
+ *    or more rings;
  *  - model: () → more data, read on every update().
  */
 export const Meter = GObject.registerClass({
@@ -290,7 +308,7 @@ export const Meter = GObject.registerClass({
         const d = {...data, style};
         d.levels = resolveLevels(data.levels);
         d.colors = data.colors !== false;
-        d.dot = resolveColor(data.dot);
+        d.dot = data.dot === true ? true : resolveColor(data.dot);
         if (style === 'bar') {
             const bars = Array.isArray(data.bars) ? data.bars : [
                 {value: data.value, color: data.color},
@@ -314,6 +332,13 @@ export const Meter = GObject.registerClass({
             d.lines = (Array.isArray(data.lines) ? data.lines : [])
                 .map(l => ({prefix: String(l?.prefix ?? ''), text: String(l?.text ?? '')}));
             d.template = String(data.template ?? '');
+        } else if (style === 'ring') {
+            const extra = Array.isArray(data.extra) ? data.extra : [];
+            d.rings = [{value: data.value, color: data.color}, ...extra]
+                .map(r => ({value: clamp(r?.value), color: r?.color ?? null}));
+            const full = !!data.icon || (data.label ?? '') !== '' || extra.length > 0;
+            d.ringSize = ['small', 'large'].includes(data.size) ? data.size
+                : full ? 'large' : 'small';
         }
         d.label = data.label === null || data.label === undefined ? '' : String(data.label);
         return d;
@@ -328,6 +353,9 @@ export const Meter = GObject.registerClass({
             return d.lines.map(l => `${l.prefix} ${l.text}`).join(', ');
         case 'empty':
             return '';
+        case 'ring':
+            return [label, ...d.rings.map(r => `${Math.round(r.value * 100)}%`)]
+                .filter(Boolean).join(' ');
         default: {
             const v = d.style === 'bar' ? d.bars[0]?.value : clamp(d.value);
             return `${label} ${Math.round((v ?? 0) * 100)}%`.trim();
@@ -338,10 +366,14 @@ export const Meter = GObject.registerClass({
     // --- The icon in place of the label ---
 
     _iconSize(d) {
+        if (d.style === 'ring')
+            return RING[d.ringSize].icon;
         return ICON_SIZE[d.style] ?? 0;
     }
 
     _hasIcon(d) {
+        if (d.style === 'ring')
+            return !!d.icon && d.rings.length === 1;
         return !!d.icon && !!ICON_SIZE[d.style];
     }
 
@@ -431,6 +463,8 @@ export const Meter = GObject.registerClass({
                 d.parts.map(p => [p.template, p.text.length])];
         case 'lines':
             return ['lines', d.template, d.prefixGap, d.lines.map(l => [l.prefix, l.text.length])];
+        case 'ring':
+            return ['ring', d.ringSize, this._hasIcon(d)];
         default:
             return 'empty';
         }
@@ -456,6 +490,8 @@ export const Meter = GObject.registerClass({
                 this._extents('m', LINES_SIZE, true, t)[0].width));
             return this._prefixWidth(d) + text + 1;
         }
+        case 'ring':
+            return RING[d.ringSize].size;
         default:
             return 18;
         }
@@ -474,6 +510,8 @@ export const Meter = GObject.registerClass({
             const {top, center} = this._valueGeometry(d, w, h);
             return [center - size / 2, top];
         }
+        case 'ring':
+            return [(w - size) / 2, (h - size) / 2];
         default:
             return [0, 0];
         }
@@ -484,8 +522,10 @@ export const Meter = GObject.registerClass({
         const [w, h] = this.get_surface_size();
         const fg = fgOf(this);
         const d = this._data ?? this._normalize(currentData(this._spec, this._guard));
-        const source = (rgb, alpha = 1) =>
-            cr.setSourceRGBA(...rgb ?? fg.rgb, (rgb ? 1 : fg.alpha) * alpha);
+        // A color [r, g, b], or the foreground (null, or true for a dot).
+        const source = (rgb, alpha = 1) => Array.isArray(rgb)
+            ? cr.setSourceRGBA(...rgb, alpha)
+            : cr.setSourceRGBA(...fg.rgb, fg.alpha * alpha);
         try {
             switch (d.style) {
             case 'bar':
@@ -499,6 +539,9 @@ export const Meter = GObject.registerClass({
                 break;
             case 'lines':
                 this._drawLines(cr, w, h, d, source);
+                break;
+            case 'ring':
+                this._drawRing(cr, w, h, d, source);
                 break;
             default:
                 this._drawEmpty(cr, w, h, source);
@@ -730,6 +773,49 @@ export const Meter = GObject.registerClass({
             this._show(cr, p, (textX - (d.prefixGap ?? 1) - pw) / 2, y, digit);
             this._show(cr, this._text(`r${i}`, LINES_SIZE, true, text), textX, y, digit);
         });
+    }
+
+    // --- Ring: fills clockwise from the top ---
+
+    _drawRing(cr, w, h, d, source) {
+        const {line, dot} = RING[d.ringSize];
+        const cx = w / 2, cy = h / 2;
+        const start = -Math.PI / 2;
+        let r = RING[d.ringSize].size / 2 - line / 2;
+        cr.setLineWidth(line);
+        cr.setLineCap(1); // ROUND
+        for (const ring of d.rings) {
+            source(null, 0.3);
+            cr.newSubPath();
+            cr.arc(cx, cy, r, 0, 2 * Math.PI);
+            cr.stroke();
+            if (ring.value > 0.005) {
+                source(fillColor(ring.value, {...d, color: ring.color}));
+                cr.newSubPath();
+                if (ring.value >= 0.999)
+                    cr.arc(cx, cy, r, 0, 2 * Math.PI);
+                else
+                    cr.arc(cx, cy, r, start, start + 2 * Math.PI * ring.value);
+                cr.stroke();
+            }
+            r -= line + RING.gap;
+        }
+        // What's in the middle: a label (the icon is a child actor), and a
+        // dot over it, as big as the room left allows.
+        if (d.label && !this._hasIcon(d) && d.rings.length === 1) {
+            const digit = this._digit(RING.labelSize);
+            const label = this._text('ring', RING.labelSize, true, d.label);
+            const [ink] = label.get_pixel_extents();
+            source(null);
+            this._show(cr, label, cx - ink.width / 2, cy - digit.height / 2, digit);
+        }
+        if (d.dot) {
+            const room = r + line / 2 + RING.gap - 0.5;
+            source(d.dot);
+            cr.newSubPath();
+            cr.arc(cx, cy, Math.max(1, Math.min(dot, room)), 0, 2 * Math.PI);
+            cr.fill();
+        }
     }
 
     // --- Nothing to show: a + in a circle ---

@@ -963,8 +963,16 @@ export default class {
                         throw new Error('model failed on purpose');
                     }});
                 api.empty = m.create({style: 'empty'});
+                api.ring = m.create({style: 'ring', value: 0.4, color: 'orange', dot: true});
+                api.iconRing = m.create({style: 'ring', icon: 'icons/meter-symbolic.svg',
+                    iconColor: 'teal', value: 0.7, color: 'teal', levels: 'usage'});
+                api.labelRing = m.create({style: 'ring', label: '42', value: 0.42});
+                api.rings = m.create({style: 'ring', value: 0.5, color: 'purple',
+                    extra: [{value: 0.2, color: 'purple'}], dot: 'purple'});
+                api.styles = m.styles;
                 return m.createRow([api.bar, m.createRow([api.gauge, api.value], {tight: true}),
-                    api.iconValue, api.lines, api.modeled, api.broken, api.empty]);
+                    api.iconValue, api.lines, api.modeled, api.broken, api.empty,
+                    api.ring, api.iconRing, api.labelRing, api.rings]);
             },
             buildMenu: menu => {
                 api.row = menu.addMeter({title: 'Weekly', icon: 'icons/meter-symbolic.svg',
@@ -991,7 +999,8 @@ export default class {
     await waitFor(() => bar()?.mapped, 'its meters in the top bar', 5000);
     await input.move([640, 400], 300);
     await settle(500);
-    const meters = [api.bar, api.gauge, api.value, api.iconValue, api.lines, api.modeled, api.empty];
+    const meters = [api.bar, api.gauge, api.value, api.iconValue, api.lines, api.modeled, api.empty,
+        api.ring, api.iconRing, api.labelRing, api.rings];
     const sizes = () => meters.map(mt => `${mt.meterStyle}:${mt.width}x${mt.height}`).join(' ');
     check(meters.every(mt => mt.mapped && mt.width > 4 && mt.height > 10), `every style draws (${sizes()})`);
     check(api.bar.width > api.gauge.width - 4 && api.lines.width > api.value.width,
@@ -1004,7 +1013,23 @@ export default class {
     const [ix, iy] = icon.get_position();
     check(ix >= 0 && ix + 10 <= api.gauge.width && iy > api.gauge.height / 2,
         `under the needle's pivot (${ix},${iy} in ${api.gauge.width}x${api.gauge.height})`);
+
+    // Rings: small with a dot, large with an icon, a label or more rings.
+    check(api.styles.includes('ring'), `ctx.meters.styles has ring (${api.styles})`);
+    check(api.ring.width === 16 && [api.iconRing, api.labelRing, api.rings].every(r => r.width === 22),
+        `a ring is small (16) unless something is inside it (22) (${sizes()})`);
+    const ringIcon = api.iconRing.get_children().find(c => c instanceof St.Icon);
+    const [rx, ry] = ringIcon?.get_position() ?? [-1, -1];
+    check(ringIcon?.visible && ringIcon.icon_size === 10 && rx === 6 &&
+        Math.abs(ry - (api.iconRing.height - 10) / 2) <= 1,
+    `the icon sits in the ring's middle (${rx},${ry} in 22x${api.iconRing.height})`);
+    check(api.ring.accessible_name === '40%' && api.labelRing.accessible_name === '42 42%' &&
+        api.rings.accessible_name === '50% 20%',
+    `rings read out (${api.ring.accessible_name}, ${api.labelRing.accessible_name}, ${api.rings.accessible_name})`);
     await screenshot('meters-top-bar');
+    api.ring.update({size: 'large'});
+    await settle(200);
+    check(api.ring.width === 22, `size: 'large' makes a small ring large (${api.ring.width})`);
 
     // update(): a patch, a new style, the model read again.
     const barWidth = api.bar.width;
@@ -1042,6 +1067,14 @@ export default class {
     check(row.accessible_name === 'Weekly, 90%, Resets in 2 h', 'and update() changes it');
     check(api.graph.mapped && api.graph.width > 20, `createGraph() draws mini bars (${api.graph.width})`);
     await screenshot('meters-menu');
+    let lateUpdate = 'ok';
+    try {
+        api.row.destroy();
+        api.row.update({value: 0.1});
+    } catch (e) {
+        lateUpdate = e.message;
+    }
+    check(lateUpdate === 'ok', `update() after the row is gone does nothing (${lateUpdate})`);
     button.menu.close();
     await waitFor(() => !button.menu.isOpen, 'its menu to close');
     await settle(300);

@@ -27,7 +27,7 @@
 // place: the menu stays open.
 //
 // ctx.meters (API 1.1) makes the shared top bar meters (bars, gauges,
-// values: meters.js) and menu.addMeter() a meter row in a menu, so
+// values, rings: meters.js) and menu.addMeter() a meter row in a menu, so
 // extensions look alike. An extension that also runs on API 1.0 checks
 // ctx.hasApi?.('1.1') (or ctx.meters) first.
 //
@@ -448,9 +448,16 @@ export class MenuBuilder {
         const row = new Meters.MeterRow(spec, {guard: this._guard, resolveIcon: this._resolveIcon});
         item.add_child(row);
         this._add(item);
+        // A rebuilt (or closed and destroyed) menu takes the row with it;
+        // a later update() does nothing.
+        let alive = true;
+        row.connect('destroy', () => (alive = false));
         return {
             ...wrapItem(item),
-            update: patch => row.update(patch),
+            update: patch => {
+                if (alive)
+                    row.update(patch);
+            },
         };
     }
 
