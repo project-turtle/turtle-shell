@@ -129,6 +129,7 @@
     <file>ui/turtle/extensions/installer.js</file>
     <file>ui/turtle/extensions/manager.js</file>
     <file>ui/turtle/extensions/manifest.js</file>
+    <file>ui/turtle/extensions/meters.js</file>
     <file>ui/turtle/extensions/reloader.js</file>
     <file>ui/turtle/extensions/store.js</file>
     <file>ui/turtle/materialColor.js</file>

@@ -73,7 +73,9 @@
     </method>
     <method name="OpenSettings"/>
     <property name="SafeMode" type="b" access="read"/>
+    <!-- The extension API's major version (1), and all of it ("1.1"). -->
     <property name="ApiVersion" type="u" access="read"/>
+    <property name="ApiVersionString" type="s" access="read"/>
     <!-- An extension changed ("" when the list did). -->
     <signal name="ExtensionChanged">
       <arg type="s" name="id"/>

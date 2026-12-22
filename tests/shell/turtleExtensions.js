@@ -17,8 +17,12 @@
 //    with SHA-256, digest mismatch, rate limits, updates (hot), an update
 //    whose enable() fails rolling back, the crash guard (rollback after a
 //    crash, the extension enabling at a crash turned off, Safe Mode);
-//  - examples/vitals in the top bar (real samples, styles, the shell's
-//    shadow, a menu whose settings leave it open);
+//  - examples/vitals (an API 1.0 extension) in the top bar (real samples,
+//    styles, the shell's shadow, a menu whose settings leave it open);
+//  - API versions ("1.1"; the integer 1 is "1.0") and ctx.meters (API
+//    1.1): every style, icon labels, models, colors, menu.addMeter() and
+//    graphs; an install or update whose latest release needs a newer API
+//    takes the newest one this shell runs;
 //  - turtle-ext (gjs -m data/turtle-ext.js) over D-Bus;
 //  - uninstalling forgets placements.
 // Run with TURTLE_CONTROLS=1 TURTLE_PANEL=1 (tests/meson.build); user
@@ -179,9 +183,9 @@ async function makeZip(name, entries) {
     return out;
 }
 
-function extensionZipEntries(id, version, {prefix = '', source = probeSource(), extra = []} = {}) {
+function extensionZipEntries(id, version, {prefix = '', source = probeSource(), extra = [], manifest = {}} = {}) {
     return [
-        {name: `${prefix}manifest.json`, data: manifestJson(id, version)},
+        {name: `${prefix}manifest.json`, data: manifestJson(id, version, manifest)},
         {name: `${prefix}extension.js`, data: source},
         ...extra,
     ];
@@ -251,6 +255,28 @@ function testManifests() {
     }
     check(!Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: 2}).compatible,
         'apiVersion 2 is marked incompatible');
+
+    // API versions: "major.minor"; the integer 1 is "1.0".
+    check(Manifest.API_VERSION === '1.1', `this shell has API 1.1 (${Manifest.API_VERSION})`);
+    const api = v => Manifest.validate({id: 'com.example.ok', version: '1.0.0', apiVersion: v});
+    check(api(1).apiVersion === '1.0' && api(1).compatible, 'apiVersion 1 reads as "1.0" and runs');
+    check(api('1.0').compatible && api('1.1').compatible, '"1.0" and "1.1" run');
+    check(!api('1.2').compatible && !api('2.0').compatible && !api('0.9').compatible,
+        'a newer minor, another major or an old major doesn\'t');
+    check(Manifest.isApiCompatible('1.0', '1.5') && !Manifest.isApiCompatible('1.5', '1.3') &&
+        Manifest.isApiCompatible('1.10', '1.12') && !Manifest.isApiCompatible('1.10', '1.9'),
+    'a shell runs older minors of its major only (1.10 > 1.9)');
+    check(/needs extension API 1\.2; this Turtle Shell has 1\.1/.test(Manifest.incompatibleReason(api('1.2'))),
+        `the reason says what it needs (${Manifest.incompatibleReason(api('1.2'))})`);
+    for (const bad of ['1', 'x', '1.1.0', 1.5, -1, null, '']) {
+        let threw = false;
+        try {
+            api(bad);
+        } catch {
+            threw = true;
+        }
+        check(threw, `the apiVersion ${JSON.stringify(bad)} is refused`);
+    }
     check(Manifest.compareVersions('1.2.10', '1.2.9') > 0 && Manifest.compareVersions('1.0.0-beta', '1.0.0') < 0,
         'versions compare numerically');
 }
@@ -897,6 +923,137 @@ async function testVitals() {
     await manager.uninstall(id);
 }
 
+// --- ctx.meters (API 1.1) ---
+
+const METER_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#2e3436" d="M8 1 15 8 8 15 1 8z"/>
+</svg>`;
+
+async function testMeters() {
+    const dir = `${tmp}/meters`;
+    write(`${dir}/manifest.json`, manifestJson('com.test.meters', '1.0.0', {apiVersion: '1.1'}));
+    write(`${dir}/icons/meter-symbolic.svg`, METER_ICON);
+    write(`${dir}/extension.js`, `
+export default class {
+    enable(ctx) {
+        const api = globalThis.turtleMeterApi = {
+            apiVersion: ctx.apiVersion, has11: ctx.hasApi('1.1'), has12: ctx.hasApi('1.2'),
+            colors: ctx.meters.colors, options: ctx.meters.styleOptions(undefined, {off: true}),
+            modelCalls: 0,
+        };
+        const m = ctx.meters;
+        this.control = ctx.registerControl({
+            id: 'meters', name: 'Meter Probe', icon: 'icons/meter-symbolic.svg',
+            hasMenu: true, placement: 'panel',
+            createIndicatorActor: () => {
+                api.bar = m.create({style: 'bar', label: 'CPU', value: 0.42, levels: 'usage',
+                    extra: [{value: 0.2}], dot: 'green'});
+                api.gauge = m.create({style: 'gauge', icon: 'icons/meter-symbolic.svg',
+                    iconColor: 'orange', value: 0.9, color: 'teal', levels: 'usage'});
+                api.value = m.create({style: 'value', label: 'CPU', text: '42%', template: '100%',
+                    textColor: 'level', value: 0.9, levels: 'usage'});
+                api.iconValue = m.create({style: 'value', icon: 'icons/meter-symbolic.svg',
+                    iconColor: 'pink', text: '12%', template: '100%'});
+                api.lines = m.create({style: 'lines', template: '888Mb',
+                    lines: [{prefix: '↑', text: '66Kb'}, {prefix: '↓', text: '754Kb'}]});
+                api.modeled = m.create({style: 'bar', label: 'RAM',
+                    model: () => ({value: (++api.modelCalls % 10) / 10})});
+                api.broken = m.create({style: 'value', label: 'BAD', text: '1',
+                    model: () => {
+                        throw new Error('model failed on purpose');
+                    }});
+                api.empty = m.create({style: 'empty'});
+                return m.createRow([api.bar, m.createRow([api.gauge, api.value], {tight: true}),
+                    api.iconValue, api.lines, api.modeled, api.broken, api.empty]);
+            },
+            buildMenu: menu => {
+                api.row = menu.addMeter({title: 'Weekly', icon: 'icons/meter-symbolic.svg',
+                    iconColor: 'pink', value: 0.34, color: 'pink', subtitle: 'Resets Fri 9:00'});
+                api.graph = m.createGraph({values: [0.1, 0.5, 0.9], levels: 'usage'});
+                menu.addWidget(api.graph);
+            },
+        });
+    }
+    disable() {}
+}
+`);
+    const id = await manager.link(dir, {confirm: false});
+    await settle(500);
+    const cid = `ext:${id}:meters`;
+    const api = globalThis.turtleMeterApi;
+    check(manager._extensions.get(id)?.state === 'enabled', 'an API 1.1 extension runs');
+    check(api.apiVersion === '1.1' && api.has11 && !api.has12,
+        `ctx.apiVersion is "1.1", hasApi() knows what it has (${api.apiVersion})`);
+    check(api.colors.orange === '#ffa348' && api.options.map(o => o.value).join() === 'off,bar,gauge,value',
+        'ctx.meters has the palette and style choices');
+
+    const bar = () => statusButton(cid)?._custom;
+    await waitFor(() => bar()?.mapped, 'its meters in the top bar', 5000);
+    await input.move([640, 400], 300);
+    await settle(500);
+    const meters = [api.bar, api.gauge, api.value, api.iconValue, api.lines, api.modeled, api.empty];
+    const sizes = () => meters.map(mt => `${mt.meterStyle}:${mt.width}x${mt.height}`).join(' ');
+    check(meters.every(mt => mt.mapped && mt.width > 4 && mt.height > 10), `every style draws (${sizes()})`);
+    check(api.bar.width > api.gauge.width - 4 && api.lines.width > api.value.width,
+        `widths fit their content (${sizes()})`);
+    check(api.bar.accessible_name === 'CPU 42%' && api.value.accessible_name === 'CPU 42%',
+        `meters read out (${api.bar.accessible_name}, ${api.value.accessible_name})`);
+    const icon = api.gauge.get_children().find(c => c instanceof St.Icon);
+    check(icon?.visible && icon.gicon && icon.icon_size === 10 && /color/.test(icon.style ?? ''),
+        'an icon stands in for the gauge\'s label, in its color');
+    const [ix, iy] = icon.get_position();
+    check(ix >= 0 && ix + 10 <= api.gauge.width && iy > api.gauge.height / 2,
+        `under the needle's pivot (${ix},${iy} in ${api.gauge.width}x${api.gauge.height})`);
+    await screenshot('meters-top-bar');
+
+    // update(): a patch, a new style, the model read again.
+    const barWidth = api.bar.width;
+    api.bar.update({bars: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map(value => ({value, slim: true, width: 3})), gap: 1.5});
+    await settle(200);
+    check(api.bar.width !== barWidth, `bars: [...] reshapes it (${barWidth} → ${api.bar.width})`);
+    api.bar.update({style: 'gauge', bars: undefined});
+    await settle(200);
+    check(api.bar.meterStyle === 'gauge' && api.bar.width > 4, 'its style changes in place');
+    const calls = api.modelCalls;
+    api.modeled.update();
+    check(api.modelCalls === calls + 1, 'update() reads the model again');
+    api.value.update({text: [{text: '7%', template: '100%'}, {text: '40°', template: '188°'}]});
+    await settle(200);
+    check(api.value.accessible_name === 'CPU 7% 40°', 'a value shows more numbers in a line');
+    api.broken.update();
+    await settle(200);
+    const errors = manager._extensions.get(id).logs.filter(l => /model failed on purpose/.test(l));
+    check(errors.length > 0 && api.broken.mapped, 'a model that throws is logged, the meter stays');
+    await screenshot('meters-updated');
+
+    // menu.addMeter() and createGraph().
+    const control = registry.get(cid);
+    const button = statusButton(cid);
+    controls.openMenu(control, button);
+    await waitFor(() => button.menu.isOpen, 'its menu');
+    await settle(500);
+    const rowItem = control.qsMenu._getMenuItems().find(i =>
+        i.has_style_class_name?.('turtle-extension-menu-meter'));
+    const row = rowItem?.get_children().find(c => c.constructor.name.includes('MeterRow'));
+    const texts = row ? [row.accessible_name] : [];
+    check(rowItem?.mapped && /^Weekly, 34%, Resets Fri 9:00$/.test(texts[0] ?? ''),
+        `menu.addMeter() adds a meter row (${texts[0]})`);
+    api.row.update({value: 0.9, subtitle: 'Resets in 2 h'});
+    check(row.accessible_name === 'Weekly, 90%, Resets in 2 h', 'and update() changes it');
+    check(api.graph.mapped && api.graph.width > 20, `createGraph() draws mini bars (${api.graph.width})`);
+    await screenshot('meters-menu');
+    button.menu.close();
+    await waitFor(() => !button.menu.isOpen, 'its menu to close');
+    await settle(300);
+
+    const logs = manager._extensions.get(id).logs.filter(l => /(ERROR|WARNING): /.test(l) &&
+        !/model failed on purpose/.test(l));
+    check(logs.length === 0, `no other errors in its log (${logs.join(' | ')})`);
+    await manager.uninstall(id);
+    delete globalThis.turtleMeterApi;
+    await settle(200);
+}
+
 async function testZip() {
     const base = Manifest.paths.extensions.get_path();
     const id = 'com.test.zipped';
@@ -945,7 +1102,7 @@ async function testZip() {
             ...Array.from({length: 1001}, (_, i) => ({name: `f/${i}.txt`, data: ''}))],
         /more than 1000 files/, 'a ZIP with too many files is refused'],
         ['api2.turtle-ext', [{name: 'manifest.json', data: manifestJson('com.test.api2', '1.0.0', {apiVersion: 2})},
-            {name: 'extension.js', data: probeSource()}], /API version 2/, 'apiVersion 2 is refused'],
+            {name: 'extension.js', data: probeSource()}], /extension API 2\.0/, 'apiVersion 2 is refused'],
         ['noentry.turtle-ext', [{name: 'manifest.json', data: manifestJson('com.test.noentry', '1.0.0')}],
             /entry/i, 'a manifest without its entry is refused'],
         ['nomanifest.turtle-ext', [{name: 'a/x.js', data: ''}, {name: 'b/y.js', data: ''}],
@@ -1051,6 +1208,12 @@ class FakeGitHub {
                 return;
             }
             this._json(msg, 200, this._release(m[1], r), {ETag: etag, 'x-ratelimit-remaining': '59'});
+            return;
+        }
+        m = /^\/repos\/([^/]+\/[^/]+)\/releases$/.exec(path);
+        if (m) {
+            const list = [...this.releases[m[1]] ?? []].reverse();
+            this._json(msg, 200, list.map(r => this._release(m[1], r)));
             return;
         }
         m = /^\/dl\/(.+)$/.exec(path);
@@ -1194,6 +1357,44 @@ async function testGitHub() {
         'owner/repo@tag pins it, with updates off');
     check(gh.requests.some(p => p.endsWith('/releases/tags/v1.0.0')), 'through /releases/tags/<tag>');
     check((await manager.update(pid)).length === 0, 'a pinned extension isn\'t updated');
+
+    // The latest release needs a newer extension API: the newest one this
+    // shell runs.
+    const nid = 'com.test.newer';
+    const ncid = `ext:${nid}:newer`;
+    const newer = async (version, label, apiVersion) => {
+        const zip = await makeZip(`newer-${version}.turtle-ext`, extensionZipEntries(nid, version,
+            {source: probeSource({controlId: 'newer', label}), manifest: {apiVersion}}));
+        await gh.publish('turtle/newer', `v${version}`, zip);
+    };
+    await newer('1.0.0', 'n1', 1);
+    await newer('1.1.0', 'n2', '1.1');
+    await newer('2.0.0', 'n3', '1.2');
+    await manager.installGitHub('turtle/newer', {confirm: false});
+    await settle(200);
+    const nsource = () => manager.index.get(nid)?.source;
+    check(nsource()?.tag === 'v1.1.0' && registry.get(ncid)?.shortText === 'n2',
+        `the latest needs API 1.2: v1.1.0 is installed, the newest this shell runs (${nsource()?.tag})`);
+    check(gh.requests.includes('/repos/turtle/newer/releases'), 'found in the list of releases');
+    const kept = () => Manifest.listChildren(Manifest.paths.extensions.get_child(nid)).map(i => i.get_name());
+    check(!kept().some(n => n.startsWith('2.0.0-')), `the release it can't run isn't kept (${kept()})`);
+    let found = await manager.checkUpdates();
+    check(found.some(u => u.id === nid && u.latest === 'v2.0.0'), 'Check Now sees v2.0.0');
+    await expectReject(manager.update(nid), /needs extension API 1\.2; this Turtle Shell has 1\.1/,
+        'updating to a release it can\'t run is refused');
+    check(nsource().tag === 'v1.1.0' && nsource().skipTag === 'v2.0.0' && registry.get(ncid)?.shortText === 'n2',
+        'v1.1.0 keeps running, v2.0.0 is skipped');
+    found = await manager.checkUpdates();
+    check(!found.some(u => u.id === nid), 'and not offered again');
+    await newer('2.1.0', 'n4', '1.0');
+    await newer('3.0.0', 'n5', '2.0');
+    const updatedNewer = await manager.update(nid);
+    await settle(200);
+    check(updatedNewer.includes(nid) && nsource().tag === 'v2.1.0' && registry.get(ncid)?.shortText === 'n4',
+        `an update past a release it can't run takes the newest it runs (${nsource().tag})`);
+    check(nsource().skipTag === 'v3.0.0', 'the newer one isn\'t offered every day');
+    check(!kept().some(n => n.startsWith('3.0.0-')), 'and isn\'t kept');
+    await manager.uninstall(nid);
 
     // Rate limits.
     gh.rateLimited = true;
@@ -1396,6 +1597,7 @@ export async function run() {
         await testControlApi();
         await testPomodoro();
         await testVitals();
+        await testMeters();
         await testZip();
         await testGitHub();
     } finally {
