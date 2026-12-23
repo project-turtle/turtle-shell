@@ -25,6 +25,13 @@
   border-radius: 9px;
 }
 
+// Around the thumbnail a dragged window would drop on. White, so it isn't
+// mistaken for the current workspace's frame.
+.turtle-workspace-strip-drop-ring {
+  border: 3px solid transparentize(white, 0.15);
+  border-radius: 9px;
+}
+
 // The strip that drops below a workspace indicator while a window is
 // dragged onto it (js/ui/windowDrop.js). Dock-style.
 .turtle-drop-strip {

@@ -8,7 +8,8 @@
 //  - Click a thumbnail to switch the monitor to it; clicking the current one
 //    leaves the overview (like stock thumbnails).
 //  - Drop a window on a thumbnail to move it there, from any monitor. The
-//    monitor stays where it is. Thumbnails don't light up for it.
+//    monitor stays where it is. A ring shows around the thumbnail while it
+//    hovers there (only where a drop would move it).
 //  - Drop a window between two thumbnails (or before the first) to make a
 //    new workspace there: while it hovers there, the thumbnails part to
 //    open a slot where the new workspace goes, which becomes its thumbnail.
@@ -44,6 +45,8 @@ const THUMBNAIL_SCALE = 0.1;
 const SWITCH_TIME = 250;
 // Thumbnails and the drop slot opening or closing.
 const ITEM_TIME = 200;
+// The ring around the thumbnail a drag is over, fading in or out.
+const RING_TIME = 120;
 // How far into a thumbnail (as a fraction of its width) a drop still goes
 // between it and its neighbour.
 const GAP_EDGE = 0.15;
@@ -250,6 +253,7 @@ export const WorkspaceStrip = GObject.registerClass({
         this._thumbnails = []; // the thumbnails of the workspaces, in order
         this._vws = null;
         this._dropTarget = null; // {index, gap}
+        this._rowSize = null; // {thumbWidth, spacing}, as last laid out
         this._pendingGap = -1; // the gap whose slot opens after SLOT_DELAY
         this._pendingGapId = 0;
         this._slot = null; // the open slot's item
@@ -270,6 +274,16 @@ export const WorkspaceStrip = GObject.registerClass({
             style_class: 'turtle-workspace-strip-indicator',
         });
         this.add_child(this._indicator);
+
+        // Around the thumbnail a drag would drop on, above the frame.
+        this._dropRing = new St.Widget({
+            style_class: 'turtle-workspace-strip-drop-ring',
+            opacity: 0,
+            visible: false,
+        });
+        this.add_child(this._dropRing);
+        this._ringItem = null; // the item it is around (also fading out)
+        this._ringShown = false;
 
         // DND target (windows), for the thumbnails and the gaps between them.
         this._delegate = this;
@@ -328,6 +342,11 @@ export const WorkspaceStrip = GObject.registerClass({
     // The slot open between two thumbnails, if any (tests).
     get slot() {
         return this._slot?.actor ?? null;
+    }
+
+    // The ring around the thumbnail a drag is over, if shown (tests).
+    get dropRing() {
+        return this._ringShown ? this._dropRing : null;
     }
 
     get expandFraction() {
@@ -397,8 +416,14 @@ export const WorkspaceStrip = GObject.registerClass({
         else
             this._items.splice(at, 0, item);
         this.add_child(actor);
-        this.set_child_above_sibling(this._indicator, null);
+        this._raiseFrames();
         return item;
+    }
+
+    // The frame and the ring stay above the thumbnails.
+    _raiseFrames() {
+        this.set_child_above_sibling(this._indicator, null);
+        this.set_child_above_sibling(this._dropRing, null);
     }
 
     _ease(item, value, onComplete) {
@@ -439,6 +464,7 @@ export const WorkspaceStrip = GObject.registerClass({
     _updateThumbnails() {
         this._thumbnails = this._liveThumbnailItems().map(item => item.actor);
         this._thumbnails.forEach((thumbnail, i) => (thumbnail.index = i));
+        this._syncDropRing();
     }
 
     _sync(jump) {
@@ -475,7 +501,7 @@ export const WorkspaceStrip = GObject.registerClass({
         // strip (fitWidth) shows while mutter moves a window.
         const params = {held: this._heldWindow, draggable: !this._fitWidth};
         this._thumbnails.forEach(thumbnail => thumbnail.rebuild(vws, params));
-        this.set_child_above_sibling(this._indicator, null);
+        this._raiseFrames();
 
         if (!this._swiping)
             this._moveTo(active, jump ? 0 : SWITCH_TIME);
@@ -511,7 +537,11 @@ export const WorkspaceStrip = GObject.registerClass({
                 insertSlot.actor = thumbnail;
                 insertSlot.slot = false;
                 insertSlot.size.remove_transition('value');
-                insertSlot.size.value *= insertSlot.scale;
+                if (this._rowSize) {
+                    const {thumbWidth, spacing} = this._rowSize;
+                    insertSlot.size.value *=
+                        (insertSlot.scale * thumbWidth + spacing) / (thumbWidth + spacing);
+                }
                 insertSlot.scale = 1;
                 thumbnail.opacity = Math.round(255 * insertSlot.size.value);
                 this.add_child(thumbnail);
@@ -526,7 +556,7 @@ export const WorkspaceStrip = GObject.registerClass({
         if (insertSlot?.slot)
             this._removeItem(insertSlot);
         this._updateThumbnails();
-        this.set_child_above_sibling(this._indicator, null);
+        this._raiseFrames();
         if (!this._swiping) {
             this._position.remove_transition('value');
             this._position.value = this._vws.getActive(monitor);
@@ -723,9 +753,38 @@ export const WorkspaceStrip = GObject.registerClass({
         this._ease(this._slot, 1);
     }
 
-    // Shows where a drag over the strip would drop: a slot opens for a new
-    // workspace; thumbnails don't light up. Empty workspaces of the monitor
-    // stay meanwhile. Shell drags (trackDrag) clear it when they leave the
+    // The ring goes around the thumbnail that is the drop target, or fades
+    // out where it was.
+    _syncDropRing() {
+        const target = this._dropTarget;
+        const item = target && !target.gap
+            ? this._liveThumbnailItems()[target.index] ?? null : null;
+        if (item && item !== this._ringItem) {
+            this._ringItem = item;
+            this.queue_relayout();
+        }
+        if (this._ringShown === !!item)
+            return;
+        this._ringShown = !!item;
+        this._dropRing.remove_all_transitions();
+        if (item)
+            this._dropRing.show();
+        this._dropRing.ease({
+            opacity: item ? 255 : 0,
+            duration: RING_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (this._ringShown)
+                    return;
+                this._dropRing.hide();
+                this._ringItem = null;
+            },
+        });
+    }
+
+    // Shows where a drag over the strip would drop: a ring around the
+    // thumbnail, or a slot opens for a new workspace. Empty workspaces of
+    // the monitor stay meanwhile. Shell drags (trackDrag) clear it when they leave the
     // strip; window moves (windowDrop.js) clear it themselves.
     setDropTarget(target, trackDrag = true) {
         // Over a gap: its slot opens (and it becomes the target) after a
@@ -750,6 +809,7 @@ export const WorkspaceStrip = GObject.registerClass({
         if (current?.index !== shown?.index || !!current?.gap !== !!shown?.gap) {
             this._dropTarget = shown ? {index: shown.index, gap: !!shown.gap} : null;
             this._openSlot(shown?.gap ? shown.index : -1);
+            this._syncDropRing();
         }
         this._vws?.holdCompaction(this, target ? this._monitorIndex : -1);
         if (target && trackDrag) {
@@ -811,13 +871,14 @@ export const WorkspaceStrip = GObject.registerClass({
         const themeNode = this.get_theme_node();
         if (!monitor)
             return themeNode.adjust_preferred_width(0, 0);
-        const n = this._items.length > 0
-            ? this._items.reduce((sum, item) => sum + item.size.value * item.scale, 0)
-            : Main.virtualWorkspaces?.getCount(this._monitorIndex) ?? 1;
+        const count = Main.virtualWorkspaces?.getCount(this._monitorIndex) ?? 1;
+        const {thumbs, gaps} = this._items.length > 0
+            ? this._measure(this._items.map(item => ({size: item.size.value, scale: item.scale})))
+            : {thumbs: count, gaps: Math.max(count - 1, 0)};
         const height = Math.round(monitor.height * THUMBNAIL_SCALE);
         const thumbWidth = height * monitor.width / monitor.height;
         const spacing = themeNode.get_length('spacing');
-        const width = Math.round(Math.max(n * (thumbWidth + spacing) - spacing, 0));
+        const width = Math.round(thumbs * thumbWidth + gaps * spacing);
         return themeNode.adjust_preferred_width(width, width);
     }
 
@@ -828,9 +889,19 @@ export const WorkspaceStrip = GObject.registerClass({
         return themeNode.adjust_preferred_height(height, height);
     }
 
+    // How long a row of items ({size, scale}) is, in thumbnail widths and in
+    // spacings: a narrower item (the slot) has the full spacing around it.
+    _measure(items) {
+        return {
+            thumbs: items.reduce((sum, {size, scale}) => sum + size * scale, 0),
+            gaps: Math.max(items.reduce((sum, {size}) => sum + size, 0) - 1, 0),
+        };
+    }
+
     // Items ({size, scale}) centered in a row, as large as the height
-    // allows: an item takes size * scale of a thumbnail's width and spacing,
-    // and shows that wide and size times as high, centered on its place.
+    // allows: an item takes size * scale of a thumbnail's width and size of
+    // the spacing, and shows that wide and size times as high, centered on
+    // its place.
     _layout(contentBox, items) {
         const monitor = Main.layoutManager.monitors[this._monitorIndex];
         if (!monitor || items.length === 0)
@@ -838,17 +909,17 @@ export const WorkspaceStrip = GObject.registerClass({
         const spacing = this.get_theme_node().get_length('spacing');
         const [width, height] = contentBox.get_size();
         const aspect = monitor.width / monitor.height;
-        const n = items.reduce((sum, {size, scale}) => sum + size * scale, 0);
+        const {thumbs, gaps} = this._measure(items);
         let thumbHeight = height;
         let thumbWidth = thumbHeight * aspect;
-        if (!this._fitWidth && n > 0) {
-            const maxWidth = (width - spacing * Math.max(n - 1, 0)) / n;
+        if (!this._fitWidth && thumbs > 0) {
+            const maxWidth = (width - spacing * gaps) / thumbs;
             if (thumbWidth > maxWidth) {
                 thumbWidth = maxWidth;
                 thumbHeight = thumbWidth / aspect;
             }
         }
-        const total = Math.max(n * (thumbWidth + spacing) - spacing, 0);
+        const total = thumbs * thumbWidth + gaps * spacing;
         const rtl = this.get_text_direction() === Clutter.TextDirection.RTL;
         const centerY = contentBox.y1 + height / 2;
         let x = contentBox.x1 + (width - total) / 2;
@@ -856,7 +927,7 @@ export const WorkspaceStrip = GObject.registerClass({
             const w = size * scale * thumbWidth;
             const h = size * thumbHeight;
             let x1 = x;
-            x += size * scale * (thumbWidth + spacing);
+            x += size * (scale * thumbWidth + spacing);
             if (rtl)
                 x1 = contentBox.x1 + contentBox.x2 - x1 - w;
             return {x1, y1: centerY - h / 2, x2: x1 + w, y2: centerY + h / 2};
@@ -871,8 +942,10 @@ export const WorkspaceStrip = GObject.registerClass({
             this._items.map(item => ({size: item.size.value, scale: item.scale})));
         if (!layout) {
             this._indicator.allocate(new Clutter.ActorBox());
+            this._dropRing.allocate(new Clutter.ActorBox());
             return;
         }
+        this._rowSize = {thumbWidth: layout.thumbWidth, spacing: layout.spacing};
         const round = b => {
             const x1 = Math.round(b.x1);
             const y1 = Math.round(b.y1);
@@ -883,6 +956,15 @@ export const WorkspaceStrip = GObject.registerClass({
             });
         };
         this._items.forEach((item, i) => item.actor.allocate(round(layout.boxes[i])));
+
+        const ringBox = layout.boxes[this._items.indexOf(this._ringItem)];
+        const ringBorder = this._dropRing.get_theme_node().get_border_width(St.Side.TOP);
+        this._dropRing.allocate(ringBox ? round({
+            x1: ringBox.x1 - ringBorder,
+            y1: ringBox.y1 - ringBorder,
+            x2: ringBox.x2 + ringBorder,
+            y2: ringBox.y2 + ringBorder,
+        }) : new Clutter.ActorBox());
 
         // The frame, between two thumbnails while it moves.
         const live = this._items.flatMap((item, i) =>
