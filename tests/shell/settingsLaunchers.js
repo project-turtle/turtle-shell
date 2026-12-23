@@ -189,6 +189,14 @@ export async function run() {
     turtleSettings.reset('super-key-action');
     await stopSettings(proc);
 
+    // System & Power lists Screen Off (screenOff.js), Turtle's own key
+    // among gsd-media-keys' (looked at only).
+    proc = startSettings(['keyboard', 'shortcuts', 'System & Power']);
+    await waitFor(() => settingsWindow(), 'Settings to open', 20000);
+    await Scripting.sleep(4000); // (the section slides in late on a busy VM)
+    await screenshot('system-power');
+    await stopSettings(proc);
+
     // The Launchers list: the defaults, and a launcher the shell adds.
     proc = startSettings(['keyboard', 'shortcuts', 'turtle-launchers']);
     await waitFor(() => settingsWindow(), 'Settings to open', 20000);

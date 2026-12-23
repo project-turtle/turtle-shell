@@ -50,6 +50,9 @@ const _modes = {
         // turtle-shell: launchers, shortcuts that open apps
         // (js/ui/turtle/launchers.js).
         launchers: false,
+        // turtle-shell: turn the screen off without locking
+        // (js/ui/turtle/screenOff.js)
+        screenOff: false,
         // turtle-shell: clock on the left, this monitor's workspaces in the
         // center, no Activities button (TURTLE_PANEL_LAYOUT).
         turtlePanel: false,

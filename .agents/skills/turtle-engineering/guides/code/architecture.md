@@ -38,6 +38,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/panelLook.js` | Adaptive top bar: clear with shadow, solid black behind maximized/full-width-tiled windows, slides away for fullscreen |
 | `js/ui/turtle/spotlight.js` | Spotlight overlay: Search (`Super+Space`), Apps (`Super+A`, 3-finger swipe down), Clipboard (`Super+V`), app drags |
 | `js/ui/turtle/launchers.js` | Custom app-launcher shortcuts (`launchers` key, `Main.launchers`; Settings side in `turtle-settings/panels/keyboard/cc-turtle-launchers.c`) |
+| `js/ui/turtle/screenOff.js` | **Screen Off** without locking (`Main.screenOff`, `TURTLE_SCREEN_OFF=1`, `turn-off-screen` shortcut): Mutter's `PowerSaveMode` plus a modal grab that swallows the waking input |
 | `js/ui/turtle/shortcuts.js` | Spotlight shortcut-recorder helpers: accelerator formatting, validity, conflict checks |
 | `js/ui/turtle/spotlightItems.js` | Search's non-app items (system actions, commands, Settings pages), `matchTier()` ranking, accelerator labels |
 | `js/ui/turtle/clipboardHistory.js` | Clipboard history (`Meta.Selection`, `org.gnome.shell.turtle.clipboard`), persisted under `$XDG_DATA_HOME/turtle-shell/clipboard/` (0600) |

@@ -6,6 +6,7 @@
     "dockFolders": true,
     "spotlight": true,
     "launchers": true,
+    "screenOff": true,
     "turtlePanel": true,
     "appIndicators": true,
     "blur": true,

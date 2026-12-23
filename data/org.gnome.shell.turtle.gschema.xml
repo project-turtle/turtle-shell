@@ -461,6 +461,14 @@
       <summary>Clipboard history</summary>
       <description>Opens Spotlight's clipboard history.</description>
     </key>
+    <key name="turn-off-screen" type="as">
+      <default>['&lt;Control&gt;&lt;Super&gt;l']</default>
+      <summary>Screen off</summary>
+      <description>
+        Turns the screen off without locking. Any key, click or pointer move
+        turns it back on.
+      </description>
+    </key>
     <key name="launchers" type="a(ssas)">
       <default>[('org.gnome.Settings.desktop', 'open', ['XF86Tools']),
                 ('home-folder', 'open', ['&lt;Super&gt;e', 'XF86Explorer']),
@@ -874,6 +882,13 @@
       <description>
         Items the Power Off menu doesn't show, even where they're available:
         suspend, hibernate, restart, power-off, logout, switch-user.
+      </description>
+    </key>
+    <key name="power-menu-shown" type="as">
+      <default>[]</default>
+      <summary>Extra items shown in the Power Off menu</summary>
+      <description>
+        Items the Power Off menu shows only when turned on: turn-off-screen.
       </description>
     </key>
     <key name="calendar-hidden" type="as">

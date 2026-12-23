@@ -20,6 +20,7 @@ import * as Dock from './turtle/dock.js';
 import * as DockDrop from './turtle/dockDrop.js';
 import * as DockFolders from './turtle/dockFolders.js';
 import * as Launchers from './turtle/launchers.js';
+import * as ScreenOff from './turtle/screenOff.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as PanelLook from './turtle/panelLook.js';
 import * as PopupLayer from './turtle/popupLayer.js';
@@ -82,6 +83,7 @@ export let dock = null;
 export let dockDrop = null;
 export let dockFolders = null;
 export let launchers = null;
+export let screenOff = null;
 export let spotlight = null;
 export let panelLook = null;
 export let virtualWorkspaces = null;
@@ -383,6 +385,17 @@ async function _initializeUI() {
             launchers = new Launchers.Launchers();
         } catch (e) {
             logError(e, 'turtle-launchers: disabled');
+        }
+    }
+
+    // turtle-shell: turn the screen off without locking (before the Controls,
+    // whose Power Off menu has it). TURTLE_SCREEN_OFF=1 turns it on in other
+    // modes (tests). Never fatal.
+    if (ScreenOff.isEnabled()) {
+        try {
+            screenOff = new ScreenOff.ScreenOff();
+        } catch (e) {
+            logError(e, 'turtle-screen-off: disabled');
         }
     }
 

@@ -5,6 +5,10 @@
 
 	<KeyListEntry name="screensaver" description="Lock screen"/>
 
+	<KeyListEntry name="turn-off-screen"
+                      schema="org.gnome.shell.turtle"
+                      description="Screen off"/>
+
 	<KeyListEntry name="logout" description="Log out"/>
 
 	<KeyListEntry name="reboot" description="Restart"/>
