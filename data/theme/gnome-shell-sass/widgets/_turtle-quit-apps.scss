@@ -1,0 +1,47 @@
+// The card shown while apps quit before logout (js/ui/turtle/quitApps.js).
+// With blur on, its background and border come from the popups' style
+// (.turtle-blur-popups).
+$quit_apps_waiting_color: if($variant == 'light', $warning_color, $yellow_3);
+
+.turtle-quit-apps {
+  width: 22em;
+  background-color: $bg_color;
+  border: 1px solid $outer_borders_color;
+  border-radius: $modal_radius;
+  padding: $base_padding * 2.5;
+  spacing: $base_padding * 1.5;
+  box-shadow: 0 4px 16px transparentize(black, 0.55);
+}
+
+.turtle-quit-apps-title { @extend %heading; }
+
+.turtle-quit-apps-status { color: transparentize($fg_color, 0.25); }
+
+.turtle-quit-apps:waiting .turtle-quit-apps-status { color: $quit_apps_waiting_color; }
+
+.turtle-quit-apps-icons { spacing: $base_padding; }
+
+.turtle-quit-apps-icon {
+  padding: $base_padding * 0.5;
+  border-radius: $base_border_radius;
+
+  &:hover, &:focus { background-color: transparentize($fg_color, 0.88); }
+  &:active { background-color: transparentize($fg_color, 0.8); }
+}
+
+.turtle-quit-apps-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background-color: $quit_apps_waiting_color;
+}
+
+.turtle-quit-apps-buttons { spacing: $base_padding; }
+
+.turtle-quit-apps-now {
+  background-color: $destructive_bg_color;
+  color: $destructive_fg_color;
+
+  &:hover, &:focus { background-color: lighten($destructive_bg_color, 5%); }
+  &:active { background-color: darken($destructive_bg_color, 5%); }
+}

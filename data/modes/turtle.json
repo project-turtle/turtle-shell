@@ -14,6 +14,7 @@
     "shakeToLocate": true,
     "backgroundClick": true,
     "pip": true,
+    "quitApps": true,
     "appTint": true,
     "startupOverview": false,
     "showWelcomeDialog": false

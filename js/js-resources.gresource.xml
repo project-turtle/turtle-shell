@@ -155,6 +155,7 @@
     <file>ui/turtle/genie.js</file>
     <file>ui/turtle/windowInert.js</file>
     <file>ui/turtle/pip.js</file>
+    <file>ui/turtle/quitApps.js</file>
     <file>ui/turtle/backgroundClick.js</file>
     <file>ui/turtle/dragHover.js</file>
     <file>ui/turtle/keyDisplay.js</file>

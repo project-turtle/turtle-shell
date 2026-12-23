@@ -74,6 +74,9 @@ const _modes = {
         // turtle-shell: picture-in-picture windows float above everything
         // (js/ui/turtle/pip.js)
         pip: false,
+        // turtle-shell: quit the open apps before the session ends
+        // (js/ui/turtle/quitApps.js)
+        quitApps: false,
         // turtle-shell: tint GTK4/libadwaita apps with the wallpaper colors
         // (js/ui/turtle/appTint.js)
         appTint: false,
