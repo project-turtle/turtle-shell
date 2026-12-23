@@ -73,6 +73,7 @@
     <file preprocess="xml-stripblanks">scalable/status/switch-off-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/switch-on-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/turtle-apps-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/turtle-help-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/turtle-calculator-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/turtle-control-center-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/turtle-convert-symbolic.svg</file>

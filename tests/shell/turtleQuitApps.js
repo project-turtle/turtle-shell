@@ -143,17 +143,30 @@ export async function run() {
             'the card is below the top bar');
         check(Main.modalCount === 0, 'the card leaves the apps usable');
         check(signals.length === 0, 'no signal while an app is open');
+        check(quitter.card._status.text === 'Closing 2 of 2 apps' ||
+            quitter.card._status.text === 'Closing 1 of 2 apps',
+        `the card counts the apps (${quitter.card._status.text})`);
+        const icon = [...quitter.card._icons.entries()]
+            .find(([target]) => target.name === 'Stubborn')[1];
+        check(icon.image.get_transition('opacity')?.repeat_count === -1,
+            'the icon of an app that is still open pulses');
+        check(!icon.badge.visible, 'no badge yet');
         await screenshot('closing');
 
         // gnome-session asks again when an inhibitor goes away
         await dialog.OpenAsync([LOGOUT, 0, 60, []], {return_value() {}});
         check(dialog.state === State.CLOSED, 'asking again does not bring the dialog back');
 
-        await waitFor(() => actor.has_style_pseudo_class('waiting'), 'the wait to pass', 14000);
+        await waitFor(() => quitter.card._waiting.visible, 'the wait to pass', 14000);
         check(now() - start > 9.5e6, 'apps get 10 seconds');
         await settle(200);
-        check(quitter.card._status.text === 'Stubborn is waiting for you',
-            `the card names the app (${quitter.card._status.text})`);
+        check(quitter.card._waitingLabel.text === 'Stubborn is waiting for you',
+            `the card names the app (${quitter.card._waitingLabel.text})`);
+        check(actorRect(quitter.card._waiting).y >=
+            actorRect(icon.button).y + actorRect(icon.button).h,
+        'the message is below the app icons');
+        check(!quitter.card._status.visible, 'the message replaces the count');
+        check(icon.badge.visible && icon.badge.mapped, 'the app has a badge');
         check(signals.length === 0, 'the session waits for the user');
         await screenshot('waiting');
 

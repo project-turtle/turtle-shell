@@ -31,9 +31,12 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import {adjustAnimationTime} from '../../misc/animationUtils.js';
+import {Spinner} from '../animation.js';
 import * as Main from '../main.js';
 import * as Blur from './blur.js';
 
@@ -43,7 +46,10 @@ const CARD_DELAY_MS = 400; // no card if the apps quit faster than this
 const CARD_GAP = 12; // below the top bar
 const FADE_MS = 200;
 const ICON_SIZE = 40;
+const SPINNER_SIZE = 16;
 const GONE_OPACITY = 70;
+const PULSE_OPACITY = 110; // an open app's icon fades to this and back
+const PULSE_MS = 800; // one way
 
 const Engine = {
     CHROMIUM: 'chromium',
@@ -168,10 +174,19 @@ class Card {
             reactive: true,
             opacity: 0,
         });
-        this.actor.add_child(new St.Label({
+        const header = new St.BoxLayout();
+        header.add_child(new St.Label({
             style_class: 'turtle-quit-apps-title',
             text: title,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
         }));
+        const spinner = new Spinner(SPINNER_SIZE);
+        spinner.y_align = Clutter.ActorAlign.CENTER;
+        header.add_child(spinner);
+        this.actor.add_child(header);
+        spinner.play();
+
         this._status = new St.Label({style_class: 'turtle-quit-apps-status'});
         this.actor.add_child(this._status);
 
@@ -184,8 +199,13 @@ class Card {
         });
         this.actor.add_child(scroll);
         for (const target of targets) {
-            const dot = new St.Widget({
-                style_class: 'turtle-quit-apps-dot',
+            const image = new St.Bin({
+                style_class: 'turtle-quit-apps-image',
+                child: target.app.create_icon_texture(ICON_SIZE),
+            });
+            const badge = new St.Icon({
+                style_class: 'turtle-quit-apps-badge',
+                icon_name: 'turtle-help-symbolic',
                 x_align: Clutter.ActorAlign.END,
                 y_align: Clutter.ActorAlign.START,
                 x_expand: true,
@@ -193,8 +213,8 @@ class Card {
                 visible: false,
             });
             const box = new St.Widget({layout_manager: new Clutter.BinLayout()});
-            box.add_child(target.app.create_icon_texture(ICON_SIZE));
-            box.add_child(dot);
+            box.add_child(image);
+            box.add_child(badge);
             const button = new St.Button({
                 style_class: 'turtle-quit-apps-icon',
                 child: box,
@@ -203,8 +223,23 @@ class Card {
             });
             button.connect('clicked', () => target.show());
             icons.add_child(button);
-            this._icons.set(target, {button, dot});
+            this._icons.set(target, {button, image, badge, gone: false});
         }
+
+        // Takes the place of the status line once an app needs the user.
+        this._waiting = new St.BoxLayout({
+            style_class: 'turtle-quit-apps-waiting',
+            visible: false,
+        });
+        this._waitingSpinner = new Spinner(SPINNER_SIZE);
+        this._waitingSpinner.y_align = Clutter.ActorAlign.CENTER;
+        this._waiting.add_child(this._waitingSpinner);
+        this._waitingLabel = new St.Label({
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._waiting.add_child(this._waitingLabel);
+        this.actor.add_child(this._waiting);
 
         const buttons = new St.BoxLayout({
             style_class: 'turtle-quit-apps-buttons',
@@ -212,7 +247,7 @@ class Card {
         });
         buttons.layout_manager.homogeneous = true;
         this.cancelButton = new St.Button({
-            style_class: 'button',
+            style_class: 'button turtle-quit-apps-cancel',
             label: _('Cancel'),
             can_focus: true,
             x_expand: true,
@@ -238,6 +273,8 @@ class Card {
         this.actor.connect('notify::width', () => this._place());
         Main.layoutManager.connectObject('monitors-changed', () => this._place(), this.actor);
         this._place();
+        // Actors that aren't on screen yet don't animate.
+        this._icons.forEach(({image}) => this._pulse(image));
         this.actor.ease({
             opacity: 255,
             duration: FADE_MS,
@@ -254,27 +291,60 @@ class Card {
             monitor.y + Main.layoutManager.panelBox.height + CARD_GAP);
     }
 
+    _pulse(image) {
+        if (!St.Settings.get().enable_animations)
+            return;
+        // Not ease(): that counts as shell work until it ends, which is never.
+        image.add_transition('opacity', new Clutter.PropertyTransition({
+            property_name: 'opacity',
+            interval: new Clutter.Interval({
+                value_type: GObject.TYPE_UINT,
+                initial: 255,
+                final: PULSE_OPACITY,
+            }),
+            duration: adjustAnimationTime(PULSE_MS),
+            progress_mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            repeat_count: -1,
+            auto_reverse: true,
+        }));
+    }
+
     update(open, waiting) {
-        for (const [target, {button, dot}] of this._icons) {
-            const isOpen = open.includes(target);
-            button.reactive = isOpen;
-            button.can_focus = isOpen;
-            button.opacity = isOpen ? 255 : GONE_OPACITY;
-            dot.visible = isOpen && waiting;
+        for (const [target, icon] of this._icons) {
+            const gone = !open.includes(target);
+            icon.badge.visible = !gone && waiting;
+            if (gone === icon.gone)
+                continue;
+            icon.gone = gone;
+            icon.button.reactive = !gone;
+            icon.button.can_focus = !gone;
+            icon.image.remove_all_transitions();
+            if (gone) {
+                icon.image.ease({
+                    opacity: GONE_OPACITY,
+                    duration: FADE_MS,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            } else {
+                icon.image.opacity = 255;
+                this._pulse(icon.image);
+            }
         }
 
+        this._status.visible = !waiting;
+        this._waiting.visible = waiting;
         if (!waiting) {
+            const total = this._icons.size;
             this._status.text = ngettext(
-                'Closing %d app', 'Closing %d apps', open.length).format(open.length);
-        } else if (open.length === 1) {
-            this._status.text = _('%s is waiting for you').format(open[0].name);
-        } else {
-            this._status.text = ngettext(
-                '%d app is waiting for you', '%d apps are waiting for you',
-                open.length).format(open.length);
+                'Closing %d of %d app', 'Closing %d of %d apps',
+                total).format(open.length, total);
+            return;
         }
-        if (waiting)
-            this.actor.add_style_pseudo_class('waiting');
+        this._waitingSpinner.play();
+        this._waitingLabel.text = open.length === 1
+            ? _('%s is waiting for you').format(open[0].name)
+            : ngettext('%d app is waiting for you', '%d apps are waiting for you',
+                open.length).format(open.length);
     }
 
     destroy() {
