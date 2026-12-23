@@ -70,6 +70,7 @@ Every user-facing feature and change Turtle Shell builds on top of GNOME Shell 5
 - **Tag-along windows.** Put any regular window on every workspace from its window menu. It stays in place during desktop switches and glides smoothly between workspaces in the overview.
 - **Cleaner window menu.** Keeps Take Screenshot, Hide, Maximize/Restore, Full Screen, Pin to Top, Tag Along, and Close, and stops window drags at the top bar so titlebars never slip behind it.
 - **App switcher scope.** Choose whether `Super+Tab` lists apps from All Workspaces or the Current Workspace only.
+- **Apps quit before you log out.** Log Out, Restart, and Power Off ask open apps to quit first, so they can save or ask about unsaved work. A small card shows the apps still closing, points out any that need you after 10 seconds, and offers Cancel or Log Out Now. Chromium-based browsers quit as a whole, so all their windows can come back next time.
 - **Window management defaults.** Includes Edge Tiling and optional Reopen Windows.
 
 ## Pointer, touchpad, and keyboard shortcuts

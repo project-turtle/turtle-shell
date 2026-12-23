@@ -151,6 +151,10 @@ export async function run() {
         check(icon.image.get_transition('opacity')?.repeat_count === -1,
             'the icon of an app that is still open pulses');
         check(!icon.badge.visible, 'no badge yet');
+        const closed = [...quitter.card._icons.entries()]
+            .find(([target]) => target.name === 'Other')[1];
+        await waitFor(() => !closed.button.visible, 'the icon of a closed app to disappear');
+        check(icon.button.visible, 'the icon of an open app stays');
         await screenshot('closing');
 
         // gnome-session asks again when an inhibitor goes away

@@ -47,7 +47,6 @@ const CARD_GAP = 12; // below the top bar
 const FADE_MS = 200;
 const ICON_SIZE = 40;
 const SPINNER_SIZE = 16;
-const GONE_OPACITY = 70;
 const PULSE_OPACITY = 110; // an open app's icon fades to this and back
 const PULSE_MS = 800; // one way
 
@@ -318,16 +317,18 @@ class Card {
             icon.gone = gone;
             icon.button.reactive = !gone;
             icon.button.can_focus = !gone;
-            icon.image.remove_all_transitions();
+            icon.button.remove_all_transitions();
             if (gone) {
-                icon.image.ease({
-                    opacity: GONE_OPACITY,
+                icon.button.ease({
+                    opacity: 0,
                     duration: FADE_MS,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    onComplete: () => icon.button.hide(),
                 });
             } else {
-                icon.image.opacity = 255;
-                this._pulse(icon.image);
+                // It opened a window again.
+                icon.button.opacity = 255;
+                icon.button.show();
             }
         }
 
