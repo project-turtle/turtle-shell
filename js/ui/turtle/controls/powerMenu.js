@@ -1,9 +1,11 @@
 // turtle-shell: which items the Power Off menu shows.
 //
 // Right-click the Power Off control → Menu Items: one switch per item
-// (Suspend, Hibernate, Restart, Power Off, Log Out, Switch User), saved as
-// the hidden ids in `power-menu-hidden` (org.gnome.shell.turtle.controls).
-// A hidden-list, so items added later show until turned off.
+// (Screen Off, Suspend, Hibernate, Restart, Power Off, Log Out, Switch
+// User), saved as the hidden ids in `power-menu-hidden`
+// (org.gnome.shell.turtle.controls). A hidden-list, so items added later
+// show until turned off, except the `optIn` ones: those stay hidden, also
+// for users with a saved list, until turned on (`power-menu-shown`).
 //
 // The stock menu (js/ui/status/system.js ShutdownItem) binds each item's
 // visibility to SystemActions' can-* property; this takes those bindings
@@ -11,7 +13,9 @@
 // hidden. The stock button still hides itself once no item shows; the last
 // shown item's switch is grayed out so the menu can't be emptied that way.
 //
-// Turtle adds two things to the stock menu:
+// Turtle adds three things to the stock menu:
+//  - Screen Off (opt-in): turns the screen off without locking
+//    (../screenOff.js);
 //  - Hibernate (hidden by default, like stock which has none): asks logind
 //    directly (CanHibernate/Hibernate), offered only where logind allows it;
 //  - Log Out shows whenever it's allowed (lockdown, not on the lock screen),
@@ -27,6 +31,7 @@ import * as SystemActions from '../../../misc/systemActions.js';
 import {logErrorUnlessCancelled} from '../../../misc/errorUtils.js';
 
 const HIDDEN_KEY = 'power-menu-hidden';
+const SHOWN_KEY = 'power-menu-shown';
 const LOCKDOWN_SCHEMA = 'org.gnome.desktop.lockdown';
 const DISABLE_LOG_OUT_KEY = 'disable-log-out';
 
@@ -34,6 +39,7 @@ const LOGIND = ['org.freedesktop.login1', '/org/freedesktop/login1', 'org.freede
 
 // In menu order.
 const ITEMS = [
+    {id: 'turn-off-screen', label: () => _('Screen Off'), optIn: true},
     {id: 'suspend', label: () => _('Suspend')},
     {id: 'hibernate', label: () => _('Hibernate')},
     {id: 'restart', label: () => _('Restart')},
@@ -41,6 +47,7 @@ const ITEMS = [
     {id: 'logout', label: () => _('Log Out')},
     {id: 'switch-user', label: () => _('Switch User')},
 ];
+const OPT_IN = new Set(ITEMS.filter(i => i.optIn).map(i => i.id));
 
 /**
  * @param {string} method - a logind Manager method taking no or one boolean
@@ -65,9 +72,10 @@ export class PowerMenu {
         this._lockdown = new Gio.Settings({schema_id: LOCKDOWN_SCHEMA});
         this._canHaveHibernate = false;
         this._hibernateNeedsAuth = false;
-        this._hidden = new Set(settings.get_strv(HIDDEN_KEY));
+        this._readShown();
         this._showLogOut = null;
 
+        this._ownItems = [];
         // id -> {item, available()}
         this._entries = new Map();
         for (const {id, item, propName, binding} of shutdownItem.turtleActions) {
@@ -79,11 +87,15 @@ export class PowerMenu {
             this._systemActions.connectObject(`notify::${propName}`, () => this._sync(), this);
         }
         this._addHibernate();
+        this._addScreenOff();
 
-        settings.connectObject(`changed::${HIDDEN_KEY}`, () => {
-            this._hidden = new Set(settings.get_strv(HIDDEN_KEY));
+        const onChanged = () => {
+            this._readShown();
             this._sync();
-        }, this);
+        };
+        settings.connectObject(
+            `changed::${HIDDEN_KEY}`, onChanged,
+            `changed::${SHOWN_KEY}`, onChanged, this);
         Main.sessionMode.connectObject('updated', () => this._sync(), this);
         // As stock does for the others: polkit policy doesn't notify.
         shutdownItem.connectObject('notify::mapped', () => {
@@ -94,20 +106,43 @@ export class PowerMenu {
         this._sync();
     }
 
+    _readShown() {
+        this._hidden = new Set(this._settings.get_strv(HIDDEN_KEY));
+        this._shown = new Set(this._settings.get_strv(SHOWN_KEY));
+    }
+
+    // Whether the user wants the item (it may still be unavailable).
+    _isShown(id) {
+        return OPT_IN.has(id) ? this._shown.has(id) : !this._hidden.has(id);
+    }
+
     _addHibernate() {
-        const shutdown = this._shutdownItem;
-        const item = shutdown.menu.addAction(_('Hibernate'), () => {
-            Main.panel.closeQuickSettings();
+        this._addItem('hibernate', _('Hibernate'), 1, () => this._canHibernate, () => {
             callLogind('Hibernate', true).catch(logErrorUnlessCancelled);
+        });
+    }
+
+    _addScreenOff() {
+        this._addItem('turn-off-screen', _('Screen Off'), 0,
+            () => Main.screenOff?.available, () => Main.screenOff.turnOff());
+    }
+
+    // Turtle's own item, `offset` places after Suspend (0: right before it).
+    _addItem(id, label, offset, available, activate) {
+        const shutdown = this._shutdownItem;
+        const item = shutdown.menu.addAction(label, () => {
+            Main.panel.closeQuickSettings();
+            activate();
         });
         const suspend = this._entries.get('suspend')?.item;
         const index = shutdown.menu._getMenuItems().indexOf(suspend);
         if (index >= 0)
-            shutdown.menu.moveMenuItem(item, index + 1);
+            shutdown.menu.moveMenuItem(item, index + offset);
         item.visible = false;
         shutdown._items.push(item);
         item.connectObject('notify::visible', () => shutdown._sync(), this);
-        this._entries.set('hibernate', {item, available: () => this._canHibernate});
+        this._entries.set(id, {item, available});
+        this._ownItems.push(item);
     }
 
     async _updateHaveHibernate() {
@@ -149,22 +184,25 @@ export class PowerMenu {
             this._systemActions.turtleAlwaysShowLogOut = showLogOut;
         }
         for (const [id, {item, available}] of this._entries)
-            item.visible = !this._hidden.has(id) && !!available();
+            item.visible = this._isShown(id) && !!available();
     }
 
     _setShown(id, shown) {
-        const hidden = new Set(this._hidden);
-        if (shown)
-            hidden.delete(id);
+        // An opt-in item is listed when shown, the others when hidden.
+        const optIn = OPT_IN.has(id);
+        const ids = new Set(optIn ? this._shown : this._hidden);
+        if (shown === optIn)
+            ids.add(id);
         else
-            hidden.add(id);
-        this._settings.set_strv(HIDDEN_KEY, ITEMS.map(i => i.id).filter(i => hidden.has(i)));
+            ids.delete(id);
+        this._settings.set_strv(optIn ? SHOWN_KEY : HIDDEN_KEY,
+            ITEMS.map(i => i.id).filter(i => ids.has(i)));
     }
 
     /** @returns {object[]} the right-click menu entries (control.js) */
     getContextSettings() {
         const offered = ITEMS.filter(({id}) => this._offered(id));
-        const shown = offered.filter(({id}) => !this._hidden.has(id));
+        const shown = offered.filter(({id}) => this._isShown(id));
         if (offered.length < 2)
             return [];
         return [{
@@ -173,7 +211,7 @@ export class PowerMenu {
             entries: offered.map(({id, label}) => ({
                 type: 'toggle',
                 label: label(),
-                value: !this._hidden.has(id),
+                value: this._isShown(id),
                 // The last item stays: an empty menu would hide the button.
                 sensitive: !(shown.length === 1 && shown[0].id === id),
                 onChange: value => this._setShown(id, value),
@@ -191,9 +229,8 @@ export class PowerMenu {
         shutdown.disconnectObject(this);
         this._systemActions.turtleAlwaysShowLogOut = false;
 
-        const hibernate = this._entries.get('hibernate').item;
-        shutdown._items = shutdown._items.filter(i => i !== hibernate);
-        hibernate.destroy();
+        shutdown._items = shutdown._items.filter(i => !this._ownItems.includes(i));
+        this._ownItems.forEach(i => i.destroy());
         // Back to the stock bindings.
         for (const action of shutdown.turtleActions) {
             action.binding = this._systemActions.bind_property(action.propName,

@@ -36,6 +36,7 @@ const KEYBINDING_SCHEMAS = [
 const TURTLE_KEYBINDINGS = {
     'toggle-spotlight': 'Spotlight',
     'toggle-clipboard': 'Clipboard History',
+    'turn-off-screen': 'Screen Off',
 };
 
 const MODIFIER_KEYS = new Set([
