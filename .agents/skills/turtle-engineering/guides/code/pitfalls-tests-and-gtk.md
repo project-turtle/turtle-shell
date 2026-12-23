@@ -31,6 +31,7 @@ Hard-won lessons on `turtle-dock-drop-helper.js`, dock drag/popup UI, X11→Wayl
 - **Missing GSettings overrides in `memory` backend.** `org.gnome.mutter edge-tiling` defaults to `false` in tests (`true` in real sessions); set it explicitly or use `harness.js`.
 - **Virtual pointer starts at `(0, 0)`** (panel/bar edge). Move it away first. In `user` mode, mapping the first app windows re-opens the overview (`Main.pushModal(global.stage)`), swallowing virtual pointer clicks until you hide overview and wait for `Main.modalCount === 0`.
 - **Virtual clicks vs synthetic `clicked`/`activate()`:** emitting `clicked` or `activate()` with no event triggers focus-stealing refusal; drive real virtual pointer clicks instead.
+- **Closing the overview right after a window opens on the shown workspace** freezes the workspace layout before the new preview is allocated, so it paints unallocated (`needs an allocation` warnings, then `_st_create_shadow_pipeline_from_actor` CRITICALs that fail the strict log check). `turtleSession.js` (`testAppDropStaysQuiet`) hits this now and then; not fixed yet (2026-12-23).
 - **`PerfHelper` auto-exits after 30 s idle.** Call `Scripting.disableHelperAutoExit()` at startup in any test that can run >25 s.
 - **`Scripting.waitLeisure()` / `H.settle()` wait for animations to finish.** Sample mid-animation states with plain `Scripting.sleep()`.
 - **Check drawn state, not just `metaWindow.is_hidden()`.** Verify `actor.visible` (`painted()`), non-zero window/popup geometry, and inspect screenshots.

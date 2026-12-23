@@ -114,10 +114,28 @@ function near(a, b, slack = 2) {
     return Math.abs(a - b) <= slack;
 }
 
-// No highlight or border on the thumbnail under the pointer.
-function unlit(strip) {
-    return strip._thumbnails.every(t => !t.has_style_pseudo_class('drop') &&
-        t.get_children().every(c => c === t._contents || !c.visible));
+// The ring is around thumbnail index, just outside it.
+function ringOn(strip, index) {
+    const ring = strip.dropRing;
+    if (!ring?.mapped)
+        return false;
+    const [r, t] = [rect(ring), rect(strip._thumbnails[index])];
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    return near(r.x, t.x - 3) && near(r.y, t.y - 3) &&
+        near(r.w, t.w + 6) && near(r.h, t.h + 6);
+}
+
+// The slot open before thumbnail index is as far from its neighbours as
+// thumbnails are from each other.
+function checkSlotSpacing(strip, index) {
+    const slot = rect(strip.slot);
+    const thumbs = strip._thumbnails.map(t => rect(t));
+    const spacing = strip.get_theme_node().get_length('spacing');
+    const after = thumbs[index].x - slot.x - slot.w;
+    const before = index > 0
+        ? slot.x - thumbs[index - 1].x - thumbs[index - 1].w : spacing;
+    check(Math.abs(before - spacing) <= 1.5 && Math.abs(after - spacing) <= 1.5,
+        `the slot has even spacing (${before} and ${after} px, ${spacing} between thumbnails)`);
 }
 
 function isTarget(strip, index, gap = false) {
@@ -190,7 +208,8 @@ async function testIndicatorDrop(window) {
     // showing it on the current workspace.
     await moveTo(...thumbnailCenter(1), 15);
     await waitFor(() => isTarget(strip, 1), 'the empty workspace to be the drop target');
-    check(unlit(strip) && !strip.slot, 'no thumbnail lights up, no slot opens');
+    await Scripting.sleep(200);
+    check(ringOn(strip, 1) && !strip.slot, 'a ring shows around it, no slot opens');
     check(strip._thumbnails[0]._windows.get_children().every(c => c.source !== actor),
         'the held window stays out of its workspace\'s thumbnail');
     await screenshot('over-empty');
@@ -413,7 +432,8 @@ async function testPill(window) {
     await moveTo(...thumbnailCenter(count - 1), 15);
     await waitFor(() => isTarget(drop.strip, count - 1),
         'the other monitor\'s empty workspace to be the drop target');
-    check(unlit(drop.strip), 'it doesn\'t light up');
+    await Scripting.sleep(200);
+    check(ringOn(drop.strip, count - 1), 'a ring shows around it');
     check(plainThumbnails(drop.strip), 'no "+" on the pill\'s strip either');
     await screenshot('pill-strip');
     const pillFlashes = watchFlashes(window);
@@ -468,8 +488,32 @@ async function testGapDrop(window) {
         `a slot opens there (${slot ? Math.round(rect(slot).w) : 0} px wide)`);
     check(moved.x - first.x > first.w / 4,
         `the thumbnails part for it (${Math.round(moved.x - first.x)} px)`);
-    check(unlit(strip), 'no thumbnail lights up');
+    check(!strip.dropRing, 'no ring around a thumbnail');
+    checkSlotSpacing(strip, 0);
     await screenshot('gap-hover');
+
+    // Between two thumbnails. (Over another thumbnail first: the open slot
+    // closes, which moves the gaps.)
+    const last = strip._thumbnails.length - 1;
+    await moveTo(...thumbnailCenter(last), 15);
+    await settle(400);
+    check(!strip.slot && ringOn(strip, last), 'over a thumbnail, the slot closes and the ring shows');
+    const [a, b] = [rect(strip._thumbnails[active]), rect(strip._thumbnails[active + 1])];
+    await moveTo((a.x + a.w + b.x) / 2, a.y + a.h / 2, 15);
+    await waitFor(() => isTarget(strip, active + 1, true),
+        'the gap after the current workspace to be the drop target', 2000);
+    await settle(400);
+    checkSlotSpacing(strip, active + 1);
+    await screenshot('gap-between');
+
+    // And back before the first.
+    await moveTo(...thumbnailCenter(last), 15);
+    await settle(400);
+    const start = rect(strip._thumbnails[0]);
+    await moveTo(start.x - 6, start.y + start.h / 2, 15);
+    await waitFor(() => isTarget(strip, 0, true),
+        'the gap before the first workspace to be the drop target again', 2000);
+    await settle(400);
 
     const dropped = new Promise(resolve => {
         const id = drop.connect('dropped', () => {

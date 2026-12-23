@@ -17,7 +17,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
 
-import {createTestHelpers} from './turtleHelpers.js';
+import {actorRect as rect, createTestHelpers} from './turtleHelpers.js';
 
 export var METRICS = {};
 
@@ -170,11 +170,28 @@ function stripWindowOf(window) {
     return thumbnail?._windows.get_children().find(c => c.metaWindow === window) ?? null;
 }
 
-// No highlight or border on a thumbnail a drag is over: nothing drawn over
-// its wallpaper and windows.
-function unlit(monitor) {
-    return stripOf(monitor)._thumbnails.every(t => !t.has_style_pseudo_class('drop') &&
-        t.get_children().every(c => c === t._contents || !c.visible));
+// The ring is around thumbnail index, just outside it.
+function ringOn(strip, index) {
+    const ring = strip.dropRing;
+    if (!ring?.mapped)
+        return false;
+    const [r, t] = [rect(ring), rect(strip._thumbnails[index])];
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    return near(r.x, t.x - 3) && near(r.y, t.y - 3) &&
+        near(r.w, t.w + 6) && near(r.h, t.h + 6);
+}
+
+// The slot open before thumbnail index is as far from its neighbours as
+// thumbnails are from each other.
+function checkSlotSpacing(strip, index) {
+    const slot = rect(strip.slot);
+    const thumbs = strip._thumbnails.map(t => rect(t));
+    const spacing = strip.get_theme_node().get_length('spacing');
+    const after = thumbs[index].x - slot.x - slot.w;
+    const before = index > 0
+        ? slot.x - thumbs[index - 1].x - thumbs[index - 1].w : spacing;
+    check(Math.abs(before - spacing) <= 1.5 && Math.abs(after - spacing) <= 1.5,
+        `the slot has even spacing (${before} and ${after} px, ${spacing} between thumbnails)`);
 }
 
 function isTarget(monitor, index, gap = false) {
@@ -403,7 +420,7 @@ async function testDrop() {
     await input.drag(center(previewOf(A)), target, {
         atTarget: async () => {
             check(isTarget(1, 1), 'the window would drop on the thumbnail under it');
-            check(unlit(1) && !stripOf(1).slot, 'the thumbnail doesn\'t light up, no slot opens');
+            check(ringOn(stripOf(1), 1) && !stripOf(1).slot, 'a ring shows around it, no slot opens');
             await screenshot('drop-hover');
         },
     });
@@ -417,7 +434,7 @@ async function testDrop() {
     check(JSON.stringify(clones(1)) === '[1,1,0]', `monitor 1's strip shows it (${JSON.stringify(clones(1))})`);
     check(JSON.stringify(clones(0)) === '[0,1,0]' && viewOf(0)._workspaces.length === 3,
         'monitor 0 keeps its emptied workspace while it shows it');
-    check(stripOf(1).dropTarget === null && unlit(1), 'the drop target is cleared');
+    check(stripOf(1).dropTarget === null && !stripOf(1).dropRing, 'the drop target is cleared');
     await screenshot('dropped');
 
     // Drag C from monitor 1's view onto monitor 0's view.
@@ -464,8 +481,8 @@ async function testDragOut() {
         atTarget: () => {
             check(Main.overview._inWindowDrag && stripWindowOf(C)?.opacity === 0,
                 'dragging a window out of a thumbnail is a window drag in the overview');
-            check(isTarget(1, last) && unlit(1),
-                'it would drop on the thumbnail under it, which doesn\'t light up');
+            check(isTarget(1, last) && ringOn(stripOf(1), last),
+                'it would drop on the thumbnail under it, which has a ring');
         },
     });
     await settle();
@@ -521,9 +538,10 @@ async function testCurrentThumbnailDrop() {
         'A is in a thumbnail of monitor 1');
     const target = () => center(stripOf(0)._thumbnails[active]);
     await input.drag(center(stripWindowOf(A)), target, {
-        atTarget: () => {
-            check(isTarget(0, active) && unlit(0),
-                'over the current workspace\'s thumbnail, it would drop there');
+        atTarget: async () => {
+            check(isTarget(0, active) && ringOn(stripOf(0), active),
+                'over the current workspace\'s thumbnail, it would drop there (ring)');
+            await screenshot('drop-hover-current');
         },
     });
     await settle();
@@ -561,7 +579,8 @@ async function testGapDrop() {
                 slot.get_transformed_position()[0] < restX + parted,
             `a slot opens there (${Math.round(slotWidth)} px wide)`);
             check(parted > thumbWidth / 4, `the thumbnails part for it (${Math.round(parted)} px)`);
-            check(unlit(0), 'no thumbnail lights up');
+            check(!strip.dropRing, 'no ring around a thumbnail');
+            checkSlotSpacing(strip, 0);
             await screenshot('gap-hover');
         },
     });
