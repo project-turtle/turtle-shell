@@ -22,14 +22,17 @@
 //    (e.g. parked during workspace swipes).
 //  - The bar's strut: kept while the primary monitor's current workspace
 //    shows the bar, so floating windows are stopped below it. While the bar
-//    is hidden for a maximized/tiled window there, the strut is dropped on
+//    is hidden for a fullscreen (also a borderless monitor-sized) or a
+//    maximized/tiled window there, the strut is dropped on
 //    the real workspace that shows the windows (layout.js
 //    setPanelStrutDroppedOn()), so floating windows can go anywhere,
 //    including the bar's space. Once that workspace shows the bar again
 //    (the window restored, closed or moved away) the strut returns and
 //    mutter pushes them back down below it. Windows of a workspace that
 //    hides the bar stay in the bar's space while it is parked (the other
-//    real workspace keeps the strut) and when it comes back.
+//    real workspace keeps the strut) and when it comes back. Maximized and
+//    tiled windows that don't take the bar's space (by panel-hide-mode) keep
+//    below it either way (the constraint), so they never resize with it.
 //  - Top-edge reveal (panel-edge-reveal, default off): when on, pushing the
 //    top edge summons the bar while hidden for maximized/tiled windows (never
 //    for fullscreen). When off, only the overview brings the bar back.
@@ -418,8 +421,7 @@ export class PanelLook {
         if (this._windows.has(window))
             return;
         this._windows.add(window);
-        if (this._hideMode !== 'fullscreen' &&
-            COUNTED_TYPES.includes(window.get_window_type())) {
+        if (COUNTED_TYPES.includes(window.get_window_type())) {
             window.add_external_constraint(this._constraint);
             this._constrainedWindows.add(window);
         }
@@ -458,8 +460,7 @@ export class PanelLook {
     }
 
     _constrainWindow(window, info) {
-        if (!this._enabled || this._hideMode === 'fullscreen' ||
-            !Main.sessionMode.hasWindows ||
+        if (!this._enabled || !Main.sessionMode.hasWindows ||
             !COUNTED_TYPES.includes(window.get_window_type()) ||
             window.is_fullscreen())
             return true;
@@ -482,9 +483,12 @@ export class PanelLook {
         }
 
         const fullMax = window.maximized_horizontally;
-        if (!fullMax && this._hideMode !== 'fullscreen-maximized-tiled') {
-            // Tiled windows keep below the bar even where its strut is
-            // dropped, so they don't resize as their workspace is parked.
+        if (this._hideMode === 'fullscreen' ||
+            (!fullMax && this._hideMode !== 'fullscreen-maximized-tiled')) {
+            // Maximized and tiled windows the bar doesn't hide for keep below
+            // it even where its strut is dropped (e.g. behind a fullscreen
+            // window), so they don't resize with it or as their workspace is
+            // parked.
             const bottom = this._barBottom(mon);
             if (rect.y < bottom) {
                 info.set_rect(new Mtk.Rectangle({
@@ -530,7 +534,7 @@ export class PanelLook {
             return;
         const ws = vws.getWorkspaceOf(window);
         if (ws === undefined ||
-            !this._shouldHideForWindow(Main.layoutManager.primaryIndex, ws))
+            !this._hidesForWindow(Main.layoutManager.primaryIndex, ws))
             return;
         info.set_rect(new Mtk.Rectangle({
             x: rect.x, y: frame.y, width: rect.width, height: rect.height,
@@ -543,41 +547,29 @@ export class PanelLook {
         let dropOn = -1;
         const index = Main.layoutManager.primaryIndex;
         if (this._enabled && this._box && index >= 0 &&
-            Main.sessionMode.hasWindows && this._hideMode !== 'fullscreen') {
+            Main.sessionMode.hasWindows) {
             const vws = Main.virtualWorkspaces;
             const active = vws
                 ? vws.getActive(index)
                 : global.workspace_manager.get_active_workspace_index();
-            if (this._shouldHideForWindow(index, active))
+            if (this._hidesForWindow(index, active))
                 dropOn = vws ? 0 : active;
         }
         Main.layoutManager.setPanelStrutDroppedOn(dropOn);
     }
 
-    // Only attach the external constraint while panel-hide-mode can hide the
-    // bar for maximized/tiled windows; in the default 'fullscreen' mode,
-    // mutter doesn't need to call into JS on every window geometry constrain.
+    // Whether monitor index's workspace ws hides the bar for a window: a
+    // fullscreen one, or a maximized/tiled one (panel-hide-mode).
+    _hidesForWindow(index, ws) {
+        return SwitchProgress.fullscreenOn(index, ws) ||
+            this._shouldHideForWindow(index, ws);
+    }
+
+    // After a panel-hide-mode change, maximized and tiled windows take the
+    // new mode's height.
     _syncConstraints() {
         if (!this._enabled)
             return;
-        if (this._hideMode === 'fullscreen') {
-            const hadConstrained = [...this._constrainedWindows];
-            for (const window of hadConstrained)
-                window.remove_external_constraint(this._constraint);
-            this._constrainedWindows.clear();
-            const primary = Main.layoutManager.primaryIndex;
-            if (primary >= 0) {
-                for (const window of hadConstrained) {
-                    if (window.get_monitor() !== primary ||
-                        window.is_fullscreen() ||
-                        !window.maximized_vertically)
-                        continue;
-                    const f = window.get_frame_rect();
-                    window.move_resize_frame(false, f.x, f.y, f.width, f.height);
-                }
-            }
-            return;
-        }
         for (const window of this._windows) {
             if (!this._constrainedWindows.has(window) &&
                 COUNTED_TYPES.includes(window.get_window_type())) {

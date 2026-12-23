@@ -457,6 +457,55 @@ export async function run() {
         await waitFor(() => Main.layoutManager.getWorkAreaForMonitor(primary).y >= mon.y + panelHeight,
             'workarea strut active in fullscreen mode');
 
+        // A fullscreen window drops the bar's strut too (in the default
+        // 'fullscreen' mode): floating windows may use the bar's space, while
+        // a maximized window behind it keeps its size.
+        {
+            const behind = await openTestWindow('SettingsBehind');
+            const back = behind.win;
+            let backGone = false;
+            back.connect('unmanaged', () => (backGone = true));
+            try {
+                if (back.get_monitor() !== primary)
+                    back.move_to_monitor(primary);
+                const ws = vws.getWorkspaceOf(win);
+                if (vws.getWorkspaceOf(back) !== ws)
+                    vws.moveWindow(back, ws);
+                back.maximize();
+                await waitFor(() => back.maximized_vertically &&
+                    back.get_frame_rect().y >= mon.y + panelHeight,
+                'maximized window below the bar');
+                await settle();
+                const maxRect = back.get_frame_rect();
+                win.activate(global.get_current_time());
+                win.make_fullscreen();
+                await waitFor(() => win.is_fullscreen() && look.slidAway &&
+                    Main.layoutManager.panelStrutDropped &&
+                    global.workspace_manager.get_workspace_by_index(0)
+                        .get_work_area_for_monitor(primary).y === mon.y,
+                'a fullscreen window hides the bar and drops its strut');
+                await settle();
+                check(back.get_frame_rect().equal(maxRect),
+                    `the maximized window behind it keeps its size (y=${back.get_frame_rect().y})`);
+                back.unmaximize();
+                await waitFor(() => !back.maximized_vertically, 'the window behind restores');
+                back.move_frame(false, mon.x + 100, mon.y);
+                await waitFor(() => back.get_frame_rect().y === mon.y,
+                    `floating window moves into the bar's space over fullscreen (y=${back.get_frame_rect().y})`);
+                check(look.slidAway, 'the bar stays hidden');
+                win.unmake_fullscreen();
+                await waitFor(() => !look.slidAway && !Main.layoutManager.panelStrutDropped,
+                    'leaving fullscreen brings the bar and its strut back');
+                await waitFor(() => back.get_frame_rect().y >= mon.y + panelHeight,
+                    `floating window is pushed below the bar (y=${back.get_frame_rect().y})`);
+            } finally {
+                back.delete(global.display.get_current_time_roundtrip());
+            }
+            await waitFor(() => backGone, 'the window behind closes');
+            behind.proc.force_exit();
+            await settle();
+        }
+
         // Fullscreen top-edge reveal: allowed in 'always', blocked in 'windowed'/'never'.
         win.make_fullscreen();
         await waitFor(() => win.is_fullscreen() && look.slidAway && !Main.layoutManager.panelBox.visible,

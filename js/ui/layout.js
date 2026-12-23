@@ -1037,9 +1037,9 @@ export const LayoutManager = GObject.registerClass({
 
     // turtle-shell: panelLook.js drops the top bar's strut on the real
     // workspace that shows the primary monitor's windows (index, or -1 for
-    // none) while the bar is hidden for a maximized or tiled window there,
-    // so windows may use the bar's space. Maximized windows don't change
-    // (panelLook.js's constraint sizes them either way).
+    // none) while the bar is hidden for a fullscreen, maximized or tiled
+    // window there, so windows may use the bar's space. Maximized windows
+    // don't change (panelLook.js's constraint sizes them either way).
     setPanelStrutDroppedOn(index) {
         if (this._panelStrutDroppedOn === index)
             return;
@@ -1161,9 +1161,9 @@ export const LayoutManager = GObject.registerClass({
 
             let [x, y] = actorData.actor.get_transformed_position();
             let [w, h] = actorData.actor.get_transformed_size();
-            // turtle-shell: the turtle panel keeps its strut while it is
-            // slid away for a fullscreen window (panelLook.js). Its monitor
-            // too: slid up into a monitor above, it would otherwise become
+            // turtle-shell: the turtle panel's strut is measured without
+            // its slide (panelLook.js drops it where windows may use the
+            // bar's space). Its monitor too: slid up into a monitor above, it would otherwise become
             // a bottom strut of that monitor, which mutter stretches over
             // the whole primary monitor.
             if (actorData.actor === this.panelBox && this.panelVisibilityHandler) {
