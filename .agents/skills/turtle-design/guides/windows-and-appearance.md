@@ -36,6 +36,15 @@ Matched by exact title (`org.gnome.shell.turtle.pip`, **Windows → Picture-in-P
 - **Tag-along windows (`isTagAlongWindow()`):** ordinary windows pinned to every workspace via window menu **Tag Along** (normal dock/Super+Tab/focus behavior; PiP excluded). Stays put in its stack position during desktop workspace slides; omitted from workspace strip thumbnails; in overview, every workspace reserves a slot and it glides 1:1 behind other windows while moving (back to normal stack at rest, raises on hover).
 - **Window menu (`js/ui/windowMenu.js`, plain text items top→bottom):** Take Screenshot | Hide (omitted for PiP), Maximize/Restore, Full Screen | Pin to Top, Tag Along | Close. Maximizing or going fullscreen turns off and grays out Pin to Top and Tag Along (only PiP restores them on exit). Move, Resize, Move to Workspace/Monitor, and icon-button rows are intentionally removed.
 
+## Logging out with apps open (`quitApps.js`)
+
+Log Out, Restart and Power Off quit the open apps before the session ends (no setting):
+
+- The confirmation dialog is unchanged. After it, apps are asked to quit; if that takes over ~0.4 s, a small card appears at the top center below the top bar: `Logging Out…` / `Restarting…` / `Powering Off…`, with a spinner, `Closing 2 of 3 apps`, app icons that pulse while open and disappear once the app has quit, `Cancel` and `Log Out Now` / `Restart Now` / `Power Off Now`. It never blocks the screen, so apps can show their own save prompts.
+- After 10 s, apps still open get a round yellow `?` badge (`turtle-help-symbolic`, with a border and shadow), and a yellow-tinted box below the icons, in place of the count, says `Text Editor is waiting for you`; clicking an icon brings that app forward. It then waits for the user.
+- Nobody there (the dialog's countdown ran out, or the screen is locked): the session ends after those 10 s anyway.
+- Chromium browsers and Electron apps quit as a whole, not window by window, so they reopen all their windows. Firefox and its forks aren't asked and don't show on the card.
+
 ## Pointer & touchpad speed
 
 - **Shake to Find Pointer (`shakeToLocate.js`, Mouse & Touchpad → Mouse):** rapid horizontal/diagonal shaking replaces cursor with a crisp vector arrow (hotspot at tip) growing smoothly up to 5× (fixed 3.5× with reduced motion), shrinking back ~0.5 s after stopping. Drawn above all chrome on every monitor. Suppressed while buttons held, during window/shell drags, hidden cursor, fullscreen monitor, lock screen, or magnifier. Settings: `shake-to-enlarge` (on) and `shake-to-enlarge-sensitivity` (low/medium/high).

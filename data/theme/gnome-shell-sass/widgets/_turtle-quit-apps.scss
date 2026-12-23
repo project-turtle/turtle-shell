@@ -1,0 +1,65 @@
+// The card shown while apps quit before logout (js/ui/turtle/quitApps.js).
+// With blur on, its background and border come from the popups' style
+// (.turtle-blur-popups).
+$quit_apps_waiting_color: if($variant == 'light', $warning_color, $yellow_1);
+
+.turtle-quit-apps {
+  width: 22em;
+  background-color: $bg_color;
+  border: 1px solid $outer_borders_color;
+  border-radius: $modal_radius;
+  padding: $base_padding * 2.5;
+  spacing: $base_padding * 1.5;
+  box-shadow: 0 4px 16px transparentize(black, 0.55);
+}
+
+.turtle-quit-apps-title { @extend %heading; }
+
+.turtle-quit-apps-status { color: transparentize($fg_color, 0.25); }
+
+.turtle-quit-apps-icons { spacing: $base_padding; }
+
+.turtle-quit-apps-icon {
+  padding: 2px;
+  border-radius: $base_border_radius;
+
+  &:hover, &:focus { background-color: transparentize($fg_color, 0.88); }
+  &:active { background-color: transparentize($fg_color, 0.8); }
+}
+
+// Room for the badge to stick out over the app icon's corner.
+.turtle-quit-apps-image { padding: 5px; }
+
+.turtle-quit-apps-badge {
+  icon-size: 14px;
+  color: rgba(black, 0.85);
+  background-color: $yellow_3;
+  border: 2px solid if($variant == 'light', white, #28282e);
+  border-radius: 99px;
+  box-shadow: 0 1px 4px rgba(black, 0.5);
+}
+
+.turtle-quit-apps-waiting {
+  color: $quit_apps_waiting_color;
+  background-color: transparentize($yellow_3, 0.86);
+  border-radius: $base_border_radius;
+  padding: $base_padding * 1.25 $base_padding * 1.5;
+  spacing: $base_padding * 1.25;
+}
+
+.turtle-quit-apps-buttons { spacing: $base_padding; }
+
+.turtle-quit-apps-cancel {
+  background-color: transparentize($fg_color, 0.88);
+
+  &:hover, &:focus { background-color: transparentize($fg_color, 0.82); }
+  &:active { background-color: transparentize($fg_color, 0.76); }
+}
+
+.turtle-quit-apps-now {
+  background-color: $destructive_bg_color;
+  color: $destructive_fg_color;
+
+  &:hover, &:focus { background-color: lighten($destructive_bg_color, 5%); }
+  &:active { background-color: darken($destructive_bg_color, 5%); }
+}

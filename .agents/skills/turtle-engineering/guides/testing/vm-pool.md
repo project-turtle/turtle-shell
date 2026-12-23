@@ -58,6 +58,7 @@ It builds your tree, copies it to `~/gnome-shell-neg` in the VM, applies the rev
 - Commit your fix before using `--revert HEAD~1` (or pass `--revert HEAD` to undo only uncommitted edits). `./turtle vm negative-test` refuses `--revert <non-HEAD>` when tracked shell files have uncommitted edits unless `--allow-dirty` is passed.
 - `--revert REF` undoes everything between REF and your working tree except `tests/`, `turtle-tools/`, docs, `turtle-settings/`, and files not synced to VMs.
 - Reliable for JS, CSS, and data. C sources/headers may still resolve through absolute `~/gnome-shell` paths (it prints a warning when a patch touches `.c`/`.h`).
+- **A change that touches a `meson.build` can pass unexpectedly** with `--revert`: the scratch copy likely reconfigures from the original `~/gnome-shell`, fix included. Use `--patch` with a diff that only disables the JS hook.
 - Confirm the log shows your test's own assertion failing, not a startup crash.
 - Never edit files inside a VM's `~/gnome-shell` by hand.
 

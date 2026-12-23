@@ -39,6 +39,7 @@ theme_sources = files([
   'gnome-shell-sass/widgets/_turtle-controls.scss',
   'gnome-shell-sass/widgets/_turtle-bluetooth.scss',
   'gnome-shell-sass/widgets/_turtle-key-display.scss',
+  'gnome-shell-sass/widgets/_turtle-quit-apps.scss',
   'gnome-shell-sass/widgets/_workspace-strip.scss',
   'gnome-shell-sass/widgets/_slider.scss',
   'gnome-shell-sass/widgets/_switcher-popup.scss',

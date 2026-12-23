@@ -31,6 +31,7 @@ import * as GnomeSession from '../misc/gnomeSession.js';
 import * as LoginManager from '../misc/loginManager.js';
 import * as Main from './main.js';
 import * as ModalDialog from './modalDialog.js';
+import * as QuitApps from './turtle/quitApps.js';
 import * as UserWidget from './userWidget.js';
 
 import {ModalDialogErrors, ModalDialogError} from '../misc/dbusErrors.js';
@@ -151,6 +152,14 @@ const SoftwareOfflineUpdatesProxy = Gio.DBusProxy.makeProxyWrapper(SoftwareOffli
 const UPowerIface = loadInterfaceXML('org.freedesktop.UPower.Device');
 const UPowerProxy = Gio.DBusProxy.makeProxyWrapper(UPowerIface);
 
+// turtle-shell: the card shown while apps quit (turtle/quitApps.js)
+const QuitAppsContent = {
+    [DialogType.LOGOUT]: () => ({title: _('Logging Out…'), nowLabel: _('Log Out Now')}),
+    [DialogType.SHUTDOWN]: () => ({title: _('Powering Off…'), nowLabel: _('Power Off Now')}),
+    [DialogType.RESTART]: () => ({title: _('Restarting…'), nowLabel: _('Restart Now')}),
+    [DialogType.UPDATE_RESTART]: () => ({title: _('Restarting…'), nowLabel: _('Restart Now')}),
+};
+
 function findAppFromInhibitor(inhibitor) {
     let desktopFile;
     try {
@@ -237,6 +246,10 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
                     this._sync.bind(this));
                 this._sync();
             });
+
+        // turtle-shell: quits the open apps once confirmed
+        this._appQuitter = QuitApps.isEnabled() ? new QuitApps.AppQuitter() : null;
+        this._quittingApps = false;
 
         this._secondsLeft = 0;
         this._totalSecondsToStayOpen = 0;
@@ -465,11 +478,43 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
     }
 
     _confirmRebootToBootLoaderMenu() {
-        this._loginManager.setRebootToBootLoaderMenu();
-        this._confirm('ConfirmedReboot').catch(logError);
+        this._confirm('ConfirmedReboot', {bootLoaderMenu: true}).catch(logError);
     }
 
-    async _confirm(signal) {
+    // turtle-shell: quits the open apps, with this dialog out of the way so
+    // they can ask about unsaved work. Resolves to false if canceled.
+    async _quitApps(attended) {
+        this._quittingApps = true;
+        this._stopTimer();
+        if (this.state !== ModalDialog.State.CLOSED) {
+            await new Promise(resolve => {
+                const id = this.connect('closed', () => {
+                    this.disconnect(id);
+                    resolve();
+                });
+                this.close(true);
+            });
+        }
+
+        if (await this._appQuitter.run({...QuitAppsContent[this._type](), attended}))
+            return true;
+
+        this._quittingApps = false;
+        this._stopAltCapture();
+        this._dbusImpl.emit_signal('Canceled', null);
+        return false;
+    }
+
+    async _confirm(signal, {attended = true, bootLoaderMenu = false} = {}) {
+        // Before anything that can't be undone by canceling
+        if (this._quittingApps)
+            return;
+        if (this._appQuitter && !await this._quitApps(attended))
+            return;
+
+        if (bootLoaderMenu)
+            this._loginManager.setRebootToBootLoaderMenu();
+
         if (this._checkBox.visible) {
             // Trigger the offline update as requested
             if (this._checkBox.checked) {
@@ -503,6 +548,7 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
         this._stopTimer();
         this._stopAltCapture();
         this._dbusImpl.emit_signal(signal, null);
+        this._quittingApps = false;
     }
 
     _onOpened() {
@@ -555,8 +601,8 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
 
             const dialogContent = DialogContent[this._type];
             const button = dialogContent.confirmButtons[dialogContent.confirmButtons.length - 1];
-            this._confirm(button.signal).catch(logError);
             this._timerId = 0;
+            this._confirm(button.signal, {attended: false}).catch(logError);
 
             return GLib.SOURCE_REMOVE;
         });
@@ -669,6 +715,14 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
 
     async OpenAsync(parameters, invocation) {
         const [type, timestamp_, totalSecondsToStayOpen, inhibitorObjectPaths] = parameters;
+
+        // turtle-shell: gnome-session asks again whenever an inhibitor goes
+        // away, as they do when their apps quit. The user already confirmed.
+        if (this._quittingApps) {
+            invocation.return_value(null);
+            return;
+        }
+
         this._totalSecondsToStayOpen = totalSecondsToStayOpen;
         this._type = type;
 
@@ -741,6 +795,7 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
     }
 
     Close(_parameters, _invocation) {
+        this._appQuitter?.cancel(); // turtle-shell
         this.close();
     }
 });

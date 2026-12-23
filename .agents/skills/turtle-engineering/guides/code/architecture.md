@@ -52,6 +52,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/popupLayer.js` | Raises Wayland app popups (`xdg_popup`) above shell chrome |
 | `js/ui/turtle/settingsPanels.js` | Raises the running Turtle Settings window when opening a Settings page instead of "Settings is ready" |
 | `js/ui/turtle/pip.js` | Picture-in-Picture floating layer (`TURTLE_PIP=1`, `org.gnome.shell.turtle.pip`): always on top, tag-along, excluded from dock/Super+Tab, floats above overview |
+| `js/ui/turtle/quitApps.js` | **Quit apps before logout** (`TURTLE_QUIT_APPS=1`): `EndSessionDialog._confirm()` asks open apps to quit (SIGTERM for Chromium/Electron, Firefox left alone, else close windows) and shows the "Logging Out…" card |
 | `js/ui/turtle/appIndicators.js` + `appIndicators/` | Tray icons (`TURTLE_APP_INDICATORS=1`, `org.gnome.shell.turtle.appindicator`), vendored from Ubuntu's appindicator extension (`ref/appindicator`; local edits marked `turtle-shell`) |
 | `js/ui/turtle/trayIconShadow.js` | Radial drop shadow wrapper behind tray icons on the clear top bar (works for raw `IconPixmap` and XEmbed icons) |
 | `js/ui/turtle/controls/` | **Controls** in top bar & quick settings (`TURTLE_CONTROLS=1`, `org.gnome.shell.turtle.controls`): model, registry, stock adapters, views, grids/tiles, slider device labels, top bar zones, Edit Mode, built-ins (`builtin/`) |
