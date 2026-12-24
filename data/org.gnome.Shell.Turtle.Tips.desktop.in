@@ -1,0 +1,18 @@
+[Desktop Entry]
+# turtle-shell: the Tips app (data/tips/). assemble-session-data.sh copies
+# this into session-data/applications, so only the Turtle session shows it.
+Type=Application
+Name=Tips
+Comment=See what Turtle Shell can do
+Keywords=Help;Tutorial;Guide;Welcome;Learn;Features;Turtle;
+Exec=@session_bin@/turtle-tips
+Icon=org.gnome.Shell.Turtle.Tips
+Terminal=false
+Categories=GNOME;GTK;Utility;Documentation;
+StartupNotify=true
+OnlyShowIn=Turtle;
+Actions=welcome;
+
+[Desktop Action welcome]
+Name=Welcome
+Exec=@session_bin@/turtle-tips --welcome

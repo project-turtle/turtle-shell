@@ -83,6 +83,9 @@ const _modes = {
         // turtle-shell: tint GTK4/libadwaita apps with the wallpaper colors
         // (js/ui/turtle/appTint.js)
         appTint: false,
+        // turtle-shell: the Tips app opens on the first login, and may open
+        // Spotlight and Settings (js/ui/turtle/tips.js)
+        tips: false,
         // turtle-shell: open the overview when the session starts (stock
         // behavior); otherwise the desktop zooms in (js/ui/layout.js)
         startupOverview: false,

@@ -139,6 +139,39 @@ configure_file(
   install_dir: desktopdir,
 )
 
+# turtle-shell: the Tips app. The command is a small script, because the app
+# finds its files next to itself. (Its launcher and icon are copied into
+# session-data by assemble-session-data.sh.)
+tips_dir = join_paths(pkgdatadir, 'tips')
+install_subdir('tips',
+  install_dir: pkgdatadir,
+  exclude_files: [
+    'make-pictures.py',
+    'org.gnome.Shell.Turtle.Tips.svg',
+    'view-pictures.js',
+  ],
+)
+turtle_tips_conf = configuration_data()
+turtle_tips_conf.set('session_bin', join_paths(prefix, 'session-bin'))
+turtle_tips_conf.set('tips_dir', tips_dir)
+configure_file(
+  input: 'turtle-tips.in',
+  output: 'turtle-tips',
+  configuration: turtle_tips_conf,
+  install: true,
+  install_dir: join_paths(prefix, 'session-bin'),
+  install_mode: 'rwxr-xr-x',
+)
+configure_file(
+  input: 'org.gnome.Shell.Turtle.Tips.desktop.in',
+  output: 'org.gnome.Shell.Turtle.Tips.desktop',
+  configuration: turtle_tips_conf,
+  install_dir: desktopdir,
+)
+install_data('tips/org.gnome.Shell.Turtle.Tips.svg',
+  install_dir: join_paths(datadir, 'icons', 'hicolor', 'scalable', 'apps'),
+)
+
 # turtle-shell: session launcher, cleanup script, runtime keybinding-schema
 # generator, and configured systemd/GDM session templates (all parameterized
 # by the Meson prefix so RPM and /opt dev builds share one code path).

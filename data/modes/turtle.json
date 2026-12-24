@@ -17,6 +17,7 @@
     "pip": true,
     "quitApps": true,
     "appTint": true,
+    "tips": true,
     "startupOverview": false,
     "showWelcomeDialog": false
 }

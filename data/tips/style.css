@@ -1,0 +1,68 @@
+/* turtle-shell: the Tips app. Colors are libadwaita's, so the app follows the
+   accent color, light and dark by itself. */
+
+.tip-page {
+  padding: 6px 18px 30px;
+}
+
+.tip-section {
+  margin-top: 24px;
+  margin-bottom: 9px;
+}
+
+.tip-card {
+  padding: 0;
+}
+
+.tip-words {
+  padding: 10px 13px 13px;
+}
+
+.tip-needs {
+  padding: 2px 9px;
+  border-radius: 99px;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.tip-row {
+  padding: 11px 14px;
+}
+
+.tip-step {
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-weight: normal;
+}
+
+.tip-number {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 99px;
+  font-weight: bold;
+  font-size: 0.9em;
+  background-color: color-mix(in srgb, currentColor 11%, transparent);
+  transition: background-color 200ms, color 200ms;
+}
+
+.tip-step.current .tip-number {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+/* lined up with the words of the steps */
+.tip-aside {
+  margin-left: 46px;
+  margin-top: 10px;
+}
+
+.welcome-page {
+  padding: 18px 28px 0;
+}
+
+.welcome-picture {
+  border-radius: 0;
+}
+
+.welcome-bar {
+  padding: 12px 18px 18px;
+}

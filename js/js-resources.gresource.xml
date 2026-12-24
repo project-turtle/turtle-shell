@@ -165,6 +165,7 @@
     <file>ui/turtle/shakeToLocate.js</file>
     <file>ui/turtle/switchProgress.js</file>
     <file>ui/turtle/switchSeam.js</file>
+    <file>ui/turtle/tips.js</file>
     <file>ui/turtle/touchpadSpeed.js</file>
     <file>ui/turtle/workspaceStrip.js</file>
     <file>ui/turtle/virtualWorkspaces.js</file>

@@ -147,7 +147,7 @@ const SETTINGS_PANELS = [
     'applications', 'extensions', 'privacy', 'online-accounts', 'sharing',
     'sound', 'power', 'display', 'mouse', 'keyboard', 'printers',
     'universal-access', 'system', 'color', 'wacom', 'wellbeing', 'windows',
-    'spotlight',
+    'workspaces', 'spotlight',
 ];
 export const TURTLE_PANEL = 'gnome-turtle-panel.desktop';
 export const SPOTLIGHT_PANEL = 'gnome-spotlight-panel.desktop';

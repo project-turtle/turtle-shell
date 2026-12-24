@@ -83,9 +83,16 @@ fi
 if [ -f "$P/share/applications/org.gnome.Shell.Turtle.Extensions.desktop" ]; then
     cp "$P/share/applications/org.gnome.Shell.Turtle.Extensions.desktop" "$SD/applications/"
 fi
+
+# 7. The Tips app's launcher and icon.
+if [ -f "$P/share/applications/org.gnome.Shell.Turtle.Tips.desktop" ]; then
+    mkdir -p "$SD/icons/hicolor/scalable/apps"
+    cp "$P/share/applications/org.gnome.Shell.Turtle.Tips.desktop" "$SD/applications/"
+    cp "$P/share/icons/hicolor/scalable/apps/org.gnome.Shell.Turtle.Tips.svg" "$SD/icons/hicolor/scalable/apps/"
+fi
 update-desktop-database -q "$SD/applications"
 
-# 7. Turtle's portal Settings backend and turtle-portals.conf (app colors,
+# 8. Turtle's portal Settings backend and turtle-portals.conf (app colors,
 #    js/ui/turtle/settingsPortal.js). xdg-desktop-portal reads portals and
 #    configs from $XDG_DATA_DIRS/xdg-desktop-portal/, so only the Turtle
 #    session sees them.

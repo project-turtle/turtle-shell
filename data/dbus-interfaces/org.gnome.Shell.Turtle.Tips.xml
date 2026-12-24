@@ -1,0 +1,21 @@
+<!DOCTYPE node PUBLIC
+'-//freedesktop//DTD D-BUS Object Introspection 1.0//EN'
+'http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd'>
+<!--
+  turtle-shell: what the Tips app (data/tips/) asks the shell to do
+  (js/ui/turtle/tips.js), at /org/gnome/Shell/Turtle/Tips on
+  org.gnome.Shell. Only the app may call the methods.
+-->
+<node>
+  <interface name="org.gnome.Shell.Turtle.Tips">
+    <!-- search, apps or clipboard -->
+    <method name="OpenSpotlight">
+      <arg type="s" direction="in" name="view"/>
+    </method>
+    <!-- a page and its subpages, like "turtle dock" -->
+    <method name="OpenSettings">
+      <arg type="s" direction="in" name="page"/>
+    </method>
+    <property name="HasTouchpad" type="b" access="read"/>
+  </interface>
+</node>
