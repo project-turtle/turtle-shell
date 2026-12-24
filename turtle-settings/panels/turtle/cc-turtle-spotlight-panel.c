@@ -12,6 +12,7 @@
 
 #include "cc-turtle-spotlight-panel.h"
 #include "cc-turtle-resources.h"
+#include "cc-turtle-rows.h"
 #include "shell/cc-window.h"
 
 #include <glib/gi18n.h>
@@ -57,17 +58,6 @@ struct _CcTurtleSpotlightPanel {
 
 CC_PANEL_REGISTER (CcTurtleSpotlightPanel, cc_turtle_spotlight_panel)
 
-static gboolean
-has_key (GSettings *settings, const char *key)
-{
-    g_autoptr(GSettingsSchema) schema = NULL;
-
-    if (settings == NULL)
-        return FALSE;
-    g_object_get (settings, "settings-schema", &schema, NULL);
-    return schema != NULL && g_settings_schema_has_key (schema, key);
-}
-
 /* ---- Shortcuts ---------------------------------------------------------- */
 
 static void
@@ -76,7 +66,7 @@ sync_shortcut (CcTurtleSpotlightPanel *self, GtkShortcutLabel *label, const char
     g_auto(GStrv) bindings = NULL;
     const char *accel;
 
-    if (!has_key (self->settings, key)) {
+    if (!cc_turtle_settings_has_key (self->settings, key)) {
         gtk_widget_set_visible (GTK_WIDGET (label), FALSE);
         return;
     }
@@ -140,7 +130,7 @@ on_memory_input (AdwSpinRow *row, double *new_value)
 static gboolean
 bind_search_toggle (CcTurtleSpotlightPanel *self, const char *key, AdwSwitchRow *row)
 {
-    if (has_key (self->settings, key)) {
+    if (cc_turtle_settings_has_key (self->settings, key)) {
         g_settings_bind (self->settings, key, row, "active", G_SETTINGS_BIND_DEFAULT);
         return TRUE;
     }
@@ -173,7 +163,9 @@ setup_clipboard (CcTurtleSpotlightPanel *self)
     g_settings_bind (self->clipboard_settings, "max-items",
                      self->clipboard_max_items_row, "value",
                      G_SETTINGS_BIND_DEFAULT);
-    if (has_key (self->clipboard_settings, "max-memory"))
+    /* Room for the unit: a spin row is only as wide as its largest number. */
+    gtk_editable_set_width_chars (GTK_EDITABLE (self->clipboard_max_memory_row), 7);
+    if (cc_turtle_settings_has_key (self->clipboard_settings, "max-memory"))
         g_settings_bind (self->clipboard_settings, "max-memory",
                          self->clipboard_max_memory_row, "value",
                          G_SETTINGS_BIND_DEFAULT);
@@ -337,8 +329,8 @@ cc_turtle_spotlight_panel_init (CcTurtleSpotlightPanel *self)
     has_search |= bind_search_toggle (self, "spotlight-search-shell-actions", self->search_shell_row);
     gtk_widget_set_visible (GTK_WIDGET (self->search_expander_row), has_search);
 
-    if (has_key (self->settings, "spotlight-recent-apps") &&
-        has_key (self->settings, "spotlight-recent-dock-apps")) {
+    if (cc_turtle_settings_has_key (self->settings, "spotlight-recent-apps") &&
+        cc_turtle_settings_has_key (self->settings, "spotlight-recent-dock-apps")) {
         g_settings_bind (self->settings, "spotlight-recent-apps",
                          self->recent_apps_row, "active",
                          G_SETTINGS_BIND_DEFAULT);

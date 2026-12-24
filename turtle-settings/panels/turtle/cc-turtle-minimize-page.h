@@ -9,9 +9,6 @@
 
 G_BEGIN_DECLS
 
-/* Whether the running shell has org.gnome.shell.turtle.minimize-animation. */
-gboolean cc_turtle_minimize_schema_exists (void);
-
 /* Adds Timing and Genie Shape tuning groups to the Minimize subpage. */
 void cc_turtle_minimize_populate_page (AdwPreferencesPage *page);
 

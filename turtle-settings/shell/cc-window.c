@@ -275,6 +275,31 @@ close_toplevels_and_dialogs (CcWindow *self)
         adw_dialog_force_close (dialog);
 }
 
+/* turtle-shell: sets the parameters of the panel that is already open, and
+ * shows the subpage they name (activate_panel() only does that for a panel
+ * it loads). */
+static void
+update_current_panel (CcWindow *self, GVariant *parameters)
+{
+    GPtrArray *page_stack = cc_panel_get_navigation_stack (CC_PANEL (self->current_panel));
+    guint n_pages = page_stack->len;
+    AdwNavigationPage *page;
+
+    g_object_set (G_OBJECT (self->current_panel), "parameters", parameters, NULL);
+    if (page_stack->len == n_pages)
+        return;
+
+    page = g_ptr_array_index (page_stack, page_stack->len - 1);
+    g_ptr_array_set_size (page_stack, n_pages);
+    if (adw_navigation_view_get_visible_page (self->navigation) == page)
+        return;
+
+    /* (Not replace() with both pages: a visible panel would stay drawn, and
+     * get key presses, under its subpage.) */
+    cc_window_close_subpages (self);
+    adw_navigation_view_push (self->navigation, page);
+}
+
 static gboolean
 set_active_panel_from_id (CcWindow *self, const gchar *start_id, GVariant *parameters, gboolean add_to_history,
                           gboolean force_moving_to_the_panel, GError **error)
@@ -295,7 +320,7 @@ set_active_panel_from_id (CcWindow *self, const gchar *start_id, GVariant *param
 
     /* When loading the same panel again, just set its parameters */
     if (g_strcmp0 (self->current_panel_id, start_id) == 0) {
-        g_object_set (G_OBJECT (self->current_panel), "parameters", parameters, NULL);
+        update_current_panel (self, parameters);
         if (force_moving_to_the_panel || self->previous_list_view == view)
             adw_navigation_split_view_set_show_content (self->split_view, TRUE);
         self->previous_list_view = view;
@@ -817,4 +842,21 @@ AdwNavigationView *
 cc_window_get_navigation_view (CcWindow *self)
 {
     return self->navigation;
+}
+
+/* turtle-shell: closes the current panel's subpages and dialogs, so that
+ * following a link into it again doesn't pile them up. */
+void
+cc_window_close_subpages (CcWindow *self)
+{
+    AdwNavigationPage *page;
+
+    g_return_if_fail (CC_IS_WINDOW (self));
+
+    if (self->current_panel == NULL)
+        return;
+    page = ADW_NAVIGATION_PAGE (self->current_panel);
+    close_toplevels_and_dialogs (self);
+    if (adw_navigation_view_get_visible_page (self->navigation) != page)
+        adw_navigation_view_replace (self->navigation, &page, 1);
 }

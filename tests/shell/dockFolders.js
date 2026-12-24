@@ -479,6 +479,23 @@ export async function run() {
     checkFirstShown('switching folders');
     await screenshot('popup-empty');
 
+    // A file whose name isn't UTF-8 shows, and so does one that arrives while
+    // another file in the folder never stops changing.
+    const shownInB = () => lastSize()?.uri === uriOf(DIR_B) ? lastSize().names : [];
+    const sh = script => GLib.spawn_command_line_async(`bash -c ${GLib.shell_quote(script)}`);
+    sh(`touch "$(printf '%s/caf\\351.txt' ${GLib.shell_quote(DIR_B)})"`);
+    await waitFor(() => shownInB().length === 1, 'the file with an odd name', 5000);
+    sh(`cd ${GLib.shell_quote(DIR_B)} && for i in $(seq 160); do echo $i >> busy.log; sleep 0.05; done`);
+    await waitFor(() => shownInB().length === 2, 'the busy file', 5000);
+    writeFile(`${DIR_B}/during.txt`, 'x');
+    await waitFor(() => shownInB().length === 3,
+        'a file added while another keeps changing', 4000);
+    check(popup.isOpen, 'odd names and busy folders show');
+    await waitFor(() => GLib.file_get_contents(`${DIR_B}/busy.log`)[1].length >= 531, 'the writer to end', 15000);
+    for (const name of ['busy.log', 'during.txt'])
+        GLib.unlink(`${DIR_B}/${name}`);
+    await waitFor(() => shownInB().length === 1, 'the files to go');
+
     // 7. A click on a window closes it (that window keeps the focus).
     const [wx, wy] = center(source.window.get_frame_rect());
     await input.click(wx, wy);

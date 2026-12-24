@@ -181,7 +181,6 @@ struct _CcTurtleAppearance {
 
     GtkWidget *mode_row;
     GtkWidget *mode_buttons[N_COLOR_MODES];
-    GtkWidget *mode_labels[N_COLOR_MODES];
     GtkWidget *mode_areas[N_COLOR_MODES];
 
     GtkWidget *tint_intensity_row;
@@ -434,17 +433,22 @@ flatpak_gtk4_access_get (void)
 /* Same file and format as `flatpak override --user --filesystem=...`. Turning
  * it off removes the entry (and any "!" denial), rather than adding a denial
  * that would also override apps that ask for it themselves. */
-static void
-flatpak_gtk4_access_set (gboolean allowed)
+static gboolean
+flatpak_gtk4_access_set (gboolean allowed, GError **error)
 {
     g_autoptr(GKeyFile) keyfile = g_key_file_new ();
-    g_autoptr(GError) error = NULL;
+    g_autoptr(GError) load_error = NULL;
     g_autofree char *path = flatpak_global_override_path ();
     g_autofree char *dir = g_path_get_dirname (path);
     g_auto(GStrv) filesystems = NULL;
     g_autoptr(GPtrArray) kept = g_ptr_array_new ();
 
-    g_key_file_load_from_file (keyfile, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
+    /* A file that can't be read must not be replaced. */
+    if (!g_key_file_load_from_file (keyfile, path, G_KEY_FILE_KEEP_COMMENTS, &load_error) &&
+        !g_error_matches (load_error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+        g_propagate_error (error, g_steal_pointer (&load_error));
+        return FALSE;
+    }
     filesystems = g_key_file_get_string_list (keyfile, "Context", "filesystems", NULL, NULL);
     for (guint i = 0; filesystems != NULL && filesystems[i] != NULL; i++) {
         const char *entry = filesystems[i];
@@ -463,10 +467,11 @@ flatpak_gtk4_access_set (gboolean allowed)
     else
         g_key_file_remove_key (keyfile, "Context", "filesystems", NULL);
 
-    if (g_mkdir_with_parents (dir, 0755) != 0 ||
-        !g_key_file_save_to_file (keyfile, path, &error))
-        g_warning ("Could not update %s: %s", path,
-                   error != NULL ? error->message : g_strerror (errno));
+    if (g_mkdir_with_parents (dir, 0755) != 0) {
+        g_set_error_literal (error, G_FILE_ERROR, g_file_error_from_errno (errno), g_strerror (errno));
+        return FALSE;
+    }
+    return g_key_file_save_to_file (keyfile, path, error);
 }
 
 typedef struct {
@@ -924,6 +929,29 @@ show_flatpak_restart_dialog (CcTurtleAppearance *self)
     adw_dialog_present (dialog, GTK_WIDGET (self->panel));
 }
 
+/* Changes the access and tells the user how it went. */
+static void
+change_flatpak_access (CcTurtleAppearance *self, gboolean allowed)
+{
+    g_autoptr(GError) error = NULL;
+    AdwDialog *dialog;
+
+    if (flatpak_gtk4_access_set (allowed, &error)) {
+        if (allowed)
+            show_flatpak_restart_dialog (self);
+        return;
+    }
+
+    g_message ("Could not change the Flatpak override: %s", error->message);
+    if (self->panel == NULL)
+        return;
+    dialog = adw_alert_dialog_new (_("Couldn’t Change Flatpak Apps"), error->message);
+    adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog), "ok", _("_OK"));
+    adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (dialog), "ok");
+    adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (dialog), "ok");
+    adw_dialog_present (dialog, GTK_WIDGET (self->panel));
+}
+
 static void
 on_color_mode_toggled (GtkToggleButton *btn, CcTurtleAppearance *self)
 {
@@ -1184,9 +1212,8 @@ on_tint_intensity_changed (CcTurtleAppearance *self)
 static void
 on_enable_flatpak_prompt_clicked (CcTurtleAppearance *self)
 {
-    flatpak_gtk4_access_set (TRUE);
+    change_flatpak_access (self, TRUE);
     sync_color_visibility (self);
-    show_flatpak_restart_dialog (self);
 }
 
 static void
@@ -1329,13 +1356,13 @@ static void
 on_advanced_flatpak_toggled (AdwSwitchRow *row, GParamSpec *pspec, CcTurtleAppearance *self)
 {
     gboolean wanted = adw_switch_row_get_active (row);
-    gboolean changed = (wanted != flatpak_gtk4_access_get ());
 
-    if (changed)
-        flatpak_gtk4_access_set (wanted);
+    if (wanted == flatpak_gtk4_access_get ())
+        return;
+    change_flatpak_access (self, wanted);
     sync_color_visibility (self);
-    if (changed && wanted)
-        show_flatpak_restart_dialog (self);
+    /* Back to what it is, if that failed. */
+    adw_switch_row_set_active (row, flatpak_gtk4_access_get ());
 }
 
 /* Surfaces & Effects: the blur, border and shadow of the dock and popups. */
@@ -1820,6 +1847,7 @@ cc_turtle_appearance_attach (CcPanel             *panel,
         hue_scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, self->hue_adjustment);
         gtk_scale_set_draw_value (GTK_SCALE (hue_scale), FALSE);
         gtk_range_set_round_digits (GTK_RANGE (hue_scale), 0);
+        cc_turtle_scale_ignore_scroll (hue_scale);
         gtk_widget_set_size_request (hue_scale, 240, -1);
         gtk_widget_set_valign (hue_scale, GTK_ALIGN_CENTER);
         gtk_widget_add_css_class (hue_scale, "turtle-hue-scale");
@@ -1885,7 +1913,6 @@ cc_turtle_appearance_attach (CcPanel             *panel,
             gtk_grid_attach (GTK_GRID (mode_grid), label, i, 1, 1, 1);
 
             self->mode_buttons[i] = toggle;
-            self->mode_labels[i] = label;
             self->mode_areas[i] = area;
         }
 
@@ -1901,6 +1928,7 @@ cc_turtle_appearance_attach (CcPanel             *panel,
         gtk_scale_set_has_origin (GTK_SCALE (intensity_scale), TRUE);
         gtk_scale_set_digits (GTK_SCALE (intensity_scale), 0);
         gtk_range_set_round_digits (GTK_RANGE (intensity_scale), 0);
+        cc_turtle_scale_ignore_scroll (intensity_scale);
         gtk_widget_set_size_request (intensity_scale, 240, -1);
         gtk_widget_set_valign (intensity_scale, GTK_ALIGN_CENTER);
         for (guint i = 0; i < G_N_ELEMENTS (TINT_INTENSITY_LABELS); i++)

@@ -27,6 +27,10 @@ gboolean cc_turtle_settings_has_key (GSettings *settings, const char *key);
 /* A new GSettings for `schema_id`, or NULL when it isn't installed. */
 GSettings *cc_turtle_settings_new_if_installed (const char *schema_id);
 
+/* Lets scrolling over `scale` scroll its page, instead of changing a setting
+ * the pointer happens to pass. */
+void cc_turtle_scale_ignore_scroll (GtkWidget *scale);
+
 /* A slider row for an int or double key, applied live while dragging, with
  * its value shown in tabular numerals and `unit`. Dragging lands on
  * multiples of `step`. `lower`/`upper` are in the key's own units (0..1 for

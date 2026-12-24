@@ -52,6 +52,12 @@ template $CcTurtlePanel: $CcPanel {
               spacing: 12;
               valign: center;
 
+              Label dock_icon_size_label {
+                width-chars: 5;
+                xalign: 1;
+                styles ["dim-label", "numeric"]
+              }
+
               Scale dock_icon_size_scale {
                 orientation: horizontal;
                 width-request: 160;
@@ -59,12 +65,6 @@ template $CcTurtlePanel: $CcPanel {
                 round-digits: 0;
                 adjustment: dock_icon_size_adjustment;
                 value-changed => $on_dock_icon_size_changed(template);
-              }
-
-              Label dock_icon_size_label {
-                width-chars: 5;
-                xalign: 1;
-                styles ["dim-label", "numeric"]
               }
             }
           }

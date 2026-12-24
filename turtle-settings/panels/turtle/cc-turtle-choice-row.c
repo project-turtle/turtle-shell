@@ -28,6 +28,14 @@ static const char CSS[] =
     "row.turtle-choice-row box.activatable.selected:hover {"
     "  background-color: color-mix(in srgb, var(--accent-bg-color) 88%, var(--accent-fg-color));"
     "}"
+    "row.turtle-choice-row box.activatable:focus-visible {"
+    "  outline: 2px solid var(--accent-color);"
+    "  outline-offset: -2px;"
+    "}"
+    "row.turtle-choice-row box.activatable.selected:focus-visible {"
+    "  outline-color: var(--accent-fg-color);"
+    "  outline-offset: -4px;"
+    "}"
     "row.turtle-choice-row box.activatable.selected .subtitle {"
     "  opacity: 0.85;"
     "}"
@@ -122,6 +130,29 @@ on_option_released_cb (GtkGestureClick *gesture, int n_press, double x, double y
     }
 }
 
+static gboolean
+on_option_key_pressed_cb (GtkEventControllerKey *controller, guint keyval, guint keycode,
+                          GdkModifierType state, CcTurtleChoiceRow *self)
+{
+    GtkWidget *box = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller));
+    int index = index_of_box (self, box);
+
+    if (index < 0 || (state & gtk_accelerator_get_default_mod_mask ()) != 0)
+        return GDK_EVENT_PROPAGATE;
+
+    switch (keyval) {
+    case GDK_KEY_space:
+    case GDK_KEY_KP_Space:
+    case GDK_KEY_Return:
+    case GDK_KEY_ISO_Enter:
+    case GDK_KEY_KP_Enter:
+        cc_turtle_choice_row_set_selected (self, (guint) index);
+        return GDK_EVENT_STOP;
+    default:
+        return GDK_EVENT_PROPAGATE;
+    }
+}
+
 static GtkWidget *
 new_label (const char *text, const char *style, gboolean mnemonic)
 {
@@ -144,7 +175,7 @@ cc_turtle_choice_row_add_option (CcTurtleChoiceRow *self, const char *title, con
 {
     Option option = { 0 };
     GtkWidget *frame, *picture, *labels, *texts, *title_label, *subtitle_label;
-    GtkEventController *motion;
+    GtkEventController *motion, *keys;
     GtkGesture *click;
 
     g_return_val_if_fail (CC_IS_TURTLE_CHOICE_ROW (self), 0);
@@ -208,6 +239,10 @@ cc_turtle_choice_row_add_option (CcTurtleChoiceRow *self, const char *title, con
     click = gtk_gesture_click_new ();
     g_signal_connect (click, "released", G_CALLBACK (on_option_released_cb), self);
     gtk_widget_add_controller (option.box, GTK_EVENT_CONTROLLER (click));
+
+    keys = gtk_event_controller_key_new ();
+    g_signal_connect (keys, "key-pressed", G_CALLBACK (on_option_key_pressed_cb), self);
+    gtk_widget_add_controller (option.box, keys);
 
     gtk_box_append (self->options_box, option.box);
     g_array_append_val (self->options, option);

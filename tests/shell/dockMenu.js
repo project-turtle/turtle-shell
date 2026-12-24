@@ -240,6 +240,32 @@ async function testResize(settings) {
     await screenshot('dragged-smaller');
 }
 
+// An app that quits with its icon's menu open takes the menu along (an
+// auto-hiding dock would wait for it forever).
+async function testAppMenu(settings) {
+    const dock = Main.dock;
+    settings.reset('dock-icon-size');
+    dock.revealForDrag();
+    await waitFor(() => dock.isShown, 'the dock to show');
+    await settle(300);
+    const iconOf = () => dock.dash._box.get_children().map(c => c.child?._delegate)
+        .find(i => i?.app?.get_n_windows() > 0);
+    const icon = iconOf();
+    check(icon, 'the running app has an icon');
+    icon.popupMenu();
+    await settle(400);
+    const menu = icon._menu;
+    check(menu?.isOpen && Main.modalCount > 0, 'its menu opens');
+    let gone = false;
+    icon.connect('destroy', () => (gone = true));
+    await Scripting.destroyTestWindows();
+    await waitFor(() => gone, 'the icon to go');
+    await waitFor(() => !menu.isOpen && Main.modalCount === 0, 'the menu to close with it');
+    // (Quitting the shell right away trips over the menu's old labels.)
+    await settle(1000);
+    check(true, "an icon's menu closes when its app quits");
+}
+
 export async function run() {
     /* eslint-disable no-await-in-loop */
     if (Main.layoutManager._startingUp) {
@@ -284,6 +310,7 @@ export async function run() {
         await testScaling();
         await testMenu(settings);
         await testResize(settings);
+        await testAppMenu(settings);
     } finally {
         for (const key of ['dock-icon-size', 'dock-hide-mode', 'dock-show-apps-button', 'dock-show-trash'])
             settings.reset(key);

@@ -451,8 +451,10 @@ open_shell_advanced_idle (gpointer data)
     CcBackgroundPanel *self = CC_BACKGROUND_PANEL (data);
     const char *focus = g_object_get_data (G_OBJECT (self), "turtle-advanced-focus");
 
-    if (self->turtle_appearance != NULL)
+    if (self->turtle_appearance != NULL && gtk_widget_get_root (GTK_WIDGET (self)) != NULL) {
+        cc_panel_close_subpages (CC_PANEL (self));
         cc_turtle_appearance_open_advanced (self->turtle_appearance, focus);
+    }
     return G_SOURCE_REMOVE;
 }
 
@@ -473,6 +475,7 @@ cc_background_panel_set_property (GObject *object, guint prop_id, const GValue *
             g_strcmp0 (g_variant_get_string (page, NULL), "shell-advanced") != 0)
             break;
 
+        g_object_set_data (object, "turtle-advanced-focus", NULL);
         if (g_variant_n_children (parameters) > 1) {
             g_autoptr(GVariant) second = g_variant_get_child_value (parameters, 1);
             g_autoptr(GVariant) focus = g_variant_get_variant (second);
