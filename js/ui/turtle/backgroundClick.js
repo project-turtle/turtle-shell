@@ -192,6 +192,23 @@ function overlaps(a, b) {
         Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);
 }
 
+/**
+ * A window as it looks undimmed, for screenshots of it.
+ *
+ * @param {Meta.WindowActor} actor
+ * @returns {Clutter.Content}
+ */
+export function captureUndimmed(actor) {
+    const effects = [DIM_EFFECT_NAME, BLUR_EFFECT_NAME]
+        .map(name => actor.get_effect(name)).filter(effect => effect?.enabled);
+    effects.forEach(effect => (effect.enabled = false));
+    try {
+        return actor.paint_to_content(null);
+    } finally {
+        effects.forEach(effect => (effect.enabled = true));
+    }
+}
+
 export class BackgroundClick {
     constructor() {
         this._settings = new Gio.Settings({schema_id: SCHEMA});
@@ -600,8 +617,16 @@ export class BackgroundClick {
                 continue;
             const actor = window.get_compositor_private();
             // A parent of an attached modal dialog is dimmed already.
-            if (!actor || actor.get_effect(STOCK_DIMMER_NAME)?.enabled)
+            if (!actor)
                 continue;
+            const stockDimmer = actor.get_effect(STOCK_DIMMER_NAME);
+            if (stockDimmer?.enabled) {
+                // Again once it isn't (its dialog closed).
+                stockDimmer.disconnectObject(this);
+                stockDimmer.connectObject('notify::enabled',
+                    () => this._queueDimUpdate(), this);
+                continue;
+            }
             want.add(actor);
         }
 
@@ -677,7 +702,7 @@ export class BackgroundClick {
     }
 
     // The level is animated by hand with a timeline (the effect's uniforms
-    // aren't properties; see also mutter-and-shell-pitfalls.md on
+    // aren't properties; see also pitfalls-rendering-and-ui.md on
     // BrightnessContrastEffect).
     _setDimmed(actor, dimmed) {
         let state = this._dimStates.get(actor);

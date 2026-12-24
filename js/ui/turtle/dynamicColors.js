@@ -145,7 +145,9 @@ class DynamicColorsManager extends Signals.EventEmitter {
         this._rawSeeds = [];
         this._swatchHexes = [];
         this._palette = null;
-        this._lastWallpaperKey = null;
+        // The wallpaper settings seen last, and what was read for light and
+        // for dark: {uris, keys: {scheme: key}}.
+        this._lastWallpaper = null;
         this._writingSeeds = false;
         this._cancellable = null;
         this._refreshId = 0;
@@ -451,9 +453,17 @@ class DynamicColorsManager extends Signals.EventEmitter {
     }
 
     _applyExtractedSeeds(wallpaperKey, rawSeeds) {
-        const wallpaperChanged = this._lastWallpaperKey !== null &&
-            this._lastWallpaperKey !== wallpaperKey;
-        this._lastWallpaperKey = wallpaperKey;
+        // Dark Style switching to its own wallpaper is no new wallpaper: the
+        // color picked stays.
+        const uris = ['picture-uri', 'picture-uri-dark']
+            .map(key => this._bgSettings.get_string(key)).join('\n');
+        const scheme = this._interfaceSettings.get_enum('color-scheme') ===
+            GDesktopEnums.ColorScheme.PREFER_DARK ? 'dark' : 'light';
+        const last = this._lastWallpaper;
+        const wallpaperChanged = !!last && (last.uris !== uris ||
+            (scheme in last.keys && last.keys[scheme] !== wallpaperKey));
+        const keys = last?.uris === uris ? last.keys : {};
+        this._lastWallpaper = {uris, keys: {...keys, [scheme]: wallpaperKey}};
         this._rawSeeds = rawSeeds.length > 0 ? rawSeeds : [FALLBACK_SEED];
         this._swatchHexes = this._rawSeeds.map(s => hexFromArgb(swatchFromSeed(s)));
 

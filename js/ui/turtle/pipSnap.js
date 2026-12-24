@@ -68,6 +68,8 @@ const STIFFNESS = 2 / COAST_TIME; // 1/s
 const SLIDE_OUT_TIME = 200; // ms
 const SLIDE_IN_TIME = 300; // ms
 const SLIDE_BACK_TIME = 150; // ms
+// How long an app has to draw its window smaller after full screen.
+const RESTORE_TIMEOUT = 1000; // ms
 // As good as opaque, see _drawSlide().
 const SLIDE_OPACITY = 254;
 // It dodges to a corner at least this far from the pointer.
@@ -191,6 +193,8 @@ export class PipSnap {
         //   grab: {start, samples, filled} while moved or resized,
         //   untiling: mutter tiled it at the end of a move, to be undone,
         //   redocking: its monitor changed, about to glide to its edges there,
+        //   restoring: timeout id while it gets its size back after full
+        //     screen,
         // }
         this._states = new Map();
         this._lastSpot = null;
@@ -275,10 +279,17 @@ export class PipSnap {
         const state = {
             spot: null, monitor: -1, area: null, inset: 0,
             flight: null, slide: null, grab: null, untiling: false, redocking: false,
+            restoring: 0,
         };
         this._states.set(window, state);
         window.add_external_constraint(this._constraint);
-        window.connectObject('size-changed', () => this._follow(), this);
+        window.connectObject(
+            'size-changed', () => {
+                this._stopRestoring(state);
+                this._follow();
+            },
+            'notify::fullscreen', () => this._onFullscreen(window, state),
+            this);
         if (!this._locate(window, state) || !this._snaps)
             return;
         if (opened) {
@@ -295,6 +306,9 @@ export class PipSnap {
         if (!state)
             return;
         this._stopSlide(window, state);
+        this._stopRestoring(state);
+        if (state.grab)
+            global.stage.disconnectObject(state.grab);
         this._states.delete(window);
         window.disconnectObject(this);
         window.remove_external_constraint(this._constraint);
@@ -646,7 +660,29 @@ export class PipSnap {
         return true;
     }
 
+    // Leaving full screen, the window is as large as the screen until its app
+    // has drawn it smaller. Moved before that (the top bar coming back does),
+    // mutter would keep it that large: _place() waits until then.
+    _onFullscreen(window, state) {
+        this._stopRestoring(state);
+        if (window.is_fullscreen())
+            return;
+        state.restoring = GLib.timeout_add(GLib.PRIORITY_DEFAULT, RESTORE_TIMEOUT, () => {
+            state.restoring = 0;
+            this._follow();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stopRestoring(state) {
+        if (state.restoring)
+            GLib.source_remove(state.restoring);
+        state.restoring = 0;
+    }
+
     _place(window, x, y) {
+        if (this._states.get(window)?.restoring)
+            return;
         const frame = window.get_frame_rect();
         x = Math.round(x);
         y = Math.round(y);
@@ -892,11 +928,8 @@ export class PipSnap {
         for (const id of this._laters)
             global.compositor.get_laters().remove(id);
         this._laters.clear();
-        for (const [window, state] of [...this._states]) {
-            if (state.grab)
-                global.stage.disconnectObject(state.grab);
+        for (const window of [...this._states.keys()])
             this.remove(window);
-        }
         this._box?.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         Main.virtualWorkspaces?.disconnectObject(this);

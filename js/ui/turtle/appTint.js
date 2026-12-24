@@ -171,10 +171,10 @@ function rgbFromArgb(argb) {
     return [redFromArgb(argb), greenFromArgb(argb), blueFromArgb(argb)].map(v => v / 255);
 }
 
-async function loadText(file) {
+async function loadBytes(file) {
     try {
         const [bytes] = await file.load_contents_async(null);
-        return new TextDecoder().decode(bytes);
+        return bytes;
     } catch (e) {
         if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
             return null;
@@ -182,7 +182,16 @@ async function loadText(file) {
     }
 }
 
-async function saveText(file, text) {
+async function loadText(file) {
+    const bytes = await loadBytes(file);
+    return bytes && new TextDecoder().decode(bytes);
+}
+
+function saveText(file, text) {
+    return saveBytes(file, new TextEncoder().encode(text));
+}
+
+async function saveBytes(file, bytes) {
     try {
         file.get_parent().make_directory_with_parents(null);
     } catch (e) {
@@ -190,7 +199,7 @@ async function saveText(file, text) {
             throw e;
     }
     // Written to a temporary file and renamed: apps never read half a file.
-    await file.replace_contents_bytes_async(new GLib.Bytes(new TextEncoder().encode(text)),
+    await file.replace_contents_bytes_async(new GLib.Bytes(bytes),
         null, false, Gio.FileCreateFlags.NONE, null);
 }
 
@@ -449,14 +458,18 @@ class AppTint {
 
     async _setImport(wanted) {
         const file = await resolveLink(this._gtkCssFile);
-        const text = await loadText(file);
+        // One character per byte: the user's file goes back as it was,
+        // whatever its encoding.
+        const bytes = await loadBytes(file);
+        const text = bytes && Array.from(bytes, b => String.fromCharCode(b)).join('');
+        const save = t => saveBytes(file, Uint8Array.from(t, c => c.charCodeAt(0)));
         const has = text !== null && IMPORT_RE.test(text);
         if (has === wanted)
             return;
 
         if (wanted) {
             // @import rules must come before any other rule.
-            await saveText(file, `${IMPORT_LINE}\n${text ?? ''}`);
+            await save(`${IMPORT_LINE}\n${text ?? ''}`);
             return;
         }
 
@@ -464,7 +477,7 @@ class AppTint {
         if (rest.trim() === '')
             await file.delete_async(GLib.PRIORITY_DEFAULT, null);
         else
-            await saveText(file, rest);
+            await save(rest);
     }
 
     destroy() {
