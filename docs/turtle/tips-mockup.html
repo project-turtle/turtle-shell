@@ -1,0 +1,729 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Turtle Tips mockup</title><style>:root{--ac0:#2e8b57;--ac:var(--ac0);--win:#fafafb;--side:#ebebed;--view:#fff;--fg:rgb(0 0 6/.82);--dim:rgb(0 0 6/.58);--card:#fff;--line:rgb(0 0 6/.1);--hov:rgb(0 0 6/.05);--sel:rgb(0 0 6/.09);--cardsh:0 0 0 1px rgb(0 0 6/.04),0 1px 3px 1px rgb(0 0 6/.07),0 2px 6px 2px rgb(0 0 6/.03);--atxt:color-mix(in oklab,var(--ac),#000 22%);--key:#fff;--keyb:rgb(0 0 6/.18)}
+:root[data-dark]{--win:#222226;--side:#2e2e32;--view:#1d1d20;--fg:#fff;--dim:rgb(255 255 255/.62);--card:rgb(255 255 255/.075);--line:rgb(255 255 255/.1);--hov:rgb(255 255 255/.06);--sel:rgb(255 255 255/.11);--cardsh:none;--atxt:color-mix(in oklab,var(--ac),#fff 45%);--key:rgb(255 255 255/.13);--keyb:rgb(0 0 0/.45)}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Adwaita Sans",Inter,Cantarell,system-ui,sans-serif;font-size:14.500px;line-height:1.45}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+kbd{display:inline-block;font:600 .86em/1.5 "Adwaita Sans",Inter,system-ui,sans-serif;padding:0 .5em;border-radius:5px;background:var(--key);box-shadow:0 0 0 1px var(--line),0 1.500px 0 var(--keyb);white-space:nowrap}
+.il{--i-sky:color-mix(in oklab,var(--ac) 20%,#fff);--i-sky2:color-mix(in oklab,var(--ac) 34%,#fff);--i-sky3:color-mix(in oklab,var(--ac) 27%,#fff);--i-win:#fff;--i-head:color-mix(in oklab,var(--ac) 9%,#f4f4f6);--i-edge:color-mix(in oklab,var(--ac) 30%,#d9d9de);--i-line:color-mix(in oklab,var(--ac) 16%,#d4d4da);--i-mid:color-mix(in oklab,var(--ac) 45%,#b4b4bc);--i-soft:color-mix(in oklab,var(--ac) 26%,#fff);--i-ink:color-mix(in oklab,var(--ac) 30%,#1b1b20);--i-accent:var(--ac);--i-accent2:color-mix(in oklab,var(--ac) 72%,#fff);--i-onacc:#fff;--i-bar:color-mix(in oklab,var(--ac) 24%,#1a1a1f);--i-baredge:color-mix(in oklab,var(--ac) 30%,#55555e);--i-onbar:#fff;--i-barfg:color-mix(in oklab,var(--ac) 40%,#1b1b20);--i-tile:color-mix(in oklab,var(--ac) 22%,#3c3c44);--i-shade:rgb(0 0 10/.13);--i-bezel:color-mix(in oklab,var(--ac) 22%,#2b2b32);--i-video:color-mix(in oklab,var(--ac) 40%,#101014);--i-key:#fff;--i-keyedge:color-mix(in oklab,var(--ac) 45%,#8d8d96);--i-cur:#17171b;--i-curedge:#fff;--i-onapp:#fff;--i-a1:color-mix(in oklab,var(--ac) 88%,#fff);--i-a2:color-mix(in oklab,var(--ac) 60%,#7a7a88);--i-a3:color-mix(in oklab,var(--ac) 70%,#000);--i-a4:color-mix(in oklab,var(--ac) 62%,#fff);--i-a5:color-mix(in oklab,var(--ac) 45%,#50505c);display:block;width:100%;height:auto;font-family:"Adwaita Sans",Inter,system-ui,sans-serif}
+[data-dark] .il{--i-sky:color-mix(in oklab,var(--ac) 34%,#141418);--i-sky2:color-mix(in oklab,var(--ac) 52%,#141418);--i-sky3:color-mix(in oklab,var(--ac) 43%,#141418);--i-win:color-mix(in oklab,var(--ac) 9%,#2c2c32);--i-head:color-mix(in oklab,var(--ac) 14%,#3a3a41);--i-edge:color-mix(in oklab,var(--ac) 20%,#4c4c55);--i-line:color-mix(in oklab,var(--ac) 16%,#54545d);--i-mid:color-mix(in oklab,var(--ac) 48%,#7c7c87);--i-soft:color-mix(in oklab,var(--ac) 40%,#303037);--i-ink:#fff;--i-barfg:#fff;--i-bar:color-mix(in oklab,var(--ac) 16%,#121216);--i-shade:rgb(0 0 0/.3);--i-key:color-mix(in oklab,var(--ac) 12%,#46464e);--i-keyedge:#0c0c10;--i-bezel:color-mix(in oklab,var(--ac) 12%,#0d0d11)}
+g.il{display:inline}
+
+html{background:transparent}
+.app{container:app/inline-size}
+.w{position:relative;display:flex;height:660px;border-radius:13px;overflow:hidden;background:var(--win);color:var(--fg);box-shadow:0 0 0 1px var(--line),0 6px 22px rgb(0 0 0/.22);margin:4px 4px 14px}
+.ico{flex:none;display:block}
+.side{width:218px;flex:none;background:var(--side);display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.hb{height:47px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;font-weight:700;position:relative}
+.hb .c{flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:none}
+.ib:hover{background:var(--hov)}.ib:disabled{opacity:.3;pointer-events:none}
+.cl{width:24px;height:24px;border-radius:50%;background:var(--sel);display:grid;place-items:center}
+.srch{margin:0 8px 8px;position:relative}
+.srch .ico{position:absolute;left:10px;top:9px;opacity:.6}
+.srch input{width:100%;height:34px;border:0;border-radius:9px;background:var(--sel);color:inherit;font:inherit;padding:0 10px 0 33px}
+.srch input::placeholder{color:var(--dim)}
+.nav{flex:1;overflow:auto;padding:0 8px 10px}
+.nav button{display:flex;align-items:center;gap:11px;width:100%;min-height:38px;padding:4px 10px;border-radius:9px;margin-bottom:2px;line-height:1.25}
+.nav button:hover{background:var(--hov)}.nav button.on{background:var(--sel)}
+.nav hr{border:0;border-top:1px solid var(--line);margin:8px 6px}
+.nav .bd{margin-left:auto;background:var(--ac);color:#fff;font-size:11.500px;font-weight:700;border-radius:99px;min-width:20px;padding:1px 6px;text-align:center}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.bk{display:none}
+.sc{flex:1;overflow:auto;padding:4px 22px 30px;scrollbar-width:thin}
+.sc h1{font-size:25px;line-height:1.2;letter-spacing:-.015em;margin:8px 0 4px;font-weight:800;text-wrap:balance}
+.sc h2{font-size:14.500px;margin:26px 0 9px;font-weight:700}
+.lead{color:var(--dim);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:var(--card);border-radius:13px;box-shadow:var(--cardsh);overflow:hidden;display:flex;flex-direction:column}
+.card:hover{background:color-mix(in srgb,var(--card),var(--fg) 3%)}
+.card .x{padding:9px 12px 12px;font-weight:650;line-height:1.3}
+.card .x small{display:block;font-weight:400;color:var(--dim);font-size:13px;margin-top:3px}
+.card.big{grid-column:1/-1}.card.big .x{font-size:17px;padding:12px 15px 15px}.card.big .x small{font-size:14px}
+.pic{position:relative;display:block;overflow:hidden;background:var(--sel);aspect-ratio:16/9}
+.nd{position:absolute;left:8px;bottom:8px;background:rgb(0 0 0/.62);color:#fff;font-size:11.500px;font-weight:600;padding:2px 8px;border-radius:99px}
+.need{display:inline-block;font-size:12px;color:var(--dim);background:var(--sel);border-radius:99px;padding:1px 9px;font-weight:500}
+.list{background:var(--card);border-radius:13px;box-shadow:var(--cardsh);overflow:hidden;margin:0;padding:0;list-style:none}
+.list>*{padding:11px 14px;display:block;width:100%}
+.list>*+*{border-top:1px solid var(--line)}
+.list small{display:block;color:var(--dim);font-size:13px}
+.row{display:flex!important;align-items:center;gap:12px;justify-content:space-between}
+button.row:hover{background:var(--hov)}
+.hero{border-radius:14px;overflow:hidden;position:relative;margin-bottom:16px;aspect-ratio:16/9}
+.pp{position:absolute;right:9px;bottom:9px;width:32px;height:32px;border-radius:50%;background:rgb(0 0 0/.55);color:#fff;display:grid;place-items:center}
+.steps{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
+.steps button{display:flex;gap:12px;width:100%;padding:8px 10px;margin:0;border-radius:11px;align-items:flex-start}
+.steps button:hover{background:var(--hov)}
+.steps i{flex:none;width:24px;height:24px;border-radius:50%;font:700 13px/24px "Adwaita Sans",system-ui;text-align:center;background:var(--sel);transition:background .2s,color .2s}
+.steps .on i{background:var(--ac);color:#fff}
+.steps span{padding-top:1px;text-wrap:pretty}
+.note{color:var(--dim);margin:12px 10px 0 46px;font-size:13.500px}
+.act{margin:18px 0 0 46px}
+.btn{display:inline-block;background:var(--ac);color:#fff;font-weight:700;border-radius:10px;padding:8px 18px}
+.btn:hover{filter:brightness(1.08)}
+.btn.q{background:var(--sel);color:var(--fg)}
+details summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details summary::-webkit-details-marker{display:none}
+details[open] summary .ico{transform:rotate(90deg)}
+details ul{margin:9px 0 2px;padding-left:19px}details li{margin:4px 0}
+.toast{position:absolute;left:50%;bottom:20px;transform:translate(-50%,20px);background:#2b2b31;color:#fff;border-radius:99px;padding:8px 18px;font-weight:600;font-size:13.500px;opacity:0;transition:.2s;pointer-events:none;max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 12px rgb(0 0 0/.3)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.try{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13.500px;color:var(--muted-foreground,#777);padding:0 6px 4px}
+.try span{display:flex;gap:7px;align-items:center}
+.sw{width:20px;height:20px;border-radius:50%;border:2px solid transparent;box-shadow:0 0 0 1.500px transparent}
+.sw.on{box-shadow:0 0 0 2px currentColor}
+.try .t{border:1px solid var(--border,#8886);border-radius:8px;padding:3px 11px;color:var(--foreground,inherit)}
+@container app (max-width:600px){
+ .side{width:100%;border:0}.w:not(.open) .main{display:none}.w.open .side{display:none}.bk{display:grid}
+ .grid{grid-template-columns:1fr}.sc{padding-inline:14px}.act,.note{margin-left:10px}}
+
+</style></head><body>
+<div class="app"><div class="w">
+ <div class="side"><div class="hb"><span class="c">Tips</span></div>
+  <label class="srch"><span id="qi"></span><input id="q" placeholder="Search tips" aria-label="Search tips"></label><div class="nav" id="nav"></div></div>
+ <div class="main"><div class="hb"><button class="ib bk" id="back" aria-label="Back"></button><span class="c" id="title"></span><span id="pg" style="display:flex"></span><span class="cl" id="cl"></span></div><div class="sc" id="sc"></div></div>
+ <div class="toast"></div></div>
+ <div class="try"><span>Wallpaper color
+  <button class="sw on" data-ac="#2e8b57" style="background:#2e8b57" aria-label="Green"></button><button class="sw" data-ac="#3584e4" style="background:#3584e4" aria-label="Blue"></button><button class="sw" data-ac="#d9622b" style="background:#d9622b" aria-label="Orange"></button><button class="sw" data-ac="#8a5be0" style="background:#8a5be0" aria-label="Purple"></button><button class="sw" data-ac="#c74a7a" style="background:#c74a7a" aria-label="Pink"></button></span>
+  <button class="t" id="mode">Light / Dark</button></div></div>
+<script>(() => { const p = document.createElement('i'); p.style.cssText = 'color:var(--background,transparent);display:none'; document.body.append(p); const m = getComputedStyle(p).color.match(/[\d.]+/g) || []; p.remove();
+  let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  try { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--background').trim() || (dark ? '#000' : '#fff'); c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; dark = d[0] + d[1] + d[2] < 384; } catch {}
+  document.documentElement.toggleAttribute('data-dark', dark); })();
+const $i = (s, k, z) => { document.querySelector(s).innerHTML = ico(k, z); };
+
+// Animated tip pictures: every scene is a function of time returning SVG.
+const W = 480, H = 270;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ez = v => { v = clamp(v); return v * v * (3 - 2 * v); };
+const sg = (t, a, b) => ez((t - a) / (b - a));
+const lp = (a, b, v) => a + (b - a) * v;
+const n = v => (Math.round(v * 100) / 100).toString();
+const at = (t, p) => {
+  if (t <= p[0][0]) return [p[0][1], p[0][2]];
+  for (let i = 1; i < p.length; i++)
+    if (t <= p[i][0]) { const v = sg(t, p[i - 1][0], p[i][0]); return [lp(p[i - 1][1], p[i][1], v), lp(p[i - 1][2], p[i][2], v)]; }
+  return p.at(-1).slice(1);
+};
+const mix = (a, b, v) => a.map((x, i) => lp(x, b[i], v));
+const G = (s, a = 1, tr = '') => a <= 0.003 ? '' : `<g opacity="${n(a)}"${tr ? ` transform="${tr}"` : ''}>${s}</g>`;
+const R = (x, y, w, h, r, fill, x2 = '') => `<rect x="${n(x)}" y="${n(y)}" width="${n(Math.max(0, w))}" height="${n(Math.max(0, h))}" rx="${n(r)}" fill="var(--i-${fill})" ${x2}/>`;
+const T = (x, y, s, o = {}) => `<text x="${n(x)}" y="${n(y)}" font-size="${o.s || 11}" font-weight="${o.w || 500}" text-anchor="${o.a || 'start'}" fill="var(--i-${o.f || 'ink'})" opacity="${o.o ?? 1}">${s}</text>`;
+const desk = () => R(0, 0, W, H, 0, 'sky') +
+  '<ellipse cx="70" cy="250" rx="250" ry="150" fill="var(--i-sky2)"/><ellipse cx="420" cy="290" rx="230" ry="140" fill="var(--i-sky3)"/>';
+
+function win(x, y, w, h, o = {}) {
+  const { k = 'doc', a = 1, btn = 0, bar = true } = o;
+  const r = Math.min(8, w * 0.06), hb = bar ? Math.min(17, h * 0.15) : 0, p = w * 0.07;
+  let s = R(x - 1, y + 2, w + 2, h + 2, r + 1, 'shade') + R(x, y, w, h, r, 'win', 'stroke="var(--i-edge)" stroke-width=".8"');
+  if (bar) s += `<path d="M${n(x)} ${n(y + hb)}v${n(-(hb - r))}q0 ${n(-r)} ${n(r)} ${n(-r)}h${n(w - 2 * r)}q${n(r)} 0 ${n(r)} ${n(r)}v${n(hb - r)}z" fill="var(--i-head)"/>` +
+    `<circle cx="${n(x + w - hb * 0.62)}" cy="${n(y + hb / 2)}" r="${n(hb * 0.24)}" fill="var(--i-line)"/>`;
+  const cy = y + hb + (h - hb) * 0.12, ch = (h - hb) * 0.76, cw = w - 2 * p;
+  if (k === 'doc') {
+    s += R(x + p, cy, cw * 0.5, ch * 0.1, 2, 'mid');
+    for (let i = 0; i < 4; i++) s += R(x + p, cy + ch * (0.24 + i * 0.17), cw * [1, 0.88, 0.95, 0.6][i], ch * 0.06, 1.5, 'line');
+  } else if (k === 'files' || k === 'folders') {
+    const c = 4, g = cw / c;
+    for (let i = 0; i < 8; i++) {
+      const fx = x + p + (i % c) * g + g * 0.18, fy = cy + Math.floor(i / c) * ch * 0.52;
+      if (o.hide === i) continue;
+      s += k === 'files' ? file(fx, fy, g * 0.045) : folder(fx - g * 0.06, fy + 1, g * 0.7);
+    }
+  } else if (k === 'img') {
+    s += R(x + p * 0.6, cy - ch * 0.06, w - p * 1.2, ch * 1.16, 4, 'soft') +
+      `<path d="M${n(x + p)} ${n(cy + ch)}l${n(cw * 0.3)} ${n(-ch * 0.6)}l${n(cw * 0.2)} ${n(ch * 0.32)}l${n(cw * 0.16)} ${n(-ch * 0.22)}l${n(cw * 0.34)} ${n(ch * 0.5)}z" fill="var(--i-accent)"/>` +
+      `<circle cx="${n(x + w * 0.74)}" cy="${n(cy + ch * 0.22)}" r="${n(ch * 0.11)}" fill="var(--i-win)"/>`;
+  } else if (k === 'chart') {
+    for (let i = 0; i < 6; i++) { const bh = ch * [0.4, 0.65, 0.5, 0.85, 0.7, 1][i]; s += R(x + p + i * cw / 6, cy + ch - bh, cw / 6 * 0.62, bh, 2, i === 5 ? 'accent' : 'soft'); }
+  } else if (k === 'chat') {
+    for (let i = 0; i < 3; i++) s += R(x + p + (i % 2 ? cw * 0.35 : 0), cy + i * ch * 0.35, cw * 0.65, ch * 0.24, ch * 0.1, i % 2 ? 'accent' : 'soft');
+  } else if (k === 'button') {
+    s += R(x + p, cy, cw * 0.5, ch * 0.1, 2, 'mid') + R(x + p, cy + ch * 0.24, cw, ch * 0.06, 1.5, 'line') + R(x + p, cy + ch * 0.4, cw * 0.8, ch * 0.06, 1.5, 'line') +
+      R(x + p, cy + ch * 0.7, cw * 0.36, ch * 0.24, 5, btn ? 'accent' : 'soft') + (btn ? `<path d="M${n(x + p + cw * 0.14)} ${n(cy + ch * 0.82)}l3 3l6 -6" stroke="var(--i-win)" stroke-width="2" fill="none"/>` : '');
+  }
+  return G(s, a);
+}
+const file = (x, y, s = 1, f = 'soft') => `<g transform="translate(${n(x)} ${n(y)}) scale(${n(s)})"><path d="M2 0h9l5 5v13a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-16a2 2 0 0 1 2-2z" fill="var(--i-${f})" stroke="var(--i-mid)" stroke-width=".8"/><path d="M4 9h8M4 12.5h8M4 16h5" stroke="var(--i-mid)" stroke-width="1.3"/></g>`;
+const folder = (x, y, w) => `<g transform="translate(${n(x)} ${n(y)}) scale(${n(w / 22)})"><path d="M2 0h6l2.5 2.6h9.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-18a2 2 0 0 1-2-2v-13.600a2 2 0 0 1 2-2z" fill="var(--i-mid)"/><path d="M0 6h22v9.600a2 2 0 0 1-2 2h-18a2 2 0 0 1-2-2z" fill="var(--i-accent)"/></g>`;
+
+function bar(o = {}) {
+  const { act = 0, c = 3, right = '', solid = 0, hl = 0 } = o, fg = solid > 0.5 ? 'onbar' : 'barfg', df = hl > 0.5 ? 'onbar' : fg;
+  let s = R(0, 0, W, 16, 0, 'bar', `opacity="${n(0.0 + solid)}"`) + T(9, 11.5, 'Dec 24  9:45', { s: 8, f: fg, w: 650 });
+  const total = c * 5 + 9 + (c - 1) * 5 - 5; let x = 240 - total / 2;
+  if (hl) s += R(x - 8, 2, total + 21, 12, 6, 'bar', `opacity="${n(hl * 0.8)}"`);
+  for (let i = 0; i < c; i++) { const on = clamp(1 - Math.abs(i - act)); const w = 5 + 9 * on; s += R(x, 5.500, w, 5, 2.5, df, `opacity="${n(0.45 + 0.55 * on)}"`); x += w + 5; }
+  return s + right + `<circle cx="452" cy="8" r="3" fill="none" stroke="var(--i-${fg})" stroke-width="1.5"/><path d="M465 5.500v5M462.500 8h5" stroke="var(--i-${fg})" stroke-width="1.5"/>`;
+}
+
+// Dock: five apps, a line, pinned folders, trash.
+function dockGeo(s = 1, folders = 1) {
+  const z = 21 * s, g = 7 * s, p = 7 * s, sep = 9 * s, cnt = 5 + folders + 1;
+  const w = p * 2 + cnt * z + (cnt - 1) * g + sep, x = 240 - w / 2, h = z + p * 2 + 1, y = H - 7 - h;
+  const pos = i => x + p + i * (z + g) + (i > 4 ? sep : 0);
+  return { z, g, p, w, h, x, y, pos, cx: i => pos(i) + z / 2, cy: y + p + z / 2, sepx: pos(4) + z + (g + sep) / 2 };
+}
+const glyph = ['<circle cx="12" cy="12" r="5.500"/>', '<path d="M6 8h5l1.500 1.500h5.500v7.500h-12z"/>', '<path d="M7 7h10v2h-10zM7 11h10v2h-10zM7 15h6v2h-6z"/>', '<path d="M7 17l4-7l3 4l1.500-2l2.500 5z"/>', '<path d="M9 6v10.500a2.200 2.200 0 1 1-1.500-2v-7.500h9v7.500a2.200 2.200 0 1 1-1.500-2v-6.500z"/>'];
+const app = (i, x, y, z) => R(x, y, z, z, z * 0.27, `a${i + 1}`) + `<g transform="translate(${n(x)} ${n(y)}) scale(${n(z / 24)})" fill="var(--i-onapp)">${glyph[i]}</g>`;
+function dock(o = {}) {
+  const { s = 1, folders = 1, hl = -1, hv = 1, run = [0, 1, 1, 0, 0], dim = [], slide = 0, slot = 1, sepHl = 0 } = o;
+  const d = dockGeo(s, folders);
+  let b = R(d.x, d.y, d.w, d.h, 11 * s, 'bar', 'stroke="var(--i-baredge)" stroke-width=".8"');
+  if (hl >= 0) b += R(d.pos(hl) - 3.500 * s, d.y + 3 * s, d.z + 7 * s, d.h - 6 * s, 7 * s, 'accent', `opacity="${n(0.75 * hv)}"`);
+  for (let i = 0; i < 5; i++) {
+    b += app(i, d.pos(i), d.y + d.p - 1, d.z);
+    const c = run[i] || 0;
+    for (let k = 0; k < c; k++) b += `<circle cx="${n(d.cx(i) + (k - (c - 1) / 2) * 4.200 * s)}" cy="${n(d.y + d.h - 3.200 * s)}" r="${n(1.300 * s)}" fill="var(--i-onbar)" opacity="${dim[i] ? 0.4 : 1}"/>`;
+  }
+  b += R(d.sepx - 0.6 - sepHl, d.y + d.p, 1.200 + 2 * sepHl, d.z, 1, 'onbar', `opacity="${n(0.3 + 0.6 * sepHl)}"`);
+  const fz = Math.min(1, folders);
+  if (fz > 0.05) b += G(folder(d.pos(5) + 1, d.y + d.p + 1, d.z - 2), slot);
+  const tx = d.pos(5 + folders), ty = d.y + d.p;
+  b += `<g transform="translate(${n(tx)} ${n(ty)}) scale(${n(d.z / 24)})"><path d="M4 6h16l-1.800 15a2 2 0 0 1-2 1.700h-8.400a2 2 0 0 1-2-1.700z" fill="var(--i-onbar)" opacity=".75"/><rect x="3" y="2.500" width="18" height="3" rx="1.500" fill="var(--i-onbar)"/></g>`;
+  return G(b, 1, `translate(0 ${n(slide * 60)})`);
+}
+
+const cur = (x, y, down = 0, s = 1.35) => `<g transform="translate(${n(x)} ${n(y)}) scale(${n(s * (1 - 0.12 * down))})"><path d="M0 0v15.500l4-3.600l2.900 6.300l2.900-1.300l-2.900-6.200l5.400-.5z" fill="var(--i-cur)" stroke="var(--i-curedge)" stroke-width="1.300" stroke-linejoin="round"/></g>`;
+const rip = (t, x, y, a) => { const v = (t - a) / 0.45; return v <= 0 || v >= 1 ? '' : `<circle cx="${n(x)}" cy="${n(y)}" r="${n(lp(3, 17, ez(v)))}" fill="none" stroke="var(--i-accent)" stroke-width="2.500" opacity="${n(1 - v)}"/>`; };
+function keys(list, v, o = {}) {
+  if (v <= 0.01) return '';
+  const { x = 240, y = 196, down = 0 } = o;
+  const ws = list.map(k => Math.max(26, k.length * 7.200 + 16)), total = ws.reduce((a, b) => a + b, 0) + (list.length - 1) * 8;
+  let px = x - total / 2, s = '';
+  list.forEach((k, i) => { s += R(px, y + 3, ws[i], 24, 6, 'keyedge') + R(px, y + down * 2.500, ws[i], 24, 6, 'key') + T(px + ws[i] / 2, y + 16 + down * 2.500, k, { a: 'middle', s: 11.500, w: 650 }); px += ws[i] + 8; });
+  return G(s, v, `translate(0 ${n((1 - v) * 6)})`);
+}
+function pad(f, o = {}) { // touchpad with fingers at offsets
+  const { x = 240, y = 212, w = 132, h = 86, a = 1, c = 3, dx = 0, dy = 0, touch = 1 } = o;
+  let s = R(x - w / 2 - 1, y - h / 2 + 3, w + 2, h, 12, 'shade') + R(x - w / 2, y - h / 2, w, h, 11, 'key', 'stroke="var(--i-mid)" stroke-width="1.200"');
+  for (let i = 0; i < c; i++) { const fx = x + (i - (c - 1) / 2) * 23 + dx, fy = y + dy - (i === 1 ? 5 : 0); s += `<circle cx="${n(fx)}" cy="${n(fy)}" r="${n(lp(12, 9, touch))}" fill="var(--i-accent)" opacity="${n(0.25 + 0.65 * touch)}"/>`; }
+  return G(s, a);
+}
+function spot(o = {}) {
+  const { v = 1, text = '', ph = 'Search', rows = [], sel = 0, ic = 'search', y = 40, rv = 1, w = 250, caret = 1 } = o;
+  const x = 240 - w / 2, h = 28; let s = '';
+  const st = 'stroke="var(--i-baredge)" stroke-width=".8"';
+  s += R(x, y, w, h, 9, 'bar', st);
+  s += ic === 'search' ? `<circle cx="${x + 15}" cy="${y + 13}" r="4.500" fill="none" stroke="var(--i-onbar)" stroke-width="1.800"/><path d="M${x + 18.500} ${y + 16.500}l3.500 3.500" stroke="var(--i-onbar)" stroke-width="1.800"/>`
+    : `<rect x="${x + 10}" y="${y + 8}" width="10" height="13" rx="2" fill="none" stroke="var(--i-onbar)" stroke-width="1.700"/><rect x="${x + 12.500}" y="${y + 6}" width="5" height="3.500" rx="1" fill="var(--i-onbar)"/>`;
+  s += text ? T(x + 30, y + 18.500, text + (caret ? '<tspan fill="var(--i-accent2)">|</tspan>' : ''), { s: 13, f: 'onbar' }) : T(x + 30, y + 18.500, ph, { s: 13, f: 'onbar', o: 0.5 });
+  if (rows.length && rv > 0.01) {
+    let b = R(x, y + h + 5, w, rows.length * 25 + 10, 9, 'bar', st);
+    rows.forEach((r, i) => {
+      const ry = y + h + 10 + i * 25;
+      if (i === sel) b += R(x + 5, ry, w - 10, 25, 6, 'accent');
+      const f = i === sel ? 'onacc' : 'onbar';
+      if (r.i !== undefined) b += app(r.i, x + 12, ry + 4, 17);
+      if (r.sym) b += T(x + 20.500, ry + 17.500, r.sym, { s: 14, a: 'middle', f, w: 700 });
+      b += T(x + 37, ry + 16.800, r.t, { s: r.big ? 15 : 11.500, f, w: r.big ? 750 : 550 });
+      if (r.r) b += T(x + w - 14, ry + 16.500, r.r, { s: 10, a: 'end', f, o: 0.65 });
+    });
+    s += G(b, rv);
+  }
+  return G(s, v, `translate(0 ${n((1 - v) * -12)})`);
+}
+const typed = (t, a, s, cps = 9) => s.slice(0, clamp(Math.floor((t - a) * cps), 0, s.length));
+
+function strip(o) { // workspace strip under the top bar
+  const { v = 1, th = [], gap = -1, gv = 0, ring = -1, rv = 0, cur: cw = 0 } = o;
+  const w = 66, h = 38, g = 10, slot = gap >= 0 ? gv * (w * 0.55 + g) : 0;
+  const total = th.length * w + (th.length - 1) * g + slot; let x = 240 - total / 2; const y = 24; const pos = [];
+  let s = R(x - 10, y - 7, total + 20, h + 14, 12, 'bar', 'stroke="var(--i-baredge)" stroke-width=".8"');
+  th.forEach((k, i) => {
+    if (i === gap && slot > 0) { s += R(x, y, slot - g, h, 5, 'accent', `opacity="${n(0.55 * gv)}"`); pos.gap = x + (slot - g) / 2; x += slot; }
+    const wv = k.v ?? 1, tw = w * wv;
+    s += R(x, y, tw, h, 5, 'sky2') + (i === cw ? `<rect x="${n(x - 1.500)}" y="${y - 1.500}" width="${n(tw + 3)}" height="${h + 3}" rx="6.500" fill="none" stroke="var(--i-accent2)" stroke-width="2"/>` : '');
+    if (i === ring && rv > 0) s += `<rect x="${n(x - 1.500)}" y="${y - 1.500}" width="${n(tw + 3)}" height="${h + 3}" rx="6.500" fill="none" stroke="#fff" stroke-width="2.500" opacity="${n(rv)}"/>`;
+    (k.w || []).forEach(m => { s += win(x + m[0], y + m[1], m[2] * wv, m[3], { k: m[4], a: (m[5] ?? 1) * wv }); });
+    pos.push([x, y]); x += tw + g * wv;
+  });
+  return { svg: G(s, v, `translate(0 ${n((1 - v) * -56)})`), pos };
+}
+const mini = (cx, cy, v, w, h, o) => { const s = lp(1, 0.3, v); return win(cx - w * s / 2, cy - lp(8, h * s / 2, v), w * s, h * s, { ...o, a: lp(1, 0.88, v) }); };
+const screenIn = (x, y, w, h, s, off = 0) => `<svg x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" viewBox="0 0 480 270">${s}</svg>`;
+
+function qs(o = {}) {
+  const { lit = [1, 0, 0, 0], hide = -1, x = 296, y = 22, edit = 0 } = o; let s = R(x, y, 176, 146, 14, 'bar', 'stroke="var(--i-baredge)" stroke-width=".8"');
+  s += T(x + 12, y + 19, 'Sound', { s: 9, f: 'onbar', w: 700 }) + T(x + 164, y + 19, 'Speakers ▾', { s: 9, f: 'onbar', a: 'end', o: 0.75 }) + R(x + 12, y + 27, 152, 5, 2.500, 'onbar', 'opacity=".22"') + R(x + 12, y + 27, 96, 5, 2.500, 'accent2') + `<circle cx="${x + 108}" cy="${y + 29.500}" r="6" fill="var(--i-onbar)"/>`;
+  ['Wi-Fi', 'Bluetooth', 'Caffeine', 'Dark Style', 'Night Light', 'Power'].forEach((k, i) => {
+    const tx = x + 10 + (i % 2) * 80, ty = y + 45 + Math.floor(i / 2) * 32;
+    if (i === hide) { s += `<rect x="${tx}" y="${ty}" width="76" height="27" rx="9" fill="none" stroke="var(--i-onbar)" stroke-dasharray="3 3" opacity=".35"/>`; return; }
+    s += tile(tx, ty, k, i, lit[i]);
+  });
+  return s;
+}
+const tile = (x, y, k, i, on, w = 76) => R(x, y, w, 27, 9, on ? 'accent' : 'tile') + `<circle cx="${n(x + 13)}" cy="${n(y + 13.500)}" r="4" fill="none" stroke="var(--i-${on ? 'onacc' : 'onbar'})" stroke-width="2"/>` + (w > 40 ? T(x + 23, y + 17, k, { s: 9, f: on ? 'onacc' : 'onbar', w: 650 }) : '');
+
+const fade = (t, d) => Math.min(1, t / 0.3, (d - t) / 0.35);
+const S = {};
+const scene = (id, d, steps, poster, draw) => { S[id] = { d, steps, poster, draw: t => desk() + G(draw(t), clamp(fade(t, d))) }; };
+
+// ---- Dock ----
+const PW = 74, PH = 48;
+function picker(t, pull) {
+  const d = dockGeo(1, 1), ix = d.cx(1), pv = sg(t, 1.2, 1.5) - sg(t, 3.0, pull ? 3.5 : 3.25);
+  const px = i => ix - 60 + i * (PW + 8), py = d.y - PH - 26, k = ['files', 'img', 'chart'];
+  const T0 = [96, 40, 210, 132], P1 = [px(1), py + 6, PW, PH];
+  const c = pull ? at(t, [[0, 330, 130], [1.0, ix, d.cy], [1.6, ix, d.cy], [2.3, px(1) + 40, py + 14], [2.7, px(1) + 40, py + 14], [3.8, 210, 50], [6, 210, 50]])
+    : at(t, [[0, 330, 130], [1.0, ix, d.cy], [1.6, ix, d.cy], [2.4, px(1) + 40, py + 30], [3.4, px(1) + 40, py + 30], [4.6, 330, 190]]);
+  let s = bar() + win(262, 46, 190, 128, { k: 'doc' });
+  const down = pull ? (t > 2.6 && t < 4.4 ? 1 : 0) : 0;
+  let front = '';
+  if (pull ? t > 2.7 : t > 3.0) {
+    const g = pull ? sg(t, 2.9, 3.4) : sg(t, 3.0, 3.45), r = mix(P1, T0, g);
+    if (pull) { r[0] = c[0] - lp(40, 114, g); r[1] = c[1] - lp(8, 10, g); }
+    front = win(...r, { k: 'img' });
+  }
+  if (!pull) s += front;
+  let pop = R(px(0) - 8, py - 2, 3 * PW + 32, PH + 24, 12, 'bar', 'stroke="var(--i-baredge)" stroke-width=".8"');
+  const hv = sg(t, 2.0, 2.3);
+  pop += R(px(1) - 4, py + 1, PW + 8, PH + 18, 8, 'onbar', `opacity="${n(0.16 * hv)}"`);
+  k.forEach((q, i) => { if (!(i === 1 && t > 2.7 && pull)) pop += win(px(i), py + 6, PW, PH, { k: q }); pop += R(px(i) + 20, py + PH + 11, PW - 40, 3, 1.500, 'onbar', 'opacity=".6"'); });
+  s += G(pop, pv, `translate(${n(ix * (1 - pv) * 0.4)} ${n(d.y * (1 - pv) * 0.4)}) scale(${n(lp(0.6, 1, pv))})`) + dock({ run: [0, 3, 1, 0, 0], hl: 1, hv: sg(t, 0.9, 1.1) * 0.4 });
+  if (pull) s += front;
+  return s + rip(t, ix, d.cy, 1.1) + (pull ? '' : rip(t, px(1) + 40, py + 30, 2.8)) + cur(...c, down || (t > 1.05 && t < 1.2));
+}
+scene('picker', 6, [0, 1.7], 2.5, t => picker(t, false));
+scene('pull', 6, [0, 1.7, 2.8], 3.25, t => picker(t, true));
+scene('minimize', 6.6, [0, 2.0, 3.8], 2.3, t => {
+  const d = dockGeo(1, 1), ix = d.cx(2), A = [140, 44, 210, 134];
+  const c = at(t, [[0, 380, 120], [0.8, 245, 52], [1.0, 245, 52], [2.1, ix + 14, 222], [3.0, ix + 14, 222], [4.0, ix, d.cy], [4.4, ix, d.cy], [5.4, 360, 190]]);
+  let s = bar(), m = sg(t, 1.6, 2.1), w = '';
+  if (t < 2.8) { const dx = t < 1 ? 0 : c[0] - 245, dy = t < 1 ? 0 : c[1] - 52; w = m <= 0 ? win(A[0] + dx, A[1] + dy, A[2], A[3], {}) : mini(c[0], c[1] - m * 16, m, A[2], A[3], {}); } else {
+    const g = t < 4.3 ? sg(t, 2.8, 3.1) : 1 - sg(t, 4.3, 4.7), r = mix(t < 4.3 ? [ix - 18, 186, 63, 40] : A, [ix - 8, d.cy - 5, 16, 10], g);
+    w = g >= 1 ? '' : win(...r, { a: 1 - g * 0.6 });
+  }
+  const lit = sg(t, 1.8, 2.1) - sg(t, 2.8, 3.1);
+  s += (t < 2.8 ? dock({ hl: 2, hv: lit }) + w : w + dock({ hl: 2, hv: lit, dim: [0, 0, t < 4.3] }));
+  return s + rip(t, ix, d.cy, 4.2) + cur(...c, t > 0.9 && t < 2.8);
+});
+scene('folder', 6, [0, 2.7], 4.2, t => {
+  const op = sg(t, 1.6, 2.0), d = dockGeo(1, 1 + op), fx = d.cx(6);
+  const from = [128, 86], c = at(t, [[0, 330, 90], [0.8, ...from], [1.0, ...from], [2.1, fx, d.cy], [3.5, fx, d.cy], [4.8, fx + 30, d.cy - 70]]);
+  let s = bar() + win(54, 40, 236, 136, { k: 'folders' });
+  s += dock({ folders: 1 + op, slot: 1 });
+  if (t > 2.3) s += folder(d.pos(6) + 1, d.y + d.p + 1, d.z - 2); else if (op > 0) s += R(d.pos(6) - 2, d.y + d.p - 2, d.z + 4, d.z + 4, 6, 'accent', `opacity="${n(op * 0.5)}"`);
+  if (t > 1 && t <= 2.3) s += G(folder(c[0] - 12, c[1] - 10, 27), 0.9);
+  const pv = sg(t, 3.1, 3.4); let p = R(fx - 62, 84, 124, 124, 13, 'bar', 'stroke="var(--i-baredge)" stroke-width=".8"') + R(fx - 50, 95, 44, 4, 2, 'onbar', 'opacity=".7"');
+  for (let i = 0; i < 6; i++) p += file(fx - 47 + (i % 3) * 37, 110 + Math.floor(i / 3) * 46, 1.25, 'win') + R(fx - 48 + (i % 3) * 37, 139 + Math.floor(i / 3) * 46, 22, 3, 1.500, 'onbar', 'opacity=".5"');
+  s += G(p, pv, `translate(${n(fx * (1 - pv) * 0.4)} ${n(d.y * (1 - pv) * 0.4)}) scale(${n(lp(0.6, 1, pv))})`);
+  return s + rip(t, fx, d.cy, 3.0) + cur(...c, t > 0.9 && t < 2.3);
+});
+scene('resize', 5.6, [0, 1.3], 2.4, t => {
+  const s = 1 + 0.55 * sg(t, 1.4, 2.2) - 0.75 * sg(t, 2.5, 3.4) + 0.35 * sg(t, 3.7, 4.3), d = dockGeo(s, 1);
+  const x = d.sepx, y = d.y + d.h / 2, v = sg(t, 0, 0.9);
+  const cx = lp(350, x, v), cy = lp(120, t < 1.4 ? dockGeo(1, 1).cy : y, v), hv = sg(t, 0.8, 1.0);
+  const ar = `<g transform="translate(${n(cx)} ${n(cy)})"><path d="M0 -14l5 6h-3.400v16h3.400l-5 6l-5 -6h3.400v-16h-3.400z" fill="var(--i-cur)" stroke="var(--i-curedge)" stroke-width="1.200"/></g>`;
+  return bar() + win(120, 38, 220, 128, { k: 'chart' }) + dock({ s, sepHl: hv }) + (hv > 0.5 ? ar : cur(cx, cy));
+});
+
+// ---- Spotlight ----
+const APPS = [{ i: 4, t: 'Music' }, { i: 0, t: 'Web' }, { i: 2, t: 'Text Editor' }];
+scene('search', 5.6, [0, 1.3, 2.9], 2.4, t => {
+  const v = sg(t, 0.8, 1.05) - sg(t, 3.3, 3.5), q = typed(t, 1.4, 'text', 6), g = sg(t, 3.4, 3.8);
+  return bar() + (g > 0 ? win(...mix([200, 100, 80, 50], [120, 38, 240, 150], g), { a: g }) : '') + dock({ run: [0, 0, t > 3.4 ? 1 : 0, 0, 0] }) +
+    spot({ v, text: q, rows: q ? [{ i: 2, t: 'Text Editor' }, { i: 0, t: 'Characters' }, { i: 1, t: 'Text Size', r: 'Settings' }].slice(0, q.length > 2 ? 2 : 3) : [], rv: 1 }) +
+    keys(['Super', 'Space'], sg(t, 0.1, 0.3) - sg(t, 1.2, 1.4), { down: t > 0.7 && t < 1 }) + keys(['Enter'], sg(t, 2.7, 2.9) - sg(t, 3.6, 3.8), { down: t > 3.1 && t < 3.4 });
+});
+scene('math', 7.4, [0, 3.0, 5.4], 2.2, t => {
+  const a = typed(t, 0.7, '15% of 80'), b = typed(t, 3.3, '5 km', 7), two = t > 3.1, q = two ? b : a;
+  let rows = [];
+  if (!two && a.length > 8) rows = [{ sym: '=', t: '12', big: 1, r: '15% of 80' }];
+  if (two && b.length > 3) rows = [{ sym: '⇄', t: '3.10686 mi', big: 1, r: '5 km → mi' }];
+  const done = sg(t, 6.1, 6.3);
+  return bar() + win(120, 38, 240, 150, { a: 0.55 }) + dock() + spot({ v: 1 - done, text: q, rows, y: 56 }) + keys(['Enter'], sg(t, 5.3, 5.500) - sg(t, 6.5, 6.7), { down: t > 5.9 && t < 6.2 }) +
+    G(R(196, 116, 88, 26, 13, 'bar') + T(240, 133, 'Copied', { a: 'middle', f: 'onbar', s: 12, w: 650 }), sg(t, 6.1, 6.3));
+});
+scene('clip', 6.4, [0, 1.6, 4.2], 2.6, t => {
+  const v = sg(t, 0.8, 1.05) - sg(t, 3.5, 3.7), sel = t < 1.9 ? 0 : t < 2.5 ? 1 : 2, pasted = t > 4.8;
+  return bar() + win(110, 36, 260, 156, {}) + (pasted ? R(128, 158, 150, 8, 2, 'accent') : '') + dock() +
+    spot({ v, ph: 'Clipboard', ic: 'clip', y: 44, sel, rows: [{ t: 'https://turtleos.org' }, { t: 'Lunch at 12:30?' }, { t: 'Room 204, 3rd floor' }, { t: 'sudo dnf upgrade' }] }) +
+    keys(['Super', 'V'], sg(t, 0.1, 0.3) - sg(t, 1.2, 1.4), { down: t > 0.7 && t < 1 }) + keys(['↓'], sg(t, 1.6, 1.7) - sg(t, 2.8, 2.9), { down: (t > 1.85 && t < 2.05) || (t > 2.45 && t < 2.65) }) +
+    keys(['Enter'], sg(t, 3.0, 3.1) - sg(t, 3.7, 3.8), { down: t > 3.35 && t < 3.55 }) + keys(['Ctrl', 'V'], sg(t, 4.1, 4.3) - sg(t, 5.3, 5.500), { down: t > 4.7 && t < 5 });
+});
+scene('shortcut', 6.4, [0, 2.2, 3.6], 4.0, t => {
+  const mv = sg(t, 1.2, 1.4) - sg(t, 2.6, 2.75), rec = t > 2.7;
+  const c = at(t, [[0, 380, 190], [0.9, 180, 96], [1.4, 180, 96], [2.2, 232, 142], [2.8, 232, 142], [3.6, 400, 200]]);
+  const set = t > 4.3;
+  let s = bar() + win(120, 38, 240, 150, { a: 0.5 }) + dock();
+  s += rec ? spot({ v: 1, y: 56, text: set ? 'Super + M' : '', ph: 'Press a shortcut for Music', caret: 0, rows: set ? [{ i: 4, t: 'Music', r: 'Super + M' }] : [] }) : spot({ v: 1, y: 56, text: 'mu', rows: [{ i: 4, t: 'Music' }, { i: 0, t: 'Multimedia' }] });
+  s += G(R(184, 100, 124, 62, 9, 'bar', 'stroke="var(--i-baredge)"') + R(189, 131, 114, 22, 5, 'accent', `opacity="${t > 2 ? 1 : 0}"`) + T(196, 119, 'Pin to Dock', { s: 10.500, f: 'onbar' }) + T(196, 146, 'Set Shortcut…', { s: 10.500, f: t > 2 ? 'onacc' : 'onbar' }), mv);
+  return s + rip(t, 180, 96, 1.1) + rip(t, 232, 142, 2.5) + keys(['Super', 'M'], sg(t, 3.6, 3.8) - sg(t, 5, 5.2), { down: t > 4.2 && t < 4.5 }) + cur(...c);
+});
+
+// ---- Workspaces ----
+function stripScene(t, gap) {
+  const c0 = [250, 62], drop = gap ? null : 1;
+  const th = [{ w: [[8, 8, 30, 20, 'chart']] }, { w: [[26, 9, 32, 22, 'img']] }, { w: [] }];
+  const sv = sg(t, 1.6, 1.9) - sg(t, 4.7, 5.0), over = sg(t, 2.3, 2.6), hold = t < 3.5;
+  let st = strip({ v: sv, th, gap: gap && t < 3.5 ? 1 : -1, gv: over, ring: gap ? -1 : 1, rv: over * (1 - sg(t, 3.5, 3.7)) });
+  const tgt = gap ? [st.pos.gap ?? 198, 44] : [st.pos[1][0] + 24, 48];
+  const c = at(t, [[0, 390, 150], [0.8, ...c0], [1.0, ...c0], [1.7, 240, 22], [2.0, 240, 30], [2.6, gap ? 198 : st.pos[1][0] + 24, 48], [3.6, gap ? 198 : st.pos[1][0] + 24, 48], [4.8, 330, 140]]);
+  if (!hold) {
+    const nw = [gap ? 18 : 6, 10, 30, 20, 'doc'];
+    const t2 = gap ? [th[0], { w: [nw], v: lp(0.55, 1, sg(t, 3.5, 3.8)) }, th[1], th[2]] : [th[0], { w: [th[1].w[0], nw] }, th[2]];
+    st = strip({ v: sv, th: t2 });
+  }
+  let s = win(110, 70, 130, 100, { k: 'chart' });
+  const m = sg(t, 1.6, 2.0);
+  s += dock() + bar({ hl: sg(t, 1.5, 1.7) * (1 - sg(t, 4.7, 5)), c: gap && !hold ? 4 : 3 }) + st.svg;
+  if (hold) s += m > 0 ? mini(c[0], c[1], m, 180, 120, {}) : win(160 + c[0] - c0[0], 54 + c[1] - c0[1], 180, 120, {});
+  return s + cur(...c, t > 0.9 && t < 3.5);
+}
+scene('strip', 5.8, [0, 1.9], 2.9, t => stripScene(t, false));
+scene('gap', 5.8, [0, 1.9, 3.4], 3.1, t => stripScene(t, true));
+scene('overview', 5, [0, 1.9], 2.2, t => {
+  const v = sg(t, 0.8, 1.3) - sg(t, 3.3, 3.8), c = at(t, [[1.4, 400, 210], [2.6, 360, 150], [5, 360, 150]]);
+  const A = [[60, 40, 190, 120, 'files'], [230, 60, 180, 120, 'img'], [130, 90, 180, 116, 'doc']], B = [[46, 92, 118, 76], [303, 92, 122, 82], [176, 92, 116, 76]];
+  const o = t > 3.2 ? [0, 2, 1] : [0, 1, 2];
+  return R(0, 0, W, H, 0, 'bar', `opacity="${n(v * 0.35)}"`) + bar() + strip({ v, th: [{ w: [[6, 7, 26, 18, 'files'], [30, 12, 28, 18, 'doc']] }, { w: [[18, 9, 30, 20, 'chart']] }, { w: [] }] }).svg +
+    o.map(i => win(...mix(A[i].slice(0, 4), B[i], v), { k: A[i][4] })).join('') + dock({ run: [0, 1, 1, 1, 0] }) +
+    (v > 0.9 && t > 2.3 ? '<rect x="300" y="89" width="128" height="88" rx="9" fill="none" stroke="var(--i-accent2)" stroke-width="2.500"/>' : '') + rip(t, 360, 150, 3.1) + keys(['Super'], sg(t, 0.1, 0.3) - sg(t, 1.3, 1.5), { down: t > 0.7 && t < 1 }) + (t > 1.4 ? cur(...c) : '');
+});
+scene('monitors', 6, [0, 2.2], 2.9, t => {
+  const off = sg(t, 1.2, 1.9) + sg(t, 3.2, 3.9);
+  const sl = (k, i) => G(k, 1, `translate(${n((i - off) * 500)} 0)`);
+  const L = desk() + win(70, 50, 220, 140, { k: 'doc' }) + win(230, 90, 200, 120, { k: 'chat' }) + bar({ act: 0 }) + dock();
+  const Rr = desk() + sl(win(100, 50, 280, 170, { k: 'img' }), 0) + sl(win(60, 50, 210, 160, { k: 'chart' }) + win(250, 80, 180, 140, { k: 'files' }), 1) + sl(win(120, 60, 240, 160, { k: 'button' }), 2) +
+    R(208, 4, 64, 17, 8.500, 'bar') + [0, 1, 2].map(i => { const on = clamp(1 - Math.abs(i - off)); return R(218 + i * 14 + (off > i ? 9 * clamp(off - i) : 0), 10, 5 + 9 * on, 5, 2.500, 'onbar', `opacity="${n(0.45 + 0.55 * on)}"`); }).join('');
+  const mon = (x, s) => R(x - 4, 50, 218, 126, 8, 'bezel') + screenIn(x, 54, 210, 118, s) + R(x + 90, 176, 30, 14, 0, 'bezel') + R(x + 70, 189, 70, 5, 2.500, 'bezel');
+  const c = at(t, [[0, 330, 130], [0.9, 353, 61], [5.500, 353, 61]]);
+  return mon(26, L) + mon(248, Rr) + cur(...c, 0, 1.100) + (t > 1 && t < 4.2 ? `<g transform="translate(372 60)"><rect x="0" y="0" width="12" height="19" rx="6" fill="var(--i-key)" stroke="var(--i-mid)"/><rect x="4.500" y="${n(4 + (t * 9) % 7)}" width="3" height="4" rx="1.500" fill="var(--i-accent)"/></g>` : '');
+});
+scene('calm', 6.4, [0, 3.0], 4.05, t => {
+  const A = win(70, 42, 210, 140, { k: 'doc' }) + win(250, 74, 170, 116, { k: 'chat' }), B = win(110, 42, 260, 150, { k: 'img' });
+  const f = sg(t, 1.0, 1.7), wv = sg(t, 3.5, 4.4), x = lp(-20, 500, wv);
+  const lab = t < 2.8 ? 'Fade' : 'Wipe', lv = t < 2.8 ? 1 - sg(t, 2.6, 2.8) : sg(t, 2.8, 3.0);
+  let s = t < 2.9 ? G(A, 1 - f) + G(B, f) : `<svg x="0" y="0" width="${n(Math.max(0.01, x))}" height="270">${A}</svg><svg x="${n(x)}" y="0" width="480" height="270" viewBox="${n(x)} 0 480 270">${B}</svg>` + (wv > 0 && wv < 1 ? R(x - 5, 0, 10, 270, 0, 'bar') : '');
+  return s + bar({ act: t < 2.9 ? f : 1 - wv }) + dock() + G(R(206, 190, 68, 25, 12.500, 'key', 'stroke="var(--i-mid)" stroke-width=".8"') + T(240, 206.500, lab, { a: 'middle', s: 12, w: 700 }), lv);
+});
+scene('tagalong', 6, [0, 2.7], 3.4, t => {
+  const off = sg(t, 3.0, 3.6) + sg(t, 4.2, 4.8), mv = sg(t, 1.0, 1.2) - sg(t, 2.2, 2.35), W0 = [286, 56, 150, 100];
+  const c = at(t, [[0, 200, 210], [0.8, 350, 63], [1.3, 350, 63], [1.9, 380, 114], [2.4, 380, 114], [3.2, 300, 225]]);
+  const sl = (k, i) => G(k, 1, `translate(${n((i - off) * 500)} 0)`);
+  let s = sl(win(50, 44, 210, 140, { k: 'doc' }), 0) + sl(win(60, 50, 230, 150, { k: 'img' }), 1) + sl(win(40, 44, 200, 150, { k: 'chart' }), 2) + win(...W0, { k: 'chat' }) + bar({ act: off }) + dock();
+  s += G(R(350, 70, 104, 58, 9, 'bar', 'stroke="var(--i-baredge)"') + R(355, 102, 94, 21, 5, 'accent', `opacity="${t > 1.7 ? 1 : 0}"`) + T(362, 92, 'Pin to Top', { s: 10.500, f: 'onbar' }) + T(362, 116.500, 'Tag Along', { s: 10.500, f: t > 1.7 ? 'onacc' : 'onbar' }), mv);
+  return s + rip(t, 350, 63, 0.9) + rip(t, 380, 114, 2.1) + cur(...c);
+});
+
+// ---- Windows ----
+function backDrag(t, lift) {
+  const B = [50, 40, 220, 146], F = [214, 72, 210, 132], from = [84, 78];
+  const c = at(t, lift ? [[0, 90, 220], [0.8, 330, 92], [1.0, 330, 92], [2.0, 130, 140], [3.2, 130, 140], [3.6, 120, 146], [5, 120, 200]] : [[0, 330, 230], [0.9, ...from], [1.1, ...from], [2.4, 320, 158], [3.0, 320, 158], [4.2, 380, 226]]);
+  const lifted = lift && t > 2.7, dropAt = lift ? 3.7 : 2.8, drag = t > 1.05 && t < dropAt;
+  const back = win(...B, { k: 'files', hide: !lift && t > 1.05 ? 0 : -1 }) + (lift && t > dropAt ? file(112, 128, 1.3, 'accent') : '');
+  const front = win(...F, lift ? { k: 'img' } : {}) + (!lift && t > dropAt ? file(300, 172, 1.15, 'accent') : '');
+  const g = lift ? sg(t, 2.7, 2.9) : 0;
+  return bar() + (lifted ? front + back : back + front) + (lift ? `<rect x="${B[0] - 2}" y="${B[1] - 2}" width="${B[2] + 4}" height="${B[3] + 4}" rx="10" fill="none" stroke="var(--i-accent2)" stroke-width="2.500" opacity="${n(g * (1 - sg(t, 3.7, 4)))}"/>` : '') + dock() + (drag ? file(c[0] - 6, c[1] - 4, 1.4, 'accent') : '') + cur(...c, drag);
+}
+scene('bgdrag', 5, [0, 2.0], 2.0, t => backDrag(t, false));
+scene('lift', 5.2, [0, 2.0, 3.4], 3.1, t => backDrag(t, true));
+scene('bring', 5.4, [0, 2.4], 1.7, t => {
+  const up = t > 1.2, on = t > 3.0, c = at(t, [[0, 380, 230], [1.0, 96, 157], [1.8, 96, 157], [2.0, 98, 159], [3.6, 98, 159], [4.6, 200, 220]]);
+  const b = win(50, 40, 220, 146, { k: 'button', btn: on }), a = win(210, 66, 210, 138, { k: 'chart' });
+  return bar() + (up ? a + b : b + a) + dock() + rip(t, 96, 157, 1.1) + rip(t, 98, 159, 2.9) + cur(...c, (t > 1.05 && t < 1.25) || (t > 2.85 && t < 3.05));
+});
+const pip = (x, y, a = 1, w = 112, h = 64) => G(R(x - 1, y + 2, w + 2, h + 2, 8, 'shade') + R(x, y, w, h, 7, 'video') + `<circle cx="${n(x + w * 0.3)}" cy="${n(y + h * 0.42)}" r="10" fill="var(--i-accent2)" opacity=".85"/><path d="M${n(x)} ${n(y + h - 7)}q${n(w * 0.25)} -26 ${n(w * 0.5)} -10t${n(w * 0.5)} -8v18a7 7 0 0 1 -7 7h${n(-(w - 14))}a7 7 0 0 1 -7 -7z" fill="var(--i-accent)"/>`, a);
+scene('psnap', 5.6, [0, 1.7], 2.0, t => {
+  const p = at(t, [[0, 210, 104], [1.0, 210, 104], [1.6, 248, 130], [2.6, 356, 194], [3.4, 356, 194], [3.7, 356, 194]]);
+  const hold = t > 0.9 && t < 1.55, c = at(t, [[0, 400, 90], [0.8, 262, 132], [1.0, 262, 132], [1.6, 300, 158], [2.6, 312, 168], [5, 312, 168]]);
+  const tr = t > 1.55 && t < 2.5 ? [0.12, 0.08].map((a, i) => { const q = at(t - 0.08 * (i + 1), [[1.0, 210, 104], [1.6, 248, 130], [2.6, 356, 194]]); return pip(...q, a); }).join('') : '';
+  return bar() + win(60, 36, 300, 166, {}) + dock({ slide: 1 }) + tr + pip(...p) + cur(...c, hold);
+});
+scene('pdodge', 5.6, [0, 2.4], 1.75, t => {
+  const out = sg(t, 1.3, 1.75), inn = sg(t, 1.75, 2.2), x = t < 1.75 ? lp(356, 490, out) : lp(-124, 12, inn);
+  const c = at(t, [[0, 200, 130], [1.4, 372, 200], [2.8, 416, 226], [5.500, 416, 226]]);
+  return bar() + win(60, 30, 360, 226, { k: 'button', btn: 0 }) + R(350, 214, 58, 24, 7, t > 3.1 ? 'accent' : 'soft') + pip(x, 194) + rip(t, 416 - 30, 226, 3.0) + cur(c[0] - (t > 2.8 ? 30 * sg(t, 2.8, 2.9) : 0), c[1]);
+});
+
+// ---- Top bar ----
+scene('edit', 7, [0, 1.9, 4.8], 3.2, t => {
+  const ev = sg(t, 1.6, 1.9) - sg(t, 5.5, 5.8), from = [336, 113], to = [414, 9];
+  const menu = sg(t, 0.95, 1.1) - sg(t, 1.5, 1.6), placed = t > 3.9;
+  const c = at(t, [[0, 230, 190], [0.8, 330, 100], [1.0, 330, 100], [1.4, 280, 116], [1.7, 280, 116], [2.3, ...from], [2.6, ...from], [3.7, ...to], [4.1, ...to], [5.0, 384, 192], [5.4, 384, 192]]);
+  const right = placed ? R(404, 1.500, 21, 13, 6.500, 'accent') + '<circle cx="414.500" cy="8" r="3" fill="none" stroke="var(--i-onacc)" stroke-width="1.800"/>' : '';
+  let s = win(50, 40, 220, 146, { k: 'doc' }) + dock() + R(0, 0, W, H, 0, 'bar', `opacity="${n(ev * 0.5)}"`) + bar({ solid: ev, right: G(R(400, 1.500, 30, 13, 6.500, 'onbar', 'opacity=".25"'), t > 3.2 && !placed ? 1 : 0) + right }) + G(qs({ lit: [1, 1, 0, 0, 0, 0], hide: t > 2.55 ? 2 : -1 }), 1);
+  s += G(R(356, 180, 56, 23, 11.500, 'accent') + T(384, 195.500, 'Done', { a: 'middle', f: 'onacc', s: 11, w: 700 }), ev);
+  s += G(R(226, 104, 88, 26, 8, 'bar', 'stroke="var(--i-baredge)"') + T(236, 121, 'Edit Layout…', { s: 10.500, f: 'onbar' }), menu);
+  if (t > 2.55 && !placed) { const m = sg(t, 3.1, 3.5); s += G(tile(c[0] - lp(30, 13, m), c[1] - 13, 'Caffeine', 2, 1, lp(76, 27, m)), 0.95); }
+  return s + rip(t, 330, 100, 0.9) + rip(t, 280, 116, 1.5) + rip(t, 384, 192, 5.3) + cur(...c, t > 2.5 && t < 3.9);
+});
+S.screenoff = { d: 6, steps: [0, 2.8], poster: 0.95, draw: t => {
+  const dark = sg(t, 1.1, 1.4) - sg(t, 3.7, 3.9);
+  return desk() + bar() + win(60, 40, 230, 146, { k: 'chart' }) + win(250, 76, 170, 118, { k: 'chat' }) + dock({ run: [0, 1, 0, 1, 0] }) + `<rect width="480" height="270" fill="#000" opacity="${n(dark)}"/>` +
+    keys(['Ctrl', 'Super', 'L'], Math.min(1, sg(t, 0.1, 0.3) - sg(t, 1.7, 2.0)), { down: t > 0.8 && t < 1.2 }) + keys(['Any key'], sg(t, 2.9, 3.1) - sg(t, 4.2, 4.4), { down: t > 3.5 && t < 3.8 });
+} };
+
+// ---- Bluetooth, color, pointer ----
+scene('sound', 5.6, [0, 1.8], 2.9, t => {
+  const on = t > 1.6, c = at(t, [[0, 170, 200], [1.3, 344, 99], [2.2, 344, 99], [3.6, 400, 190]]), x = 128, w = 236;
+  const wave = (cx, cy, v) => [0, 1, 2].map(i => { const p = (t * 1.1 + i / 3) % 1; return `<circle cx="${cx}" cy="${cy}" r="${n(lp(14, 40, p))}" fill="none" stroke="var(--i-accent2)" stroke-width="2.500" opacity="${n((1 - p) * v * 0.8)}"/>`; }).join('');
+  let s = bar() + dock() + R(x, 30, w, 154, 14, 'bar', 'stroke="var(--i-baredge)" stroke-width=".8"') + T(x + 14, 52, 'Bluetooth', { s: 13, w: 750, f: 'onbar' }) + R(x + w - 44, 40, 30, 16, 8, 'accent') + `<circle cx="${x + w - 22}" cy="48" r="6" fill="var(--i-onacc)"/>`;
+  [['Headphones', '68%', 1], ['Mouse', '84%', 1], ['Speaker', 'Disconnected', 0]].forEach((r, i) => {
+    const y = 66 + i * 38; if (i === 0) s += R(x + 6, y, w - 12, 36, 9, 'onbar', 'opacity=".08"');
+    s += `<circle cx="${x + 28}" cy="${y + 18}" r="12" fill="var(--i-${r[2] ? 'accent' : 'tile'})"/>` + R(x + 23.500, y + 13.500, 9, 9, 3, r[2] ? 'onacc' : 'onbar') + T(x + 48, y + 16, r[0], { s: 11, f: 'onbar', w: 650 }) + T(x + 48, y + 28, i === 0 && on ? '68% · Playing sound' : r[1], { s: 9, f: 'onbar', o: 0.65 });
+    if (i === 0) { const cx = x + w - 28, cy = y + 18; s += `<circle cx="${cx}" cy="${cy}" r="12" fill="var(--i-${on ? 'accent' : 'tile'})"/><path d="M${cx - 6} ${cy - 2.500}h3l4.500 -4v13l-4.500 -4h-3z" fill="var(--i-${on ? 'onacc' : 'onbar'})"/><path d="M${cx + 3.500} ${cy - 3.500}q3 3.500 0 7" stroke="var(--i-${on ? 'onacc' : 'onbar'})" stroke-width="1.600" fill="none"/>`; }
+  });
+  return s + (on ? wave(x + 28, 84, sg(t, 1.6, 2)) : '') + rip(t, 344, 92, 1.5) + cur(...c);
+});
+S.color = { d: 7.2, steps: [0, 2.4], poster: 3.4, draw: t => {
+  const hues = ['var(--ac0)', '#e0662f', '#8a5be0'], idx = t < 2.4 ? 0 : t < 4.4 ? 1 : 2, v = idx === 0 ? 1 : sg(t, idx === 1 ? 2.4 : 4.4, idx === 1 ? 2.8 : 4.8), back = sg(t, 6.6, 7.1);
+  const sx = i => 176 + i * 34, c = at(t, [[0, 380, 210], [1.0, 330, 200], [2.1, sx(1), 126], [2.8, sx(1), 126], [4.1, sx(2), 126], [4.8, sx(2), 126], [6.4, 370, 200]]);
+  const body = sel => desk() + bar() + win(110, 44, 260, 146, { k: 'none' }) + T(130, 84, 'Color', { s: 13, w: 750 }) + R(130, 92, 90, 4, 2, 'line') + [0, 1, 2].map(i => `<circle cx="${sx(i)}" cy="122" r="11" fill="${hues[i]}"/>` + (i === sel ? `<circle cx="${sx(i)}" cy="122" r="15" fill="none" stroke="var(--i-accent)" stroke-width="2.500"/>` : '')).join('') + ['#d5a21b', '#3584e4', '#2f9e8f'].map((q, i) => `<circle cx="${sx(3 + i)}" cy="122" r="11" fill="${q}" opacity=".55"/>`).join('') + R(130, 150, 130, 6, 3, 'soft') + R(130, 150, 84, 6, 3, 'accent') + R(130, 166, 60, 12, 6, 'accent') + dock();
+  const lay = (i, a) => `<g class="il" style="--ac:${hues[i]}" opacity="${n(a)}">${body(i)}</g>`;
+  return (idx > 0 ? lay(idx - 1, 1) : '') + lay(idx, v) + (back > 0 ? lay(0, back) : '') + rip(t, sx(1), 122, 2.3) + rip(t, sx(2), 122, 4.3) + cur(...c);
+} };
+scene('gesture', 7.6, [0, 2.3, 4.6], 0.95, t => {
+  const p = t < 2.3 ? 0 : t < 4.6 ? 1 : 2, u = t - [0, 2.3, 4.6][p], mv = sg(u, 0.5, 1.1), pv = 1, touch = sg(u, 0.2, 0.4) - sg(u, 1.5, 1.7), end = 1 - sg(u, 1.8, 2.2);
+  const v = mv * end; let s = '';
+  const A = [70, 34, 170, 104], B = [240, 48, 170, 104];
+  if (p === 0) s = R(0, 0, W, H, 0, 'bar', `opacity="${n(v * 0.35)}"`) + bar() + strip({ v, th: [{ w: [[6, 7, 26, 18, 'files'], [30, 12, 28, 18, 'img']] }, { w: [] }] }).svg + win(...mix(A, [120, 88, 108, 68], v), { k: 'files' }) + win(...mix(B, [250, 88, 108, 68], v), { k: 'img' });
+  if (p === 1) { let gr = ''; for (let i = 0; i < 12; i++) gr += app(i % 5, 158 + (i % 6) * 29, 78 + Math.floor(i / 6) * 32, 21); s = bar() + win(...A, { k: 'files' }) + win(...B, { k: 'img' }) + spot({ v, ph: 'Applications', y: 34, w: 200 }) + G(R(140, 68, 200, 74, 10, 'bar', 'stroke="var(--i-baredge)"') + gr, v); }
+  if (p === 2) { const o = mv; s = G(win(...A, { k: 'files' }) + win(...B, { k: 'img' }), 1, `translate(${n(-o * 500)} 0)`) + G(win(120, 34, 240, 120, { k: 'chart' }), 1, `translate(${n((1 - o) * 500)} 0)`) + bar({ act: o }); }
+  const d = [[0, 20, 0, -20], [0, -20, 0, 20], [32, 0, -32, 0]][p];
+  return s + pad(0, { dx: lp(d[0], d[2], mv), dy: lp(d[1], d[3], mv) + 2, touch });
+});
+scene('shake', 4.4, [0, 1.5], 1.7, t => {
+  const sh = sg(t, 0.5, 0.8) - sg(t, 1.9, 2.1), x = 240 + Math.sin(t * 17) * 46 * sh, g = sg(t, 0.8, 1.7) - sg(t, 2.6, 3.1);
+  return bar() + win(60, 40, 200, 130, { k: 'files' }) + win(220, 76, 200, 126, {}) + dock() + cur(x, 118 - 22 * g, 0, lp(1.35, 5.200, g));
+});
+S.none = { d: 1, steps: [0], poster: 0.5, draw: () => desk() + bar() + win(140, 48, 200, 130, { k: 'none' }) + dock() };
+
+// ---- playing ----
+const pics = new Set();
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+class Pic {
+  constructor(host, id, o = {}) {
+    Object.assign(this, { host, sc: S[id] || S.none, id, t: 0, playing: false, onstep: o.onstep });
+    host.innerHTML = '<svg class="il" viewBox="0 0 480 270" role="img" aria-hidden="true"></svg>';
+    this.svg = host.firstChild; this.t = this.sc.poster; this.paint(); pics.add(this);
+    if (o.auto) this.play(calm ? this.sc.poster : 0, !calm);
+  }
+  play(t = 0, go = true) { this.t = t; this.playing = go; this.paint(); }
+  rest() { this.playing = false; this.t = this.sc.poster; this.paint(); }
+  paint() { this.svg.innerHTML = this.sc.draw(this.t); if (this.onstep) { let i = 0; this.sc.steps.forEach((s, k) => { if (this.t >= s) i = k; }); this.onstep(i, this); } }
+}
+let last = 0;
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  for (const p of pics) { if (!p.host.isConnected) { pics.delete(p); continue; } if (p.playing) { p.t = (p.t + dt) % p.sc.d; p.paint(); } }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+const IC = {
+  new: '<path fill="currentColor" d="M8 0c-.257812 0-.511719.097656-.707031.292969L5.585938 2H3c-.550781 0-1 .449219-1 1v2.585938L.292969 7.292969c-.390625.390625-.390625 1.023437 0 1.414062L2 10.414062V13c0 .550781.449219 1 1 1h2.585938l1.707031 1.707031c.390625.390625 1.023437.390625 1.414062 0L10.414062 14H13c.550781 0 1-.449219 1-1v-2.585938l1.707031-1.707031c.390625-.390625.390625-1.023437 0-1.414062L14 5.585938V3c0-.550781-.449219-1-1-1h-2.585938L8.707031.292969C8.511719.097656 8.257812 0 8 0m0 5c.257812 0 .511719.097656.707031.292969l2 2c.183594.1875.289063.441406.285157.707031H11v1H9v2H7V9H5V8h.007812c-.003906-.265625.101563-.519531.285157-.707031l2-2C7.488281 5.097656 7.742188 5 8 5m0 0"/>',
+  star: '<path fill="currentColor" d="M8 0c-.429688 0-.8125.273438-.949219.683594L5.601562 5.023438l-4.589843-.015626C.03125 5.003906-.371094 6.265625.429688 6.828125l3.625 2.554687-1.5 4.285157c-.316407.902343.6875 1.691406 1.492187 1.171875l4.003906-2.59375 3.894531 2.585937c.800782.53125 1.816407-.257812 1.5-1.160156l-1.503906-4.289063 3.644532-2.578124c.789062-.5625.394531-1.808594-.574219-1.8125l-4.660157-.015626L8.949219.691406C8.816406.28125 8.433594.003906 8 0m0 0"/>',
+  dock: '<path fill="currentColor" d="M2 1C0.892 1 0 1.892 0 3v10c0 1.108 0.892 2 2 2h12c1.108 0 2-0.892 2-2V3c0-1.108-0.892-2-2-2H2zm0 2h12v10H2V3z"/> <rect fill="currentColor" x="3" y="4" width="10" height="1.5" rx="0.5"/> <rect fill="currentColor" x="4" y="10" width="8" height="2" rx="1"/>',
+  find: '<path fill="currentColor" d="M6.5 0C2.921875 0 0 2.921875 0 6.5S2.921875 13 6.5 13c1.429688 0 2.753906-.46875 3.828125-1.257812l2.945313 2.945312c.957031.9375 2.363281-.5 1.40625-1.4375L11.75 10.320312C12.535156 9.246094 13 7.925781 13 6.5 13 2.921875 10.078125 0 6.5 0m0 2C8.996094 2 11 4.003906 11 6.5S8.996094 11 6.5 11 2 8.996094 2 6.5 4.003906 2 6.5 2m0 0"/>',
+  ws: '<path fill="currentColor" d="M6 0C4.355469 0 3 1.355469 3 3v10c0 1.644531 1.355469 3 3 3h4c1.644531 0 3-1.355469 3-3V3c0-1.644531-1.355469-3-3-3zm0 2h4c.570312 0 1 .429688 1 1v10c0 .570312-.429688 1-1 1H6c-.570312 0-1-.429688-1-1V3c0-.570312.429688-1 1-1M1 3c-.554688 0-1 .445312-1 1v8c0 .554688.445312 1 1 1s1-.445312 1-1V4c0-.554688-.445312-1-1-1m14 0c-.554688 0-1 .445312-1 1v8c0 .554688.445312 1 1 1s1-.445312 1-1V4c0-.554688-.445312-1-1-1m0 0"/>',
+  win: '<path fill="currentColor" fill-rule="evenodd" d="M 3 1 H 8 A 3 3 0 0 1 11 4 V 9 A 3 3 0 0 1 8 12 H 3 A 3 3 0 0 1 0 9 V 4 A 3 3 0 0 1 3 1 Z M 3 3 A 1 1 0 0 0 2 4 V 9 A 1 1 0 0 0 3 10 H 8 A 1 1 0 0 0 9 9 V 4 A 1 1 0 0 0 8 3 Z"/> <path fill="currentColor" d="M 2 4.5 H 9 V 5.5 H 2 Z"/> <path fill="currentColor" d="M 11 5 H 13 A 3 3 0 0 1 16 8 V 13 A 3 3 0 0 1 13 16 H 8 A 3 3 0 0 1 5 13 V 12 H 7 V 13 A 1 1 0 0 0 8 14 H 13 A 1 1 0 0 0 14 13 V 8 A 1 1 0 0 0 13 7 H 11 Z"/>',
+  cc: '<path d="m 4 1.5 h 8 a 3 3 0 0 1 0 6 h -8 a 3 3 0 0 1 0 -6 z m 0 1.25 a 1.75 1.75 0 0 0 0 3.5 h 8 a 1.75 1.75 0 0 0 0 -3.5 z" fill="currentColor" fill-rule="evenodd"/> <circle cx="4" cy="4.5" r="3" fill="currentColor"/> <path d="m 4 8.5 h 8 a 3 3 0 0 1 0 6 h -8 a 3 3 0 0 1 0 -6 z m 0 1.25 a 1.75 1.75 0 0 0 0 3.5 h 8 a 1.75 1.75 0 0 0 0 -3.5 z" fill="currentColor" fill-rule="evenodd"/> <circle cx="12" cy="11.5" r="3" fill="currentColor"/>',
+  bt: '<path fill="currentColor" d="M7.585938.089844C7.230469.253906 7 .609375 7 1v5.296875L4.65625 4.25c-.414062-.363281-1.042969-.324219-1.40625.089844-.363281.417968-.324219 1.046875.09375 1.410156L5.910156 8 3.34375 10.25c-.417969.363281-.457031.992188-.09375 1.40625.363281.417969.992188.457031 1.40625.09375L7 9.703125V15c0 .390625.230469.746094.585938.910156.359374.160156.777343.101563 1.070312-.160156l4-3.5C12.875 12.0625 13 11.789062 13 11.5s-.125-.5625-.34375-.75L9.515625 8l3.140625-2.75C12.875 5.0625 13 4.789062 13 4.5s-.125-.5625-.34375-.75l-4-3.5c-.292969-.261719-.710938-.324219-1.070312-.160156M9 3.203125 10.484375 4.5 9 5.796875zm0 7L10.484375 11.5 9 12.796875zm0 0"/>',
+  pad: '<path fill="currentColor" d="M3.03125 1C1.363281 1 0 2.363281 0 4.03125v7.9375C0 13.636719 1.363281 15 3.03125 15h8.9375C13.636719 15 15 13.636719 15 11.96875v-7.9375C15 2.363281 13.636719 1 11.96875 1zm0 2h8.9375C12.566406 3 13 3.433594 13 4.03125V10H2V4.03125C2 3.433594 2.4375 3 3.03125 3M2 11h5v2H3.03125C2.4375 13 2 12.566406 2 11.96875zm6 0h5v.96875C13 12.566406 12.566406 13 11.96875 13H8zm0 0"/>',
+  kb: '<path fill="currentColor" d="M2.5 2C1.132812 2 0 3.132812 0 4.5v7C0 12.867188 1.132812 14 2.5 14h11c1.367188 0 2.5-1.132812 2.5-2.5v-7C16 3.132812 14.867188 2 13.5 2zm0 2h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.242188.171875-.445312.398438-.488281C2.429688 4.003906 2.464844 4 2.5 4m3 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m3 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m3 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m-8 3h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m3 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m3 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m3 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m-10 3h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m3 0h4c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-4c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m6 0h1c.277344 0 .5.222656.5.5v1c0 .277344-.222656.5-.5.5h-1c-.277344 0-.5-.222656-.5-.5v-1c0-.277344.222656-.5.5-.5m0 0"/>',
+  prev: '<path fill="currentColor" d="M12 2c0-.265625-.105469-.519531-.292969-.707031-.390625-.390625-1.023437-.390625-1.414062 0l-6 6C4.105469 7.480469 4 7.734375 4 8s.105469.519531.292969.707031l6 6c.390625.390625 1.023437.390625 1.414062 0C11.894531 14.519531 12 14.265625 12 14s-.105469-.519531-.292969-.707031L6.414062 8l5.292969-5.292969C11.894531 2.519531 12 2.265625 12 2m0 0"/>',
+  next: '<path fill="currentColor" d="M4 2c0-.265625.105469-.519531.292969-.707031.390625-.390625 1.023437-.390625 1.414062 0l6 6C11.894531 7.480469 12 7.734375 12 8s-.105469.519531-.292969.707031l-6 6c-.390625.390625-1.023437.390625-1.414062 0C4.105469 14.519531 4 14.265625 4 14s.105469-.519531.292969-.707031L9.585938 8 4.292969 2.707031C4.105469 2.519531 4 2.265625 4 2m0 0"/>',
+  close: '<path fill="currentColor" d="M4 4h1.03125c.253906.011719.511719.128906.6875.3125L8 6.59375l2.3125-2.28125c.265625-.230469.445312-.304688.6875-.3125h1v1c0 .285156-.035156.550781-.25.75L9.46875 8.03125l2.25 2.25c.1875.1875.28125.453125.28125.71875v1h-1c-.265625 0-.53125-.09375-.71875-.28125L8 9.4375l-2.28125 2.28125C5.53125 11.90625 5.265625 12 5 12H4v-1c0-.265625.09375-.53125.28125-.71875l2.28125-2.25L4.28125 5.75C4.070312 5.554688 3.976562 5.28125 4 5zm0 0"/>',
+  look: '<filter id="a" x="0%" y="0%" width="100%" height="100%"><feColorMatrix in="SourceGraphic" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/></filter><mask id="c"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwcB8GZcBWQFEIoq/qy3b9Y8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQdi/bMl/PXorsAAADAA+ffDwAAAAD7CQAAAAAQIAAAAABAgAAAAAAAAQIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8dQMXagEYjYWofQAAAABJRU5ErkJggg=="/></g></mask><clipPath id="b"><path d="M0 0h1024v800H0z"/></clipPath><mask id="f"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwUCd/SdlAFYAkYji72rLdv1jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBx6I98+X8teguAAAA8MD59wMAAADAfgIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAECAAAAAAAABAgAAAAAECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX90LagEYFVKkEwAAAABJRU5ErkJggg=="/></g></mask><clipPath id="e"><path d="M0 0h1024v800H0z"/></clipPath><mask id="h"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwUCd/SdlAFYAkYji72rLdv1jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBx6I98+X8teguAAAA8MD59wMAAADAfgIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAECAAAAAAAABAgAAAAAECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX90LagEYFVKkEwAAAABJRU5ErkJggg=="/></g></mask><clipPath id="g"><path d="M0 0h1024v800H0z"/></clipPath><mask id="j"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwUCd/SdlAFYAkYji72rLdv1jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBx6I98+X8teguAAAA8MD59wMAAADAfgIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAECAAAAAAAABAgAAAAAECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX90LagEYFVKkEwAAAABJRU5ErkJggg=="/></g></mask><clipPath id="i"><path d="M0 0h1024v800H0z"/></clipPath><mask id="l"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwUCd/SdlAFYAkYji72rLdv1jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBx6I98+X8teguAAAA8MD59wMAAADAfgIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAECAAAAAAAABAgAAAAAECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX90LagEYFVKkEwAAAABJRU5ErkJggg=="/></g></mask><clipPath id="k"><path d="M0 0h1024v800H0z"/></clipPath><mask id="n"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwUCd/SdlAFYAkYji72rLdv1jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBx6I98+X8teguAAAA8MD59wMAAADAfgIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAECAAAAAAAABAgAAAAAECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX90LagEYFVKkEwAAAABJRU5ErkJggg=="/></g></mask><clipPath id="m"><path d="M0 0h1024v800H0z"/></clipPath><mask id="p"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwUCd/SdlAFYAkYji72rLdv1jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBx6I98+X8teguAAAA8MD59wMAAADAfgIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAECAAAAAAAABAgAAAAAECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX90LagEYFVKkEwAAAABJRU5ErkJggg=="/></g></mask><clipPath id="o"><path d="M0 0h1024v800H0z"/></clipPath><mask id="r"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMr0lEQVR4nO3YsQ2AMAwAwcB8GZcBWQFEIoq/qy3b9Y8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQdi/bMl/PXorsAAADAA+ffDwAAAAD7CQAAAAAQIAAAAABAgAAAAAAAAQIAAAAABAgAAAAAECAAAAAAQIAAAAAAAAECAAAAAAQIAAAAABAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8dQMXagEYjYWofQAAAABJRU5ErkJggg=="/></g></mask><clipPath id="q"><path d="M0 0h1024v800H0z"/></clipPath><mask id="t"><g filter="url(#a)"><image width="1024" height="800" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAMgCAYAAAC9FhA7AAAABmJLR0QA/wD/AP+gvaeTAAAMqUlEQVR4nO3YsQ3AMAwEMSeTe/QM4QgujqwF4etbCwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIen76s4fvAQAAgAPv7QEAAADAPAEAAAAAAgQAAAAACBAAAAAAIEAAAAAAgAABAAAAAAIEAAAAAAgQAAAAACBAAAAAAIAAAQAAAAACBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAUx8hKgEYqUBSPgAAAABJRU5ErkJggg=="/></g></mask><clipPath id="s"><path d="M0 0h1024v800H0z"/></clipPath><path d="M3 1C1.355469 1 0 2.355469 0 4v6c0 1.644531 1.355469 3 3 3h10c1.644531 0 3-1.355469 3-3V4c0-.570312-.167969-1.101562-.449219-1.558594L14 3.996094V10c0 .570312-.429688 1-1 1H3c-.570312 0-1-.429688-1-1V4c0-.570312.429688-1 1-1h5.96875l2.007812-2zm0 0" fill="currentColor"/><g transform="translate(-40 -620)" clip-path="url(#b)" mask="url(#c)"><path d="m439.105 225.781h7.83984c-0.890624 0.371094-0.972656 1.84766 0 2.25h-7.83984z" fill="currentColor"/></g><g transform="translate(-40 -620)" clip-path="url(#e)" mask="url(#f)"><path d="m29.25 627.75h0.75v0.75h-0.75z" fill="currentColor" fill-rule="evenodd"/></g><g transform="translate(-40 -620)" clip-path="url(#g)" mask="url(#h)"><path d="M30 627h.75v.75H30zm0 0" fill="currentColor" fill-rule="evenodd"/></g><g transform="translate(-40 -620)" clip-path="url(#i)" mask="url(#j)"><path d="m30.75 629.25h0.75v0.75h-0.75z" fill="currentColor" fill-rule="evenodd"/></g><g transform="translate(-40 -620)" clip-path="url(#k)" mask="url(#l)"><path d="m29.25 629.25h0.75v0.75h-0.75z" fill="currentColor" fill-rule="evenodd"/></g><g transform="translate(-40 -620)" clip-path="url(#m)" mask="url(#n)"><path d="M30 630h.75v.75H30zm0 0" fill="currentColor" fill-rule="evenodd"/></g><g transform="translate(-40 -620)" clip-path="url(#o)" mask="url(#p)"><path d="m31.5 630h0.75v0.75h-0.75z" fill="currentColor" fill-rule="evenodd"/></g><g transform="translate(-40 -620)" clip-path="url(#q)" mask="url(#r)"><path d="m119.254 648.75v5.25h5.25v-5.25z" fill="currentColor"/></g><path d="m11 7c0 1.65625-1.33984 3.00781-3 3h-3v-3c0-1.66016 1.34375-3 3-3 1.66016 0 3 1.33984 3 3" fill="currentColor"/><path d="m13.398438 0-3.46875 3.457031c.683593.355469 1.234374.910157 1.589843 1.589844l.171875-.171875.007813.007812L16 .582031V0zm0 0" fill="currentColor"/><g transform="translate(-40 -620)" clip-path="url(#s)" mask="url(#t)"><path d="m181.504 635.25h2.25v9h-2.25z" fill="currentColor"/></g><path d="m5 14c-1.10547 0-2 0.894531-2 2h10c0-1.10547-0.894531-2-2-2z" fill="currentColor"/>'
+};
+const ico = (k, z = 16) => `<svg class="ico" width="${z}" height="${z}" viewBox="0 0 16 16" aria-hidden="true">${IC[k]}</svg>`;
+
+// t title, p picture, d one line, s steps, n good to know, b button [label, where it goes], q needs
+const k = s => s.split('+').map(x => `<kbd>${x}</kbd>`).join(' ');
+const COLS = [
+  { id: 'dock', name: 'Dock', icon: 'dock', tips: [
+    { t: 'Pick the right window', p: 'picker', d: 'See every window of an app before you switch to it.', s: ['Click an app that has more than one window open.', 'Click the window you want. It opens even if it’s on another workspace.'], n: 'Double-click the app to go straight to the window you used last.', b: ['Open Settings', 'Settings → Desktop & Dock → Dock'] },
+    { t: 'Pull a window out of the dock', p: 'pull', d: 'Bring a window from another workspace to where you are.', s: ['Click an app that has more than one window open.', 'Press on a window and drag it off the dock.', 'Let go where you want it.'], n: 'Drag the app’s own icon to pull out its last hidden window.' },
+    { t: 'Minimize by dragging down', p: 'minimize', d: 'Put any window away without looking for a button.', s: ['Drag a window by its title bar to the bottom of the screen.', 'Let go when its app lights up in the dock.', 'Click the app to bring the window back where it was.'], b: ['Open Settings', 'Settings → Desktop & Dock → Dock'] },
+    { t: 'Keep a folder in the dock', p: 'folder', d: 'Open your files from anywhere, without opening Files.', s: ['Drag a folder from Files to the right side of the dock.', 'Click it to see what’s inside, and drag files in or out.'], n: 'Right-click the folder to change how it’s sorted and how much it shows.' },
+    { t: 'Resize the dock', p: 'resize', d: 'Make it bigger or smaller right where it is.', s: ['Point at one of the thin lines in the dock.', 'Drag up to make the dock bigger, or down to make it smaller.'], b: ['Open Settings', 'Settings → Desktop & Dock → Dock'] },
+    { t: 'Drop files on the dock', d: 'Open, move, or delete a file in one drag.', s: ['Drop a file on an app to open it there.', 'Drop it on a folder to put it there.', 'Drop it on the trash to delete it.'] },
+  ], quick: [
+    'Dots under an app are its windows. <b>Bright</b> ones are on screen, <b>dim</b> ones are minimized or on another workspace.',
+    'Middle-click an app to open a new window.',
+    'Right-click an app and choose <b>Quit</b> to close all its windows at once.',
+    'Drag an app or folder to the trash to take it off the dock.',
+    'Drag a drive to the trash to eject it.',
+    'Scroll over the dock to switch workspaces.',
+    'In full screen, push the pointer against the bottom edge to show the dock.',
+    'Right-click a pinned folder for <b>Sort By</b>, <b>View As</b>, and how many files to show.',
+    'Right-click an empty part of the dock to choose when it hides.',
+    'Make a click always open the last window: <b>Settings → Desktop & Dock → Dock → Click Action</b>.',
+  ] },
+  { id: 'spot', name: 'Spotlight', icon: 'find', tips: [
+    { t: 'Open anything by typing', p: 'search', d: 'Apps, settings, and commands like Restart are all here.', s: [`Press ${k('Super+Space')}.`, 'Type a few letters of what you want.', `Press ${k('Enter')} to open it.`], n: `${k('Ctrl+Enter')} opens a new window instead.`, b: ['Try It', 'Spotlight'] },
+    { t: 'Do math and convert units', p: 'math', d: 'The answer appears as you type.', s: ['In Spotlight, type something like <b>15% of 80</b>.', 'Units work too: <b>5 km</b>, <b>300F</b>, or <b>2 cups to ml</b>.', `Press ${k('Enter')} to copy the answer.`], n: 'Right-click the answer to copy the whole equation or open it in Calculator.', b: ['Try It', 'Spotlight'] },
+    { t: 'Paste something you copied earlier', p: 'clip', d: 'Spotlight remembers the last things you copied.', s: [`Press ${k('Super+V')}.`, `Pick what you want and press ${k('Enter')}.`, `Press ${k('Ctrl+V')} to paste it.`], n: 'Passwords copied from a password manager are never saved.', b: ['Try It', 'Spotlight, Clipboard view'] },
+    { t: 'Give an app its own shortcut', p: 'shortcut', d: 'Open your favorite app with one key press.', s: ['Find the app in Spotlight and right-click it.', 'Choose <b>Set Shortcut…</b>', 'Press the keys you want to use.'], n: 'Works for commands too, like Lock Screen.', b: ['Open Settings', 'Settings → Keyboard → Launchers'] },
+    { t: 'Drag an app where you want it', d: 'Pin it, or open it on the workspace you choose.', s: ['Drag an app out of Spotlight.', 'Drop it on the dock to pin it, or on the desktop to open a new window.'] },
+  ], quick: [
+    'Type <b>a</b> and a space to see all apps, or <b>v</b> and a space for the clipboard. Backspace goes back.',
+    `${k('Super+A')} shows all your apps. Click a category to see only those.`,
+    'Type <b>Empty Trash</b>, <b>Lock</b>, or <b>Restart</b> to do it right away.',
+    'Type the name of a Settings page to jump straight to it.',
+    'Pin a copied item from its <b>⋯</b> menu and it stays, even after you log out.',
+    'Save pictures you copy too: <b>Settings → Spotlight → Clipboard History</b>.',
+    'Pause the clipboard history from the <b>⋯</b> menu when you want privacy.',
+    'Add <b>in rad</b> to a calculation to use radians instead of degrees.',
+    `Make ${k('Super')} open Spotlight instead of the overview: <b>Settings → Keyboard → Super Key</b>.`,
+  ] },
+  { id: 'ws', name: 'Workspaces', icon: 'ws', tips: [
+    { t: 'See every window at once', p: 'overview', d: 'The overview shows your windows, with your workspaces on top.', s: [`Press ${k('Super')}, or swipe up with three fingers.`, 'Click a window to go to it, or drag it to a workspace above.'] },
+    { t: 'Move a window to another workspace', p: 'strip', d: 'No need to open the overview first.', s: ['Drag a window to the dots at the top of the screen.', 'Drop it on a workspace. You stay where you are.'] },
+    { t: 'Add a workspace in between', p: 'gap', d: 'Make room exactly where you want it.', s: ['Drag a window to the dots at the top of the screen.', 'Rest between two workspaces until they move apart.', 'Let go to make a new workspace there.'] },
+    { t: 'Switch one monitor at a time', p: 'monitors', q: 'Second monitor', d: 'Each monitor has its own workspaces.', s: ['Point at the dots at the top of a monitor.', 'Scroll to switch. Your other monitors stay as they are.'], n: 'Unplug a monitor and plug it back in: its windows return to it.' },
+    { t: 'Keep a window with you', p: 'tagalong', d: 'One window, on every workspace.', s: ['Right-click its title bar and choose <b>Tag Along</b>.', 'Switch workspaces. The window stays in place.'] },
+    { t: 'Make switching calmer', p: 'calm', d: 'For when a sliding screen is too much.', s: ['<b>Fade</b> blends one workspace into the next.', '<b>Wipe</b> uncovers the next one behind a moving edge.'], b: ['Open Settings', 'Settings → Workspaces → Switching'] },
+  ], quick: [
+    'Scroll over the dots in the top bar to switch workspaces.',
+    'On a second monitor, push the pointer against the top edge to show its dots.',
+    'Empty workspaces close by themselves when you leave them.',
+    'Scroll through workspaces as fast as your wheel turns: <b>Quick Workspace Scroll</b>.',
+    `Show only this workspace’s apps in ${k('Super+Tab')}: <b>Settings → Workspaces → App Switcher</b>.`,
+    'Let the wallpaper move along: <b>Slide Wallpaper</b>.',
+  ] },
+  { id: 'win', name: 'Windows', icon: 'win', tips: [
+    { t: 'Drag a file from a window behind', p: 'bgdrag', d: 'The window in front stays in front.', s: ['Press on a file in a window behind and drag it.', 'Drop it in the window in front.'], b: ['Open Settings', 'Settings → Windows → Dragging Files'] },
+    { t: 'Reach a covered window while dragging', p: 'lift', d: 'Windows come forward when you hold a file over them.', s: ['Drag a file.', 'Hold it over the window you want until it comes forward.', 'Drop it. Move away instead, and the window goes back.'], b: ['Open Settings', 'Settings → Windows → Dragging Files'] },
+    { t: 'Avoid clicking things by accident', p: 'bring', d: 'Let the first click only bring a window forward.', s: ['Click a window behind. It comes forward, and nothing in it is pressed.', 'Click again to use it.'], n: 'This is off until you choose Bring Forward in Settings.', b: ['Open Settings', 'Settings → Windows → Background Windows'] },
+    { t: 'Snap a video to a corner', p: 'psnap', d: 'Throw a floating video and it finds its place.', s: ['Drag a picture-in-picture window toward a corner.', 'Let go. It glides the rest of the way.'], n: 'Turn on Snap To in Settings first.', b: ['Open Settings', 'Settings → Windows → Picture-in-Picture'] },
+    { t: 'Let a video get out of the way', p: 'pdodge', d: 'A floating video can move aside when you point at it.', s: ['Point at the video. It slides over to the other side.', 'Use what was under it.'], n: `Hold ${k('Super')} to keep the video still and use its buttons.`, b: ['Open Settings', 'Settings → Windows → Picture-in-Picture'] },
+  ], quick: [
+    'Make a floating video see-through when you point at it: <b>On Hover → Ghost</b>.',
+    'Darken the windows you aren’t using: <b>Dim Background Windows</b>.',
+    'Keep a window above the others: right-click its title bar, then <b>Pin to Top</b>.',
+    'Choose between the <b>Genie</b> and <b>Scale</b> minimize animations.',
+    'Move the close and minimize buttons to the other side: <b>Settings → Windows → Title Bar</b>.',
+    'Choose what double-clicking a title bar does.',
+    'Open your windows again after you log in: <b>Reopen Windows</b>.',
+    'Log out without closing apps first. They get a chance to save, and you can cancel.',
+  ] },
+  { id: 'bar', name: 'Top Bar & Controls', icon: 'cc', tips: [
+    { t: 'Rearrange quick settings', p: 'edit', d: 'Put the controls you use where you want them.', s: ['Right-click quick settings or the top bar and choose <b>Edit Layout…</b>', 'Drag controls around, or up to the top bar.', 'Choose <b>Done</b>.'], n: `Hold ${k('Super')} and drag to move a control at any time.` },
+    { t: 'Turn off the screen without locking', p: 'screenoff', d: 'Rest your eyes, not your work.', s: [`Press ${k('Ctrl+Super+L')}.`, 'Press any key or click to turn it back on. No password.'], n: 'You can add Screen Off to the Power Off menu too.' },
+    { t: 'Keep the screen awake', d: 'Good for recipes, slides, and long downloads.', s: ['Open quick settings and click <b>Caffeine</b>.', 'Open its menu to choose how long it stays on.'] },
+    { t: 'Change the volume from the top bar', d: 'Put the slider where you can reach it.', s: ['Choose <b>Edit Layout…</b> and drag <b>Volume</b> to the top bar.', 'Scroll over it to change the volume.'] },
+  ], quick: [
+    'Right-click any control for its size, its click action, and more.',
+    'Middle-click a control to do its other action: turn it on, or open its menu.',
+    'Switch speakers from the name next to the volume slider.',
+    'Right-click <b>Power Off</b> to choose what’s in its menu.',
+    'Right-click the clock to show seconds or the weekday.',
+    'Right-click the battery to show its percentage.',
+    'Playing a game? The <b>Touchpad</b> control keeps the touchpad on while you type.',
+    'Show the top bar in full screen: <b>Settings → Desktop & Dock → Top Bar</b>.',
+    'Add more controls with Turtle Extensions, from <b>extensions.turtleos.org</b>.',
+  ] },
+  { id: 'bt', name: 'Bluetooth & Sound', icon: 'bt', tips: [
+    { t: 'Move the sound in one click', p: 'sound', d: 'Send it to your headphones, and back again.', s: ['Open the Bluetooth menu and click the speaker next to a device.', 'Click it again to go back to your speakers.'] },
+    { t: 'Give a device your own name and icon', d: 'Tell two pairs of headphones apart.', s: ['Point at a device in the Bluetooth menu and choose the pencil.', 'Type a name and pick an icon.'], n: 'This only changes how Turtle Shell shows it.', b: ['Open Settings', 'Settings → Bluetooth'] },
+  ], quick: [
+    'Click a device’s round icon to disconnect it.',
+    'Connected devices show their battery in the top bar.',
+    'Right-click that battery to show percentages.',
+    'Install <b>BudsLink</b> to see each earbud’s battery and use noise control.',
+  ] },
+  { id: 'look', name: 'Look & Color', icon: 'look', tips: [
+    { t: 'Match your wallpaper', p: 'color', d: 'The desktop and your apps can take their color from it.', s: ['Open <b>Settings → Appearance</b>.', 'Pick one of the first colors. They come from your wallpaper.'], n: 'Even the pictures in this app follow your color.', b: ['Open Settings', 'Settings → Appearance'] },
+  ], quick: [
+    'Color everything or just the highlights: <b>Apply Color To</b>.',
+    'Pick any color you like with <b>Custom</b>.',
+    'Make the top bar solid, or give it a soft shadow: <b>Settings → Desktop & Dock → Top Bar</b>.',
+    'Change the blur, borders, and shadows: <b>Appearance → Shell Appearance → Advanced</b>.',
+    'Older computer? Turn off <b>Transparency & Blur</b> to make it faster.',
+  ] },
+  { id: 'input', name: 'Touchpad & Pointer', icon: 'pad', tips: [
+    { t: 'Swipe with three fingers', p: 'gesture', q: 'Touchpad', d: 'Three directions, three things to do.', s: ['Up shows all your windows.', 'Down shows all your apps.', 'Left or right switches workspaces.'], b: ['Open Settings', 'Settings → Mouse & Touchpad'] },
+    { t: 'Find a lost pointer', p: 'shake', d: 'It grows when you shake it.', s: ['Move the pointer quickly from side to side.', 'Stop, and it shrinks back.'], b: ['Open Settings', 'Settings → Mouse & Touchpad'] },
+    { t: 'Fit the speed to your touchpad', q: 'Touchpad', d: 'Three swipes set the scrolling and gesture speed.', s: ['Open <b>Settings → Mouse & Touchpad</b> and choose <b>Calibrate…</b>', 'Swipe up three times, from bottom to top.'], b: ['Open Settings', 'Settings → Mouse & Touchpad'] },
+  ], quick: [
+    'Make swiping down open Search instead of your apps.',
+    'Set the scrolling speed apart from the pointer speed.',
+    'Tapping while you type doing nothing? Turn off <b>Disable While Typing</b>.',
+  ] },
+];
+const KEYS = [
+  ['Spotlight', [['Search', 'Super+Space'], ['Apps', 'Super+A'], ['Clipboard', 'Super+V']]],
+  ['Windows & Workspaces', [['Overview', 'Super'], ['Switch apps', 'Super+Tab'], ['Full screen', 'Super+F'], ['Hide the window', 'Super+H']]],
+  ['System', [['Notifications', 'Super+N'], ['Turn off the screen', 'Ctrl+Super+L'], ['Next keyboard layout', 'Ctrl+Super+Space']]],
+  ['Open an App', [['Home Folder', 'Super+E'], ['Calculator', 'Super+C']]],
+];
+const NEWS = {
+  tips: [['win', 3], ['bar', 1], ['ws', 5]],
+  better: [
+    ['Bluetooth settings match the quick settings menu', 'Same devices, names, icons, and order'],
+    ['Logging out asks your apps to quit first', 'You can see what’s still open, and cancel'],
+    ['Choose what the Super key opens', 'Overview, Spotlight Search, or Spotlight Apps'],
+    ['The dock’s animation speed is yours to set', 'Settings → Desktop & Dock → Dock'],
+  ],
+  fixed: ['Windows stay on their workspace when a monitor is unplugged mid-switch', 'Dock menus close together with their icon', 'Edit Layout works with a finger', 'Scrolling a Settings page no longer moves its sliders', 'Dimmed windows look right in screenshots', 'Broken tray icons no longer hide the others'],
+  older: [['December 19', 'Calculator in Spotlight, recent apps, and 6 more'], ['December 16', 'Bluetooth batteries, tile layouts, and 9 more'], ['December 14', 'Genie animation, wallpaper colors in apps, and 5 more']],
+};
+
+$i('#qi','find',15);$i('#back','prev',14);$i('#cl','close',12);
+const $ = s => document.querySelector(s);
+const all = COLS.flatMap((c, i) => c.tips.map((t, j) => ({ c, t, i, j })));
+const START = [['spot', 0], ['ws', 0], ['dock', 0], ['spot', 2], ['ws', 1], ['bar', 0], ['look', 0], ['dock', 3]];
+let page = { k: 'start' }, seen = false, hero = null, toastT;
+const tip = (id, j) => ({ c: COLS.find(c => c.id === id), t: COLS.find(c => c.id === id).tips[j], j });
+function card({ c, t, j }, big) {
+  return `<button class="card${big ? ' big' : ''}" data-tip="${c.id}:${j}"><span class="pic" data-pic="${t.p || 'none'}">${''}</span><span class="x">${t.t}<small>${t.d}</small></span></button>`;
+}
+function fill(root) {
+  root.querySelectorAll('[data-pic]').forEach(h => {
+    const id = h.dataset.pic, p = new Pic(h, id); if (id === 'none') h.insertAdjacentHTML('beforeend', '<span class="nd">Picture not drawn yet</span>');
+    const b = h.closest('button'); if (!b || id === 'none') return;
+    b.onpointerenter = () => p.play(0); b.onpointerleave = () => p.rest();
+  });
+}
+const V = {
+  news: () => ['What’s New', `<h1>New since December 19</h1><p class="lead">Turtle Shell was updated today. Here are 3 things to try.</p>
+    <div class="grid">${NEWS.tips.map((x, i) => card(tip(...x), i === 0)).join('')}</div>
+    <h2>Also changed</h2><ul class="list">${NEWS.better.map(b => `<li>${b[0]}<small>${b[1]}</small></li>`).join('')}</ul>
+    <h2>Fixed</h2><div class="list"><details><summary>${NEWS.fixed.length} fixes ${ico('next', 13)}</summary><ul>${NEWS.fixed.map(f => `<li>${f}</li>`).join('')}</ul></details></div>
+    <h2>Earlier updates</h2><div class="list">${NEWS.older.map(o => `<button class="row" data-say="Would open the ${o[0]} update"><span>${o[0]}<small>${o[1]}</small></span>${ico('next', 13)}</button>`).join('')}</div>
+    <p class="lead" style="margin:16px 2px 0;font-size:13px">Version 51.2 · dac92789 · Nightly</p>`],
+  start: () => ['Start Here', `<h1>Start here</h1><p class="lead">Eight tips worth knowing first.</p><div class="grid">${START.map(x => card(tip(...x))).join('')}</div>`],
+  col: p => { const c = COLS.find(x => x.id === p.id); return [c.name, `<h1>${c.name}</h1><p class="lead">${c.tips.length} tips and ${c.quick.length} quick ones</p><div class="grid">${c.tips.map((t, j) => card({ c, t, j }, j === 0 && c.tips.length % 2)).join('')}</div><h2>Quick tips</h2><ul class="list">${c.quick.map(q => `<li>${q}</li>`).join('')}</ul>`]; },
+  keys: () => ['Shortcuts', `<h1>Shortcuts</h1><p class="lead">If you change one in Settings, it changes here too.</p>${KEYS.map(g => `<h2>${g[0]}</h2><ul class="list">${g[1].map(r => `<li class="row"><span>${r[0]}</span><span>${k(r[1])}</span></li>`).join('')}</ul>`).join('')}<div class="act" style="margin-left:0"><button class="btn q" data-say="Would open Settings → Keyboard → Keyboard Shortcuts">Change Shortcuts</button></div>`],
+  find: p => { const q = p.q.toLowerCase(), f = s => s.replace(/<[^>]+>/g, '').toLowerCase().includes(q), a = all.filter(({ t }) => f([t.t, t.d, ...t.s, t.n || ''].join(' '))), b = COLS.flatMap(c => c.quick).filter(f);
+    return ['Search', `<h1>“${p.q.replace(/[<&]/g, '')}”</h1><p class="lead">${a.length + b.length || 'No'} ${a.length + b.length === 1 ? 'tip' : 'tips'} found</p><div class="grid">${a.map(x => card(x)).join('')}</div>${b.length ? `<h2>Quick tips</h2><ul class="list">${b.map(q2 => `<li>${q2}</li>`).join('')}</ul>` : ''}`]; },
+  tip: p => { const { c, t } = tip(p.id, p.j); return [c.name, `<div class="hero" id="hero"></div><h1>${t.t}</h1><p class="lead" style="margin-bottom:0">${t.d} ${t.q ? `<span class="need">${t.q}</span>` : ''}</p>
+    <ol class="steps">${t.s.map((s, i) => `<li><button data-step="${i}"><i>${i + 1}</i><span>${s}</span></button></li>`).join('')}</ol>${t.n ? `<p class="note">${t.n}</p>` : ''}${t.b ? `<div class="act"><button class="btn" data-say="Would open ${t.b[1]}">${t.b[0]}</button></div>` : ''}`]; },
+};
+const PAUSE = '<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2h3v12h-3zM9 2h3v12h-3z"/></svg>', PLAY = '<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2l10 6l-10 6z"/></svg>';
+let from = null;
+function go(p, keep) {
+  if (p.k === 'tip' && page.k !== 'tip') from = page; if (p.k !== 'tip') from = null;
+  page = p; if (p.k === 'news') seen = true;
+  const [title, html] = V[p.k](p), col = p.k === 'tip' && COLS.find(c => c.id === p.id);
+  $('#title').textContent = title; $('#sc').innerHTML = html; $('#sc').scrollTop = 0;
+  $('#back').style.display = p.k === 'tip' ? 'grid' : '';
+  $('#pg').innerHTML = col ? `<button class="ib" aria-label="Previous tip" data-go="${p.j - 1}" ${p.j ? '' : 'disabled'}>${ico('prev', 14)}</button><button class="ib" aria-label="Next tip" data-go="${p.j + 1}" ${p.j < col.tips.length - 1 ? '' : 'disabled'}>${ico('next', 14)}</button>` : '';
+  fill($('#sc'));
+  if (col) {
+    const t = col.tips[p.j], h = $('#hero'), bs = [...document.querySelectorAll('[data-step]')];
+    const pic = new Pic(h, t.p || 'none', { auto: !!t.p, onstep: t.p ? i => bs.forEach((b, j) => b.classList.toggle('on', i === j)) : null });
+    if (t.p) { h.insertAdjacentHTML('beforeend', `<button class="pp" aria-label="Pause or play">${pic.playing ? PAUSE : PLAY}</button>`); const pp = h.lastChild; pp.onclick = () => { pic.playing = !pic.playing; pp.innerHTML = pic.playing ? PAUSE : PLAY; };
+      bs.forEach((b, i) => b.onclick = () => { pic.play(pic.sc.steps[i] + 0.01); pp.innerHTML = PAUSE; }); } else h.insertAdjacentHTML('beforeend', '<span class="nd">Picture not drawn yet</span>');
+  }
+  if (!keep) $('.w').classList.add('open');
+  nav();
+}
+function nav() {
+  const on = (kk, id) => (page.k === kk && (!id || page.id === id)) || (page.k === 'tip' && !from && page.id === id) || (page.k === 'tip' && from && from.k === kk && (!id || from.id === id)) ? 'on' : '';
+  $('#nav').innerHTML = `<button data-p="start" class="${on('start')}">${ico('star')}Start Here</button><hr>` +
+    COLS.map(c => `<button data-p="col" data-id="${c.id}" class="${on('col', c.id)}">${ico(c.icon)}${c.name}</button>`).join('') + `<hr><button data-p="keys" class="${on('keys')}">${ico('kb')}Shortcuts</button>`;
+}
+function say(s) { const t = $('.toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1900); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.p) { $('#q').value = ''; go({ k: d.p, id: d.id }); } else if (d.tip) { const [id, j] = d.tip.split(':'); go({ k: 'tip', id, j: +j }); } else if (d.go) go({ k: 'tip', id: page.id, j: +d.go });
+  else if (d.say) say(d.say); else if (d.ac) { document.documentElement.style.setProperty('--ac0', d.ac); document.querySelectorAll('.sw').forEach(s => s.classList.toggle('on', s === b)); }
+});
+$('#back').onclick = () => { if (page.k === 'tip') go(from || { k: 'col', id: page.id }); else $('.w').classList.remove('open'); };
+$('#q').oninput = e => e.target.value.trim() ? go({ k: 'find', q: e.target.value.trim() }, true) : go({ k: 'start' }, true);
+$('#mode').onclick = () => document.documentElement.toggleAttribute('data-dark');
+go({ k: 'start' }, true);
+const q0 = new URLSearchParams(location.hash.slice(1)); if (q0.get('p')) go({ k: q0.get('p'), id: q0.get('id'), j: +q0.get('j') });
+</script></body></html>
