@@ -521,10 +521,10 @@ export class PanelLook {
     // bar, stays there when mutter constrains it to a work area with the
     // bar's strut: parked (the parking workspace keeps the strut), or shown
     // again before the strut is dropped. Not while the user moves or
-    // resizes it.
+    // resizes it, nor a PiP that snaps to the edges (pipSnap.js places it).
     _keepInBarSpace(window, info, mon) {
         const vws = Main.virtualWorkspaces;
-        if (!vws || window === this._grabbedWindow)
+        if (!vws || window === this._grabbedWindow || Main.pip?.snap?.has(window))
             return;
         const rect = info.new_rect;
         const frame = window.get_frame_rect();

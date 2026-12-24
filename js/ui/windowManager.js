@@ -1334,7 +1334,10 @@ export class WindowManager {
 
     _sizeChangeWindow(shellwm, actor, whichChange, oldFrameRect, _oldBufferRect) {
         const types = [Meta.WindowType.NORMAL];
+        // turtle-shell: nothing to show while a PiP's edge tiling is undone
+        // (turtle/pipSnap.js).
         const shouldAnimate =
+            !Main.pip?.snap?.refusesTiling(actor.meta_window) &&
             this._shouldAnimateActor(actor, types) &&
             oldFrameRect.width > 0 &&
             oldFrameRect.height > 0;
@@ -1724,6 +1727,9 @@ export class WindowManager {
     }
 
     _showTilePreview(shellwm, window, tileRect, monitorIndex) {
+        // turtle-shell: a PiP snaps to the edge instead (turtle/pipSnap.js).
+        if (Main.pip?.snap?.refusesTiling(window))
+            return;
         if (!this._tilePreview)
             this._tilePreview = new TilePreview();
         this._tilePreview.open(window, tileRect, monitorIndex);

@@ -208,6 +208,10 @@ shell_tests = [
     'env': {'TURTLE_PIP': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
   {
+    'name': 'turtlePipSnap',
+    'env': {'TURTLE_PIP': '1', 'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+  },
+  {
     'name': 'turtleQuitApps',
     'env': {'TURTLE_QUIT_APPS': '1', 'TURTLE_BLUR': '1', 'TURTLE_PANEL': '1'},
   },

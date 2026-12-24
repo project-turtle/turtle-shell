@@ -1010,6 +1010,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     _onFillsScreen(window) {
         if (!(window.is_fullscreen() || window.is_maximized()) || !window.mapped)
             return;
+        // Undone right away (pipSnap.js).
+        if (Main.pip?.snap?.refusesTiling(window))
+            return;
         if (window.is_above())
             window.unmake_above();
         if (window.is_on_all_workspaces() && !window.is_always_on_all_workspaces())
@@ -1645,11 +1648,12 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 actor.get_parent() !== global.window_group ||
                 window.get_monitor() !== monitor)
                 continue;
-            container.add_child(new Clutter.Clone({
-                source: actor,
-                x: actor.x - geometry.x,
-                y: actor.y - geometry.y,
-            }));
+            const clone = new Clutter.Clone({source: actor});
+            container.add_child(clone);
+            // (The top bar can push a PiP meanwhile, pipSnap.js.)
+            const follow = () => clone.set_position(actor.x - geometry.x, actor.y - geometry.y);
+            actor.connectObject('notify::position', follow, clone);
+            follow();
         }
         return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
     }

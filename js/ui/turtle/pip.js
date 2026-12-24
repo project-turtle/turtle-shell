@@ -25,6 +25,9 @@
 //    as soon as the button is released, so typing goes on where it was.
 //    An explicit choice (Main.activateWindow()) lets it keep the focus.
 //  - the dock slides away when it covers the dock, as for any window.
+//  - with `snap-to-edges` it rests at the edges and corners of the screen,
+//    glides there when let go of or thrown, and the top bar pushes it
+//    (pipSnap.js).
 //  - in the overview, when it tags along, it has no window preview; a copy
 //    of it floats above the overview, pushed into the nearest corner of its
 //    monitor and smaller, following the overview 1:1. Clicks go through it
@@ -45,6 +48,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from '../main.js';
+import {PipSnap} from './pipSnap.js';
 import * as SwitchProgress from './switchProgress.js';
 
 const SCHEMA = 'org.gnome.shell.turtle.pip';
@@ -272,7 +276,9 @@ export class PipManager {
         this._releaseId = 0;
         this._refocusId = 0;
         this._overviewLayer = null;
+        this._snap = null;
         this._readSettings();
+        this._syncSnap();
 
         this._settings.connectObject('changed', (_s, key) => this._onSettingChanged(key), this);
         global.display.connectObject(
@@ -304,11 +310,34 @@ export class PipManager {
     _onSettingChanged(key) {
         this._readSettings();
         pipLog(`setting ${key} changed`);
+        this._syncSnap();
         // What a window is (and what was applied to it) may change.
         for (const window of this._windows)
             this._classify(window);
         this._syncOverview();
         this._overviewLayer?.layout();
+    }
+
+    // --- snapping to the edges ----------------------------------------------
+
+    _syncSnap() {
+        const on = this._settings.settings_schema.has_key('snap-to-edges') &&
+            this._settings.get_boolean('snap-to-edges');
+        if (on === !!this._snap)
+            return;
+        if (on) {
+            this._snap = new PipSnap(this);
+            for (const window of this._pips.keys())
+                this._snap.add(window);
+        } else {
+            this._snap.destroy();
+            this._snap = null;
+        }
+    }
+
+    /** @returns {?PipSnap} what snaps the PiPs to the edges, while that is on */
+    get snap() {
+        return this._snap;
     }
 
     // The dock and the pills check again what covers them; the overview's
@@ -380,6 +409,7 @@ export class PipManager {
         window.disconnectObject(this);
         this._windows.delete(window);
         this._pips.delete(window);
+        this._snap?.remove(window);
         if (this._lastFocus === window)
             this._lastFocus = null;
         if (this._grabbed === window)
@@ -420,8 +450,10 @@ export class PipManager {
                     this._onFocusChanged();
             }
             this._apply(window, state);
+            this._snap?.add(window, {opened: true});
         } else if (applied) {
             this._pips.delete(window);
+            this._snap?.remove(window);
             pipLog(`${describe(window)} is no longer a PiP`);
             this._revert(window, applied);
         } else {
@@ -503,7 +535,11 @@ export class PipManager {
 
     // --- focus --------------------------------------------------------------
 
-    _isShown(window) {
+    /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether the window's workspace shows
+     */
+    isShown(window) {
         const vws = Main.virtualWorkspaces;
         if (vws)
             return vws.isWindowShown(window);
@@ -514,7 +550,7 @@ export class PipManager {
     // still on screen, else the most recent one on screen.
     _focusTarget(pip) {
         const usable = w => w && w !== pip && !this._gone.has(w) && !this.isPip(w) &&
-            !w.minimized && w.get_compositor_private() && this._isShown(w);
+            !w.minimized && w.get_compositor_private() && this.isShown(w);
         if (usable(this._lastFocus))
             return this._lastFocus;
         return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(usable) ?? null;
@@ -613,7 +649,7 @@ export class PipManager {
     overviewWindows() {
         return [...this._pips.keys()].filter(w => !this._gone.has(w) &&
             w.is_on_all_workspaces() &&
-            !w.minimized && w.get_compositor_private() && this._isShown(w));
+            !w.minimized && w.get_compositor_private() && this.isShown(w));
     }
 
     /** @returns {?OverviewLayer} the PiPs over the overview, while it shows */
@@ -637,6 +673,8 @@ export class PipManager {
         const proto = Shell.App.prototype;
         proto.activate_full = this._origActivateFull;
         proto.activate = this._origActivate;
+        this._snap?.destroy();
+        this._snap = null;
         this._overviewLayer?.destroy();
         this._overviewLayer = null;
         if (this._releaseId)

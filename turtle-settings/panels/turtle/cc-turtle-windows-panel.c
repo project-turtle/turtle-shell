@@ -124,6 +124,7 @@ struct _CcTurtleWindowsPanel {
     AdwPreferencesPage *pip_page;
     GtkSwitch *pip_enabled_switch;
     AdwSwitchRow *pip_tag_along_row;
+    AdwSwitchRow *pip_snap_row;
 };
 
 CC_PANEL_REGISTER (CcTurtleWindowsPanel, cc_turtle_windows_panel)
@@ -473,6 +474,13 @@ setup_pip (CcTurtleWindowsPanel *self)
     /* Tag Along only matters while Picture-in-Picture is on. */
     g_settings_bind (self->pip_settings, "enabled",
                      self->pip_tag_along_row, "visible", G_SETTINGS_BIND_GET);
+    /* Hidden with an older Turtle Shell. */
+    if (cc_turtle_settings_has_key (self->pip_settings, "snap-to-edges")) {
+        g_settings_bind (self->pip_settings, "snap-to-edges",
+                         self->pip_snap_row, "active", G_SETTINGS_BIND_DEFAULT);
+        g_settings_bind (self->pip_settings, "enabled",
+                         self->pip_snap_row, "visible", G_SETTINGS_BIND_GET);
+    }
     g_signal_connect_object (self->pip_settings, "changed::enabled",
                              G_CALLBACK (sync_pip_label), self, G_CONNECT_SWAPPED);
     sync_pip_label (self);
@@ -534,6 +542,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_snap_row);
 
     gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed);
 }

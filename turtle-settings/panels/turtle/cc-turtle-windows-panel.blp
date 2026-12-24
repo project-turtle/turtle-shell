@@ -259,6 +259,13 @@ template $CcTurtleWindowsPanel: $CcPanel {
             subtitle: _("Show picture-in-picture windows on every workspace and above the overview");
             use-underline: true;
           }
+
+          Adw.SwitchRow pip_snap_row {
+            visible: false;
+            title: _("_Snap to Edges");
+            subtitle: _("Drag or throw picture-in-picture windows to an edge or corner of the screen");
+            use-underline: true;
+          }
         }
 
         // Overview and Window Titles groups are added in code (cc-turtle-pip-page.c).
