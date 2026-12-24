@@ -283,13 +283,14 @@ update_current_panel (CcWindow *self, GVariant *parameters)
 {
     GPtrArray *page_stack = cc_panel_get_navigation_stack (CC_PANEL (self->current_panel));
     guint n_pages = page_stack->len;
-    AdwNavigationPage *page;
+    g_autoptr(AdwNavigationPage) page = NULL;
 
     g_object_set (G_OBJECT (self->current_panel), "parameters", parameters, NULL);
     if (page_stack->len == n_pages)
         return;
 
-    page = g_ptr_array_index (page_stack, page_stack->len - 1);
+    /* (It may be open under another subpage: closing them would free it.) */
+    page = g_object_ref_sink (g_ptr_array_index (page_stack, page_stack->len - 1));
     g_ptr_array_set_size (page_stack, n_pages);
     if (adw_navigation_view_get_visible_page (self->navigation) == page)
         return;

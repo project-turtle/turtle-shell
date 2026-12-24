@@ -664,17 +664,24 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         }
     }
 
-    // An enable() nobody waited for anymore threw.
+    // An enable() nobody waited for anymore threw. A new version's goes back
+    // to the one before, as if it had failed in time.
     _failedLate(ext, ctx, error) {
-        this._queue(ext.id, () => {
+        this._queue(ext.id, async () => {
             if (ext.ctx !== ctx)
                 return;
             this._deactivate(ext);
             ext.state = State.ERROR;
             ext.error = error?.message ?? String(error);
             this.reportError(ext, error, 'enable');
+            const update = this._crashGuard.getPendingUpdate(ext.id);
+            if (update && ext.dir?.get_basename() === update.toDir && this._rollBack(update)) {
+                this._crashGuard.setPendingUpdate(ext.id, null);
+                if (await this._enable(ext))
+                    ext.lastError = `The new version failed to start: ${error?.message ?? error}`;
+            }
             this._emitChanged(ext.id);
-        }).catch(() => {});
+        }).catch(logError);
     }
 
     // Takes a running revision down: disable(), then what it made.
@@ -1228,7 +1235,14 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             newSource.previousTag = entry.source.tag;
         if (!entry)
             this._index.update(id, {enabled: true, ...changes, source: newSource, activeDir: null});
-        const dir = placeArchive(unpacked);
+        let dir;
+        try {
+            dir = placeArchive(unpacked);
+        } catch (e) {
+            if (!entry)
+                this._index.remove(id);
+            throw e;
+        }
 
         if (!ext) {
             this._index.update(id, {...changes, source: newSource, activeDir: dirName});

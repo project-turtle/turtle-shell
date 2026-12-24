@@ -130,6 +130,8 @@ export class ScreenOff {
         await this._turningOn;
         if (this._actor !== actor)
             return;
+        // (That one's change isn't this one's.)
+        this._isOff = false;
         try {
             await setPowerSaveMode(POWER_OFF);
         } catch (e) {

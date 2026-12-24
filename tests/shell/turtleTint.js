@@ -282,7 +282,8 @@ export async function run() {
     bgSettings.set_string('picture-uri-dark', `file://${writeWallpaper('dark-style', [
         {rgb: [0.8, 0.2, 0.2], frac: 0.5}, {rgb: [0.2, 0.6, 0.3], frac: 0.5}])}`);
     await settle(1500);
-    tintSettings.set_int('seed-index', seedIndex);
+    check(tintSettings.get_int('seed-index') === seedIndex,
+        'a new wallpaper for the other style keeps the picked color');
     const seedsOf = () => tintSettings.get_strv('extracted-seeds').join();
     const lightSeeds = seedsOf();
     iface.set_string('color-scheme', 'prefer-dark');

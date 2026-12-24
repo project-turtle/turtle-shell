@@ -367,6 +367,8 @@ class DynamicColorsManager extends Signals.EventEmitter {
 
     async _refreshWallpaper() {
         const source = this._resolveActiveWallpaper();
+        const scheme = this._interfaceSettings.get_enum('color-scheme') ===
+            GDesktopEnums.ColorScheme.PREFER_DARK ? 'dark' : 'light';
         if (source.kind === 'pending')
             return;
 
@@ -391,7 +393,7 @@ class DynamicColorsManager extends Signals.EventEmitter {
             }
             if (seeds.length === 0)
                 seeds.push(FALLBACK_SEED);
-            this._applyExtractedSeeds(key, seeds);
+            this._applyExtractedSeeds(scheme, key, seeds);
             return;
         }
 
@@ -423,7 +425,7 @@ class DynamicColorsManager extends Signals.EventEmitter {
         const cacheKey = `${uri}|${mtime}`;
         const cached = this._cache.get(cacheKey);
         if (cached) {
-            this._applyExtractedSeeds(cacheKey, cached);
+            this._applyExtractedSeeds(scheme, cacheKey, cached);
             return;
         }
 
@@ -449,19 +451,18 @@ class DynamicColorsManager extends Signals.EventEmitter {
         }
         this._cache.set(cacheKey, seeds);
 
-        this._applyExtractedSeeds(cacheKey, seeds);
+        this._applyExtractedSeeds(scheme, cacheKey, seeds);
     }
 
-    _applyExtractedSeeds(wallpaperKey, rawSeeds) {
-        // Dark Style switching to its own wallpaper is no new wallpaper: the
-        // color picked stays.
+    _applyExtractedSeeds(scheme, wallpaperKey, rawSeeds) {
+        // Only a new wallpaper for the same style picks its first color:
+        // Dark Style switching to its own keeps the color picked, and so
+        // does changing the one of the style that isn't used.
         const uris = ['picture-uri', 'picture-uri-dark']
             .map(key => this._bgSettings.get_string(key)).join('\n');
-        const scheme = this._interfaceSettings.get_enum('color-scheme') ===
-            GDesktopEnums.ColorScheme.PREFER_DARK ? 'dark' : 'light';
         const last = this._lastWallpaper;
-        const wallpaperChanged = !!last && (last.uris !== uris ||
-            (scheme in last.keys && last.keys[scheme] !== wallpaperKey));
+        const wallpaperChanged = !!last && scheme in last.keys &&
+            last.keys[scheme] !== wallpaperKey;
         const keys = last?.uris === uris ? last.keys : {};
         this._lastWallpaper = {uris, keys: {...keys, [scheme]: wallpaperKey}};
         this._rawSeeds = rawSeeds.length > 0 ? rawSeeds : [FALLBACK_SEED];

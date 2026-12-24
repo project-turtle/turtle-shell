@@ -55,6 +55,7 @@ const MAX_IMAGE_SIZE = 10 << 20; // bytes
 const MB = 1 << 20; // max-memory's unit
 const SAVE_DELAY = 500; // ms
 const INDEX_FILE = 'history.json';
+const BACKUP_FILE = `${INDEX_FILE}.bak`;
 
 export function isAvailable() {
     return !!Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
@@ -465,7 +466,7 @@ export class ClipboardHistory extends Signals.EventEmitter {
             console.log(`turtle-clipboard: can't load the history: ${e.message}`);
             // Kept aside: the next save would replace it, pinned items too.
             try {
-                index.move(Gio.File.new_for_path(`${index.get_path()}.bak`),
+                index.move(index.get_parent().get_child(BACKUP_FILE),
                     Gio.FileCopyFlags.OVERWRITE, null, null);
             } catch (err) {
                 console.log(`turtle-clipboard: can't keep the unreadable history: ${err.message}`);
@@ -558,6 +559,12 @@ export class ClipboardHistory extends Signals.EventEmitter {
             // (Trimmed items aren't in the index: no need to save again.)
             if (loaded && this._trim())
                 this.emit('changed');
+            // Nor those of an unreadable history kept aside (_load()).
+            let backup = '';
+            try {
+                const [, contents] = dir.get_child(BACKUP_FILE).load_contents(null);
+                backup = new TextDecoder().decode(contents);
+            } catch {}
             const children = dir.enumerate_children('standard::name',
                 Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
             let info;
@@ -565,7 +572,7 @@ export class ClipboardHistory extends Signals.EventEmitter {
                 // Images only (named by their SHA-256): not the index's
                 // temporary file while it is being replaced.
                 const name = info.get_name();
-                if (/^[0-9a-f]{64}$/.test(name) && !keep.has(name))
+                if (/^[0-9a-f]{64}$/.test(name) && !keep.has(name) && !backup.includes(name))
                     dir.get_child(name).delete(null);
             }
             children.close(null);

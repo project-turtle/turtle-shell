@@ -1109,6 +1109,21 @@ async function testClipboard(spotlight, input) {
     for (const item of history.items)
         history.remove(item);
 
+    // A history that can't be read is kept aside, with its images.
+    const {ClipboardHistory} = await import('resource:///org/gnome/shell/ui/turtle/clipboardHistory.js');
+    await Scripting.sleep(700);
+    const [kept, unused] = ['a', 'b'].map(c => index.get_parent().get_child(c.repeat(64)));
+    [kept, unused].forEach(f => GLib.file_set_contents(f.get_path(), 'x'));
+    GLib.file_set_contents(index.get_path(), `[{"kind": "image", "pinned": true, "hash": "${kept.get_basename()}"`);
+    new ClipboardHistory().destroy();
+    const backup = Gio.File.new_for_path(`${index.get_path()}.bak`);
+    check(backup.query_exists(null) && !index.query_exists(null), 'an unreadable history is kept aside');
+    await copy('turtle clip eight');
+    await waitFor(() => !unused.query_exists(null), 'the next save to remove an unused image', 3000);
+    check(kept.query_exists(null), 'but not the images of the one kept aside');
+    [kept, backup].forEach(f => f.delete(null));
+    history.items.forEach(item => history.remove(item));
+
     // Super+N shows the notification list (Super+V is the history's).
     const dateMenu = Main.panel.statusArea.dateMenu;
     if (dateMenu) {

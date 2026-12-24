@@ -1370,6 +1370,24 @@ export default class {
     await waitFor(() => states('com.test.late') === 'error', 'the late failure');
     check(manager.describe('com.test.late').error === 'too late', 'a late failure is reported');
     await manager.uninstall('com.test.late');
+    // An update that fails after that goes back to the version before.
+    const lateId = 'com.test.lateupdate';
+    await manager.installFile(await makeZip('late1.turtle-ext',
+        extensionZipEntries(lateId, '1.0.0', {source: probeSource({label: 'l1'})})), {confirm: false});
+    await manager.installFile(await makeZip('late2.turtle-ext',
+        extensionZipEntries(lateId, '2.0.0', {source: `import GLib from 'gi://GLib';
+export default class {
+    async enable() {
+        await new Promise(r => GLib.timeout_add(0, 900, () => r() ?? false));
+        throw new Error('too late');
+    }
+}
+`})), {confirm: false});
+    check(manager.index.get(lateId).version === '2.0.0', 'a slow update is installed');
+    await waitFor(() => registry.get(`ext:${lateId}:probe`)?.shortText === 'l1', 'the version before to run again');
+    check(states(lateId) === 'enabled' && manager.index.get(lateId).version === '1.0.0' &&
+        manager.crashGuard.getPendingUpdate(lateId) === null, 'an update that fails late is undone');
+    await manager.uninstall(lateId);
     GLib.unsetenv('TURTLE_EXT_ENABLE_WAIT');
 
     // Linking again, or another folder, runs the files there now.
