@@ -39,7 +39,7 @@ Match the test scope to what changed instead of running the full suite on every 
 | What changed | Run |
 |---|---|
 | Docs, skills, or README only | `python3 turtle-tools/pr-check.py` (no VM run needed) |
-| `turtle-settings/` only (no shell JS/C changes) | `./turtle vm test settingsPages` (+ `settingsLaunchers` if shortcuts changed) and inspect the screenshots |
+| `turtle-settings/` only (no shell JS/C changes) | `./turtle vm test settingsPages settingsInput` (+ `settingsLaunchers` if shortcuts changed) and inspect the screenshots |
 | Single feature in `js/ui/turtle/<feature>.js` | `./turtle vm test <its test> --bg striped`, `./turtle vm negative-test <test> --revert HEAD~1` for bug fixes, plus `./turtle vm session` if real apps/dock/panel/overview/focus are affected |
 | Shared core (`virtualWorkspaces`, `panelLook`, `blur`, `windowManager`, `main`, C hooks, upstream rebases) or pre-release sweep | `./turtle vm suite` (`--all` for DnD/folder popups or an upstream rebase) |
 

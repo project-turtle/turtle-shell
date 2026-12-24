@@ -9,6 +9,8 @@ Turtle's own pages live in `turtle-settings/panels/turtle/`: a Blueprint file an
 - **`Advanced` subpages:** put fine-tuning controls on a subpage behind an `Advanced` row at the end of its owning group. Each group on the subpage has a flat `Restore Defaults` button in its header resetting only that group's keys. `cc_turtle_add_percent_scale()` (`cc-turtle-pip-page.c`) makes a 0..1 slider shown as a percentage.
 - **Hide what the shell can't do:** Settings can run against an older Turtle Shell, so check a key exists (`has_key()`) before showing its row.
 - **Shared row builders:** `panels/common/cc-turtle-rows.{c,h}` (sliders with `%`/`px`/`ms` units in tabular numerals, segmented `AdwToggleGroup` rows, expander and navigation rows, scoped `Restore Defaults`, subpages). Use them instead of hand-building rows. `gnome-control-center background shell-advanced [dimming|seam]` opens Appearance → Shell Appearance → Advanced at that group (the Windows and Workspaces `Advanced` links do this). `gnome-control-center windows minimize` opens Windows → Minimize → Advanced.
+- **Sliders:** every `GtkScale` on a scrolling page needs `cc_turtle_scale_ignore_scroll()` (`cc_turtle_scale_row_new()` calls it), or scrolling the page changes the value under the pointer.
+- **Opening a page over its open panel:** `cc_panel_close_subpages()`, then push. `adw_navigation_view_replace()` with a list that still holds the visible page keeps that page drawn, and getting key presses, under the new one.
 
 ## Pictures (illustrations)
 
@@ -26,6 +28,7 @@ Settings builds and runs natively in the VMs ([vm-pool](../testing/vm-pool.md#tu
 
 - Start Settings with `XDG_DATA_DIRS` and `GSETTINGS_SCHEMA_DIR` led by `$TURTLE_SETTINGS_PREFIX/share` (plus a copy of `data/turtle-keybindings` for Keyboard), `XDG_CURRENT_DESKTOP=GNOME`, without `G_DEBUG` (its own warnings would abort it), and with `GTK_IM_MODULE=simple` (otherwise ibus drops virtual key presses).
 - Open pages directly from the CLI (`keyboard shortcuts turtle-launchers add APP-ID`) instead of clicking to them.
-- Scroll with the pointer over the page's empty margin: over a row, wheel steps change sliders. Move a fresh virtual pointer a few times and wait ~300 ms before scrolling so the first scroll events aren't dropped.
+- Move a fresh virtual pointer a few times and wait ~300 ms before scrolling so the first scroll events aren't dropped.
 - Expanders open via mnemonic (`Alt+letter`) only when unique; Tab follows the focus chain; avoid typing into GTK popovers (unreliable).
+- `settingsInput` covers scrolling over sliders, keyboard use, and links into the open window.
 - `GSETTINGS_BACKEND=keyfile` shares live GSettings changes between Settings and the shell (~1 s sync).
