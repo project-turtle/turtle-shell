@@ -274,6 +274,25 @@ export async function run() {
         return c.blue > c.red + 8 && c.blue > c.green;
     }, 'switching color-source back to wallpaper restores cool swatch', 5000);
 
+    // Dark Style with a wallpaper of its own is no new wallpaper: the color
+    // picked stays, there and back.
+    const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    const seedIndex = tintSettings.get_int('seed-index');
+    check(seedIndex !== 0, `a color other than the first is picked (${seedIndex})`);
+    bgSettings.set_string('picture-uri-dark', `file://${writeWallpaper('dark-style', [
+        {rgb: [0.8, 0.2, 0.2], frac: 0.5}, {rgb: [0.2, 0.6, 0.3], frac: 0.5}])}`);
+    await settle(1500);
+    tintSettings.set_int('seed-index', seedIndex);
+    const seedsOf = () => tintSettings.get_strv('extracted-seeds').join();
+    const lightSeeds = seedsOf();
+    iface.set_string('color-scheme', 'prefer-dark');
+    await waitFor(() => seedsOf() !== lightSeeds, 'the dark wallpaper to be read', 8000);
+    check(tintSettings.get_int('seed-index') === seedIndex, 'Dark Style keeps the picked color');
+    iface.reset('color-scheme');
+    await waitFor(() => seedsOf() === lightSeeds, 'the light wallpaper to be read again', 8000);
+    check(tintSettings.get_int('seed-index') === seedIndex, 'and so does switching back');
+    await settle(500);
+
     // --- 6. Separate dock-tone, popup-tone, and overview-tone sliders --------
     const baseDock = dockBg.get_theme_node().get_background_color();
     quickSettings.menu.open();

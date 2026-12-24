@@ -50,6 +50,8 @@ app.connect('startup', () => {
     });
     action('grow', key => windows.get(key).set_default_size(400, 260));
     action('close', key => windows.get(key).close());
+    action('fullscreen', key => windows.get(key).fullscreen());
+    action('unfullscreen', key => windows.get(key).unfullscreen());
 });
 app.run([]);
 `;
@@ -415,6 +417,23 @@ async function testOthers(P) {
     check(!pip.snap && P.get_frame_rect().x === mon.x + 300, 'off, it stays where it is put');
 }
 
+// The browser's fullscreen button and back: the size and corner are the same.
+async function testFullscreen(P) {
+    settings.set_string('snap-to', 'corners');
+    await landed(P, {h: 'right', v: 'bottom'}, 'before fullscreen');
+    const before = P.get_frame_rect();
+    await client('fullscreen', 'pip');
+    await waitFor(() => P.is_fullscreen() && P.get_frame_rect().width === mon.width, 'fullscreen');
+    await settle(500);
+    await client('unfullscreen', 'pip');
+    await waitFor(() => !P.is_fullscreen(), 'fullscreen to end');
+    await Scripting.sleep(1200);
+    const after = P.get_frame_rect();
+    check(after.width === before.width && after.height === before.height,
+        `fullscreen and back keeps the size (${rectStr(before)} -> ${rectStr(after)})`);
+    await landed(P, {h: 'right', v: 'bottom'}, 'and the corner');
+}
+
 export async function run() {
     await waitFor(() => !Main.layoutManager._startingUp, 'startup', 20000);
     await Scripting.disableHelperAutoExit();
@@ -453,6 +472,8 @@ export async function run() {
         await settle();
         await landed(P, {h: 'right', v: 'bottom'}, 'a new one opens in the bottom right corner');
 
+        await testFullscreen(P);
+        settings.set_string('snap-to', 'edges');
         await testThrows(P);
         await testCorners(P);
         await testResize(P);

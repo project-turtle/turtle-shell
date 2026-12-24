@@ -423,6 +423,25 @@ export async function run() {
         await settle(150);
         check(!a.get_compositor_private().get_effect(BLUR), 'dim look: dim-blur off removes the blur effect');
 
+        // A screenshot of just this window shows it undimmed, and leaves it
+        // dimmed.
+        {
+            const {captureUndimmed} = await import('resource:///org/gnome/shell/ui/turtle/backgroundClick.js');
+            const actor = a.get_compositor_private();
+            const dim = actor.get_effects().filter(e => e.name?.startsWith('turtle-background-dim'));
+            check(dim.length > 0 && dim.every(e => e.enabled), 'screenshot: A has its dimming');
+            let during = null;
+            const paint = actor.paint_to_content;
+            actor.paint_to_content = rect => {
+                during = dim.map(e => e.enabled);
+                return paint.call(actor, rect);
+            };
+            const content = captureUndimmed(actor);
+            delete actor.paint_to_content;
+            check(content && during.every(e => !e), 'screenshot: A is captured undimmed');
+            check(dim.every(e => e.enabled), 'screenshot: A is dimmed again after');
+        }
+
         settings.reset('dim-darkness');
         await settle(150);
 

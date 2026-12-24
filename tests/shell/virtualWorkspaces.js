@@ -49,7 +49,14 @@ app.connect('startup', () => {
     action('dialog', n => {
         const d = new Gtk.Window({title: 'VwsTest-' + n + '-dialog', modal: true,
             transient_for: windows.get(n), default_width: 200, default_height: 100});
+        windows.set(n + '-dialog', d);
         d.present();
+    });
+    action('destroy', n => windows.get(n)?.destroy());
+    // 'child|parent' ('child|' for none)
+    action('reparent', arg => {
+        const [child, parent] = arg.split('|');
+        windows.get(child).transient_for = windows.get(parent) ?? null;
     });
 });
 app.run([]);
@@ -789,6 +796,87 @@ async function testHotplug() {
     check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
 }
 
+// Dialogs and moves at awkward moments, on monitor 0.
+async function testFamilies() {
+    const showing = async ws => {
+        vws.switchMonitor(0, ws, {animate: false});
+        await settle();
+    };
+
+    // A dialog that outlives its window keeps the workspace.
+    await showing(0);
+    await openWindow('F', 0);
+    await clientAction('dialog', 'F');
+    await waitFor(() => find('F-dialog') && !find('F-dialog').is_hidden(), 'the dialog of F');
+    await settle();
+    await clientAction('destroy', 'F');
+    await waitFor(() => !find('F'), 'F to close');
+    await settle();
+    const dialog = find('F-dialog');
+    check(vws.getWorkspaceOf(dialog) === 0 && visible(dialog), 'a dialog stays when its window closes');
+    await showing(1);
+    check(dialog.is_hidden(), 'and leaves the screen with its workspace');
+    await showing(0);
+    check(visible(dialog), 'and comes back with it');
+    await clientAction('destroy', 'F-dialog');
+    await waitFor(() => !find('F-dialog'), 'the dialog to close');
+
+    // A window that gets a parent later goes along with it.
+    const A = find('A');
+    await showing(1);
+    const G = await openWindow('G', 0);
+    check(vws.getWorkspaceOf(G) === 1, 'G opens on workspace 1');
+    await clientAction('reparent', 'G|A');
+    await waitFor(() => G.get_transient_for() === A, 'A to become the parent of G');
+    await settle();
+    await showing(0);
+    check(visible(A) && visible(G), 'G shows with its new parent');
+    await showing(1);
+    check(A.is_hidden() && G.is_hidden(), 'and hides with it');
+    await clientAction('reparent', 'G|');
+    await clientAction('destroy', 'G');
+    await waitFor(() => !find('G'), 'G to close');
+
+    // Shown on all workspaces and taken off again on another one: it stays
+    // there, and so does the user.
+    await showing(0);
+    const H = await openWindow('H', 0);
+    H.stick();
+    await settle();
+    await showing(1);
+    check(!H.is_hidden(), 'H is on every workspace');
+    H.unstick();
+    await settle();
+    check(vws.getActive(0) === 1 && vws.getWorkspaceOf(H) === 1 && visible(H),
+        `taken off, H stays on the workspace being shown (${vws.getActive(0)}, ${vws.getWorkspaceOf(H)})`);
+
+    // Moving a window while its monitor is still switching: the user ends up
+    // with the window.
+    vws.switchMonitor(0, 0);
+    check(vws._switchAnimation, 'a switch is running');
+    vws.moveWindow(A, 1);
+    await waitFor(() => !vws._switchAnimation, 'the switch to end');
+    await settle();
+    state('moved during a switch');
+    check(vws.getWorkspaceOf(A) === vws.getActive(0) && visible(A),
+        `the window moved during a switch is on screen (active ${vws.getActive(0)}, A ${vws.getWorkspaceOf(A)})`);
+
+    // The overview opened during a switch shows the workspace switched to.
+    H.delete(rt());
+    await waitFor(() => !find('H'), 'H to close');
+    await settle();
+    vws.moveWindow(A, 0);
+    await showing(0);
+    vws.switchMonitor(0, 1);
+    check(vws._switchAnimation, 'another switch is running');
+    Main.overview.show();
+    await waitFor(() => Main.overview.visible && !Main.overview.animationInProgress, 'the overview');
+    check(vws.getActive(0) === 1, `the overview opened during a switch ends it (${vws.getActive(0)})`);
+    await hideOverview();
+    await showing(0);
+    check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
+}
+
 async function hideOverview() {
     if (Main.overview.visible) {
         const hidden = new Promise(resolve => {
@@ -867,6 +955,7 @@ export async function run() {
     await testCompaction();
     await testInsert();
     await testHotplug();
+    await testFamilies();
     check(osds.length === 0, `no OSD popup on workspace switches (${osds})`);
 
     for (const w of display.list_all_windows()) {
