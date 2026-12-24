@@ -4,8 +4,8 @@
 // over them (js/ui/turtle/pipHover.js) headless, with real GTK4 client
 // windows that report the clicks they get, a virtual pointer and a virtual
 // keyboard: Ghost (see-through, clicks reach the window underneath), Dodge
-// (to another corner, snapping or not), and Super holding either still for
-// clicks, moving and closing. Run with TURTLE_PIP=1 TURTLE_PANEL=1
+// (off the screen and in at the other side, snapping or not), Super holding
+// either still for clicks, moving and closing, and Edge Gap. Run with TURTLE_PIP=1 TURTLE_PANEL=1
 // TURTLE_PER_MONITOR_WORKSPACES=1 (set by tests/meson.build).
 
 import Clutter from 'gi://Clutter';
@@ -20,7 +20,8 @@ import {createTestHelpers, rectStr} from './turtleHelpers.js';
 export var METRICS = {};
 
 const APP_ID = 'org.turtle.PipHoverTest';
-// Appends the key of the window clicked to the file in argv.
+// Appends the key of the window clicked, or 'hover' as the pointer enters a
+// PiP, to the file in argv.
 const CLIENT = `
 import Gtk from 'gi://Gtk?version=4.0';
 import Gio from 'gi://Gio';
@@ -37,12 +38,18 @@ app.connect('startup', () => {
         const pip = title === 'Picture-in-Picture';
         const w = new Gtk.ApplicationWindow({application: app, title,
             default_width: pip ? 320 : 900, default_height: pip ? 200 : 560});
-        const click = new Gtk.GestureClick();
-        click.connect('pressed', () => {
+        const say = text => {
             const stream = log.append_to(Gio.FileCreateFlags.NONE, null);
-            stream.write_all(key + ' ', null);
+            stream.write_all(text + ' ', null);
             stream.close(null);
-        });
+        };
+        const click = new Gtk.GestureClick();
+        click.connect('pressed', () => say(key));
+        if (pip) {
+            const motion = new Gtk.EventControllerMotion();
+            motion.connect('enter', () => say('hover'));
+            w.add_controller(motion);
+        }
         const area = new Gtk.Box({hexpand: true, vexpand: true});
         area.add_controller(click);
         w.set_child(area);
@@ -157,9 +164,11 @@ async function testGhost(M, P) {
     settings.set_string('hover-action', 'ghost');
     await settle();
     check(opacityOf(P) === SOLID, 'Ghost: solid with the pointer elsewhere');
+    GLib.file_set_contents(log, '');
     await moveTo(...at);
     await waitFor(() => opacityOf(P) < 100, 'it to turn see-through');
     await settle(200);
+    check(clicks() === '', `its app never heard of the pointer (${clicks()})`);
     await screenshot('ghost');
     let got = await click();
     check(got === 'main' && display.focus_window === M, `the click goes through it (${got})`);
@@ -171,8 +180,10 @@ async function testGhost(M, P) {
     check(!surface.reactive, 'a surface updated by its app stays out of the way');
 
     // Super, the pointer still.
+    GLib.file_set_contents(log, '');
     superKey(true);
     await waitFor(() => opacityOf(P) === SOLID, 'Super to make it solid');
+    await waitFor(() => clicks() === 'hover', 'its app to hear of the pointer with Super');
     let grabbed = false;
     const id = display.connect('grab-op-begin', () => (grabbed = true));
     got = await click();
@@ -221,14 +232,14 @@ async function testGhost(M, P) {
     // Leaving it.
     await moveTo(mon.x + 250, mon.y + 600);
     await waitFor(() => opacityOf(P) === SOLID, 'it to turn solid as the pointer leaves');
-    check(surfaces(P).some(s => s.reactive), 'and it is there for the pointer again');
+    check(surfaces(P).every(s => !s.reactive), 'and it still lets the pointer through');
 
     // Turned off under the pointer.
     await moveTo(...at);
     await waitFor(() => opacityOf(P) < 100, 'it to turn see-through');
     settings.set_string('hover-action', 'stay');
     await settle();
-    check(opacityOf(P) === SOLID && !pip.hover && await click() === 'pip', 'Stay again: as it was');
+    check(surfaces(P).some(s => s.reactive) && opacityOf(P) === SOLID && !pip.hover && await click() === 'pip', 'Stay again: as it was');
 }
 
 async function landed(P, message) {
@@ -236,35 +247,81 @@ async function landed(P, message) {
     await settle();
 }
 
+// Has the pointer come to P, and watches it dodge: the window moves once,
+// while its actor is off its monitor.
+async function dodge(P, message) {
+    const at = middle(P);
+    const from = P.get_frame_rect();
+    const actor = P.get_compositor_private();
+    const jumps = [];
+    const id = P.connect('position-changed', () =>
+        jumps.push(Math.abs(actor.translation_x || actor.translation_y)));
+    GLib.file_set_contents(log, '');
+    await moveTo(...at);
+    await waitFor(() => !isIn(P, at), `it to get out of the way (${message})`);
+    await landed(P, `it to rest (${message})`);
+    P.disconnect(id);
+    const to = P.get_frame_rect();
+    check(!isIn(P, at) && jumps.length === 1 && jumps[0] >= 200 &&
+        actor.translation_x === 0 && actor.translation_y === 0 && !actor.has_clip,
+    `${message}: slid out of sight and in again (${rectStr(from)} -> ${rectStr(to)}, moved while ${jumps} px away)`);
+    check(clicks() === '', `${message}: its app never heard of the pointer (${clicks()})`);
+    return to;
+}
+
 async function testDodge(P) {
     // Without snapping: it stays where it is put until the pointer comes.
     await moveTo(mon.x + 250, mon.y + 600);
     settings.set_string('hover-action', 'dodge');
-    P.move_frame(true, mon.x + 480, mon.y + 260);
+    P.move_frame(true, mon.x + 880, mon.y + 260);
     await settle(300);
-    check(P.get_frame_rect().x === mon.x + 480, `not snapping, it stays where it is put (${rectStr(P.get_frame_rect())})`);
+    check(P.get_frame_rect().x === mon.x + 880, `not snapping, it stays where it is put (${rectStr(P.get_frame_rect())})`);
 
-    let through = null;
-    const id = P.connect('position-changed', () => {
-        if (pip.snap.isDodging(P))
-            through ??= surfaces(P).every(s => !s.reactive);
-    });
-    for (let i = 1; i <= 3; i++) {
-        const at = middle(P);
-        const before = rectStr(P.get_frame_rect());
-        // eslint-disable-next-line no-await-in-loop
-        await moveTo(...at);
-        // eslint-disable-next-line no-await-in-loop
-        await waitFor(() => !isIn(P, at), `it to get out of the way (${i})`);
-        // eslint-disable-next-line no-await-in-loop
-        await landed(P, `it to rest (${i})`);
-        check(inCorner(P) && !isIn(P, at),
-            `dodge ${i}: to a corner away from the pointer (${before} -> ${rectStr(P.get_frame_rect())})`);
-    }
-    P.disconnect(id);
-    check(through === true, 'on its way, the pointer goes through it');
-    check(surfaces(P).some(s => s.reactive), 'there, it is solid again');
-    await screenshot('dodged');
+    const {width} = P.get_frame_rect();
+    const [left, right] = [mon.x + GAP, mon.x + mon.width - GAP - width];
+    let f = await dodge(P, 'near the right edge');
+    check(f.x === left && f.y === mon.y + 260, 'to the left edge, as high up');
+    f = await dodge(P, 'at the left edge');
+    check(f.x === right && f.y === mon.y + 260, 'and back to the right edge');
+    settings.set_string('snap-to', 'corners');
+    await landed(P, 'it to snap');
+    check(inCorner(P), `in a corner (${rectStr(P.get_frame_rect())})`);
+    const {v} = pip.snap.describe(P);
+    f = await dodge(P, 'in a corner');
+    check(inCorner(P) && f.x === left && pip.snap.describe(P).v === v, 'to the corner across');
+
+    // Half way out: a picture to look at, and Super brings it back.
+    const corner = rectStr(P.get_frame_rect());
+    const actor = P.get_compositor_private();
+    pointer.notify_absolute_motion(now(), ...middle(P));
+    await waitFor(() => actor.translation_x < -40, 'it to be on its way out');
+    superKey(true);
+    await landed(P, 'it to come back');
+    check(rectStr(P.get_frame_rect()) === corner && actor.translation_x === 0,
+        'Super on its way out brings it back');
+    superKey(false);
+    await waitFor(() => rectStr(P.get_frame_rect()) !== corner, 'it to go once Super is let go of');
+    await landed(P, 'it to rest');
+    await settle(300);
+    if (Main.overview.visible)
+        await hideOverview();
+
+    // Edge Gap off.
+    settings.set_boolean('snap-gap', false);
+    await landed(P, 'it to close the gap');
+    f = P.get_frame_rect();
+    const box = Main.layoutManager.panelBox;
+    check(f.x === mon.x + mon.width - width &&
+        (f.y === box.y + box.height || f.y + f.height === mon.y + mon.height),
+    `without the gap it is right at the edges (${rectStr(f)})`);
+    await screenshot('no-gap');
+    f = await dodge(P, 'without the gap');
+    check(f.x === mon.x, 'right at the other edge');
+    settings.reset('snap-gap');
+    await landed(P, 'it to leave the gap');
+    check(inCorner(P), 'and the gap is back');
+    settings.set_string('snap-to', 'off');
+    await settle();
 
     // Held by Super before the pointer comes.
     superKey(true);
@@ -276,7 +333,7 @@ async function testDodge(P) {
     check(await click() === 'pip', 'and takes clicks');
 
     // Moved by its titlebar, Super held.
-    const f = P.get_frame_rect();
+    f = P.get_frame_rect();
     await moveTo(f.x + 60, f.y + 20);
     pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
     await Scripting.sleep(80);
@@ -360,6 +417,7 @@ export async function run() {
     } finally {
         superKey(false);
         settings.reset('snap-to');
+        settings.reset('snap-gap');
         settings.reset('hover-action');
         process.force_exit();
         await settle();

@@ -145,6 +145,7 @@ struct _CcTurtleWindowsPanel {
     GtkSwitch *pip_enabled_switch;
     AdwSwitchRow *pip_tag_along_row;
     AdwComboRow *pip_snap_row;
+    AdwSwitchRow *pip_gap_row;
     AdwPreferencesGroup *pip_hover_group;
     CcTurtleChoiceRow *pip_hover_row;
 };
@@ -507,6 +508,18 @@ sync_pip_snap_subtitle (CcTurtleWindowsPanel *self)
         adw_action_row_set_subtitle (ADW_ACTION_ROW (self->pip_snap_row), _(PIP_SNAP_SUBTITLES[selected]));
 }
 
+/* Edge Gap matters to what snaps, and to what dodges to an edge. */
+static void
+sync_pip_gap_visible (CcTurtleWindowsPanel *self)
+{
+    g_autofree char *snap_to = g_settings_get_string (self->pip_settings, "snap-to");
+    g_autofree char *hover_action = g_settings_get_string (self->pip_settings, "hover-action");
+
+    gtk_widget_set_visible (GTK_WIDGET (self->pip_gap_row),
+                            g_settings_get_boolean (self->pip_settings, "enabled") &&
+                            (!g_str_equal (snap_to, "off") || g_str_equal (hover_action, "dodge")));
+}
+
 static gboolean
 pip_hover_get_mapping (GValue *value, GVariant *variant, gpointer data)
 {
@@ -553,7 +566,7 @@ setup_pip (CcTurtleWindowsPanel *self)
                                          _("Click and drag them like any window"),
                                          ASSETS "pip-stay@2x.webm");
         cc_turtle_choice_row_add_option (self->pip_hover_row, _("_Dodge"),
-                                         _("Move to another corner, out of the way"),
+                                         _("Slide off to the other side of the screen"),
                                          ASSETS "pip-dodge@2x.webm");
         cc_turtle_choice_row_add_option (self->pip_hover_row, _("_Ghost"),
                                          _("Turn see-through and let clicks pass"),
@@ -563,6 +576,13 @@ setup_pip (CcTurtleWindowsPanel *self)
                                       pip_hover_get_mapping, pip_hover_set_mapping, NULL, NULL);
         g_settings_bind (self->pip_settings, "enabled",
                          self->pip_hover_group, "visible", G_SETTINGS_BIND_GET);
+    }
+    if (cc_turtle_settings_has_key (self->pip_settings, "snap-gap")) {
+        g_settings_bind (self->pip_settings, "snap-gap",
+                         self->pip_gap_row, "active", G_SETTINGS_BIND_DEFAULT);
+        g_signal_connect_object (self->pip_settings, "changed",
+                                 G_CALLBACK (sync_pip_gap_visible), self, G_CONNECT_SWAPPED);
+        sync_pip_gap_visible (self);
     }
     g_signal_connect_object (self->pip_settings, "changed::enabled",
                              G_CALLBACK (sync_pip_label), self, G_CONNECT_SWAPPED);
@@ -626,6 +646,7 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_snap_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_gap_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_hover_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_hover_row);
 

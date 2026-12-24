@@ -29,7 +29,8 @@
 //    only the corners), glides there when let go of or thrown, and the top
 //    bar pushes it (pipSnap.js).
 //  - with `hover-action` it moves out of the pointer's way, or turns
-//    see-through and lets clicks through, unless Super is held (pipHover.js).
+//    see-through; its app only hears of the pointer while Super is held
+//    (pipHover.js).
 //  - in the overview, when it tags along, it has no window preview; a copy
 //    of it floats above the overview, pushed into the nearest corner of its
 //    monitor and smaller, following the overview 1:1. Clicks go through it
@@ -344,6 +345,7 @@ export class PipManager {
             this._snap = null;
         } else if (this._snap) {
             this._snap.setMode(snapTo);
+            this._snap.syncGap();
         } else {
             this._snap = new PipSnap(this, snapTo);
             for (const window of this._pips.keys())
@@ -481,6 +483,7 @@ export class PipManager {
             }
             this._apply(window, state);
             this._snap?.add(window, {opened: true});
+            this._hover?.sync();
         } else if (applied) {
             this._pips.delete(window);
             this._snap?.remove(window);

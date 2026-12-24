@@ -351,14 +351,14 @@ VIDEO_BOTTOM = (144, 80)
 VIDEO_TOP = (144, 14)
 
 
-def video_window(x, y, opacity=1.0):
+def video_window(x, y, opacity=1.0, clip=None):
     w, h = VIDEO
     body = (f'<path fill="#000" fill-rule="evenodd" d="M{x + 4:.2f} {y:.2f}h{w - 8}a4 4 0 0 1 4 4v{h - 8}'
             f'a4 4 0 0 1 -4 4h-{w - 8}a4 4 0 0 1 -4 -4v-{h - 8}a4 4 0 0 1 4 -4z '
             f'M{x + w / 2 - 4:.2f} {y + h / 2 - 8:.2f}v14l11 -7z"/>')
     occ = f'<rect x="{x - 3:.2f}" y="{y - 3:.2f}" width="{w + 6}" height="{h + 6}" rx="6" fill="#000"/>'
     # See-through, what is underneath shows.
-    return Layer(body, occ if opacity > 0.99 else '', opacity)
+    return Layer(body, occ if opacity > 0.99 and not clip else '', opacity, clip)
 
 
 def pip_stay(t):
@@ -378,12 +378,23 @@ def pip_stay(t):
 
 
 def pip_dodge(t):
-    # It goes to the other corner as the pointer comes, both ways.
-    (x0, y0), (_, y1) = VIDEO_BOTTOM, VIDEO_TOP
-    v = seg(t, 0.26, 0.38) - seg(t, 0.68, 0.80)
-    low, high = (x0 + 22, y0 + 18), (x0 + 22, y1 + 14)
-    x, y = path(t, [(0.04, 62, 66), (0.3, *low), (0.46, *low), (0.72, *high), (0.8, *high), (0.98, 62, 66)])
-    return [screen(), video_window(x0, lerp(y0, y1, v)), cursor(x, y)]
+    # As the pointer comes it slides off the screen and in at the other side,
+    # both ways.
+    x0, y0 = VIDEO_BOTTOM
+    sx, sw = 14, 192
+    x1 = 2 * sx + sw - x0 - VIDEO[0]
+    out_right, out_left = sx + sw + 4, sx - VIDEO[0] - 4
+    home, right, left = (110, 44), (x0 + 22, y0 + 18), (x1 + 16, y0 + 18)
+    if t < 0.36:
+        vx = lerp(x0, out_right, seg(t, 0.26, 0.36))
+    elif t < 0.66:
+        vx = lerp(out_left, x1, seg(t, 0.36, 0.48))
+    elif t < 0.76:
+        vx = lerp(x1, out_left, seg(t, 0.66, 0.76))
+    else:
+        vx = lerp(out_right, x0, seg(t, 0.76, 0.88))
+    x, y = path(t, [(0.04, *home), (0.28, *right), (0.46, *right), (0.68, *left), (0.8, *left), (0.98, *home)])
+    return [screen(), video_window(vx, y0, clip=(sx + 1, 9, sw - 2, 112)), cursor(x, y)]
 
 
 def pip_ghost(t):

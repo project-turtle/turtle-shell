@@ -1016,6 +1016,11 @@
       <summary>Where PiP windows snap to</summary>
       <description>'edges': let go of or thrown, a PiP glides to an edge or corner of its monitor and stays there; the top bar pushes it down as it shows, and it goes back up as the bar hides. 'corners': the same, but only to the corners. 'off': it stays where it is put.</description>
     </key>
+    <key name="snap-gap" type="b">
+      <default>true</default>
+      <summary>Leave a gap between PiP windows and the edges they are at</summary>
+      <description>On: a PiP that snapped or dodged rests a little away from the screen's edges and the top bar. Off: right at them.</description>
+    </key>
     <key name="hover-action" type="s">
       <choices>
         <choice value="stay"/>
@@ -1024,7 +1029,7 @@
       </choices>
       <default>'stay'</default>
       <summary>What PiP windows do with the pointer over them</summary>
-      <description>'stay': nothing, they are clicked and dragged like other windows. 'dodge': they move to another corner of the monitor. 'ghost': they turn see-through and clicks go to what is underneath. While Super is held, a PiP that dodges or ghosts stays put and takes clicks.</description>
+      <description>'stay': nothing, they are clicked and dragged like other windows. 'dodge': they slide off the screen and in again at the opposite side. 'ghost': they turn see-through. With either, the pointer goes to what is underneath; while Super is held, a PiP stays put and takes clicks.</description>
     </key>
     <key name="overview-scale" type="d">
       <range min="0.1" max="1"/>

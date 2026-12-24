@@ -2,11 +2,12 @@
 // it (pip.js, the `hover-action` setting, Turtle Settings → Windows →
 // Picture-in-Picture → On Hover). 'stay': nothing (then this isn't there).
 //
-//  - 'dodge': it moves to the nearest corner out of the pointer's way
-//    (pipSnap.js dodge(), whether it snaps or not). On its way, clicks go to
-//    what is underneath.
-//  - 'ghost': it turns see-through, and the pointer goes to what is
-//    underneath: hovering, clicks, scrolling and drops.
+//  - 'dodge': it slides off the screen and in again at the other side
+//    (pipSnap.js dodge(), whether it snaps or not).
+//  - 'ghost': it turns see-through.
+//  - Either way the pointer goes to what is underneath: hovering, clicks,
+//    scrolling and drops. All the time, not only once the pointer is over it:
+//    its app would hear of the pointer first, and show its controls.
 //  - Holding Super with the pointer over it, it stays put, solid, and takes
 //    clicks, so it can be moved, resized, closed... Mutter would move a
 //    window Super+clicked; this one's app gets the click instead
@@ -16,7 +17,8 @@
 //    short tap it still does).
 //
 // Clicks go through a window whose surfaces aren't reactive (ClickThrough):
-// Clutter picks what is underneath, for Wayland and X11 windows alike.
+// Clutter picks what is underneath, for Wayland and X11 windows alike. So do
+// touches, which have no Super to hold; a full screen one takes everything.
 //
 // Shell event handlers never see the pointer over a window, nor Super: the
 // cursor tracker tells when the pointer moves, and while it is over a PiP
@@ -143,6 +145,14 @@ export class PipHover {
     }
 
     /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether the pointer goes to what is underneath it
+     */
+    letsThrough(window) {
+        return !!this._states.get(window)?.through;
+    }
+
+    /**
      * @returns {boolean} whether Super, just let go of, was held for a PiP
      *   and not to open the overview
      */
@@ -162,12 +172,15 @@ export class PipHover {
 
     // --- the pointer --------------------------------------------------------
 
+    _floats(window) {
+        return !window.is_fullscreen() && !window.is_maximized();
+    }
+
     _isOver(window, px, py) {
         // Over the overview it is its copy that counts.
         if (Main.overview.visible)
             return !!this._manager.overviewLayer?.isHovered(window);
-        if (window.minimized || window.is_fullscreen() || window.is_maximized() ||
-            !this._manager.isShown(window))
+        if (window.minimized || !this._floats(window) || !this._manager.isShown(window))
             return false;
         const r = window.get_frame_rect();
         return px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height;
@@ -209,17 +222,13 @@ export class PipHover {
         state.held = over && !Main.overview.visible &&
             (!!(mods & SUPER_MASK) || (state.held && pressed));
         state.used = over && (state.used || (state.held && pressed));
-        const acts = over && !state.held && !state.used;
+        const free = !state.held && !state.used;
+        this._setThrough(window, state, free && this._floats(window));
 
-        if (this._mode === 'ghost') {
-            this._setGhost(window, state, acts);
-            this._setThrough(window, state, acts);
-            return;
-        }
-        const {snap} = this._manager;
-        if (acts && !Main.overview.visible && Main.modalCount === 0 && !snap?.isDodging(window))
-            snap?.dodge(window, px, py);
-        this._setThrough(window, state, !state.held && !!snap?.isDodging(window));
+        if (this._mode === 'ghost')
+            this._setGhost(window, state, over && free);
+        else if (over && free && !Main.overview.visible && Main.modalCount === 0)
+            this._manager.snap?.dodge(window, px, py);
     }
 
     _startPoll() {

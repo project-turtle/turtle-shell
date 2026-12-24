@@ -12,12 +12,15 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import MetaTest from 'gi://MetaTest';
+import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {pickSpot} from 'resource:///org/gnome/shell/ui/turtle/pipSnap.js';
 
 import {createTestHelpers, rectStr} from './turtleHelpers.js';
+
+Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
 
 export var METRICS = {};
 
@@ -378,6 +381,33 @@ async function testOthers(P) {
     await waitFor(() => P.get_monitor() === mon.index, 'the PiP back');
     await settle(300);
     await landed(P, {h: 'right', v: 'top'}, 'and back');
+
+    // Dodging, it slides off at the edge the other monitor is at, without
+    // showing up there.
+    const actor = P.get_compositor_private();
+    let entered = 0;
+    const id = global.display.connect('window-entered-monitor', () => entered++);
+    const r = P.get_frame_rect();
+    check(pip.snap.dodge(P, r.x + r.width / 2, r.y + r.height / 2), 'it dodges');
+    await waitFor(() => actor.translation_x > 100, 'it to be half way out');
+    const {timeline} = pip.snap._states.get(P).slide;
+    timeline.pause();
+    const clip = actor.get_clip();
+    check(actor.x + actor.translation_x + clip[0] === mon.x && clip[2] === mon.width,
+        `drawn on its own monitor only (${clip})`);
+    await screenshot('dodge-out');
+    const colorAt = async (x, y) => {
+        const [color] = await new Shell.Screenshot().pick_color(x, y);
+        return color.to_string();
+    };
+    const [beside, away] = [await colorAt(other.x + 40, r.y + r.height / 2),
+        await colorAt(other.x + 900, r.y + r.height / 2)];
+    check(beside === away, `the other monitor shows its wallpaper there (${beside}, ${away})`);
+    timeline.start();
+    await landed(P, {h: 'left', v: 'top'}, 'it dodged to the other side');
+    global.display.disconnect(id);
+    check(actor.opacity === 255 && !actor.has_clip, 'and is as it was');
+    check(entered === 0, 'never on the other monitor');
 
     settings.set_string('snap-to', 'off');
     P.move_frame(true, mon.x + 300, mon.y + 250);
