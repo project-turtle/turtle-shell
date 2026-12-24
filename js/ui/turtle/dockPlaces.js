@@ -626,10 +626,6 @@ export const PlacesSection = GObject.registerClass({
         }));
     }
 
-    getDriveIcons() {
-        return [...this._drives.values()].map(item => item.child);
-    }
-
     _shouldShow(mount) {
         if (mount.is_shadowed() || (!mount.can_eject() && !mount.can_unmount()))
             return false;

@@ -1,7 +1,7 @@
 /* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
 
 // turtle-shell: checks the dock's pinned folders and their popups
-// (js/ui/dockFolders.js) in a headless shell, with the real GTK popup of the
+// (js/ui/turtle/dockFolders.js) in a headless shell, with the real GTK popup of the
 // dock helper and real GTK drags driven by virtual input devices:
 //  - the folder section after Show Apps, from the dock-folders setting;
 //  - the popup: placement, newest first, opening a file, Escape, clicking

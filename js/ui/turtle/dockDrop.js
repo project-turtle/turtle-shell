@@ -172,6 +172,9 @@ export class DockDrop extends Signals.EventEmitter {
         try {
             this._client = Meta.WaylandClient.new_subprocess(global.context,
                 launcher, [gjs, '-m', this._helperPath]);
+            // Our copy of the helper's Wayland socket (else open until the
+            // garbage collector runs).
+            launcher.close();
         } catch (e) {
             this._warn(`could not start the helper: ${e.message}`);
             this._scheduleRestart();

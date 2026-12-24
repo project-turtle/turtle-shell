@@ -1,6 +1,6 @@
 /* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
 
-// turtle-shell: checks dropping files on dock icons (js/ui/dockDrop.js) in a
+// turtle-shell: checks dropping files on dock icons (js/ui/turtle/dockDrop.js) in a
 // headless shell, with real GTK4 drags driven by virtual input devices.
 //
 // The X11 part needs Xwayland (no --no-x11) and MUTTER_WM_CLASS_FILTER, which

@@ -88,10 +88,6 @@ export function isAvailable() {
 }
 
 /**
- * @param {string} entry - a dock-folders entry
- * @returns {string|null} its URI
- */
-/**
  * @param {object} [options] - a dock-folder-options entry, unpacked
  * @returns {{sort: string, limit: number, view: string}} with the defaults
  */
@@ -104,6 +100,10 @@ export function normalizeOptions(options = {}) {
     };
 }
 
+/**
+ * @param {string} entry - a dock-folders entry
+ * @returns {string|null} its URI
+ */
 export function resolveEntry(entry) {
     const match = /^xdg:([A-Z_]+)$/.exec(entry);
     if (!match)
@@ -161,10 +161,15 @@ const FolderIcon = GObject.registerClass({
 
         this._cancellable = new Gio.Cancellable();
         this.connect('destroy', () => this._cancellable.cancel());
-        this._queryInfo();
+        // (A folder on a drive comes and goes with it.)
+        Gio.VolumeMonitor.get().connectObject(
+            'mount-added', () => this.queryInfo(),
+            'mount-removed', () => this.queryInfo(), this);
+        this.queryInfo();
     }
 
-    _queryInfo() {
+    // Reads the folder's name and icon, and whether it is there.
+    queryInfo() {
         this.file.query_info_async('standard::display-name,standard::icon',
             Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, this._cancellable,
             (file, res) => {
@@ -183,8 +188,11 @@ const FolderIcon = GObject.registerClass({
                 this.missing = false;
                 this.opacity = 255;
                 this.name = info.get_display_name();
-                this._gicon = info.get_icon() ?? this._gicon;
-                this.icon._createIconTexture(this.icon.iconSize);
+                const gicon = info.get_icon();
+                if (gicon && !gicon.equal(this._gicon)) {
+                    this._gicon = gicon;
+                    this.icon._createIconTexture(this.icon.iconSize);
+                }
                 this.emit('sync-tooltip');
             });
     }
@@ -837,9 +845,10 @@ export class FolderPopup {
                     return;
                 this._shadow?.destroy();
                 this._shadow = null;
-                this.close(false);
+                // (first: close() would use the window that's gone)
                 this._window = null;
                 this._ready = false;
+                this.close(false);
             },
             this);
     }
@@ -880,6 +889,7 @@ export class FolderPopup {
             this.close(false);
 
         this.openIcon = icon;
+        icon.queryInfo?.(); // (moved away or back since)
         icon.get_parent()?.hideLabel?.();
         icon.set_hover(true);
         this._dock.hold('folder-popup', true);

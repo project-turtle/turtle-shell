@@ -1,8 +1,8 @@
 // turtle-shell: GTK4 helper for the dock. It has two windows:
 //  - "turtle-dock-drop": an invisible drop target for files dragged onto the
-//    dock (js/ui/dockDrop.js);
+//    dock (js/ui/turtle/dockDrop.js);
 //  - "turtle-dock-popup": the popup of a pinned folder's files, a grid or a
-//    list (js/ui/dockFolders.js), created when the shell asks for it.
+//    list (js/ui/turtle/dockFolders.js), created when the shell asks for it.
 //
 // gnome-shell starts this through Meta.WaylandClient, adopts both windows
 // into the chrome (it tells them apart by title) and decides where they go
@@ -800,11 +800,11 @@ class FolderModel {
                 return;
             this._cancellable = null;
             this._busy = false;
-            if (this._again && !error) {
-                this._read();
-                return;
-            }
             this._apply(infos, error);
+            // It changed meanwhile: read it again, a little later. (Shown
+            // first, or a folder that never stops changing never shows.)
+            if (this._again && !error)
+                this._onFolderChanged();
         };
         const next = enumerator => {
             enumerator.next_files_async(FILES_PER_READ, GLib.PRIORITY_DEFAULT, cancellable,
@@ -852,28 +852,34 @@ class FolderModel {
         if (error)
             infos = [];
 
-        const fresh = new Map(infos.map(info => [info.get_name(), info]));
+        const fresh = new Map(infos.map(info => [nameOf(info), info]));
         for (let i = this.store.get_n_items() - 1; i >= 0; i--) {
             const old = this.store.get_item(i);
-            const info = fresh.get(old.get_name());
+            const info = fresh.get(nameOf(old));
             if (!info) {
                 this.store.remove(i);
-                this._byName.delete(old.get_name());
+                this._byName.delete(nameOf(old));
                 changed = true;
             } else if (!sameInfo(old, info)) {
                 this.store.splice(i, 1, [info]);
-                this._byName.set(info.get_name(), info);
+                this._byName.set(nameOf(info), info);
                 changed = true;
             }
         }
-        const added = infos.filter(info => !this._byName.has(info.get_name()));
+        const added = infos.filter(info => !this._byName.has(nameOf(info)));
         if (added.length > 0) {
             this.store.splice(this.store.get_n_items(), 0, added);
-            added.forEach(info => this._byName.set(info.get_name(), info));
+            added.forEach(info => this._byName.set(nameOf(info), info));
             changed = true;
         }
         this._onChanged(changed);
     }
+}
+
+// A file's name as a key. (get_name() throws on names that aren't UTF-8, e.g.
+// from an old zip; this escapes them.)
+function nameOf(info) {
+    return info.get_attribute_as_string('standard::name');
 }
 
 // Whether a refresh shows a file as before.
@@ -1001,6 +1007,9 @@ class FolderPopup {
         }
         this._message = new Gtk.Label({
             vexpand: true,
+            wrap: true,
+            max_width_chars: 30,
+            justify: Gtk.Justification.CENTER,
             css_classes: ['turtle-popup-message'],
         });
         this._stack.add_named(this._message, 'message');
@@ -1165,9 +1174,12 @@ class FolderPopup {
     _syncMessage() {
         const error = this._folder.error;
         let message = null;
-        if (error)
-            message = error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)
-                ? 'This folder no longer exists' : error.message;
+        if (error?.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+            message = 'This folder no longer exists';
+        else if (error?.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.PERMISSION_DENIED))
+            message = 'You don’t have access to this folder';
+        else if (error)
+            message = error.message;
         else if (!this._folder.loading && this._model.get_n_items() === 0)
             message = 'This folder is empty';
 
@@ -1243,7 +1255,7 @@ class FolderPopup {
     // popup follows changes in the folder (its size too).
     _onFolderRead(changed) {
         this._syncMessage();
-        if (!this._request || this._folder.busy)
+        if (!this._request)
             return;
         if (!this._sized)
             this._onLoaded();

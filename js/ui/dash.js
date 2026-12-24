@@ -42,12 +42,16 @@ class DashIcon extends AppDisplay.AppIcon {
     // turtle-shell: the dock's own app menu (dash.appMenuClass).
     _createMenu() {
         const MenuClass = this._dash?.appMenuClass;
-        if (!MenuClass)
-            return super._createMenu();
-        return new MenuClass(this, this._popupMenuSide, {
-            favoritesSection: true,
-            showSingleWindows: true,
-        });
+        const menu = MenuClass
+            ? new MenuClass(this, this._popupMenuSide, {
+                favoritesSection: true,
+                showSingleWindows: true,
+            })
+            : super._createMenu();
+        // An app that quits takes its icon away: its menu closes with it (or
+        // an auto-hiding dock would wait for it to close forever).
+        this.connect('destroy', () => menu.destroy());
+        return menu;
     }
 
     // turtle-shell: the dock may handle clicks itself (see

@@ -1,6 +1,6 @@
 /* eslint camelcase: ["error", { properties: "never", allow: ["^script_"] }] */
 
-// turtle-shell: checks the dock's drives and trash (js/ui/dockPlaces.js) and
+// turtle-shell: checks the dock's drives and trash (js/ui/turtle/dockPlaces.js) and
 // what came with them, in a headless shell with the real dock helper and
 // real drags driven by virtual input devices:
 //  - the order: pinned folders, drives, then the trash;
