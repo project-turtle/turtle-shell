@@ -47,6 +47,7 @@ touchpadSpeed         | all | user   | 1 | 90  | -         | -                  
 turtleAppTint         | all | user   | 1 | 150 | -         | TURTLE_APP_TINT=1                                                   | core
 turtleAppTintPortal   | vm  | user   | 1 | 150 | -         | TURTLE_APP_TINT=1 GSETTINGS_BACKEND=keyfile                         | core
 turtleAppTintFiles    | vm  | user   | 1 | 150 | -         | TURTLE_APP_TINT=1 GSETTINGS_BACKEND=keyfile                         | core
+tipsPictures          | vm  | user   | 1 | 180 | -         | -                                                                   | core
 turtleBackgroundClick | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PER_MONITOR_WORKSPACES=1           | core
 turtleBackgroundDrag  | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PER_MONITOR_WORKSPACES=1           | core
 dockPlaces            | all | user   | 1 | 150 | -         | -                                                                   | core

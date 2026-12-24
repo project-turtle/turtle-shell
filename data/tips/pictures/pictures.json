@@ -1,0 +1,11 @@
+{
+  "window-picker": {"length": 6, "still": 2.7, "steps": [0.2, 1.9]},
+  "window-pull-out": {"length": 6.5, "still": 3.35, "steps": [0.2, 1.9, 3.9]},
+  "search": {"length": 6, "still": 2.4, "steps": [0.2, 1.3, 2.8]},
+  "math": {"length": 6.5, "still": 1.95, "steps": [0.2, 2.6, 4.6]},
+  "clipboard": {"length": 6, "still": 2.3, "steps": [0.2, 1.7, 3.3]},
+  "workspaces": {"length": 6, "still": 1.15, "steps": [0.2, 3.2]},
+  "gestures": {"length": 9.5, "still": 1.55, "steps": [0.2, 3.2, 6.2]},
+  "pip-snap": {"length": 6, "still": 1.9, "steps": [0.2, 2.1]},
+  "welcome": {"length": 6, "still": 3, "steps": [0]}
+}

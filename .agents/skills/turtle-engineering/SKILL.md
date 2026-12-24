@@ -30,6 +30,6 @@ Small guides, one topic each. Read only the ones matching your task. When you hi
 | [architecture](guides/code/architecture.md) | Finding where code lives, adding modules/schemas/modes, keeping the upstream diff small |
 | [pitfalls-workspaces-and-input](guides/code/pitfalls-workspaces-and-input.md) | Workspaces/parking, Mutter 51 struts/monitors/grabs, focus/raising/Wayland drags, gestures, scrolling, pointer, PiP |
 | [pitfalls-rendering-and-ui](guides/code/pitfalls-rendering-and-ui.md) | Chrome rendering, blur, window actor effects, overview DnD, Turtle Extensions |
-| [pitfalls-tests-and-gtk](guides/code/pitfalls-tests-and-gtk.md) | GTK4 drop/folder helper, dock UI, X11→Wayland drops, headless test & build traps |
+| [pitfalls-tests-and-gtk](guides/code/pitfalls-tests-and-gtk.md) | GTK4 drop/folder helper, dock UI, X11→Wayland drops, animated SVG (Tips pictures), headless test & build traps |
 | [settings-pages](guides/code/settings-pages.md) | Adding or changing Turtle Settings pages, illustrations, `Advanced` subpages, testing Settings in VMs |
 | [settings-upstream](guides/code/settings-upstream.md) | Updating `turtle-settings/` to a new gnome-control-center release (`./turtle settings vendor`) |

@@ -20,6 +20,16 @@ Hard-won lessons on `turtle-dock-drop-helper.js`, dock drag/popup UI, X11→Wayl
   - DnD emits `drag-begin` *before* calling `getDragActor()`; look up the drag actor lazily.
   - Never set a negative CSS `margin` on an `St` actor (unsigned Clutter margins cause fatal `StDrawingArea` `-2147483648` NaN allocations inside `BoxPointer`).
 
+## Animated SVG (`Gtk.Svg`, Tips pictures)
+
+Tips pictures are drawn by `data/tips/make-pictures.py` and played by `data/tips/tipPicture.js` (their header comments explain the format; `gjs -m data/tips/view-pictures.js` shows them; test `tipsPictures`).
+
+- **A stylesheet only counts when set before `load_from_bytes()`**, and a `<style>` inside the file wins over it. To change colors, load again.
+- **There is no way to jump to a time.** Put `begin="-2s"` on every animation and load again to start two seconds in.
+- **Without `set_frame_clock()` a picture shows its first frame**, even with a negative `begin`.
+- **Unknown attributes are reported as errors** (`data-*`, `aria-*`): keep them out of the files.
+- **GTK can't read a CSS variable from code.** Give an empty widget `color: var(--accent-bg-color)` and use `get_color()`. `css_changed` doesn't run on widgets with `visible: false`, so keep it visible (it has no size).
+
 ## Headless test & build traps
 
 - **`meson test` hangs in the VM** (X11/libpulse deadlock). Always run via `./turtle vm test` (`--no-x11`, `GDK_DISABLE=vulkan`, `MESA_SHADER_CACHE_DISABLE=1`, `PULSE_CLIENTCONFIG`).
