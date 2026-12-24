@@ -52,7 +52,7 @@ const TRASH_UPDATE_DELAY = 200; // ms after the trash changes
  * user time. Outside an event (a drop helper message, after a D-Bus round
  * trip) global.get_current_time() is 0, and a launch with 0 is older than
  * any click, so mutter refuses the app's activation: "is ready" instead of
- * the window (mutter-and-shell-pitfalls #15).
+ * the window (pitfalls-workspaces-and-input.md, "X is ready").
  *
  * @returns {number}
  */

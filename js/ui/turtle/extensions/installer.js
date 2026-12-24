@@ -122,10 +122,12 @@ export function normalizeSha256(hex) {
 /**
  * @param {Gio.File} file
  * @param {Gio.Cancellable} [cancellable]
- * @returns {Promise<string>} its SHA-256
+ * @returns {Promise<string>} its SHA-256; a package that is too large fails
+ *   before all of it is read
  */
 export async function hashFile(file, cancellable = null) {
     const checksum = new GLib.Checksum(GLib.ChecksumType.SHA256);
+    let size = 0;
     const stream = await file.read_async(GLib.PRIORITY_DEFAULT, cancellable);
     try {
         for (;;) {
@@ -133,6 +135,9 @@ export async function hashFile(file, cancellable = null) {
             const bytes = await stream.read_bytes_async(CHUNK, GLib.PRIORITY_DEFAULT, cancellable);
             if (bytes.get_size() === 0)
                 break;
+            size += bytes.get_size();
+            if (size > MAX_ARCHIVE_BYTES)
+                throw new InstallError(`The archive is larger than ${MAX_ARCHIVE_BYTES / 1048576} MiB`);
             checksum.update(bytes.toArray());
         }
     } finally {

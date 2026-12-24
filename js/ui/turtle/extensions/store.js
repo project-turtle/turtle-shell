@@ -91,11 +91,6 @@ export class ExtensionStore {
         return () => this._listeners.get(k)?.delete(callback);
     }
 
-    // Drops the callbacks of the extension (it was disabled or reloaded).
-    clearListeners() {
-        this._listeners.clear();
-    }
-
     _notify(key) {
         const value = this.get(key);
         for (const k of [key, '*']) {

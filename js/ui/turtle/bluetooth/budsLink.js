@@ -349,11 +349,6 @@ export class BudsLinkClient extends Signals.EventEmitter {
         return this._installed;
     }
 
-    /** @returns {boolean} whether its service runs and speaks our version */
-    get running() {
-        return !!this._manager;
-    }
-
     /**
      * @param {string} bluezPath
      * @returns {BudsLinkDevice|null}

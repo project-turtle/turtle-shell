@@ -62,7 +62,11 @@ const MODIFIER_NAMES = {
 
 const settingsCache = new Map();
 
-function lookupSettings(schemaId) {
+/**
+ * @param {string} schemaId
+ * @returns {Gio.Settings|null} null if the schema isn't installed
+ */
+export function lookupSettings(schemaId) {
     if (!settingsCache.has(schemaId)) {
         const schema = Gio.SettingsSchemaSource.get_default()?.lookup(schemaId, true);
         settingsCache.set(schemaId, schema ? new Gio.Settings({settings_schema: schema}) : null);

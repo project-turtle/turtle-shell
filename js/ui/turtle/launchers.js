@@ -42,6 +42,7 @@ export const EMAIL = 'email';
 // Targets that aren't apps: their names and, for the default apps, the
 // URI scheme whose default app they open.
 const SPECIAL = {
+    __proto__: null,
     [HOME_FOLDER]: {name: 'Home Folder'},
     [WEB_BROWSER]: {name: 'Web Browser', scheme: 'https'},
     [EMAIL]: {name: 'Email', scheme: 'mailto'},

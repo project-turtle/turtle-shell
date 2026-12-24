@@ -48,7 +48,7 @@ function ellipsizedLabel(params) {
  * @param {Function} params.openMenu - opens the row's menu
  * @param {string} params.title - the row's title
  * @param {string} [params.accessibleName] - the right side's, as a button
- * @returns {{button: St.Button, setText: Function, setTitle: Function}}
+ * @returns {{button: St.Button, setText: Function}}
  */
 export function addSliderHeader(box, params) {
     const {iconButton, sliderBin, menuButton, menuSource, menuProp, openMenu} = params;
@@ -114,9 +114,6 @@ export function addSliderHeader(box, params) {
         label.text = text ?? '';
         sync();
     };
-    const setTitle = text => {
-        title.text = text ?? '';
-    };
     setText('');
-    return {button, setText, setTitle};
+    return {button, setText};
 }

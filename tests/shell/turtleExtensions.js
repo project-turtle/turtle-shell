@@ -1128,6 +1128,10 @@ async function testZip() {
     file(flat).copy(file(asZip), Gio.FileCopyFlags.OVERWRITE, null, null);
     await expectReject(manager.installFile(asZip, {confirm: false}), /\.turtle-ext files/,
         'a file not named .turtle-ext is refused');
+    const endless = file(`${tmp}/zips/endless.turtle-ext`);
+    endless.make_symbolic_link('/dev/zero', null);
+    await expectReject(manager.installFile(endless.get_path(), {confirm: false}), /larger than/,
+        'a file that is too large is refused before it is all read');
     const refusals = [
         ['link.turtle-ext', [...extensionZipEntries('com.test.link', '1.0.0'), {name: 'evil.js', symlink: '/etc/passwd'}],
             /link/i, 'a ZIP with a symlink is refused'],

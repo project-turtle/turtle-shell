@@ -483,7 +483,6 @@ class CompactTile extends St.Button {
             x_expand: !topRow,
         });
         this.control = control;
-        this._topRow = topRow;
 
         const icon = new St.Icon({
             style_class: topRow ? null : 'quick-toggle-icon',
@@ -506,10 +505,6 @@ class CompactTile extends St.Button {
     get menu() {
         const menu = this.control.qsMenu;
         return menu?.sourceActor === this ? menu : null;
-    }
-
-    get topRow() {
-        return this._topRow;
     }
 });
 

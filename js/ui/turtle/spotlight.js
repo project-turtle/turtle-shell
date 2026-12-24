@@ -937,7 +937,7 @@ export const Spotlight = GObject.registerClass({
         const [, rowY] = row.get_transformed_position();
         let y = rowY + row.height + gap;
         if (y + height > monitor.y + monitor.height)
-            y = rowY - height - gap;
+            y = Math.max(monitor.y, rowY - height - gap);
         tooltip.set_position(
             Math.round(Math.clamp(x - width / 2, monitor.x, monitor.x + monitor.width - width)),
             Math.round(y));
