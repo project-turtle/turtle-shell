@@ -135,15 +135,6 @@
                         </varlistentry>
 
                         <varlistentry>
-
-                                <term><option>multitasking</option></term>
-
-                                <listitem><para>The multitasking panel lets you
-                                configure desktop features such as hot
-                                corners and workspaces.</para></listitem>
-                        </varlistentry>
-
-                        <varlistentry>
                                 <term><option>network</option></term>
 
                                 <listitem><para>The network panel provides
