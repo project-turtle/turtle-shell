@@ -40,11 +40,16 @@ export function getBestPixmap(pixmapsVariant, preferredSize) {
     for (let i = 0; i < pixmapsVariantsArray.length; ++i)
         pixmapsVariantsArray[i] = pixmapsVariant.get_child_value(i);
 
+    // turtle-shell: skip the ones without all the pixels they claim (they
+    // would be read past their end, which can crash the shell)
     const pixmapsSizedArray = pixmapsVariantsArray.map((pixmapVariant, index) => ({
         width: pixmapVariant.get_child_value(0).unpack(),
         height: pixmapVariant.get_child_value(1).unpack(),
         index,
-    }));
+    })).filter(({width, height, index}) => width > 0 && height > 0 &&
+        pixmapsVariantsArray[index].get_child_value(2).get_size() >= width * height * 4);
+    if (!pixmapsSizedArray.length)
+        throw TypeError('No valid Icon found');
 
     const sortedIconPixmapArray = pixmapsSizedArray.sort(
         ({width: widthA, height: heightA}, {width: widthB, height: heightB}) => {

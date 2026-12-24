@@ -356,7 +356,9 @@ export const DBusClient = GObject.registerClass({
                 ['type', 'children-display'], cancellable);
 
             this._updateLayoutState(true);
-            this._doLayoutUpdate(root, cancellable);
+            // turtle-shell: see _isNewMenuItem()
+            const seen = new Map([[0, true], [root[0], true]]);
+            this._doLayoutUpdate(root, cancellable, seen);
             this._gcItems();
             this._flagLayoutUpdateRequired = false;
             this._flagItemsUpdateRequired = false;
@@ -377,14 +379,30 @@ export const DBusClient = GObject.registerClass({
             this.emit('ready-changed');
     }
 
-    _doLayoutUpdate(item, cancellable) {
+    // turtle-shell: an item with children may be in the layout only once: a
+    // submenu that holds itself, directly or not, would be followed forever
+    // (hanging the shell). Items without children may repeat, as some apps
+    // reuse the id of a separator.
+    _isNewMenuItem([id, , children], seen) {
+        const hasChildren = children.length > 0;
+        if (seen.has(id) && (hasChildren || seen.get(id)))
+            return false;
+        seen.set(id, hasChildren);
+        return true;
+    }
+
+    _doLayoutUpdate(item, cancellable, seen) {
         const [id, properties, children] = item;
 
-        const childrenUnpacked = children.map(c => c.deep_unpack());
-        const childrenIds = childrenUnpacked.map(([c]) => c);
+        const childrenIds = [];
 
         // make sure all our children exist
-        childrenUnpacked.forEach(c => this._doLayoutUpdate(c, cancellable));
+        children.map(c => c.deep_unpack()).forEach(c => {
+            if (!this._isNewMenuItem(c, seen))
+                return;
+            childrenIds.push(c[0]);
+            this._doLayoutUpdate(c, cancellable, seen);
+        });
 
         // make sure we exist
         const menuItem = this._items.get(id);

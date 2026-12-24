@@ -98,7 +98,10 @@ const props = id => Object.fromEntries(Object.entries(ITEMS[id]).map(([k, v]) =>
 const node = id => [id, props(id), []];
 
 // "pixmap": an item with only an IconPixmap (a white ring), no IconName.
-const pixmapOnly = System.programArgs[0] === 'pixmap';
+// "broken": some sizes of its icon have fewer pixels than they say, and its menu holds
+// itself (twice: directly, and through another submenu).
+const broken = System.programArgs[0] === 'broken';
+const pixmapOnly = broken || System.programArgs[0] === 'pixmap';
 function ring(size) {
     const data = new Uint8Array(size * size * 4); // ARGB, network byte order
     for (let y = 0; y < size; y++) {
@@ -121,7 +124,11 @@ const item = {
     Title: pixmapOnly ? '${PIXMAP_TITLE}' : '${ITEM_TITLE}',
     get Status() { return status; },
     IconName: pixmapOnly ? '' : 'dialog-information-symbolic',
-    IconPixmap: pixmapOnly ? [ring(16), ring(32)] : [],
+    get IconPixmap() {
+        if (broken)
+            return [ring(8), [4096, 4096, new Uint8Array(16)], [-32, -32, new Uint8Array(4096)]];
+        return pixmapOnly ? [ring(16), ring(32)] : [];
+    },
     Menu: '/MenuBar',
     ItemIsMenu: false,
     Activate(x, y) { say('activate'); },
@@ -137,8 +144,12 @@ const menu = {
     TextDirection: 'ltr',
     IconThemePath: [],
     GetLayoutAsync(params, invocation) {
-        const root = [0, props(0), [1, 2, 3].map(id =>
-            new GLib.Variant('(ia{sv}av)', node(id)))];
+        const v = n => new GLib.Variant('(ia{sv}av)', n);
+        const root = [0, props(0), [1, 2, 3].map(id => v(node(id)))];
+        if (broken) {
+            const sub = (id, children) => v([id, props(0), children]);
+            root[2].push(sub(0, []), sub(5, [sub(5, []), sub(6, [])]), sub(6, [sub(5, [])]));
+        }
         invocation.return_value(new GLib.Variant('(u(ia{sv}av))', [1, root]));
     },
     GetGroupPropertiesAsync([ids], invocation) {
@@ -336,6 +347,7 @@ export async function run() {
     const dir = GLib.dir_make_tmp('turtle-indicators-XXXXXX');
     const client = new Client(dir);
     const pixmapClient = new Client(dir, 'pixmap');
+    let brokenClient = null;
     try {
         await waitFor(() => client.said('registered') && pixmapClient.said('registered'),
             'the apps to register their items', 10000);
@@ -419,7 +431,24 @@ export async function run() {
         await waitFor(() => indicators.icons.length === 0, 'the pixmap icon to go away with its app', 10000);
         await waitFor(() => shadowGone, 'its shadow to go with it');
         await screenshot('gone');
+
+        // A broken app can't hang or crash the shell.
+        brokenClient = new Client(dir, 'broken');
+        await waitFor(() => brokenClient.said('registered'), 'the broken app to register', 10000);
+        await waitFor(() => indicators.icons.length === 1, 'the broken app\'s icon', 10000);
+        await settle(1000);
+        const [brokenIcon] = indicators.icons;
+        check(brokenIcon.is_mapped(), 'an icon size without all its pixels is passed over');
+        brokenIcon.menu.open();
+        await waitFor(() => brokenIcon.menu.isOpen, 'its menu to open');
+        const count = menu => menu._getMenuItems().reduce((n, i) => n + 1 + (i.menu ? count(i.menu) : 0), 0);
+        check(count(brokenIcon.menu) < 12, `a menu that holds itself ends (${count(brokenIcon.menu)} items)`);
+        await screenshot('broken-app');
+        brokenIcon.menu.close();
+        brokenClient.send('quit');
+        await waitFor(() => indicators.icons.length === 0, 'the broken app to go', 10000);
     } finally {
+        brokenClient?.proc.force_exit();
         client.proc.force_exit();
         pixmapClient.proc.force_exit();
         GLib.unlink(`${dir}/indicator-client.js`);
