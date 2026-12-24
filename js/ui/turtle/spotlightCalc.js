@@ -184,6 +184,7 @@ const withUnit = (number, unit) => unit.symbol === '°'
 // --- tokens -----------------------------------------------------------------
 
 const CONSTANTS = {
+    __proto__: null, // (looked up with "in")
     pi: {value: Math.PI, print: 'π'},
     'π': {value: Math.PI, print: 'π'},
     tau: {value: 2 * Math.PI, print: 'τ'},
@@ -193,6 +194,7 @@ const CONSTANTS = {
 
 // Trigonometric functions take (or, inverse, give) angles.
 const FUNCTIONS = {
+    __proto__: null,
     sqrt: {f: Math.sqrt, print: '√'},
     cbrt: {f: Math.cbrt},
     sin: {trig: 'sin'},
@@ -452,7 +454,10 @@ function evalNode(node, angle) {
         case '-': {
             // "80 + 15%": 15% of 80 more.
             const delta = node.right.type === 'pct' ? a * b : b;
-            return node.op === '+' ? a + delta : a - delta;
+            const result = node.op === '+' ? a + delta : a - delta;
+            // 0.1 + 0.2 - 0.3 is 0, not what rounding left.
+            return Math.abs(result) < Math.max(Math.abs(a), Math.abs(delta)) * 1e-15
+                ? 0 : result;
         }
         case '*':
         case 'of':

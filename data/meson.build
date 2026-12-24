@@ -95,7 +95,7 @@ install_data(
   install_dir: join_paths(pkgdatadir, 'appindicator', 'tools'),
 )
 
-# turtle-shell: GTK4 drop target for the dock (js/ui/dockDrop.js). Copied
+# turtle-shell: GTK4 drop target for the dock (js/ui/turtle/dockDrop.js). Copied
 # into the build dir too, which tests use as GNOME_SHELL_DATADIR.
 configure_file(
   input: 'turtle-dock-drop-helper.js',

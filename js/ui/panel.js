@@ -385,6 +385,7 @@ class VirtualWorkspaceIndicators extends St.BoxLayout {
     }
 
     _rebuild() {
+        this._groups?.forEach(({adjustment}) => adjustment.remove_transition('value'));
         this.destroy_all_children();
         const monitors = Main.layoutManager.monitors;
         let order;

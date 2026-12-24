@@ -208,6 +208,12 @@ export class PipHover {
             watch ||= state.over;
         }
         this._syncHeld();
+        // Super was used on one and is still down: until it is let go,
+        // wherever the pointer is then.
+        if (!this._heldSince && (mods & SUPER_MASK) && this.usedSuper()) {
+            this._heldUntil = nowMs();
+            watch = true;
+        }
         if (watch)
             this._startPoll();
         else

@@ -52,6 +52,19 @@ format_value (GtkScale *scale, double value, gpointer data)
     }
 }
 
+void
+cc_turtle_scale_ignore_scroll (GtkWidget *scale)
+{
+    g_autoptr(GListModel) controllers = gtk_widget_observe_controllers (scale);
+
+    for (guint i = 0; i < g_list_model_get_n_items (controllers); i++) {
+        g_autoptr(GtkEventController) controller = g_list_model_get_item (controllers, i);
+
+        if (GTK_IS_EVENT_CONTROLLER_SCROLL (controller))
+            gtk_event_controller_set_propagation_phase (controller, GTK_PHASE_NONE);
+    }
+}
+
 /* Dragging or clicking the scale lands on a multiple of its step. */
 static gboolean
 on_snapped_change_value (GtkRange *range, GtkScrollType scroll, double value, gpointer data)
@@ -117,6 +130,7 @@ cc_turtle_scale_row_new (GSettings  *settings,
     gtk_scale_set_format_value_func (GTK_SCALE (scale), format_value, GINT_TO_POINTER (unit), NULL);
     gtk_range_set_round_digits (GTK_RANGE (scale), digits);
     g_signal_connect (scale, "change-value", G_CALLBACK (on_snapped_change_value), NULL);
+    cc_turtle_scale_ignore_scroll (scale);
     gtk_widget_set_size_request (scale, 220, -1);
     gtk_widget_set_valign (scale, GTK_ALIGN_CENTER);
     /* Tabular numerals, so the value doesn't jiggle while dragging. */

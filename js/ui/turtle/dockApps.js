@@ -1023,7 +1023,6 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         return placed.map(p => [p.window, `${p.monitor}:${p.ws}`]);
     }
 
-    // Whether the window is on its monitor's current workspace.
     // One item per window, grouped by workspace, at most as wide as the
     // monitor (scrolling past it).
     _sync() {
@@ -1127,12 +1126,6 @@ export class DockApps {
     useVirtualWorkspaces(vws) {
         this._vws = vws;
         this.dock.dash.refreshRunningStyle();
-    }
-
-    // Whether the window is on screen: on its monitor's current workspace,
-    // not minimized.
-    isOnScreen(window) {
-        return this._shownAmount(window) === 1;
     }
 
     // How much the window is on screen (0..1, part-way while its monitor

@@ -35,6 +35,7 @@ import {
 } from '../../quickSettings.js';
 import {Slider} from '../../slider.js';
 
+import {eventButton} from './contextMenu.js';
 import {LockPolicy} from './control.js';
 import {addSliderHeader} from './sliderLabel.js';
 
@@ -63,18 +64,6 @@ export function bindIcon(control, icon) {
     icon.add_style_class_name('turtle-control-icon');
     control.bind_property('icon', icon, 'gicon', SYNC);
     control.bind_property('fallback-icon-name', icon, 'fallback-icon-name', SYNC);
-}
-
-/**
- * @param {Clutter.Event|null} event
- * @returns {number} its button, or 0
- */
-function eventButton(event) {
-    const type = event?.type();
-    if (type === Clutter.EventType.BUTTON_PRESS ||
-        type === Clutter.EventType.BUTTON_RELEASE)
-        return event.get_button();
-    return 0;
 }
 
 // --- Tooltip ---
@@ -494,7 +483,6 @@ class CompactTile extends St.Button {
             x_expand: !topRow,
         });
         this.control = control;
-        this._topRow = topRow;
 
         const icon = new St.Icon({
             style_class: topRow ? null : 'quick-toggle-icon',
@@ -517,10 +505,6 @@ class CompactTile extends St.Button {
     get menu() {
         const menu = this.control.qsMenu;
         return menu?.sourceActor === this ? menu : null;
-    }
-
-    get topRow() {
-        return this._topRow;
     }
 });
 

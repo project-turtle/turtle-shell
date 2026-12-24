@@ -91,11 +91,6 @@ export class ExtensionStore {
         return () => this._listeners.get(k)?.delete(callback);
     }
 
-    // Drops the callbacks of the extension (it was disabled or reloaded).
-    clearListeners() {
-        this._listeners.clear();
-    }
-
     _notify(key) {
         const value = this.get(key);
         for (const k of [key, '*']) {
@@ -161,10 +156,11 @@ export class ExtensionsIndex {
         const data = readJson(this._file);
         this._data = {
             schemaVersion: INDEX_SCHEMA_VERSION,
-            extensions: {},
+            // No prototype: "constructor" is a valid id.
+            extensions: Object.create(null),
         };
         if (data?.extensions && typeof data.extensions === 'object')
-            this._data.extensions = data.extensions;
+            Object.assign(this._data.extensions, data.extensions);
     }
 
     get ids() {
@@ -205,6 +201,18 @@ export class ExtensionsIndex {
         this._data.extensions[id] = entry;
         this.save();
         return entry;
+    }
+
+    /**
+     * Notes something about the source of an extension, unless it was
+     * uninstalled meanwhile (update() would bring it back).
+     *
+     * @param {string} id
+     * @param {object} source - fields to set
+     */
+    updateSource(id, source) {
+        if (this.get(id))
+            this.update(id, {source});
     }
 
     remove(id) {

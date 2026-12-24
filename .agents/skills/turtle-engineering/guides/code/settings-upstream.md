@@ -21,7 +21,7 @@ git merge vendor/gnome-control-center           # resolve conflicts in turtle-se
 ```
 
 1. `./turtle settings vendor <tag>` fetches the tag in a scratch repo under `_work/` (a depth-1 fetch in the main repo would make it shallow), copies the objects over, and adds one commit to the vendor branch. It doesn't touch any checkout, worktree, or index. It also prints upstream's gvc commit: put that in `turtle-settings/subprojects/gvc.wrap` (`revision=`) as part of the merge.
-2. Resolve conflicts like any merge. Turtle's changes in upstream files are mostly in `panels/turtle/`, `panels/mouse/`, `panels/keyboard/`, `panels/multitasking/`, `panels/search/`, and `shell/`.
+2. Resolve conflicts like any merge. Turtle's changes in upstream files are mostly in `panels/turtle/`, `panels/mouse/`, `panels/keyboard/`, `panels/search/`, and `shell/`.
 3. Run `./turtle vm test settingsPages` (and `settingsLaunchers` if keyboard shortcuts changed) and inspect the screenshots before merging.
 4. Push the vendor branch along with the PR: `git push origin vendor/gnome-control-center`. If it isn't pushed, the next update on another machine starts from an older snapshot.
 
@@ -32,6 +32,8 @@ git merge vendor/gnome-control-center           # resolve conflicts in turtle-se
 Most Turtle code is in `panels/turtle/`, but a few upstream files carry small Turtle changes. Expect merge conflicts there:
 
 - `panels/common/cc-mask-paintable.c`: shows `…@2x.webm` files at half their pixel size (sharp pictures on scaled screens, see [settings-pages](settings-pages.md)).
+
+- `panels/multitasking/`: deleted (Workspaces and Windows replace it). When upstream changed it, git reports a modify/delete conflict: `git rm -r` it again.
 
 Add a line here when you change another upstream file.
 

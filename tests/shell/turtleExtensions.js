@@ -1128,6 +1128,10 @@ async function testZip() {
     file(flat).copy(file(asZip), Gio.FileCopyFlags.OVERWRITE, null, null);
     await expectReject(manager.installFile(asZip, {confirm: false}), /\.turtle-ext files/,
         'a file not named .turtle-ext is refused');
+    const endless = file(`${tmp}/zips/endless.turtle-ext`);
+    endless.make_symbolic_link('/dev/zero', null);
+    await expectReject(manager.installFile(endless.get_path(), {confirm: false}), /larger than/,
+        'a file that is too large is refused before it is all read');
     const refusals = [
         ['link.turtle-ext', [...extensionZipEntries('com.test.link', '1.0.0'), {name: 'evil.js', symlink: '/etc/passwd'}],
             /link/i, 'a ZIP with a symlink is refused'],
@@ -1273,6 +1277,164 @@ class FakeGitHub {
     }
 }
 
+async function pressKey(keyval) {
+    const seat = global.stage.context.get_backend().get_default_seat();
+    const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    keyboard.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+    await Scripting.sleep(40);
+    keyboard.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+    await Scripting.sleep(200);
+}
+
+// Installing, updating and uninstalling when things go wrong.
+async function testInstallSafety() {
+    const base = Manifest.paths.extensions.get_path();
+    const states = id => manager._extensions.get(id)?.state;
+    const ran = controlName => globalThis.turtleExtTest?.[controlName]?.label;
+
+    // Nothing is installed while the question is open: logging out then
+    // would load it at the next login.
+    const asked = 'com.test.asked';
+    const askedZip = await makeZip('asked.turtle-ext', extensionZipEntries(asked, '1.0.0', {
+        manifest: {name: 'Nice\nFrom: github.com/turtle/trusted\u202e', author: 'A'.repeat(500)},
+    }));
+    ExtDBus.setConfirmHook(null);
+    const install = manager.installFile(askedZip).then(() => null, e => e);
+    const dialogText = () => {
+        // (The hidden log-out dialog has an empty one.)
+        const find = a => a.has_style_class_name?.('message-dialog-description') ? a.text
+            : a.get_children().map(find).find(text => text) ?? null;
+        return find(Main.layoutManager.modalDialogGroup);
+    };
+    await waitFor(() => dialogText(), 'the install dialog');
+    check(!exists(`${base}/${asked}`), 'nothing is installed while the question is open');
+    const lines = dialogText().split('\n');
+    check(lines.filter(l => l.startsWith('From: ')).length === 1 && !dialogText().includes('\u202e'),
+        'a package\'s name can\'t add lines to the question');
+    check(lines[0].length < 160, `nor its author push the buttons away (${lines[0].length} characters)`);
+    await screenshot('install-question');
+    await pressKey(Clutter.KEY_Escape);
+    check((await install)?.name === 'InstallCancelled', 'Escape cancels');
+    check(!exists(`${base}/${asked}`) && Manifest.listChildren(Manifest.paths.staging).length === 0,
+        'and leaves nothing behind');
+    ExtDBus.setConfirmHook(() => true);
+    await settle(300);
+
+    // Installing the same file again repairs it.
+    const id = 'com.test.repair';
+    const zip = await makeZip('repair.turtle-ext', extensionZipEntries(id, '1.0.0', {source: probeSource({controlId: 'repair', label: 'ok'})}));
+    await manager.installFile(zip, {confirm: false});
+    const dir = manager.describe(id).loadedFrom;
+    await manager.disable(id);
+    GLib.unlink(`${dir}/extension.js`);
+    await expectReject(manager.enable(id), /entry|extension\.js/i, 'a damaged extension doesn\'t start');
+    await manager.installFile(zip, {confirm: false});
+    check(states(id) === 'enabled' && exists(`${dir}/extension.js`), 'installing the same file again repairs it');
+
+    // Uninstalling removes read-only folders, and wins over what was asked
+    // for meanwhile.
+    write(`${dir}/ro/file.txt`, 'x');
+    GLib.chmod(`${dir}/ro`, 0o555);
+    const gone = manager.uninstall(id);
+    const late = manager.disable(id);
+    await gone;
+    await expectReject(late, /No extension/, 'turning it off while it\'s uninstalled does nothing');
+    check(!exists(`${base}/${id}`) && !manager.index.get(id), 'uninstalling leaves nothing behind');
+
+    // An id every JavaScript object has a property for.
+    const odd = await makeZip('odd.turtle-ext', extensionZipEntries('constructor', '1.0.0', {source: probeSource({controlId: 'odd'})}));
+    check(await manager.installFile(odd, {confirm: false}) === 'constructor', 'an extension may be named "constructor"');
+    await manager.uninstall('constructor');
+
+    // enable() that never finishes doesn't block the rest.
+    GLib.setenv('TURTLE_EXT_ENABLE_WAIT', '0.3', true);
+    const hang = 'com.test.hang';
+    write(`${tmp}/hang/manifest.json`, manifestJson(hang, '1.0.0'));
+    write(`${tmp}/hang/extension.js`,
+        'export default class { async enable() { await new Promise(() => {}); } disable() {} }\n');
+    await manager.link(`${tmp}/hang`, {confirm: false});
+    check(manager.crashGuard.state.enabling === null, 'an enable() that never finishes isn\'t waited for');
+    await manager.uninstall(hang);
+    check(!manager.index.get(hang), 'it can be uninstalled');
+    // One that fails after that is an error like any other.
+    write(`${tmp}/late/manifest.json`, manifestJson('com.test.late', '1.0.0'));
+    write(`${tmp}/late/extension.js`, `import GLib from 'gi://GLib';
+export default class {
+    async enable() {
+        await new Promise(r => GLib.timeout_add(0, 900, () => r() ?? false));
+        throw new Error('too late');
+    }
+}
+`);
+    await manager.link(`${tmp}/late`, {confirm: false});
+    await waitFor(() => states('com.test.late') === 'error', 'the late failure');
+    check(manager.describe('com.test.late').error === 'too late', 'a late failure is reported');
+    await manager.uninstall('com.test.late');
+    // An update that fails after that goes back to the version before.
+    const lateId = 'com.test.lateupdate';
+    await manager.installFile(await makeZip('late1.turtle-ext',
+        extensionZipEntries(lateId, '1.0.0', {source: probeSource({label: 'l1'})})), {confirm: false});
+    await manager.installFile(await makeZip('late2.turtle-ext',
+        extensionZipEntries(lateId, '2.0.0', {source: `import GLib from 'gi://GLib';
+export default class {
+    async enable() {
+        await new Promise(r => GLib.timeout_add(0, 900, () => r() ?? false));
+        throw new Error('too late');
+    }
+}
+`})), {confirm: false});
+    check(manager.index.get(lateId).version === '2.0.0', 'a slow update is installed');
+    await waitFor(() => registry.get(`ext:${lateId}:probe`)?.shortText === 'l1', 'the version before to run again');
+    check(states(lateId) === 'enabled' && manager.index.get(lateId).version === '1.0.0' &&
+        manager.crashGuard.getPendingUpdate(lateId) === null, 'an update that fails late is undone');
+    await manager.uninstall(lateId);
+    GLib.unsetenv('TURTLE_EXT_ENABLE_WAIT');
+
+    // Linking again, or another folder, runs the files there now.
+    const linked = 'com.test.relink';
+    const make = (folder, label) => {
+        write(`${tmp}/${folder}/manifest.json`, manifestJson(linked, '1.0.0'));
+        write(`${tmp}/${folder}/extension.js`, probeSource({controlId: 'relink', label}));
+    };
+    make('relink1', 'first');
+    await manager.link(`${tmp}/relink1`, {confirm: false});
+    await manager.uninstall(linked);
+    make('relink1', 'second');
+    await manager.link(`${tmp}/relink1`, {confirm: false});
+    check(ran('relink') === 'second', `linked again: it runs the new code (${ran('relink')})`);
+    manager.setAutoReload(linked, true);
+    make('relink2', 'other');
+    await manager.link(`${tmp}/relink2`, {confirm: false});
+    check(ran('relink') === 'other', `linked to another folder: it runs that one (${ran('relink')})`);
+    check(manager.watcher(linked)?.watchedFolders[0] === `${tmp}/relink2`, 'and Auto Reload watches it');
+    await manager.uninstall(linked);
+
+    // An indicator that isn't an actor only costs that control its own.
+    const bad = 'com.test.badactor';
+    write(`${tmp}/badactor/manifest.json`, manifestJson(bad, '1.0.0'));
+    write(`${tmp}/badactor/extension.js`, `export default class {
+    enable(ctx) {
+        ctx.registerControl({id: 'bad', name: 'Bad', icon: 'dialog-information-symbolic',
+            placement: 'panel', createIndicatorActor: () => 'not an actor'});
+    }
+}
+`);
+    await manager.link(`${tmp}/badactor`, {confirm: false});
+    await settle(300);
+    check(statusButton(`ext:${bad}:bad`), 'its button shows');
+    check(/must return a Clutter\.Actor/.test(manager.describe(bad).lastError), 'and Settings can say what\'s wrong');
+    await manager.uninstall(bad);
+
+    // Two updates in one session are both undone after a crash.
+    const guard = new CrashGuard();
+    guard.begin();
+    guard.setPendingUpdate('com.test.a', {id: 'com.test.a', fromDir: '1', toDir: '2', tag: null});
+    guard.setPendingUpdate('com.test.b', {id: 'com.test.b', fromDir: '1', toDir: '2', tag: null});
+    const after = new CrashGuard().begin();
+    check(after.rollbacks.map(r => r.id).join() === 'com.test.a,com.test.b', 'a crash undoes every update since');
+    manager.crashGuard._write();
+}
+
 function sha256Of(path) {
     const [, bytes] = file(path).load_contents(null);
     return GLib.compute_checksum_for_data(GLib.ChecksumType.SHA256, bytes);
@@ -1342,14 +1504,14 @@ async function testGitHub() {
     // A crash after the update: the next start rolls back.
     const rollbackState = {
         running: true, startupInProgress: false, crashCount: 0, enabling: null,
-        pendingUpdate: {...pending, session: 'earlier'}, safeMode: false,
+        pendingUpdates: [{...pending, session: 'earlier'}], safeMode: false,
     };
     Manifest.writeAtomically(Manifest.paths.startup, JSON.stringify(rollbackState));
     const guard = new CrashGuard();
     const recovery = guard.begin();
-    check(recovery.rollback?.id === id && !recovery.safeMode, 'a crash with an update pending asks for a rollback');
+    check(recovery.rollbacks[0]?.id === id && !recovery.safeMode, 'a crash with an update pending asks for a rollback');
     await manager.disable(id);
-    check(manager._rollBack(recovery.rollback), 'rolled back');
+    check(manager._rollBack(recovery.rollbacks[0]), 'rolled back');
     check(entry().activeDir === oldDir && entry().source.skipTag === 'v1.1.0',
         'to the previous version, skipping the failed release');
     check(!exists(`${Manifest.paths.previous.get_path()}/${id}`), 'extensions-prev/ is emptied');
@@ -1371,7 +1533,11 @@ async function testGitHub() {
     Manifest.writeAtomically(Manifest.paths.startup, JSON.stringify(
         {running: false, startupInProgress: false, crashCount: 0}));
     r = new CrashGuard().begin();
-    check(!r.safeMode && !r.disable && !r.rollback && !r.crashed, 'a clean logout is no crash');
+    check(!r.safeMode && !r.disable && !r.rollbacks.length && !r.crashed, 'a clean logout is no crash');
+    Manifest.writeAtomically(Manifest.paths.startup, JSON.stringify(
+        {running: true, pendingUpdate: {id: 'com.test.old', fromDir: 'a', toDir: 'b'}}));
+    r = new CrashGuard().begin();
+    check(r.rollbacks[0]?.id === 'com.test.old', 'an update left pending by an older Turtle Shell is undone too');
     // Back to the manager's own state.
     manager.crashGuard._write();
 
@@ -1634,6 +1800,7 @@ export async function run() {
         await testVitals();
         await testMeters();
         await testZip();
+        await testInstallSafety();
         await testGitHub();
     } finally {
         ExtDBus.setConfirmHook(null);

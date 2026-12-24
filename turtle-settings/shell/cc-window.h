@@ -42,4 +42,6 @@ void cc_window_enable_single_panel_mode (CcWindow *self);
 
 AdwNavigationView *cc_window_get_navigation_view (CcWindow *self);
 
+void cc_window_close_subpages (CcWindow *self);
+
 G_END_DECLS

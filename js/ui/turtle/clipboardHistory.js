@@ -31,6 +31,7 @@ import Cogl from 'gi://Cogl';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -54,6 +55,7 @@ const MAX_IMAGE_SIZE = 10 << 20; // bytes
 const MB = 1 << 20; // max-memory's unit
 const SAVE_DELAY = 500; // ms
 const INDEX_FILE = 'history.json';
+const BACKUP_FILE = `${INDEX_FILE}.bak`;
 
 export function isAvailable() {
     return !!Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
@@ -224,11 +226,25 @@ export class ClipboardHistory extends Signals.EventEmitter {
             'changed::persist', () => this._queueSave(),
             this);
 
-        global.display.get_selection().connectObject('owner-changed',
-            (_selection, type, source) => {
-                if (type === Meta.SelectionType.SELECTION_CLIPBOARD)
+        // When an app that copied something quits, mutter keeps its copy: from
+        // inside the owner-changed to none, it sets a new owner holding it.
+        // Not a new copy, and nothing says anymore that it was a secret (or
+        // made while paused, or was deleted since).
+        this._ownerGone = false;
+        global.display.get_selection().connectObject(
+            'owner-changed', (_selection, type, source) => {
+                if (type !== Meta.SelectionType.SELECTION_CLIPBOARD)
+                    return;
+                if (!source)
+                    this._ownerGone = true;
+                else if (!this._ownerGone)
                     this._onOwnerChanged(source);
-            }, this);
+            },
+            'owner-changed', (_selection, type, source) => {
+                if (type === Meta.SelectionType.SELECTION_CLIPBOARD && !source)
+                    this._ownerGone = false;
+            }, GObject.ConnectFlags.AFTER,
+            this);
     }
 
     get enabled() {
@@ -275,6 +291,12 @@ export class ClipboardHistory extends Signals.EventEmitter {
         if (!this._items.includes(item) || item.pinned === pinned)
             return;
         item.pinned = pinned;
+        // Unpinning an old item must not drop it (max-items): it counts as
+        // the newest.
+        if (!pinned) {
+            this._items.splice(this._items.indexOf(item), 1);
+            this._items.unshift(item);
+        }
         this._trim();
         this._changed();
     }
@@ -439,13 +461,21 @@ export class ClipboardHistory extends Signals.EventEmitter {
             const [, contents] = index.load_contents(null);
             entries = JSON.parse(new TextDecoder().decode(contents));
         } catch (e) {
-            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-                console.warn(`turtle-clipboard: can't load the history: ${e.message}`);
+            if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                return;
+            console.log(`turtle-clipboard: can't load the history: ${e.message}`);
+            // Kept aside: the next save would replace it, pinned items too.
+            try {
+                index.move(index.get_parent().get_child(BACKUP_FILE),
+                    Gio.FileCopyFlags.OVERWRITE, null, null);
+            } catch (err) {
+                console.log(`turtle-clipboard: can't keep the unreadable history: ${err.message}`);
+            }
             return;
         }
         const persist = this._settings.get_boolean('persist');
         for (const entry of Array.isArray(entries) ? entries : []) {
-            if (!entry.pinned && !persist)
+            if (!entry || typeof entry !== 'object' || (!entry.pinned && !persist))
                 continue;
             if (entry.kind === 'text' && typeof entry.text === 'string') {
                 this._items.push(new Item(entry));
@@ -529,6 +559,12 @@ export class ClipboardHistory extends Signals.EventEmitter {
             // (Trimmed items aren't in the index: no need to save again.)
             if (loaded && this._trim())
                 this.emit('changed');
+            // Nor those of an unreadable history kept aside (_load()).
+            let backup = '';
+            try {
+                const [, contents] = dir.get_child(BACKUP_FILE).load_contents(null);
+                backup = new TextDecoder().decode(contents);
+            } catch {}
             const children = dir.enumerate_children('standard::name',
                 Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
             let info;
@@ -536,7 +572,7 @@ export class ClipboardHistory extends Signals.EventEmitter {
                 // Images only (named by their SHA-256): not the index's
                 // temporary file while it is being replaced.
                 const name = info.get_name();
-                if (/^[0-9a-f]{64}$/.test(name) && !keep.has(name))
+                if (/^[0-9a-f]{64}$/.test(name) && !keep.has(name) && !backup.includes(name))
                     dir.get_child(name).delete(null);
             }
             children.close(null);

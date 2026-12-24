@@ -14,14 +14,13 @@
 // whose shortcut can be changed (Spotlight's "Set Shortcut…") have a
 // binding (shortcuts.js KeyBinding) that shortcut() shows.
 
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 
 import * as Main from '../main.js';
 import * as SystemActions from '../../misc/systemActions.js';
 import * as DockPlaces from './dockPlaces.js';
-import {KeyBinding} from './shortcuts.js';
+import {KeyBinding, lookupSettings} from './shortcuts.js';
 import {
     openSettingsApp,
     settingsExecutable,
@@ -109,16 +108,6 @@ export function formatAccelerator(accel) {
     if (!parts.includes(rest))
         parts.push(rest);
     return parts.join('+');
-}
-
-const settingsCache = new Map();
-
-function lookupSettings(schemaId) {
-    if (!settingsCache.has(schemaId)) {
-        const schema = Gio.SettingsSchemaSource.get_default()?.lookup(schemaId, true);
-        settingsCache.set(schemaId, schema ? new Gio.Settings({settings_schema: schema}) : null);
-    }
-    return settingsCache.get(schemaId);
 }
 
 // The first binding of a keybinding key, formatted, or null.

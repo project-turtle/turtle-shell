@@ -29,14 +29,6 @@ sync_genie_rows (GSettings *settings, const char *key, GtkWidget *group)
     gtk_widget_set_visible (group, g_strcmp0 (effect, "genie") == 0);
 }
 
-gboolean
-cc_turtle_minimize_schema_exists (void)
-{
-    g_autoptr(GSettings) settings = cc_turtle_settings_new_if_installed (MINIMIZE_SCHEMA);
-
-    return settings != NULL;
-}
-
 void
 cc_turtle_minimize_populate_page (AdwPreferencesPage *page)
 {

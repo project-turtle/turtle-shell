@@ -146,6 +146,7 @@ open_shortcuts_idle (gpointer user_data)
     AdwNavigationPage *page;
 
     if (gtk_widget_get_root (GTK_WIDGET (self)) != NULL) {
+        cc_panel_close_subpages (CC_PANEL (self));
         page = open_shortcuts (self);
         if (self->shortcuts_section)
             cc_keyboard_shortcut_page_show_section (CC_KEYBOARD_SHORTCUT_PAGE (page), self->shortcuts_section,

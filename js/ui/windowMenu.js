@@ -5,6 +5,7 @@ import St from 'gi://St';
 import * as Main from './main.js';
 import * as PopupMenu from './popupMenu.js';
 import * as Screenshot from './screenshot.js';
+import {captureUndimmed} from './turtle/backgroundClick.js';
 
 export class WindowMenu extends PopupMenu.PopupMenu {
     constructor(window, sourceActor) {
@@ -28,7 +29,7 @@ export class WindowMenu extends PopupMenu.PopupMenu {
         item = this.addAction(C_('window-menu', 'Take Screenshot'), async () => {
             try {
                 const actor = window.get_compositor_private();
-                const content = actor.paint_to_content(null);
+                const content = captureUndimmed(actor); // turtle-shell
                 const texture = content.get_texture();
 
                 await Screenshot.captureScreenshot(texture, null, 1, null);

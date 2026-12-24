@@ -709,6 +709,9 @@ export const WorkspaceLayout = GObject.registerClass({
             height *= slotsScale;
 
             const windowInfo = this._windows.get(child);
+            // turtle-shell: a window that closed since the slots were made.
+            if (!windowInfo)
+                continue;
 
             let workspaceBoxX, workspaceBoxY;
             let workspaceBoxWidth, workspaceBoxHeight;
@@ -1473,7 +1476,14 @@ class Workspace extends St.Widget {
 
         this._container.layout_manager.removeWindow(this._windows[index]);
 
-        return this._windows.splice(index, 1).pop();
+        const [clone] = this._windows.splice(index, 1);
+        // turtle-shell: the preview stacked on it goes on the one below it
+        // instead (until the next syncStacking(), hovering would restack it
+        // on a preview that is gone).
+        const next = this._windows.find(w => w._stackAbove === clone);
+        if (next)
+            next._stackAbove = clone._stackAbove;
+        return clone;
     }
 
     _onStyleChanged() {

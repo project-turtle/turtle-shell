@@ -329,6 +329,18 @@ cc_panel_push_subpage (CcPanel *panel, AdwNavigationPage *subpage)
     adw_navigation_view_push (navigation, subpage);
 }
 
+/* turtle-shell: back to the panel's own page; see cc_window_close_subpages(). */
+void
+cc_panel_close_subpages (CcPanel *panel)
+{
+    CcPanelPrivate *priv = cc_panel_get_instance_private (panel);
+
+    g_return_if_fail (CC_IS_PANEL (panel));
+
+    if (cc_window_get_active_panel (priv->window) == panel)
+        cc_window_close_subpages (priv->window);
+}
+
 void
 cc_panel_enable_single_page_mode (CcPanel *panel)
 {

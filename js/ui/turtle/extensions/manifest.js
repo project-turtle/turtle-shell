@@ -150,7 +150,7 @@ export function validate(json) {
         throw new ManifestError(`"version" must look like 1.2.3 (got ${JSON.stringify(json.version)})`);
     const api = parseApiVersion(json.apiVersion);
     if (!api)
-        throw new ManifestError(`"apiVersion" must look like "1.1" (got ${JSON.stringify(json.apiVersion)})`);
+        throw new ManifestError(`"apiVersion" must be a string like "1.1" (got ${JSON.stringify(json.apiVersion)})`);
     // Always "major.minor" from here on.
     const apiVersion = `${api.major}.${api.minor}`;
     const entry = str('entry') ?? 'extension.js';
@@ -337,7 +337,7 @@ export function ensureDir(dir) {
 
 /**
  * Deletes a file or a folder with everything in it (never following
- * symlinks out of it).
+ * symlinks out of it). What can't be deleted doesn't keep the rest.
  *
  * @param {Gio.File} file
  */
@@ -345,10 +345,23 @@ export function deleteRecursive(file) {
     const info = queryInfo(file);
     if (!info)
         return;
-    if (info.get_file_type() === Gio.FileType.DIRECTORY) {
-        for (const child of listChildren(file))
-            deleteRecursive(file.get_child(child.get_name()));
+    let error = null;
+    if (info.get_file_type() === Gio.FileType.DIRECTORY && !info.get_is_symlink()) {
+        // A read-only folder keeps its files.
+        try {
+            file.set_attribute_uint32('unix::mode', 0o700,
+                Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
+        } catch {}
+        for (const child of listChildren(file)) {
+            try {
+                deleteRecursive(file.get_child(child.get_name()));
+            } catch (e) {
+                error ??= e;
+            }
+        }
     }
+    if (error)
+        throw error;
     file.delete(null);
 }
 

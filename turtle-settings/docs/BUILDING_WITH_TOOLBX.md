@@ -46,7 +46,7 @@ With that, you can run GNOME Settings from its executable:
 GNOME Settings should now open, but many components require additional packages inside the Toolbx to function properly.
 
 - `rygel` and `gnome-user-share` for the Sharing Panel
-- `gnome-shell` for Multitasking and the videos in Mouse
+- `gnome-shell` for the videos in Mouse
 - `flatpak` for showing apps in Applications that are installed outside your Toolbx
 - `gnome-backgrounds` and `fedora-workstation-backgrounds` to show some backgrounds in Appearance
 - `NetworkManager-{vpnc,openvpn,openconnect,pptp,ssh}-gnome` for VPN functionality

@@ -54,9 +54,9 @@ static const char *const DOCK_CLICK_ACTIONS[] = {
 };
 
 static const char *const DOCK_CLICK_SUBTITLES[] = {
-    N_("Show previews when an app has multiple windows"),
-    N_("Focus the last used window, click again for previews"),
-    N_("Focus the last used window, right-click to list all windows"),
+    N_("Choose between an app’s windows"),
+    N_("Click again for previews"),
+    N_("Right-click to list all windows"),
 };
 
 /* Dock edge reveal slider notches, left to right (firmest -> instant touch). */
@@ -139,6 +139,7 @@ struct _CcTurtlePanel {
     CcIllustratedRow *dock_drop_minimize_row;
     GtkSwitch *dock_drop_minimize_switch;
     GtkScale *dock_icon_size_scale;
+    GtkScale *dock_reveal_scale;
     GtkLabel *dock_icon_size_label;
     GtkAdjustment *dock_icon_size_adjustment;
 
@@ -158,17 +159,6 @@ find_choice_index (const char *const *choices, gsize n_choices, const char *valu
             return (guint) i;
     }
     return fallback;
-}
-
-static gboolean
-has_key (GSettings *settings, const char *key)
-{
-    g_autoptr(GSettingsSchema) schema = NULL;
-
-    if (settings == NULL)
-        return FALSE;
-    g_object_get (settings, "settings-schema", &schema, NULL);
-    return schema != NULL && g_settings_schema_has_key (schema, key);
 }
 
 /* ---- Dock --------------------------------------------------------------- */
@@ -191,7 +181,7 @@ static void
 setup_dock_slide_duration (CcTurtlePanel *self)
 {
     /* Hidden with an older Turtle Shell. */
-    if (!has_key (self->settings, "dock-slide-duration"))
+    if (!cc_turtle_settings_has_key (self->settings, "dock-slide-duration"))
         return;
 
     self->dock_slide_duration_row =
@@ -282,7 +272,7 @@ sync_dock_click_action (CcTurtlePanel *self)
     g_autofree char *val = NULL;
     guint idx = 0;
 
-    if (has_key (self->settings, "dock-click-action")) {
+    if (cc_turtle_settings_has_key (self->settings, "dock-click-action")) {
         val = g_settings_get_string (self->settings, "dock-click-action");
         idx = find_choice_index (DOCK_CLICK_ACTIONS, G_N_ELEMENTS (DOCK_CLICK_ACTIONS), val, 0);
     }
@@ -300,7 +290,7 @@ on_dock_click_action_changed (CcTurtlePanel *self)
 {
     guint idx;
 
-    if (self->updating || !has_key (self->settings, "dock-click-action"))
+    if (self->updating || !cc_turtle_settings_has_key (self->settings, "dock-click-action"))
         return;
 
     idx = adw_combo_row_get_selected (self->dock_click_action_row);
@@ -345,7 +335,7 @@ on_dock_icon_size_changed (CcTurtlePanel *self)
 static const char *
 get_panel_reveal_mode (CcTurtlePanel *self)
 {
-    if (has_key (self->settings, "panel-edge-reveal-mode")) {
+    if (cc_turtle_settings_has_key (self->settings, "panel-edge-reveal-mode")) {
         g_autofree char *mode = g_settings_get_string (self->settings, "panel-edge-reveal-mode");
         guint idx = find_choice_index (PANEL_REVEAL_MODES, G_N_ELEMENTS (PANEL_REVEAL_MODES), mode, 0);
         return PANEL_REVEAL_MODES[idx];
@@ -356,9 +346,9 @@ get_panel_reveal_mode (CcTurtlePanel *self)
 static void
 set_panel_reveal_mode (CcTurtlePanel *self, const char *mode)
 {
-    if (has_key (self->settings, "panel-edge-reveal-mode"))
+    if (cc_turtle_settings_has_key (self->settings, "panel-edge-reveal-mode"))
         g_settings_set_string (self->settings, "panel-edge-reveal-mode", mode);
-    if (has_key (self->settings, "panel-edge-reveal"))
+    if (cc_turtle_settings_has_key (self->settings, "panel-edge-reveal"))
         g_settings_set_boolean (self->settings, "panel-edge-reveal",
                                 g_strcmp0 (mode, "never") != 0);
 }
@@ -440,10 +430,10 @@ sync_panel_style (CcTurtlePanel *self)
 {
     guint idx = 0;
 
-    if (has_key (self->settings, "panel-transparent") &&
+    if (cc_turtle_settings_has_key (self->settings, "panel-transparent") &&
         !g_settings_get_boolean (self->settings, "panel-transparent")) {
         idx = 2;
-    } else if (has_key (self->settings, "panel-style")) {
+    } else if (cc_turtle_settings_has_key (self->settings, "panel-style")) {
         g_autofree char *val = g_settings_get_string (self->settings, "panel-style");
         idx = find_choice_index (PANEL_STYLES, G_N_ELEMENTS (PANEL_STYLES), val, 0);
     }
@@ -467,9 +457,9 @@ on_panel_style_changed (CcTurtlePanel *self)
     idx = adw_combo_row_get_selected (self->panel_style_row);
     if (idx >= G_N_ELEMENTS (PANEL_STYLES))
         return;
-    if (has_key (self->settings, "panel-style"))
+    if (cc_turtle_settings_has_key (self->settings, "panel-style"))
         g_settings_set_string (self->settings, "panel-style", PANEL_STYLES[idx]);
-    if (has_key (self->settings, "panel-transparent"))
+    if (cc_turtle_settings_has_key (self->settings, "panel-transparent"))
         g_settings_set_boolean (self->settings, "panel-transparent",
                                 g_strcmp0 (PANEL_STYLES[idx], "solid") != 0);
     sync_panel_style (self);
@@ -615,6 +605,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_drop_minimize_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_scale);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_scale);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_label);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_icon_size_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, panel_hide_mode_row);
@@ -641,6 +632,8 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     g_resources_register (cc_turtle_get_resource ());
     gtk_widget_init_template (GTK_WIDGET (self));
+    cc_turtle_scale_ignore_scroll (GTK_WIDGET (self->dock_icon_size_scale));
+    cc_turtle_scale_ignore_scroll (GTK_WIDGET (self->dock_reveal_scale));
 
     source = g_settings_schema_source_get_default ();
     if (source != NULL)
@@ -661,29 +654,29 @@ cc_turtle_panel_init (CcTurtlePanel *self)
     sync_panel_controls (self);
 
     gtk_widget_set_visible (GTK_WIDGET (self->dock_click_action_row),
-                            has_key (self->settings, "dock-click-action"));
-    if (has_key (self->settings, "dock-scroll-workspaces"))
+                            cc_turtle_settings_has_key (self->settings, "dock-click-action"));
+    if (cc_turtle_settings_has_key (self->settings, "dock-scroll-workspaces"))
         g_settings_bind (self->settings, "dock-scroll-workspaces",
                          self->dock_scroll_workspaces_row, "active",
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_scroll_workspaces_row), FALSE);
 
-    if (has_key (self->settings, "dock-show-apps-button"))
+    if (cc_turtle_settings_has_key (self->settings, "dock-show-apps-button"))
         g_settings_bind (self->settings, "dock-show-apps-button",
                          self->dock_show_apps_button_row, "active",
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_show_apps_button_row), FALSE);
 
-    if (has_key (self->settings, "dock-show-trash"))
+    if (cc_turtle_settings_has_key (self->settings, "dock-show-trash"))
         g_settings_bind (self->settings, "dock-show-trash",
                          self->dock_show_trash_row, "active",
                          G_SETTINGS_BIND_DEFAULT);
     else
         gtk_widget_set_visible (GTK_WIDGET (self->dock_show_trash_row), FALSE);
 
-    if (has_key (self->settings, "dock-drop-minimize"))
+    if (cc_turtle_settings_has_key (self->settings, "dock-drop-minimize"))
         g_settings_bind (self->settings, "dock-drop-minimize",
                          self->dock_drop_minimize_switch, "active",
                          G_SETTINGS_BIND_DEFAULT);

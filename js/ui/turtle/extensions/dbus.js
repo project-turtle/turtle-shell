@@ -41,6 +41,16 @@ function toVardict(obj) {
 
 // --- Asking first ---
 
+// What a package says about itself, on one line and not too long: it mustn't
+// add lines of its own to the question, or push the buttons off screen.
+function oneLine(text, max) {
+    const line = String(text ?? '')
+        .replace(/[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ')
+        .replace(/ {2,}/g, ' ').trim();
+    const chars = [...line];
+    return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : line;
+}
+
 let _confirmHook = null;
 
 /**
@@ -83,10 +93,13 @@ export function confirmInstall(info) {
             default: true,
         }]);
         const lines = [];
-        lines.push(info.author
-            ? _('%s %s by %s').format(info.name, info.version, info.author)
-            : `${info.name} ${info.version}`);
-        lines.push(_('From: %s').format(info.source));
+        const name = oneLine(info.name, 60) || info.id;
+        const version = oneLine(info.version, 30);
+        const author = oneLine(info.author, 60);
+        lines.push(author
+            ? _('%s %s by %s').format(name, version, author)
+            : `${name} ${version}`);
+        lines.push(_('From: %s').format(oneLine(info.source, 200)));
         lines.push('');
         lines.push(_('Extensions run inside Turtle Shell with access to your whole session. Only install extensions you trust.'));
         dialog.contentLayout.add_child(new Dialog.MessageDialogContent({

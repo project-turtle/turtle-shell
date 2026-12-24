@@ -39,7 +39,10 @@ sync_titles (AdwEntryRow *row)
     g_auto(GStrv) titles = g_settings_get_strv (settings, "titles");
     g_autofree char *text = g_strjoinv (", ", titles);
 
+    /* Not an edit by the user, so without its Apply button. */
+    adw_entry_row_set_show_apply_button (row, FALSE);
     gtk_editable_set_text (GTK_EDITABLE (row), text);
+    adw_entry_row_set_show_apply_button (row, TRUE);
 }
 
 static void
@@ -101,7 +104,6 @@ cc_turtle_pip_populate_page (AdwPreferencesPage *page)
     cc_turtle_group_add_restore_defaults (titles_group, settings, TITLE_KEYS);
     titles = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (titles), _("Window Titles"));
-    adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (titles), TRUE);
     g_object_set_data_full (G_OBJECT (titles), "pip-settings", g_object_ref (settings), g_object_unref);
     sync_titles (ADW_ENTRY_ROW (titles));
     g_signal_connect (titles, "apply", G_CALLBACK (on_titles_apply), NULL);

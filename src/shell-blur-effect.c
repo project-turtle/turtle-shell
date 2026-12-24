@@ -307,6 +307,7 @@ update_fbo (FramebufferData *data,
   ClutterBackend *backend =
     clutter_context_get_backend (clutter_context);
   CoglContext *ctx = clutter_backend_get_cogl_context (backend);
+  g_autoptr (GError) error = NULL;
 
   g_clear_object (&data->texture);
   g_clear_object (&data->framebuffer);
@@ -325,6 +326,19 @@ update_fbo (FramebufferData *data,
   if (!data->framebuffer)
     {
       g_warning ("%s: Unable to create an Offscreen buffer", G_STRLOC);
+      return FALSE;
+    }
+
+  /* turtle-shell: it's allocated when first used, which crashes if it can't
+   * be: a surface may be wider than the largest texture (e.g. a menu with a
+   * very long label). It's painted without blur then. */
+  if (!cogl_framebuffer_allocate (data->framebuffer, &error))
+    {
+      g_debug ("Can't allocate a %.0fx%.0f blur texture: %s",
+               new_width, new_height, error->message);
+      cogl_pipeline_set_layer_null_texture (data->pipeline, 0);
+      g_clear_object (&data->framebuffer);
+      g_clear_object (&data->texture);
       return FALSE;
     }
 

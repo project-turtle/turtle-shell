@@ -14,6 +14,7 @@ Hard-won lessons on per-monitor workspaces, Mutter 51 struts/grabs/focus, Waylan
   - Empty middle workspaces vanish immediately in the overview too (`renumbered` emitted synchronously; `VirtualWorkspacesView` permutes actors and `WorkspaceStrip` collapses/grows thumbnails). Only a drag over a monitor's strip holds removal (`holdCompaction()`), and release only re-queues `changed` if work was deferred (rebuilt clones of a dragged thumbnail window must stay hidden). On monitor replug, restore windows *before* empty cleanup.
   - **Overview previews must leave synchronously on move** (`window-moved` → `VirtualWorkspace.removeMovedWindows()`). Removing a dragged preview later destroys it mid restore-animation and trips `clutter_actor_set_child_above_sibling: assertion 'sibling->priv->parent == self'`. A newly inserted workspace must not add a window before the old workspace drops it (one preview per window: `metaWindow._delegate`).
 - **Rapid swipes during a switch animation.** Starting a new 3-finger swipe cancels the ease; the stop handler must adopt the current animated progress before tearing down the overlay, or the next swipe jumps from a stale offset.
+- **No signal for a changed parent:** Mutter doesn't tell when a window's transient parent changes or closes. Look again at the next event (map, focus, switch) and keep a dialog's workspace when its parent goes.
 
 ## Mutter 51 struts, monitors, grabs & systemd
 
@@ -76,3 +77,4 @@ Mutter refuses activations whose timestamp is older than `display.get_last_user_
 - **`Clutter.Clone` ignores its source's opacity:** copies of a see-through window (workspace slides, overview) must bind or set their own.
 - **Edge tiling can't be turned off for one window.** Mutter tiles or maximizes in `end_grab_op`, before `grab-op-end`. `pipSnap.js` keeps the frame with a `Meta.ExternalConstraint` and unmaximizes in a `Meta.LaterType.RESIZE` later; `refusesTiling()` leaves out the preview and the resize animation.
 - **`position-changed` fires before the window's actor moves.** Anything that copies the actor updates on the actor's `notify::position` or after `move_frame()` returns, else it is a frame late.
+- **Never move a window that is leaving fullscreen:** until its app has drawn it smaller it is still as large as the screen, and a move makes Mutter keep that size. Wait for the smaller size first (`_onFullscreen()` in `pipSnap.js`).

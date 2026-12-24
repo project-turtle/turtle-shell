@@ -18,6 +18,7 @@
 #define EXTENSIONS_SCHEMA "org.gnome.shell.turtle.extensions"
 #define EXTENSIONS_SITE_URI "https://extensions.turtleos.org"
 
+#define CANCELLED_ERROR "org.gnome.Shell.Turtle.Extensions.Error.Cancelled"
 #define SHORT_TIMEOUT_MS (30 * 1000)
 /* Installs wait for the user to answer Turtle Shell's dialog. */
 #define LONG_TIMEOUT_MS (10 * 60 * 1000)
@@ -41,6 +42,7 @@ struct _CcTurtleExtensionsPanel {
     guint refresh_id;
     GHashTable *expanded; /* ids of expanded rows, kept across refreshes */
     gboolean updating;
+    gboolean checking; /* an update check is running */
 };
 
 CC_PANEL_REGISTER (CcTurtleExtensionsPanel, cc_turtle_extensions_panel)
@@ -53,6 +55,8 @@ static void
 toast (CcTurtleExtensionsPanel *self, const char *text)
 {
     AdwToast *t = adw_toast_new (text);
+    /* Names and errors can have "&" or "<" in them. */
+    adw_toast_set_use_markup (t, FALSE);
     adw_toast_set_timeout (t, 5);
     adw_toast_overlay_add_toast (self->toast_overlay, t);
 }
@@ -121,10 +125,15 @@ on_call_done (GObject *source, GAsyncResult *res, gpointer user_data)
         return;
 
     if (error != NULL) {
+        g_autofree char *name = g_dbus_error_get_remote_error (error);
         g_autofree char *text = NULL;
-        g_dbus_error_strip_remote_error (error);
-        text = g_strdup_printf ("%s: %s", data->what, error->message);
-        toast (data->self, text);
+
+        /* Saying no in Turtle Shell's dialog isn't an error. */
+        if (g_strcmp0 (name, CANCELLED_ERROR) != 0) {
+            g_dbus_error_strip_remote_error (error);
+            text = g_strdup_printf ("%s: %s", data->what, error->message);
+            toast (data->self, text);
+        }
     } else if (data->success != NULL) {
         const char *id = NULL;
         if (ret != NULL && g_variant_is_of_type (ret, G_VARIANT_TYPE ("(s)")))
@@ -338,13 +347,21 @@ on_uninstall_clicked (GtkButton *button, CcTurtleExtensionsPanel *self)
 
 /* ---- Rows --------------------------------------------------------------- */
 
+/* Marks a row's control by what it does, for keeping the focus on it. */
+static void
+set_control (gpointer object, const char *id, GCallback callback)
+{
+    set_id (object, id);
+    g_object_set_data (G_OBJECT (object), "extension-control", callback);
+}
+
 static GtkWidget *
 action_button (const char *label, const char *id, GCallback callback, CcTurtleExtensionsPanel *self)
 {
     GtkWidget *button = gtk_button_new_with_mnemonic (label);
 
     gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
-    set_id (button, id);
+    set_control (button, id, callback);
     g_signal_connect_object (button, "clicked", callback, self, 0);
     return button;
 }
@@ -390,7 +407,7 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
     gboolean local = g_strcmp0 (source, "local") == 0;
     gboolean github = g_strcmp0 (source, "github") == 0;
     g_autofree char *subtitle = NULL;
-    const char *source_label;
+    const char *source_label, *badge_class = "error";
     GtkWidget *row, *sw, *badge = NULL, *child, *button;
 
     if (local)
@@ -414,12 +431,14 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
         badge = gtk_label_new (_("Error"));
     else if (g_strcmp0 (state, "incompatible") == 0)
         badge = gtk_label_new (_("Incompatible"));
-    else if (*update)
+    else if (*update) {
         badge = gtk_label_new (_("Update Available"));
+        badge_class = "accent";
+    }
     if (badge != NULL) {
         gtk_widget_set_valign (badge, GTK_ALIGN_CENTER);
         gtk_widget_add_css_class (badge, "caption");
-        gtk_widget_add_css_class (badge, *update && g_strcmp0 (state, "enabled") == 0 ? "accent" : "error");
+        gtk_widget_add_css_class (badge, badge_class);
         adw_expander_row_add_suffix (ADW_EXPANDER_ROW (row), badge);
     }
 
@@ -428,7 +447,7 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
     gtk_switch_set_active (GTK_SWITCH (sw), enabled);
     gtk_widget_set_sensitive (sw, g_strcmp0 (state, "incompatible") != 0);
     gtk_accessible_update_property (GTK_ACCESSIBLE (sw), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
-    set_id (sw, id);
+    set_control (sw, id, G_CALLBACK (on_enable_toggled));
     g_signal_connect_object (sw, "notify::active", G_CALLBACK (on_enable_toggled), self, 0);
     adw_expander_row_add_suffix (ADW_EXPANDER_ROW (row), sw);
 
@@ -455,7 +474,7 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (child), _("Auto Reload"));
         adw_action_row_set_subtitle (ADW_ACTION_ROW (child), _("Reload whenever a file in the folder changes"));
         adw_switch_row_set_active (ADW_SWITCH_ROW (child), lookup_bool (ext, "autoReload"));
-        set_id (child, id);
+        set_control (child, id, G_CALLBACK (on_auto_reload_toggled));
         g_signal_connect_object (child, "notify::active", G_CALLBACK (on_auto_reload_toggled), self, 0);
         adw_expander_row_add_row (ADW_EXPANDER_ROW (row), child);
     }
@@ -482,6 +501,7 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
         adw_preferences_row_set_title (ADW_PREFERENCES_ROW (child), _("Automatic Updates"));
         if (pinned) {
             g_autofree char *text = g_strdup_printf (_("Pinned to %s"), lookup_string (ext, "tag"));
+            adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (child), FALSE);
             adw_action_row_set_subtitle (ADW_ACTION_ROW (child), text);
             adw_switch_row_set_active (ADW_SWITCH_ROW (child), FALSE);
             gtk_widget_set_sensitive (child, FALSE);
@@ -489,7 +509,7 @@ create_row (CcTurtleExtensionsPanel *self, GVariant *ext)
             adw_action_row_set_subtitle (ADW_ACTION_ROW (child), _("Install new versions when they are released"));
             adw_switch_row_set_active (ADW_SWITCH_ROW (child), !lookup_bool (ext, "disableUpdates"));
         }
-        set_id (child, id);
+        set_control (child, id, G_CALLBACK (on_automatic_updates_toggled));
         g_signal_connect_object (child, "notify::active", G_CALLBACK (on_automatic_updates_toggled), self, 0);
         adw_expander_row_add_row (ADW_EXPANDER_ROW (row), child);
     }
@@ -530,10 +550,63 @@ set_available (CcTurtleExtensionsPanel *self, gboolean available)
 {
     adw_banner_set_revealed (self->unavailable_banner, !available);
     gtk_widget_set_sensitive (GTK_WIDGET (self->installed_group), available);
-    gtk_widget_set_sensitive (GTK_WIDGET (self->check_button), available);
+    gtk_widget_set_sensitive (GTK_WIDGET (self->check_button), available && !self->checking);
     gtk_widget_set_sensitive (GTK_WIDGET (self->install_button), available);
     if (!available)
         adw_banner_set_revealed (self->safe_mode_banner, FALSE);
+}
+
+static GtkWidget *
+find_control (GtkWidget *widget, gpointer control)
+{
+    if (g_object_get_data (G_OBJECT (widget), "extension-control") == control)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child (widget);
+         child != NULL;
+         child = gtk_widget_get_next_sibling (child)) {
+        GtkWidget *found = find_control (child, control);
+
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* The rows are made again on every refresh: which extension's row has the
+ * focus (NULL for none), and which of its controls. */
+static char *
+get_focused_control (CcTurtleExtensionsPanel *self, gpointer *control)
+{
+    GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
+    GtkWidget *widget = root != NULL ? gtk_root_get_focus (root) : NULL;
+
+    *control = NULL;
+    if (widget == NULL || !gtk_widget_is_ancestor (widget, GTK_WIDGET (self->list_box)))
+        return NULL;
+    for (; widget != GTK_WIDGET (self->list_box); widget = gtk_widget_get_parent (widget)) {
+        if (*control == NULL)
+            *control = g_object_get_data (G_OBJECT (widget), "extension-control");
+        if (gtk_widget_get_parent (widget) == GTK_WIDGET (self->list_box))
+            return g_strdup (id_of (widget));
+    }
+    return NULL;
+}
+
+static void
+focus_control (CcTurtleExtensionsPanel *self, const char *id, gpointer control)
+{
+    for (GtkWidget *row = gtk_widget_get_first_child (GTK_WIDGET (self->list_box));
+         row != NULL;
+         row = gtk_widget_get_next_sibling (row)) {
+        GtkWidget *widget;
+
+        if (g_strcmp0 (id_of (row), id) != 0)
+            continue;
+        widget = control != NULL ? find_control (row, control) : NULL;
+        if (widget == NULL || !gtk_widget_grab_focus (widget))
+            gtk_widget_child_focus (row, GTK_DIR_TAB_FORWARD);
+        return;
+    }
 }
 
 static void
@@ -544,6 +617,8 @@ on_list_ready (GObject *source, GAsyncResult *res, gpointer user_data)
     g_autoptr(GVariant) ret = NULL;
     g_autoptr(GVariant) list = NULL;
     g_autoptr(GVariant) safe_mode = NULL;
+    g_autofree char *focused_id = NULL;
+    gpointer focused_control;
     GVariantIter iter;
     GVariant *ext;
     gsize n = 0;
@@ -563,6 +638,7 @@ on_list_ready (GObject *source, GAsyncResult *res, gpointer user_data)
                              safe_mode != NULL && g_variant_get_boolean (safe_mode));
 
     self->updating = TRUE;
+    focused_id = get_focused_control (self, &focused_control);
     gtk_list_box_remove_all (self->list_box);
     list = g_variant_get_child_value (ret, 0);
     g_variant_iter_init (&iter, list);
@@ -573,6 +649,9 @@ on_list_ready (GObject *source, GAsyncResult *res, gpointer user_data)
     }
     if (n == 0)
         gtk_list_box_append (self->list_box, placeholder_row ());
+    gtk_widget_set_visible (GTK_WIDGET (self->list_box), TRUE);
+    if (focused_id != NULL)
+        focus_control (self, focused_id, focused_control);
     self->updating = FALSE;
 }
 
@@ -642,7 +721,9 @@ on_check_ready (GObject *source, GAsyncResult *res, gpointer user_data)
     ret = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &error);
     if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
         return;
-    gtk_widget_set_sensitive (GTK_WIDGET (self->check_button), TRUE);
+    self->checking = FALSE;
+    gtk_widget_set_sensitive (GTK_WIDGET (self->check_button),
+                              g_dbus_proxy_get_name_owner (self->proxy) != NULL);
     if (error != NULL) {
         g_autofree char *text = NULL;
         g_dbus_error_strip_remote_error (error);
@@ -665,8 +746,9 @@ on_check_ready (GObject *source, GAsyncResult *res, gpointer user_data)
 static void
 on_check_clicked (CcTurtleExtensionsPanel *self)
 {
-    if (self->proxy == NULL)
+    if (self->proxy == NULL || self->checking)
         return;
+    self->checking = TRUE;
     gtk_widget_set_sensitive (GTK_WIDGET (self->check_button), FALSE);
     g_dbus_proxy_call (self->proxy, "CheckUpdates", NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
                        LONG_TIMEOUT_MS, self->cancellable, on_check_ready, self);
@@ -790,10 +872,12 @@ install_github_cb (GtkWidget *widget, const char *action_name, GVariant *paramet
 
     repo_row = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (repo_row), _("Repository (owner/repo[@tag])"));
+    adw_entry_row_set_activates_default (ADW_ENTRY_ROW (repo_row), TRUE);
     gtk_list_box_append (GTK_LIST_BOX (list), repo_row);
 
     sha_row = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (sha_row), _("SHA-256 of the .turtle-ext (Optional)"));
+    adw_entry_row_set_activates_default (ADW_ENTRY_ROW (sha_row), TRUE);
     gtk_list_box_append (GTK_LIST_BOX (list), sha_row);
 
     adw_alert_dialog_set_extra_child (ADW_ALERT_DIALOG (dialog), list);
@@ -904,6 +988,8 @@ cc_turtle_extensions_panel_init (CcTurtleExtensionsPanel *self)
 
     set_available (self, FALSE);
     adw_banner_set_revealed (self->unavailable_banner, FALSE);
+    /* Until there is a list: without rows it is only a line. */
+    gtk_widget_set_visible (GTK_WIDGET (self->list_box), FALSE);
 
     g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION,
                               G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,

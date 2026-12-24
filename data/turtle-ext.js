@@ -158,6 +158,8 @@ function install(target, sha256) {
     const file = Gio.File.new_for_commandline_arg(target);
     const isFile = !target.startsWith('github:') &&
         (target.endsWith('.turtle-ext') || file.query_exists(null));
+    if (isFile && !file.get_path())
+        fail(`${target} isn't a local file: download it first, or use github:owner/repo`);
     let id;
     if (isFile) {
         print('Confirm the installation in Turtle Shell…');

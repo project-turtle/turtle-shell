@@ -519,6 +519,9 @@ export class WindowManager {
 
         this._shellwm.connect('kill-window-effects', (shellwm, actor) => {
             this._minimizeWindowDone(shellwm, actor);
+            // turtle-shell: upstream forgets this one: a window closed or
+            // minimized while it came back stayed half-way.
+            this._unminimizeWindowDone(shellwm, actor);
             this._mapWindowDone(shellwm, actor);
             this._destroyWindowDone(shellwm, actor);
             this._sizeChangeWindowDone(shellwm, actor);
@@ -1971,7 +1974,7 @@ export class WindowManager {
             // Touchpad scrolls (and the discrete events Clutter emulates for
             // them) belong to the 1:1 swipe tracker.
             if (event.get_scroll_source() === Clutter.ScrollSource.FINGER ||
-                event.get_flags() & Clutter.EventFlags.POINTER_EMULATED)
+                event.get_flags() & Clutter.EventFlags.FLAG_POINTER_EMULATED)
                 return Clutter.EVENT_PROPAGATE;
             const back = direction === Clutter.ScrollDirection.UP ||
                 direction === Clutter.ScrollDirection.LEFT;

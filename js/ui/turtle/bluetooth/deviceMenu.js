@@ -622,11 +622,17 @@ class TurtleBtDeviceCard extends St.BoxLayout {
     }
 
     _rebuild() {
+        // (locking the screen while editing: _finishCustomize() must not
+        // save what a destroyed entry has)
+        const name = this._customizing ? this._entry?.text : null;
+        this._entry = null;
         this.destroy_all_children();
         this._updaters = [];
         const device = this.device;
         if (!device)
             return;
+        if (typeof name === 'string' && isLocked())
+            device.setCustomization({name});
 
         if (this._customizing && !isLocked()) {
             this._buildCustomize(device);
@@ -1099,6 +1105,11 @@ class TurtleBtDeviceItem extends PopupMenu.PopupBaseMenuItem {
         this._card.focusName();
     }
 
+    /** Leaves Edit or Customize, saving the name. */
+    endCustomize() {
+        this._card.endCustomize();
+    }
+
     _activateSide() {
         const device = this.device;
         if (!device || device.connected)
@@ -1351,7 +1362,10 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
                 if (this._connectedOnly && items.length === 1 && items[0].hasDetails)
                     items[0].setExpanded(true);
             } else {
-                // Closed: back in order and folded.
+                // Closed: a name being typed is saved.
+                for (const item of this._items.values())
+                    item.endCustomize();
+                // Back in order and folded.
                 this._showAll = false;
                 this.reorder();
             }

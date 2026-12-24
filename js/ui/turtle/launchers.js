@@ -42,6 +42,7 @@ export const EMAIL = 'email';
 // Targets that aren't apps: their names and, for the default apps, the
 // URI scheme whose default app they open.
 const SPECIAL = {
+    __proto__: null,
     [HOME_FOLDER]: {name: 'Home Folder'},
     [WEB_BROWSER]: {name: 'Web Browser', scheme: 'https'},
     [EMAIL]: {name: 'Email', scheme: 'mailto'},
@@ -269,7 +270,9 @@ export class Launchers extends Signals.EventEmitter {
         this._grabs.clear();
         for (const {target, action, accels} of this.list()) {
             for (const accel of accels) {
-                const grab = global.display.grab_accelerator(accel, Meta.KeyBindingFlags.NONE);
+                // (held down, it opens the app once)
+                const grab = global.display.grab_accelerator(accel,
+                    Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
                 if (grab === Meta.KeyBindingAction.NONE) {
                     console.warn(`turtle-launchers: can't grab ${accel} for ${target}`);
                     continue;

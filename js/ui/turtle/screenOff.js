@@ -71,6 +71,7 @@ export class ScreenOff {
         this._actor = null;
         this._grab = null;
         this._activeWatchId = 0;
+        this._turningOn = null; // a promise, once turned on
 
         const schema = Gio.SettingsSchemaSource.get_default()?.lookup(SCHEMA, true);
         if (schema?.has_key(KEY)) {
@@ -124,6 +125,13 @@ export class ScreenOff {
 
     async _requestOff() {
         const actor = this._actor;
+        // Turned on just before: that request must land first, or it would
+        // look like something else waking the screen.
+        await this._turningOn;
+        if (this._actor !== actor)
+            return;
+        // (That one's change isn't this one's.)
+        this._isOff = false;
         try {
             await setPowerSaveMode(POWER_OFF);
         } catch (e) {
@@ -139,7 +147,7 @@ export class ScreenOff {
         if (!this._active)
             return;
         this._finish();
-        setPowerSaveMode(POWER_ON).catch(logError);
+        this._turningOn = setPowerSaveMode(POWER_ON).catch(logError);
     }
 
     _finish() {
