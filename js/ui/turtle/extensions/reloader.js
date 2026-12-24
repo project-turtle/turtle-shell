@@ -25,6 +25,10 @@ const DEBOUNCE_MS = 300;
 const RELOAD_WARNING = 20;
 const MAX_FILES = 2000;
 
+// The last revision of each extension: never used twice in a shell, even
+// when it's unlinked and linked again (its modules are cached by URL).
+const lastRevision = new Map();
+
 /**
  * @param {string} name - a file name
  * @returns {boolean} whether changes to it are noise (swap files, backups)
@@ -74,7 +78,6 @@ export class DevMirror {
         this._id = id;
         this._source = source;
         this._root = paths.dev.get_child(id);
-        this._revision = 0;
         this._reloads = 0;
     }
 
@@ -88,8 +91,9 @@ export class DevMirror {
      * @returns {Gio.File} the copy
      */
     stage() {
-        this._revision++;
-        const dir = this._root.get_child(`rev-${this._revision}`);
+        const revision = (lastRevision.get(this._id) ?? 0) + 1;
+        lastRevision.set(this._id, revision);
+        const dir = this._root.get_child(`rev-${revision}`);
         if (dir.query_exists(null))
             deleteRecursive(dir);
         copyTree(this._source, dir);
@@ -220,6 +224,10 @@ export class FolderWatcher {
             this._callback();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    get root() {
+        return this._root;
     }
 
     get watchedFolders() {

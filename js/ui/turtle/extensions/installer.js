@@ -329,16 +329,18 @@ async function extract(zip, dest) {
 }
 
 /**
- * Unpacks and checks an archive, and moves the extension into its own
- * revision folder (extensions/<id>/<version>-<sha8>/).
+ * Unpacks and checks an archive. The extension stays in staging/ (emptied
+ * when the shell starts), where nothing loads it, until placeArchive(): the
+ * user may still say no, or log out with the question open.
  *
  * @param {Gio.File} zip
  * @param {object} [params]
  * @param {string} [params.expectedId] - an update: the id it must have
  * @param {string} [params.sha256] - its SHA-256, if known
- * @returns {Promise<{manifest: object, dirName: string, sha256: string}>}
+ * @returns {Promise<{manifest: object, dirName: string, sha256: string, staged: Gio.File}>}
+ *   for placeArchive() or discardArchive()
  */
-export async function installArchive(zip, {expectedId = null, sha256 = null} = {}) {
+export async function unpackArchive(zip, {expectedId = null, sha256 = null} = {}) {
     sha256 ??= await hashFile(zip);
     const job = newJob();
     try {
@@ -356,17 +358,58 @@ export async function installArchive(zip, {expectedId = null, sha256 = null} = {
         if (expectedId && manifest.id !== expectedId)
             throw new InstallError(`The archive holds ${manifest.id}, not ${expectedId}`);
         const dirName = `${manifest.version}-${sha256.slice(0, 8)}`.replace(/[^A-Za-z0-9._+-]/g, '_');
-        const parent = paths.extensions.get_child(manifest.id);
-        ensureDir(parent);
-        const target = parent.get_child(dirName);
-        if (!target.query_exists(null))
-            root.move(target, Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
-        return {manifest, dirName, sha256};
+        makeWritable(root);
+        const staged = paths.staging.get_child(`ready-${GLib.uuid_string_random()}`);
+        root.move(staged, Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
+        return {manifest, dirName, sha256, staged};
     } finally {
         try {
             deleteRecursive(job);
         } catch {}
     }
+}
+
+// Archives may hold read-only folders, which can't be moved or deleted.
+function makeWritable(dir) {
+    dir.set_attribute_uint32('unix::mode', 0o755, Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
+    for (const info of listChildren(dir)) {
+        if (info.get_file_type() === Gio.FileType.DIRECTORY)
+            makeWritable(dir.get_child(info.get_name()));
+    }
+}
+
+/**
+ * Moves an unpacked extension into its own revision folder
+ * (extensions/<id>/<version>-<sha8>/), replacing the same revision (its
+ * files may be damaged).
+ *
+ * @param {object} unpacked - what unpackArchive() returned
+ * @returns {Gio.File} the revision folder
+ */
+export function placeArchive({manifest, dirName, staged}) {
+    const parent = paths.extensions.get_child(manifest.id);
+    ensureDir(parent);
+    const target = parent.get_child(dirName);
+    let old = null;
+    if (target.query_exists(null)) {
+        makeWritable(target);
+        old = paths.staging.get_child(`old-${GLib.uuid_string_random()}`);
+        target.move(old, Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
+    }
+    staged.move(target, Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
+    if (old) {
+        try {
+            deleteRecursive(old);
+        } catch {}
+    }
+    return target;
+}
+
+/** @param {object} unpacked - what unpackArchive() returned: not wanted */
+export function discardArchive({staged}) {
+    try {
+        deleteRecursive(staged);
+    } catch {}
 }
 
 // --- GitHub Releases ---

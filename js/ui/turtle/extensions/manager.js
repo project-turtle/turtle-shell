@@ -46,10 +46,12 @@ import {
     InstallError,
     PACKAGE_SUFFIX,
     cleanStaging,
+    discardArchive,
     hashFile,
-    installArchive,
     normalizeSha256,
-    parseGitHubSpec
+    parseGitHubSpec,
+    placeArchive,
+    unpackArchive
 } from './installer.js';
 import {
     compareVersions,
@@ -71,6 +73,8 @@ export const SCHEMA_ID = 'org.gnome.shell.turtle.extensions';
 const LOG_LINES = 200;
 const STARTUP_GRACE_S = 30;
 const UPDATE_TICK_S = 60 * 60;
+// How long the others wait for an enable() that doesn't finish.
+const ENABLE_WAIT_S = 10;
 // Older releases tried when the latest needs a newer extension API.
 const MAX_FALLBACK_RELEASES = 10;
 
@@ -121,18 +125,21 @@ export class CrashGuard {
     /**
      * The shell starts: what went wrong last time.
      *
-     * @returns {{rollback: object|null, disable: string|null, safeMode: boolean, crashed: boolean}}
+     * @returns {{rollbacks: object[], disable: string|null, safeMode: boolean, crashed: boolean}}
      */
     begin() {
         const prev = readJson(this._file) ?? {};
         const unclean = prev.running === true;
-        const result = {rollback: null, disable: null, safeMode: false, crashed: unclean};
-        if (unclean && prev.pendingUpdate)
-            result.rollback = prev.pendingUpdate;
+        const result = {rollbacks: [], disable: null, safeMode: false, crashed: unclean};
+        // (One pendingUpdate: written by an older Turtle Shell.)
+        const pending = Array.isArray(prev.pendingUpdates)
+            ? prev.pendingUpdates : [prev.pendingUpdate].filter(Boolean);
+        if (unclean)
+            result.rollbacks = pending;
         if (unclean && prev.enabling)
             result.disable = prev.enabling;
         const crashCount = unclean && prev.startupInProgress ? (prev.crashCount ?? 0) + 1 : 0;
-        if (!result.rollback && !result.disable && crashCount >= 2)
+        if (result.rollbacks.length === 0 && !result.disable && crashCount >= 2)
             result.safeMode = true;
         this._session = GLib.uuid_string_random();
         this._state = {
@@ -141,7 +148,7 @@ export class CrashGuard {
             crashCount,
             session: this._session,
             enabling: null,
-            pendingUpdate: result.rollback ? null : prev.pendingUpdate ?? null,
+            pendingUpdates: unclean ? [] : pending,
             safeMode: result.safeMode,
         };
         this._write();
@@ -154,29 +161,45 @@ export class CrashGuard {
         this._write();
     }
 
-    /** @param {object|null} update - {id, fromDir, toDir, tag} */
-    setPendingUpdate(update) {
-        this._state.pendingUpdate = update ? {...update, session: this._session} : null;
+    /**
+     * An update to undo if the shell crashes before it's proven good (one
+     * per extension).
+     *
+     * @param {string} id
+     * @param {object|null} update - {id, fromDir, toDir, tag}, or null
+     */
+    setPendingUpdate(id, update) {
+        this._state.pendingUpdates = this._state.pendingUpdates.filter(u => u.id !== id);
+        if (update)
+            this._state.pendingUpdates.push({session: this._session, ...update});
         this._write();
     }
 
+    /**
+     * @param {string} id
+     * @returns {object|null}
+     */
+    getPendingUpdate(id) {
+        return this._state.pendingUpdates.find(u => u.id === id) ?? null;
+    }
+
+    // The latest one.
     get pendingUpdate() {
-        return this._state.pendingUpdate ?? null;
+        return this._state.pendingUpdates.at(-1) ?? null;
     }
 
     /**
      * The start went well (30 s after startup-complete).
      *
-     * @returns {object|null} an update of an earlier session now proven good
+     * @returns {object[]} the updates of an earlier session now proven good
      */
     startupSucceeded() {
-        const update = this._state.pendingUpdate;
-        const proven = update && update.session !== this._session ? update : null;
+        const isProven = update => update.session !== this._session;
+        const proven = this._state.pendingUpdates.filter(isProven);
         this._state.startupInProgress = false;
         this._state.crashCount = 0;
         this._state.safeMode = false;
-        if (proven)
-            this._state.pendingUpdate = null;
+        this._state.pendingUpdates = this._state.pendingUpdates.filter(u => !isProven(u));
         this._write();
         return proven;
     }
@@ -296,10 +319,9 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
     }
 
     _startupSucceeded() {
-        const proven = this._crashGuard.startupSucceeded();
-        if (proven) {
+        for (const {id} of this._crashGuard.startupSucceeded()) {
             try {
-                deleteRecursive(paths.previous.get_child(proven.id));
+                deleteRecursive(paths.previous.get_child(id));
             } catch {}
         }
         this.emit('startup-succeeded');
@@ -307,9 +329,9 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
 
     // What a bad previous start asks for, before anything loads; returns
     // the notifications to show.
-    _recover({rollback, disable}) {
+    _recover({rollbacks, disable}) {
         const messages = [];
-        if (rollback) {
+        for (const rollback of rollbacks) {
             const name = this._index.get(rollback.id)?.name ?? rollback.id;
             if (this._rollBack(rollback)) {
                 console.log(`turtle-extensions: ${rollback.id}: rolled back to ${rollback.fromDir} after a crash`);
@@ -317,7 +339,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
                     _('Turtle Shell stopped after %s was updated, so the previous version is back.').format(name)]);
             }
         }
-        if (disable && disable !== rollback?.id && this._index.get(disable)) {
+        if (disable && !rollbacks.some(r => r.id === disable) && this._index.get(disable)) {
             this._index.update(disable, {enabled: false, crashed: true});
             const name = this._index.get(disable)?.name ?? disable;
             console.log(`turtle-extensions: ${disable}: turned off: the shell stopped while enabling it`);
@@ -342,11 +364,14 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             if (!target.query_exists(null))
                 return false;
             const entry = this._index.get(id);
+            // A crash while the new version started: its tag isn't
+            // recorded yet.
+            const oldTag = entry?.activeDir === fromDir ? null : entry?.source?.previousTag;
             this._index.update(id, {
                 activeDir: fromDir,
                 source: {
                     ...entry?.source ?? {},
-                    tag: entry?.source?.previousTag ?? entry?.source?.tag ?? null,
+                    tag: oldTag ?? entry?.source?.tag ?? null,
                     skipTag: tag ?? entry?.source?.tag ?? null,
                 },
             });
@@ -594,7 +619,11 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         ext.ctx = ctx;
         this._crashGuard.setEnabling(ext.id);
         try {
-            await instance.enable(ctx);
+            const enabling = (async () => instance.enable(ctx))();
+            if (!await this._finishes(enabling)) {
+                this.appendLog(ext, 'warning', `enable() is taking more than ${ENABLE_WAIT_S} s: not waiting for it`);
+                enabling.catch(e => this._failedLate(ext, ctx, e));
+            }
         } catch (e) {
             this._crashGuard.setEnabling(null);
             try {
@@ -612,6 +641,40 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         ext.error = null;
         ext.loadedAt = nowIso();
         this.appendLog(ext, 'info', `enabled ${manifest.version} from ${dir.get_path()}`);
+    }
+
+    // Whether enable() finishes in time (rejects as it does): one that
+    // never does would keep every later operation, and the extensions after
+    // it, waiting forever.
+    async _finishes(enabling) {
+        let timeoutId = 0;
+        const timeout = new Promise(resolve => {
+            timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+                envSeconds('TURTLE_EXT_ENABLE_WAIT', ENABLE_WAIT_S) * 1000, () => {
+                    timeoutId = 0;
+                    resolve(false);
+                    return GLib.SOURCE_REMOVE;
+                });
+        });
+        try {
+            return await Promise.race([enabling.then(() => true), timeout]);
+        } finally {
+            if (timeoutId)
+                GLib.source_remove(timeoutId);
+        }
+    }
+
+    // An enable() nobody waited for anymore threw.
+    _failedLate(ext, ctx, error) {
+        this._queue(ext.id, () => {
+            if (ext.ctx !== ctx)
+                return;
+            this._deactivate(ext);
+            ext.state = State.ERROR;
+            ext.error = error?.message ?? String(error);
+            this.reportError(ext, error, 'enable');
+            this._emitChanged(ext.id);
+        }).catch(() => {});
     }
 
     // Takes a running revision down: disable(), then what it made.
@@ -818,9 +881,15 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         return [...this._get(id).logs];
     }
 
+    // Like _queue(), with the record of the extension once it's its turn
+    // (it may have been uninstalled while waiting).
+    _queueFor(id, fn) {
+        this._get(id);
+        return this._queue(id, () => fn(this._get(id)));
+    }
+
     enable(id) {
-        const ext = this._get(id);
-        return this._queue(id, async () => {
+        return this._queueFor(id, async ext => {
             this._index.update(id, {enabled: true, crashed: false});
             const ok = await this._enable(ext);
             this._syncWatcher(ext);
@@ -830,8 +899,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
     }
 
     disable(id) {
-        const ext = this._get(id);
-        return this._queue(id, () => {
+        return this._queueFor(id, ext => {
             this._index.update(id, {enabled: false});
             this._disable(ext);
             this._syncWatcher(ext);
@@ -845,8 +913,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
      * @returns {Promise<void>}
      */
     reload(id) {
-        const ext = this._get(id);
-        return this._queue(id, async () => {
+        return this._queueFor(id, async ext => {
             if (this._index.get(id)?.enabled === false) {
                 // Off: just read its manifest again.
                 this._readMetadata(ext);
@@ -895,9 +962,14 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
     _syncWatcher(ext) {
         const entry = this._index.get(ext.id);
         const want = entry?.source?.type === 'local' && entry.autoWatch && entry.enabled !== false;
-        const watcher = this._watchers.get(ext.id);
+        const dir = want ? Gio.File.new_for_path(entry.source.path) : null;
+        let watcher = this._watchers.get(ext.id);
+        if (watcher && dir && !watcher.root.equal(dir)) {
+            // Linked to another folder since.
+            watcher.destroy();
+            watcher = null;
+        }
         if (want && !watcher) {
-            const dir = Gio.File.new_for_path(entry.source.path);
             this._watchers.set(ext.id, new FolderWatcher(dir, () => {
                 this.appendLog(ext, 'info', 'files changed: reloading');
                 this.reload(ext.id).catch(() => {});
@@ -984,7 +1056,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         const actual = await hashFile(zip);
         if (pin && pin !== actual)
             throw new InstallError(`The file's SHA-256 is ${actual}, expected ${pin}: refused`);
-        const result = await installArchive(zip, {sha256: actual});
+        const result = await unpackArchive(zip, {sha256: actual});
         return this._installed(result, {
             type: 'file',
             file: zip.get_basename(),
@@ -1056,7 +1128,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
      * @param {string} [params.stopAt] - the installed tag: only releases
      *   listed before it
      * @returns {Promise<object>} {release, asset, sha256, result: what
-     *   installArchive() unpacked, newest: release's when it was skipped};
+     *   unpackArchive() returned, newest: release's when it was skipped};
      *   result.manifest.compatible is false when no release fits
      */
     async _fetchRunnable(repo, release, {expectedId = null, sha256 = null, fallback = true, stopAt = null} = {}) {
@@ -1064,7 +1136,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         const unpack = async (r, pin, id) => {
             const {zip, job, asset, sha256: actual} = await github.fetchReleaseZip(r, {sha256: pin});
             try {
-                const result = await installArchive(zip, {expectedId: id, sha256: actual});
+                const result = await unpackArchive(zip, {expectedId: id, sha256: actual});
                 return {release: r, asset, sha256: actual, result};
             } finally {
                 try {
@@ -1099,51 +1171,26 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
                 continue;
             }
             if (got.result.manifest.compatible) {
-                this._discardUnpacked(first.result);
+                discardArchive(first.result);
                 return {...got, newest: first.result};
             }
-            this._discardUnpacked(got.result);
+            discardArchive(got.result);
         }
         return first;
     }
 
-    // Deletes an unpacked revision nothing uses.
-    _discardUnpacked({manifest, dirName}) {
+    // An archive was unpacked: confirm, record and load it (hot, replacing
+    // a running version).
+    async _installed(unpacked, source, {confirm, sourceLabel, disableUpdates = null}) {
+        const {manifest} = unpacked;
         const id = manifest.id;
-        if (this._index.get(id)?.activeDir === dirName)
-            return;
-        try {
-            deleteRecursive(paths.extensions.get_child(id).get_child(dirName));
-        } catch {}
-        try {
-            if (listChildren(paths.extensions.get_child(id)).length === 0)
-                paths.extensions.get_child(id).delete(null);
-        } catch {}
-    }
-
-    // An archive was unpacked into extensions/<id>/<dirName>: confirm,
-    // record and load it (hot, replacing a running version).
-    async _installed({manifest, dirName}, source, {confirm, sourceLabel, disableUpdates = null}) {
-        const id = manifest.id;
-        const dirFile = paths.extensions.get_child(id).get_child(dirName);
         const existing = this._index.get(id);
-        const cleanup = () => {
-            if (this._index.get(id)?.activeDir !== dirName) {
-                try {
-                    deleteRecursive(dirFile);
-                } catch {}
-                try {
-                    if (listChildren(paths.extensions.get_child(id)).length === 0)
-                        paths.extensions.get_child(id).delete(null);
-                } catch {}
-            }
-        };
         if (existing?.source?.type === 'local') {
-            cleanup();
+            discardArchive(unpacked);
             throw new InstallError(`${id} is linked from a folder (uninstall it first)`);
         }
         if (!manifest.compatible) {
-            cleanup();
+            discardArchive(unpacked);
             throw new InstallError(`${manifest.name}: ${incompatibleReason(manifest)}`);
         }
         if (confirm && !await confirmInstall({
@@ -1151,21 +1198,28 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             source: sourceLabel, author: manifest.author,
             update: !!existing,
         })) {
-            cleanup();
+            discardArchive(unpacked);
             throw new InstallCancelled();
         }
-        await this._queue(id, () => this._switchTo(id, dirName, source, {disableUpdates, manifest}));
+        await this._queue(id, () => this._switchTo(unpacked, source, {disableUpdates}));
         return id;
     }
 
-    // Makes dirName the installed revision of id (loading it if enabled).
-    async _switchTo(id, dirName, source, {disableUpdates = null, manifest = null, isUpdate = false} = {}) {
+    // Makes an unpacked archive the installed revision of its extension
+    // (loading it if enabled).
+    async _switchTo(unpacked, source, {disableUpdates = null, isUpdate = false} = {}) {
+        const {manifest, dirName} = unpacked;
+        const id = manifest.id;
         const entry = this._index.get(id);
+        if (isUpdate && !entry) {
+            discardArchive(unpacked);
+            throw new InstallError(`${id} was uninstalled`);
+        }
         const oldDir = entry?.activeDir ?? null;
         let ext = this._extensions.get(id);
         const changes = {
-            name: manifest?.name ?? entry?.name ?? id,
-            version: manifest?.version ?? entry?.version ?? '',
+            name: manifest.name,
+            version: manifest.version,
         };
         if (disableUpdates !== null)
             changes.disableUpdates = disableUpdates;
@@ -1174,7 +1228,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             newSource.previousTag = entry.source.tag;
         if (!entry)
             this._index.update(id, {enabled: true, ...changes, source: newSource, activeDir: null});
-        const dir = paths.extensions.get_child(id).get_child(dirName);
+        const dir = placeArchive(unpacked);
 
         if (!ext) {
             this._index.update(id, {...changes, source: newSource, activeDir: dirName});
@@ -1188,22 +1242,33 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         }
 
         if (oldDir === dirName) {
-            // The same files again: just reload.
+            // The same files again (they may have been damaged): just reload.
             this._index.update(id, {...changes, source: {...entry.source, ...newSource}});
-            this._emitChanged(id);
             if (ext.instance) {
                 await this._swap(ext, dir).catch(() => {});
+            } else {
+                this._readMetadata(ext);
+                if (entry.enabled !== false)
+                    await this._enable(ext);
             }
+            this._emitChanged(id);
+            if (ext.state === State.ERROR)
+                throw new InstallError(`Installed, but it failed to start: ${ext.error}`);
             return;
         }
 
         const running = !!ext.instance;
         if (running) {
+            // From before it runs: starting it may crash the shell.
+            const pending = this._crashGuard.getPendingUpdate(id);
+            if (oldDir)
+                this._crashGuard.setPendingUpdate(id, {id, fromDir: oldDir, toDir: dirName, tag: source.tag ?? null});
             try {
                 await this._swap(ext, dir);
             } catch (e) {
                 // The old version runs again (or nothing did): the new
                 // files go.
+                this._crashGuard.setPendingUpdate(id, pending);
                 try {
                     deleteRecursive(dir);
                 } catch {}
@@ -1226,7 +1291,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
                     ensureDir(prevParent);
                     if (old.query_exists(null))
                         old.move(prevParent.get_child(oldDir), Gio.FileCopyFlags.NOFOLLOW_SYMLINKS, null, null);
-                    this._crashGuard.setPendingUpdate({id, fromDir: oldDir, toDir: dirName, tag: source.tag ?? null});
+                    this._crashGuard.setPendingUpdate(id, {id, fromDir: oldDir, toDir: dirName, tag: source.tag ?? null});
                 } else {
                     deleteRecursive(old);
                 }
@@ -1246,8 +1311,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
      * @param {string} id
      */
     uninstall(id) {
-        const ext = this._get(id);
-        return this._queue(id, () => {
+        return this._queueFor(id, ext => {
             const entry = this._index.get(id) ?? {};
             this._disable(ext);
             this._watchers.get(id)?.destroy();
@@ -1278,8 +1342,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
             this._stores.get(id)?.deleteFile();
             this._stores.delete(id);
             this._logs.delete(id);
-            if (this._crashGuard.pendingUpdate?.id === id)
-                this._crashGuard.setPendingUpdate(null);
+            this._crashGuard.setPendingUpdate(id, null);
             this._index.remove(id);
             this._extensions.delete(id);
             this._emitChanged('');
@@ -1366,9 +1429,9 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         const release = await this._github_().getRelease(source.repo, source.pinned ? source.tag : null, cache);
         const latest = release.tag_name;
         const available = latest !== source.tag && latest !== source.skipTag ? latest : null;
-        this._index.update(id, {
-            source: {etagByUrl: cache, lastCheckedAt: nowIso(), availableTag: available},
-        });
+        if (!this._index.get(id))
+            return null; // uninstalled meanwhile
+        this._index.updateSource(id, {etagByUrl: cache, lastCheckedAt: nowIso(), availableTag: available});
         this._emitChanged(id);
         return available ? {id, current: source.tag, latest} : null;
     }
@@ -1430,7 +1493,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         const cache = {...source.etagByUrl ?? {}};
         const latest = await github.getRelease(source.repo, source.pinned ? source.tag : null, cache);
         if (latest.tag_name === source.tag) {
-            this._index.update(id, {source: {etagByUrl: cache, lastCheckedAt: nowIso(), availableTag: null}});
+            this._index.updateSource(id, {etagByUrl: cache, lastCheckedAt: nowIso(), availableTag: null});
             return false;
         }
         const pin = source.pinned && source.sha256Pinned ? source.sha256 : null;
@@ -1445,9 +1508,9 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         if (!result.manifest.compatible) {
             // Nothing newer it can run: not tried again until a newer
             // release.
-            this._discardUnpacked(result);
-            this._index.update(id, {source: {etagByUrl: cache, lastCheckedAt: nowIso(),
-                skipTag: latest.tag_name, availableTag: null}});
+            discardArchive(result);
+            this._index.updateSource(id, {etagByUrl: cache, lastCheckedAt: nowIso(),
+                skipTag: latest.tag_name, availableTag: null});
             this._emitChanged(id);
             throw new InstallError(`${latest.tag_name}: ${incompatibleReason(result.manifest)}`);
         }
@@ -1456,7 +1519,7 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
         if (ext)
             this.appendLog(ext, 'info', `updating ${source.tag} → ${release.tag_name}`);
         try {
-            await this._queue(id, () => this._switchTo(id, result.dirName, {
+            await this._queue(id, () => this._switchTo(result, {
                 ...source,
                 tag: release.tag_name,
                 assetName: asset.name,
@@ -1467,10 +1530,10 @@ export class TurtleExtensionManager extends Signals.EventEmitter {
                 // A newer release it can't run isn't offered again.
                 skipTag: release !== latest ? latest.tag_name : null,
                 updatedAt: nowIso(),
-            }, {manifest: result.manifest, isUpdate: true}));
+            }, {isUpdate: true}));
         } catch (e) {
             // Not tried again every day.
-            this._index.update(id, {source: {skipTag: latest.tag_name, availableTag: null}});
+            this._index.updateSource(id, {skipTag: latest.tag_name, availableTag: null});
             this._emitChanged(id);
             throw e;
         }

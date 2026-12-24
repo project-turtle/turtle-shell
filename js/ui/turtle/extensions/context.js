@@ -205,7 +205,15 @@ export class MenuBuilder {
     constructor(menu, guard, resolveIcon = toGicon) {
         this._menu = menu;
         this._guard = guard;
-        this._resolveIcon = resolveIcon;
+        // A path outside the extension is a missing icon, not a menu cut
+        // short.
+        this._resolveIcon = icon => {
+            try {
+                return resolveIcon(icon);
+            } catch {
+                return toGicon(icon);
+            }
+        };
         this._footer = null;
     }
 
@@ -231,7 +239,7 @@ export class MenuBuilder {
     addItem(label, onClick, {icon = null, subtitle = null, sensitive = true, keepOpen = false} = {}) {
         let item;
         if (icon) {
-            item = new PopupMenu.PopupImageMenuItem(label, toGicon(icon));
+            item = new PopupMenu.PopupImageMenuItem(label, this._resolveIcon(icon));
         } else {
             item = new PopupMenu.PopupMenuItem(label);
         }
@@ -251,7 +259,7 @@ export class MenuBuilder {
             item.connect('activate', () => this._guard(onClick)());
         item.setSensitive(sensitive);
         this._add(item);
-        return wrapItem(item);
+        return wrapItem(item, this._resolveIcon);
     }
 
     /**
@@ -269,7 +277,7 @@ export class MenuBuilder {
         stayOpen(item, () => item.toggle());
         this._add(item);
         return {
-            ...wrapItem(item),
+            ...wrapItem(item, this._resolveIcon),
             setToggleState: state => item.setToggleState(state),
         };
     }
@@ -339,7 +347,7 @@ export class MenuBuilder {
 
         const iconActor = new St.Icon({
             style_class: 'popup-menu-icon',
-            gicon: toGicon(icon),
+            gicon: this._resolveIcon(icon),
             visible: !!icon,
         });
         if (onIconClick) {
@@ -369,7 +377,7 @@ export class MenuBuilder {
             slider.connect('drag-end', () => this._guard(params.onDragEnd)());
         this._add(item);
         return {
-            ...wrapItem(item),
+            ...wrapItem(item, this._resolveIcon),
             setValue: v => {
                 setting = true;
                 slider.value = v;
@@ -379,7 +387,7 @@ export class MenuBuilder {
                 slider.maximum_value = m;
             },
             setIcon: i => {
-                iconActor.gicon = toGicon(i);
+                iconActor.gicon = this._resolveIcon(i);
                 iconActor.visible = !!i;
             },
         };
@@ -389,7 +397,7 @@ export class MenuBuilder {
     addSeparator(label = '') {
         const item = new PopupMenu.PopupSeparatorMenuItem(label);
         this._add(item);
-        return wrapItem(item);
+        return wrapItem(item, this._resolveIcon);
     }
 
     /**
@@ -401,10 +409,10 @@ export class MenuBuilder {
     addSubMenu(label, populate, {icon = null} = {}) {
         const item = new PopupMenu.PopupSubMenuMenuItem(label, !!icon);
         if (icon)
-            item.icon.gicon = toGicon(icon);
+            item.icon.gicon = this._resolveIcon(icon);
         this._add(item);
         this._guard(populate)(new MenuBuilder(item.menu, this._guard, this._resolveIcon));
-        return wrapItem(item);
+        return wrapItem(item, this._resolveIcon);
     }
 
     /**
@@ -423,7 +431,7 @@ export class MenuBuilder {
         item.add_child(actor);
         actor.x_expand = true;
         this._add(item);
-        return wrapItem(item);
+        return wrapItem(item, this._resolveIcon);
     }
 
     /**
@@ -453,7 +461,7 @@ export class MenuBuilder {
         let alive = true;
         row.connect('destroy', () => (alive = false));
         return {
-            ...wrapItem(item),
+            ...wrapItem(item, this._resolveIcon),
             update: patch => {
                 if (alive)
                     row.update(patch);
@@ -493,7 +501,7 @@ function stayOpen(item, action) {
     item.activate = () => action();
 }
 
-function wrapItem(item) {
+function wrapItem(item, resolveIcon) {
     return {
         setLabel: text => {
             if (item.label)
@@ -501,7 +509,7 @@ function wrapItem(item) {
         },
         setIcon: icon => {
             if (item._icon)
-                item._icon.gicon = toGicon(icon);
+                item._icon.gicon = resolveIcon(icon);
         },
         setSensitive: s => item.setSensitive(s),
         set visible(v) {
@@ -555,6 +563,21 @@ class TurtleExtensionControl extends TurtleControl {
         if (typeof fn !== 'function')
             return undefined;
         return this._guard(fn, `${name}()`).apply(this._spec, args);
+    }
+
+    // A function that makes an actor: anything else would break the bar or
+    // the menu it's added to.
+    _callForActor(name, ...args) {
+        const fn = this._spec[name];
+        if (typeof fn !== 'function')
+            return null;
+        const make = (...a) => {
+            const actor = fn.apply(this._spec, a) ?? null;
+            if (actor !== null && !(actor instanceof Clutter.Actor))
+                throw new TypeError(`${name}() must return a Clutter.Actor`);
+            return actor;
+        };
+        return this._guard(make, `${name}()`)(...args) ?? null;
     }
 
     activate() {
@@ -613,11 +636,11 @@ class TurtleExtensionControl extends TurtleControl {
     }
 
     createHeaderSuffix() {
-        return this._call('createHeaderSuffix') ?? null;
+        return this._callForActor('createHeaderSuffix');
     }
 
     createIndicatorActor(params) {
-        return this._call('createIndicatorActor', params) ?? null;
+        return this._callForActor('createIndicatorActor', params);
     }
 
     getContextSettings() {
