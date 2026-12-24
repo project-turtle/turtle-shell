@@ -50,6 +50,8 @@ const MODIFIER_KEYS = new Set([
     Clutter.KEY_Caps_Lock, Clutter.KEY_Num_Lock,
 ]);
 
+const KEYCODE_ABOVE_TAB = 49;
+
 const MODIFIER_NAMES = {
     primary: 'ctrl', control: 'ctrl', ctrl: 'ctrl',
     alt: 'alt', mod1: 'alt',
@@ -84,7 +86,8 @@ export function normalize(accel) {
     }
     if (!rest)
         return null;
-    return `${[...mods].sort().join('+')}|${rest.toLowerCase()}`;
+    // (XF86AudioPlay and AudioPlay are the same key)
+    return `${[...mods].sort().join('+')}|${rest.toLowerCase().replace(/^xf86/, '')}`;
 }
 
 /**
@@ -113,12 +116,15 @@ export function shortcutModifiers(state) {
 
 /**
  * The key a shortcut is recorded with: the layout turns Ctrl+Alt+F1..F12
- * into console switches (Switch_VT_N), which are those F keys.
+ * into console switches (Switch_VT_N), which are those F keys, and
+ * Shift+Tab into a key of its own no shortcut ever matches.
  *
  * @param {number} keyval
  * @returns {number}
  */
 export function baseKeyval(keyval) {
+    if (keyval === Clutter.KEY_ISO_Left_Tab)
+        return Clutter.KEY_Tab;
     const vt = /^(?:XF86)?Switch_VT_(\d+)$/.exec(Clutter.keyval_name(keyval) ?? '');
     return vt ? Clutter[`KEY_F${vt[1]}`] ?? keyval : keyval;
 }
@@ -175,7 +181,8 @@ export function isValidShortcut(keyval, mods) {
     if (mods & (CONTROL_MASK | MOD1_MASK | SUPER_MASK))
         return true;
     const name = Clutter.keyval_name(keyval) ?? '';
-    return /^F\d+$/.test(name) || name.startsWith('XF86') ||
+    // (0x1008xxxx: media keys; Clutter's names for them have no XF86)
+    return /^F\d+$/.test(name) || keyval >>> 16 === 0x1008 ||
         ['Print', 'Pause', 'Scroll_Lock', 'Sys_Req', 'Break'].includes(name);
 }
 
@@ -292,15 +299,20 @@ function knownBindings() {
  *
  * @param {string} accel
  * @param {KeyBinding|LauncherBinding} binding - the one being set
+ * @param {number} [keycode] - of the key pressed for accel
  * @returns {{name: string, remove: Function}|null}
  */
-export function findConflict(accel, binding) {
-    const wanted = normalize(accel);
+export function findConflict(accel, binding, keycode = 0) {
+    const wanted = [normalize(accel)];
+    // Mutter's name for the key above Tab, whatever the layout has there.
+    if (keycode === KEYCODE_ABOVE_TAB)
+        wanted.push(wanted[0].replace(/\|.*/, '|above_tab'));
     for (const known of knownBindings()) {
         if (known.binding && binding.same(known.binding))
             continue;
-        if (known.accels.some(a => normalize(a) === wanted))
-            return {name: known.name, remove: () => known.remove(accel)};
+        const used = known.accels.find(a => wanted.includes(normalize(a)));
+        if (used)
+            return {name: known.name, remove: () => known.remove(used)};
     }
     return null;
 }

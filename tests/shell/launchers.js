@@ -193,6 +193,17 @@ export async function run() {
         check(true, 'New Window opens and focuses a new window');
         await screenshot('new-window');
 
+        // Held down (it repeats), it still opens one.
+        for (const m of SUPER_ALT)
+            await keyboard.key(m, true);
+        await keyboard.key(Clutter.KEY_2, true);
+        await Scripting.sleep(900);
+        await keyboard.key(Clutter.KEY_2, false);
+        for (const m of SUPER_ALT)
+            await keyboard.key(m, false);
+        await Scripting.sleep(2000);
+        check(windowsOf(APP_ID).length === 3, `a held shortcut opens once (${windowsOf(APP_ID).length} windows)`);
+
         // Web Browser: the default app for https.
         launchers.set('web-browser', 'open', '<Super><Alt>3');
         await keyboard.tap(Clutter.KEY_3, SUPER_ALT);

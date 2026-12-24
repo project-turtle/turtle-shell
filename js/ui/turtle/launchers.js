@@ -269,7 +269,9 @@ export class Launchers extends Signals.EventEmitter {
         this._grabs.clear();
         for (const {target, action, accels} of this.list()) {
             for (const accel of accels) {
-                const grab = global.display.grab_accelerator(accel, Meta.KeyBindingFlags.NONE);
+                // (held down, it opens the app once)
+                const grab = global.display.grab_accelerator(accel,
+                    Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
                 if (grab === Meta.KeyBindingAction.NONE) {
                     console.warn(`turtle-launchers: can't grab ${accel} for ${target}`);
                     continue;

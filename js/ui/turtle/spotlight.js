@@ -1808,7 +1808,7 @@ export const Spotlight = GObject.registerClass({
     }
 
     _captureKey(keys) {
-        const [, symbol] = keys.get_key();
+        const [, symbol, keycode] = keys.get_key();
         const [, pressed, latched] = keys.get_state();
         const mods = Shortcuts.shortcutModifiers(pressed | latched);
         const capture = this._capture;
@@ -1839,7 +1839,7 @@ export const Spotlight = GObject.registerClass({
             this._showCapture(label, 'Use Ctrl, Alt or Super with the key · Esc cancels');
             return Clutter.EVENT_STOP;
         }
-        const conflict = Shortcuts.findConflict(accel, capture.target.binding);
+        const conflict = Shortcuts.findConflict(accel, capture.target.binding, keycode);
         if (conflict) {
             capture.pending = {accel, conflict};
             this._showCapture(label,
@@ -2010,7 +2010,8 @@ export const Spotlight = GObject.registerClass({
             ].filter(s => s).join(' · ');
         } else {
             icon = null; // (text needs no icon)
-            const lines = item.text.split('\n');
+            // (every kind of line break: a label would show it)
+            const lines = item.text.split(/\r\n|[\n\r\v\f\x85\u2028\u2029]/);
             name = (lines.find(l => l.trim()) ?? '').trim().slice(0, 200);
             description = lines.length > 1 ? `${lines.length} lines` : null;
         }
@@ -2070,10 +2071,14 @@ export const Spotlight = GObject.registerClass({
             if (!this.visible || this._mode !== Mode.CLIPBOARD || this._drag)
                 return GLib.SOURCE_REMOVE;
             const selected = this._selected;
+            const item = this._results[selected]?.item;
             this._showClipboard(this._text.text.trim());
             this._scroll.visible = this._results.length > 0;
             this._selected = -1;
-            this._select(Math.min(Math.max(selected, 0), this._results.length - 1));
+            // The same item, wherever it is now; else what took its place.
+            const index = this._results.findIndex(r => item && r.item === item);
+            this._select(index >= 0 ? index
+                : Math.min(Math.max(selected, 0), this._results.length - 1));
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -2239,12 +2244,16 @@ export const Spotlight = GObject.registerClass({
         this._drag.desktop?.destroy();
         this._drag = null;
         console.log(`turtle-spotlight: drag ${dropped ? 'dropped' : 'cancelled'}`);
-        if (dropped) {
+        // (nor back over the lock screen)
+        if (dropped || !Main.sessionMode.hasOverview) {
             this._finishClose();
             return;
         }
         this.show();
         this._setProgress(1);
         this._takeGrab();
+        // The results went meanwhile (apps changed, _refreshResults()).
+        if (this._results.length === 0)
+            this._search();
     }
 });

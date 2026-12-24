@@ -7,12 +7,14 @@ import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import System from 'system';
 
 import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
+import * as Shortcuts from 'resource:///org/gnome/shell/ui/turtle/shortcuts.js';
 import * as Calc from 'resource:///org/gnome/shell/ui/turtle/spotlightCalc.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -736,7 +738,7 @@ function readClipboard() {
 async function testCalculator(spotlight, input) {
     const answers = [
         ['1+3', '4'], ['sqrt(2', '1.414213562'], ['2^10', '1024'], ['5!', '120'],
-        ['0.1+0.2', '0.3'], ['15% of 80', '12'], ['80 + 15%', '92'], ['3x4', '12'],
+        ['0.1+0.2', '0.3'], ['0.1+0.2-0.3', '0'], ['1e-20+1e-20', '2e-20'], ['15% of 80', '12'], ['80 + 15%', '92'], ['3x4', '12'],
         ['2pi', '6.283185307'], ['-2^2', '-4'], ['sin(90)', '1'], ['cos(180)', '-1'],
         ['sin(90) in rad', '0.8939966636'], ['sin(0.25) in tau', '1'], ['asin(1)', '90'],
         ['300F to C', '148.889'], ['300f', '148.889'], ['5 km', '3.10686'],
@@ -978,8 +980,9 @@ async function testClipboard(spotlight, input) {
     // (off the list again)
     input.pointer.notify_absolute_motion(GLib.get_monotonic_time(), 40, global.stage.height - 40);
 
-    // Enter makes the selected item the clipboard's content.
-    await input.tap(Clutter.KEY_Down);
+    // Enter makes the selected item the clipboard's content: still the one
+    // selected before the others moved and went.
+    check(spotlight._selected === 1, 'the selection stays on its item');
     await input.tap(Clutter.KEY_Return);
     await waitClosed(spotlight, 'Enter on an item to close Spotlight');
     check(await readClipboard() === 'turtle clip three', 'Enter copies the selected item');
@@ -998,6 +1001,45 @@ async function testClipboard(spotlight, input) {
     history._onOwnerChanged({get_mimetypes: () => ['text/plain;charset=utf-8', 'x-kde-passwordManagerHint']});
     await Scripting.sleep(300);
     check(history._items.length === count, 'a copy marked secret isn\'t recorded');
+
+    // When an app quits, mutter takes over what it copied: not a new copy
+    // (it could be that secret, or have been copied while paused).
+    const selection = global.display.get_selection();
+    const CLIPBOARD = Meta.SelectionType.SELECTION_CLIPBOARD;
+    const quitting = Meta.SelectionSourceMemory.new('text/plain;charset=utf-8',
+        new TextEncoder().encode('turtle clip of an app that quit'));
+    settings.set_boolean('paused', true);
+    selection.set_owner(CLIPBOARD, quitting);
+    await Scripting.sleep(300);
+    settings.set_boolean('paused', false);
+    selection.unset_owner(CLIPBOARD, quitting);
+    await Scripting.sleep(400);
+    check(await readClipboard() === 'turtle clip of an app that quit', 'the clipboard outlives the app');
+    check(!history.items.some(i => i.text.endsWith('quit')), 'and isn\'t recorded then');
+    clipboard.set_text(St.ClipboardType.CLIPBOARD, 'turtle clip after');
+    await waitFor(() => history.items.some(i => i.text === 'turtle clip after'), 'the next copy to be recorded');
+    history.remove(history.items.find(i => i.text === 'turtle clip after'));
+
+    // Unpinning never deletes: it counts as the newest.
+    settings.set_int('max-items', 2);
+    const pinnedItem = history.items[0];
+    history.setPinned(pinnedItem, false);
+    check(history.items[0] === pinnedItem, 'an unpinned item stays, as the newest');
+    history.setPinned(pinnedItem, true);
+    settings.reset('max-items');
+
+    // The selection stays on its item when a new copy arrives.
+    await openWith(input, spotlight, Clutter.KEY_v, 'clipboard');
+    await input.tap(Clutter.KEY_Down);
+    const chosen = spotlight._results[spotlight._selected].item;
+    clipboard.set_text(St.ClipboardType.CLIPBOARD, 'turtle clip\rmeanwhile\u2029more');
+    await waitFor(() => texts(spotlight).some(t => t?.startsWith('turtle clip\r') || t === 'turtle clip'), 'the new copy to show');
+    await Scripting.sleep(100);
+    check(spotlight._results[spotlight._selected].item === chosen, 'a new copy doesn\'t move the selection');
+    check(new Set(spotlight._results.map(r => r.height)).size <= 2, 'rows of one line each');
+    history.remove(history.items.find(i => i.text.includes('meanwhile')));
+    await input.tap(Clutter.KEY_Escape);
+    await waitClosed(spotlight, 'Spotlight to close');
 
     // Pause from the ⋯ menu next to the search box.
     await openWith(input, spotlight, Clutter.KEY_v, 'clipboard');
@@ -1214,6 +1256,12 @@ async function testMenus(spotlight, input) {
     await input.tap(Clutter.KEY_space, [Clutter.KEY_Super_L]);
     check(spotlight.capturing && spotlight._captureHint.text.includes('Spotlight'),
         `Super+Space is Spotlight's: named as a conflict (${spotlight._captureHint.text})`);
+    await input.tap(Clutter.KEY_grave, [Clutter.KEY_Super_L]);
+    check(spotlight.capturing && spotlight._captureHint.text.startsWith('Already used'),
+        `the key above Tab with Super is taken too (${spotlight._captureHint.text})`);
+    check(Shortcuts.acceleratorFor(Clutter.KEY_ISO_Left_Tab, Clutter.ModifierType.SHIFT_MASK) === '<Shift>Tab' &&
+        Shortcuts.isValidShortcut(0x1008FF14, 0) && !Shortcuts.isValidShortcut(Clutter.KEY_j, 0),
+    'Shift+Tab and media keys make shortcuts that work');
     await input.tap(Clutter.KEY_j, [Clutter.KEY_Super_L, Clutter.KEY_Shift_L]);
     await waitFor(() => !spotlight.capturing, 'a shortcut to be recorded');
     check(shortcuts.get(id) === '<Super><Shift>j', `the app's shortcut is Super+Shift+J (${shortcuts.get(id)})`);
