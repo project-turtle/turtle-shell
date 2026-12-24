@@ -132,7 +132,7 @@ async function testSliderScroll(input, turtle) {
     const clicked = turtle.get_int('dock-icon-size');
     check(clicked !== before, `a click on the slider changes the icon size (${before} -> ${clicked})`);
     await input.scroll(Clutter.ScrollDirection.UP, 3);
-    await input.scroll(Clutter.ScrollDirection.DOWN, 3);
+    await Scripting.sleep(700);
     check(turtle.get_int('dock-icon-size') === clicked, 'scrolling over it doesn\'t');
     await screenshot('slider-scrolled');
     turtle.reset('dock-icon-size');
