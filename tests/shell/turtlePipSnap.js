@@ -146,14 +146,14 @@ async function drag(window, dx, dy, {ms = 150, held = false} = {}) {
 
 // Puts the window in the middle of the screen, held still, and lets the test
 // throw it from there.
-async function throwFromMiddle(window, dx, dy, options) {
-    settings.set_boolean('snap-to-edges', false);
+async function throwFromMiddle(window, dx, dy, {mode = 'edges', ...options} = {}) {
+    settings.set_string('snap-to', 'off');
     const f = window.get_frame_rect();
     window.move_frame(true, mon.x + Math.round((mon.width - f.width) / 2),
         mon.y + Math.round((mon.height - f.height) / 2));
     await settle();
     // (On again it glides to the nearest edge at once: caught before that.)
-    settings.set_boolean('snap-to-edges', true);
+    settings.set_string('snap-to', mode);
     pip.snap._states.get(window).flight = null;
     pip.snap._states.get(window).spot = null;
     window.move_frame(true, mon.x + Math.round((mon.width - f.width) / 2),
@@ -193,6 +193,33 @@ function testPickSpot() {
     check(spot(500, 300, 0, -900) === 'null/top', 'thrown up: the top edge');
     check(spot(500, 300, 3000, 1800) === 'right/bottom', 'thrown at a corner: the corner');
     check(spot(1000, 150, -20, 600) === 'right/null', 'thrown along its edge: stays at it');
+
+    const corner = (x, y, vx = 0, vy = 0) => {
+        const s = pickSpot({x, y}, {x: vx, y: vy}, bounds, 100, true);
+        return `${s.h}/${s.v} ${s.x},${s.y}`;
+    };
+    check(corner(400, 250) === 'left/top 0,0', 'only corners, let go of: the nearest');
+    check(corner(900, 580, -700, 0) === 'left/bottom 0,600', 'thrown left: across, along the bottom');
+    check(corner(900, 580, -100, -700) === 'right/top 1000,0', 'thrown up: straight up');
+    check(corner(900, 580, -2000, -1500) === 'left/top 0,0', 'thrown at the far corner: there');
+    check(corner(900, 580, -3000, -600) === 'left/bottom 0,600', 'thrown left, slightly up: left');
+}
+
+async function testCorners(P) {
+    await throwFromMiddle(P, 200, 0, {mode: 'corners'});
+    let d = pip.snap.describe(P);
+    await landed(P, {h: 'right', v: d.v}, 'only corners: thrown right it settles in a corner');
+    check(d.v, `not at the edge (${d.h}/${d.v})`);
+
+    // An edge it rests at is given up for the corners.
+    await throwFromMiddle(P, 200, 0);
+    await landed(P, {h: 'right', v: null}, 'at the right edge');
+    settings.set_string('snap-to', 'corners');
+    d = pip.snap.describe(P);
+    check(d.h === 'right' && d.v && d.gliding, `it glides on to the corner (${d.h}/${d.v})`);
+    await landed(P, {h: 'right', v: d.v}, 'and rests there');
+    settings.set_string('snap-to', 'edges');
+    await settle();
 }
 
 async function testThrows(P) {
@@ -352,7 +379,7 @@ async function testOthers(P) {
     await settle(300);
     await landed(P, {h: 'right', v: 'top'}, 'and back');
 
-    settings.set_boolean('snap-to-edges', false);
+    settings.set_string('snap-to', 'off');
     P.move_frame(true, mon.x + 300, mon.y + 250);
     await settle();
     check(!pip.snap && P.get_frame_rect().x === mon.x + 300, 'off, it stays where it is put');
@@ -385,7 +412,7 @@ export async function run() {
         const M = await openWindow('PipSnapTest-Main', 'main');
         M.move_to_monitor(mon.index);
         await settle();
-        settings.set_boolean('snap-to-edges', true);
+        settings.set_string('snap-to', 'edges');
         const P = await openWindow('Picture-in-Picture', 'pip');
         if (P.get_monitor() !== mon.index) {
             P.move_to_monitor(mon.index);
@@ -397,12 +424,13 @@ export async function run() {
         await landed(P, {h: 'right', v: 'bottom'}, 'a new one opens in the bottom right corner');
 
         await testThrows(P);
+        await testCorners(P);
         await testResize(P);
         await testTopBar(M, P);
         await testOthers(P);
         console.log('pip snap test: all checks passed');
     } finally {
-        settings.reset('snap-to-edges');
+        settings.reset('snap-to');
         process.force_exit();
         await settle();
     }

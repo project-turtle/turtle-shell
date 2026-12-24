@@ -1006,10 +1006,25 @@
       <summary>PiP windows tag along</summary>
       <description>On every workspace of their monitor, following to whichever workspace it shows, and floating above the overview. Off: on one workspace, like other windows.</description>
     </key>
-    <key name="snap-to-edges" type="b">
-      <default>false</default>
-      <summary>PiP windows snap to the screen's edges</summary>
-      <description>On: let go of or thrown, a PiP glides to an edge or corner of its monitor and stays there; the top bar pushes it down as it shows, and it goes back up as the bar hides. Off: it stays where it is put.</description>
+    <key name="snap-to" type="s">
+      <choices>
+        <choice value="off"/>
+        <choice value="edges"/>
+        <choice value="corners"/>
+      </choices>
+      <default>'off'</default>
+      <summary>Where PiP windows snap to</summary>
+      <description>'edges': let go of or thrown, a PiP glides to an edge or corner of its monitor and stays there; the top bar pushes it down as it shows, and it goes back up as the bar hides. 'corners': the same, but only to the corners. 'off': it stays where it is put.</description>
+    </key>
+    <key name="hover-action" type="s">
+      <choices>
+        <choice value="stay"/>
+        <choice value="dodge"/>
+        <choice value="ghost"/>
+      </choices>
+      <default>'stay'</default>
+      <summary>What PiP windows do with the pointer over them</summary>
+      <description>'stay': nothing, they are clicked and dragged like other windows. 'dodge': they move to another corner of the monitor. 'ghost': they turn see-through and clicks go to what is underneath. While Super is held, a PiP that dodges or ghosts stays put and takes clicks.</description>
     </key>
     <key name="overview-scale" type="d">
       <range min="0.1" max="1"/>

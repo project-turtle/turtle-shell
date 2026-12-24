@@ -1654,6 +1654,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const follow = () => clone.set_position(actor.x - geometry.x, actor.y - geometry.y);
             actor.connectObject('notify::position', follow, clone);
             follow();
+            // (See-through under the pointer, pipHover.js.)
+            actor.bind_property('opacity', clone, 'opacity', GObject.BindingFlags.SYNC_CREATE);
         }
         return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
     }

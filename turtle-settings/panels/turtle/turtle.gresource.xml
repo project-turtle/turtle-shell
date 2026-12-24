@@ -20,6 +20,9 @@
     <file>assets/slide-wallpaper@2x.webm</file>
     <file>assets/drag-minimize@2x.webm</file>
     <file>assets/pip.svg</file>
+    <file>assets/pip-stay@2x.webm</file>
+    <file>assets/pip-dodge@2x.webm</file>
+    <file>assets/pip-ghost@2x.webm</file>
   </gresource>
   <gresource prefix="/org/gnome/Settings">
     <file preprocess="xml-stripblanks">icons/scalable/actions/base-down-arrow-symbolic.svg</file>

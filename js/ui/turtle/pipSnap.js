@@ -1,6 +1,7 @@
 // turtle-shell: picture-in-picture windows that snap to the screen's edges
-// and corners (pip.js, the `snap-to-edges` setting, Turtle Settings →
-// Windows → Picture-in-Picture → Snap to Edges).
+// and corners (pip.js, the `snap-to` setting, Turtle Settings → Windows →
+// Picture-in-Picture → Snap To), or only to the corners. Also what moves
+// one out of the pointer's way (dodge(), pipHover.js), snapping or not.
 //
 //  - Let go of, a PiP glides to an edge of its monitor and rests there, GAP
 //    from it. It keeps the pointer's speed: thrown, it coasts, slows down
@@ -16,6 +17,8 @@
 //    edge as it goes. That goes for any spot the bar reaches.
 //  - A new PiP opens at the last spot used, or the bottom right corner, or
 //    another corner if a PiP is there already.
+//  - Not snapping (`snap-to` 'off'), a PiP only has a spot once it dodged,
+//    until it is moved.
 //
 // mutter would undo some of this: it moves windows out of the bar's space
 // as the bar's strut comes back, and puts a window where the app's last
@@ -49,11 +52,18 @@ const VELOCITY_WINDOW = 100; // ms
 const MAX_VELOCITY = 6000; // px/s
 // Thrown faster than this, it goes to the edge it was thrown at.
 const THROW_VELOCITY = 500; // px/s
+// With only corners to go to, a throw this much slower along one side than
+// along the other doesn't count along it.
+const CORNER_THROW_SLOPE = 0.4;
 // Thrown at v px/s, it coasts v * COAST_TIME px.
 const COAST_TIME = 0.25; // s
 // The spring (critically damped) that takes it to its spot. At
 // 2 / COAST_TIME, coasting only ever slows down.
 const STIFFNESS = 2 / COAST_TIME; // 1/s
+// Out of the pointer's way it is quicker.
+const DODGE_STIFFNESS = 18; // 1/s
+// It dodges to a corner at least this far from the pointer.
+const DODGE_MARGIN = 48; // px
 
 const MOVE_OPS = [
     Meta.GrabOp.MOVING,
@@ -79,14 +89,30 @@ const CORNERS = [
  * @param {{x1: number, y1: number, x2: number, y2: number}} bounds - where
  *   the window's top left corner can be
  * @param {number} cornerSize - how close to a second edge is a corner
+ * @param {boolean} [cornersOnly] - always settles in a corner
  * @returns {{h: ?string, v: ?string, x: number, y: number}} the edges it is
  *   at ('left' or 'right', 'top' or 'bottom'), and its place along them
  */
-export function pickSpot(position, velocity, bounds, cornerSize) {
+export function pickSpot(position, velocity, bounds, cornerSize, cornersOnly = false) {
     const {x1, y1, x2, y2} = bounds;
     // Where it would come to a stop.
     let x = Math.clamp(position.x + velocity.x * COAST_TIME, x1, x2);
     let y = Math.clamp(position.y + velocity.y * COAST_TIME, y1, y2);
+
+    if (cornersOnly) {
+        // The nearest one, or across the screen the way it was thrown.
+        const across = (v, other) =>
+            Math.abs(v) >= THROW_VELOCITY && Math.abs(v) >= Math.abs(other) * CORNER_THROW_SLOPE;
+        const right = across(velocity.x, velocity.y)
+            ? velocity.x > 0 : x - x1 > x2 - x;
+        const bottom = across(velocity.y, velocity.x)
+            ? velocity.y > 0 : y - y1 > y2 - y;
+        return {
+            h: right ? 'right' : 'left', v: bottom ? 'bottom' : 'top',
+            x: right ? x2 : x1, y: bottom ? y2 : y1,
+        };
+    }
+
     const nearest = () => Math.min(x - x1, x2 - x, y - y1, y2 - y);
 
     // Thrown, and stopping away from any edge: on to the one ahead.
@@ -135,14 +161,19 @@ function overlaps(a, b) {
 }
 
 export class PipSnap {
-    constructor(manager) {
+    /**
+     * @param {object} manager - the PipManager
+     * @param {string} mode - the `snap-to` setting
+     */
+    constructor(manager, mode) {
         this._manager = manager;
+        this._mode = mode;
         this._constraint = new PipSnapConstraint(this);
         // window -> {
         //   spot: see pickSpot(),
         //   monitor, area: its index and place,
         //   inset: how far down the top bar reached last (_topInset()),
-        //   flight: {x, y, vx, vy, released} while gliding,
+        //   flight: {x, y, vx, vy, released, dodging} while gliding,
         //   grab: {start, samples, filled} while moved or resized,
         //   untiling: mutter tiled it at the end of a move, to be undone,
         //   redocking: its monitor changed, about to glide to its edges there,
@@ -176,6 +207,29 @@ export class PipSnap {
     }
 
     /**
+     * Changes what the windows snap to; they go there.
+     *
+     * @param {string} mode - the `snap-to` setting
+     */
+    setMode(mode) {
+        if (mode === this._mode)
+            return;
+        this._mode = mode;
+        for (const [window, state] of this._states) {
+            if (state.grab || state.untiling)
+                continue;
+            if (this._snaps)
+                this._settle(window, state);
+            else
+                state.spot = state.flight = null;
+        }
+    }
+
+    get _snaps() {
+        return this._mode !== 'off';
+    }
+
+    /**
      * Snaps a PiP from now on.
      *
      * @param {Meta.Window} window
@@ -193,7 +247,7 @@ export class PipSnap {
         this._states.set(window, state);
         window.add_external_constraint(this._constraint);
         window.connectObject('size-changed', () => this._follow(), this);
-        if (!this._locate(window, state))
+        if (!this._locate(window, state) || !this._snaps)
             return;
         if (opened) {
             state.spot = this._openingSpot(window, state);
@@ -213,10 +267,11 @@ export class PipSnap {
 
     /**
      * @param {Meta.Window} window
-     * @returns {boolean} whether the window snaps to the edges
+     * @returns {boolean} whether this decides where the window is
      */
     has(window) {
-        return this._states.has(window);
+        const state = this._states.get(window);
+        return !!state && (this._snaps || !!state.spot);
     }
 
     /**
@@ -226,7 +281,8 @@ export class PipSnap {
      */
     refusesTiling(window) {
         const state = this._states.get(window);
-        return !!state && (state.untiling || (!!state.grab && !state.grab.filled));
+        return !!state && this._snaps &&
+            (state.untiling || (!!state.grab && !state.grab.filled));
     }
 
     /**
@@ -239,6 +295,53 @@ export class PipSnap {
         if (!state?.spot)
             return null;
         return {h: state.spot.h, v: state.spot.v, gliding: !!state.flight};
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether the window is on its way out of the
+     *   pointer's way
+     */
+    isDodging(window) {
+        return !!this._states.get(window)?.flight?.dodging;
+    }
+
+    /**
+     * Moves a PiP out of the pointer's way, to the nearest corner that is.
+     *
+     * @param {Meta.Window} window
+     * @param {number} px - the pointer
+     * @param {number} py
+     * @returns {boolean} whether there is one
+     */
+    dodge(window, px, py) {
+        const state = this._states.get(window);
+        if (!state || state.grab || state.untiling || state.redocking ||
+            window.is_fullscreen() || filled(window) || !this._locate(window, state))
+            return false;
+        const {x, y, width, height} = window.get_frame_rect();
+        const others = this._others(window, state);
+        const pointer = {
+            x: px - DODGE_MARGIN, y: py - DODGE_MARGIN,
+            width: 2 * DODGE_MARGIN, height: 2 * DODGE_MARGIN,
+        };
+        const corners = CORNERS
+            .map(spot => ({
+                spot,
+                rect: {...this._restingPlace(window, state, width, height, spot), width, height},
+            }))
+            .filter(({rect}) => !overlaps(rect, pointer))
+            .sort((a, b) => Math.hypot(a.rect.x - x, a.rect.y - y) -
+                Math.hypot(b.rect.x - x, b.rect.y - y));
+        const corner = corners.find(({rect}) => !others.some(o => overlaps(o, rect))) ??
+            corners[0];
+        if (!corner)
+            return false;
+        state.spot = {...corner.spot, x: corner.rect.x, y: corner.rect.y};
+        this._glide(window, state);
+        if (state.flight)
+            state.flight.dodging = true;
+        return true;
     }
 
     // --- where it rests -----------------------------------------------------
@@ -303,10 +406,9 @@ export class PipSnap {
         };
     }
 
-    // The last spot used or a corner, the first with no other PiP there.
-    _openingSpot(window, state) {
-        const {width, height} = window.get_frame_rect();
-        const others = [...this._states]
+    // Where the other PiPs of its monitor rest.
+    _others(window, state) {
+        return [...this._states]
             .filter(([w, s]) => w !== window && s.spot && s.monitor === state.monitor)
             .map(([w, s]) => {
                 const f = w.get_frame_rect();
@@ -315,7 +417,15 @@ export class PipSnap {
                     width: f.width, height: f.height,
                 };
             });
-        const spots = [...this._lastSpot ? [this._lastSpot] : [], ...CORNERS];
+    }
+
+    // The last spot used or a corner, the first with no other PiP there.
+    _openingSpot(window, state) {
+        const {width, height} = window.get_frame_rect();
+        const others = this._others(window, state);
+        const last = this._lastSpot;
+        const usable = last && (this._mode !== 'corners' || (last.h && last.v));
+        const spots = [...usable ? [last] : [], ...CORNERS];
         const free = spots.find(spot => {
             const place = this._restingPlace(window, state, width, height, spot);
             return !others.some(o => overlaps(o, {...place, width, height}));
@@ -336,7 +446,7 @@ export class PipSnap {
         const state = this._states.get(window);
         if (!state || window.is_fullscreen())
             return true;
-        if (state.grab) {
+        if (state.grab && this._snaps) {
             // Tiled by letting go near an edge: stays as it is.
             if (!filled(window))
                 state.grab.filled = false;
@@ -405,7 +515,8 @@ export class PipSnap {
         const {area} = state;
         state.spot = pickSpot(frame, velocity,
             this._bounds(window, state, frame.width, frame.height),
-            Math.min(area.width, area.height) * CORNER_SHARE);
+            Math.min(area.width, area.height) * CORNER_SHARE,
+            this._mode === 'corners');
         this._lastSpot = {...state.spot};
         this._glide(window, state, velocity);
     }
@@ -416,7 +527,7 @@ export class PipSnap {
             return;
         }
         const {x, y} = window.get_frame_rect();
-        state.flight = {x, y, vx: velocity.x, vy: velocity.y, released: false};
+        state.flight = {x, y, vx: velocity.x, vy: velocity.y, released: false, dodging: false};
         if (this._timeline)
             return;
         this._lastFrame = GLib.get_monotonic_time();
@@ -434,7 +545,7 @@ export class PipSnap {
         // (A stalled frame doesn't make it jump.)
         const dt = Math.min((now - this._lastFrame) / 1e6, 0.05);
         this._lastFrame = now;
-        let flying = false;
+        let landed = false;
         for (const [window, state] of this._states) {
             if (!state.flight)
                 continue;
@@ -442,9 +553,12 @@ export class PipSnap {
                 this._fly(window, state, dt);
             else
                 state.flight = null;
-            flying ||= !!state.flight;
+            landed ||= !state.flight;
         }
-        if (!flying)
+        // (Under the pointer it may have to go on.)
+        if (landed)
+            this._manager.hover?.sync();
+        if (![...this._states.values()].some(state => state.flight))
             this._stopTimeline();
     }
 
@@ -457,10 +571,16 @@ export class PipSnap {
         const {flight} = state;
         const frame = window.get_frame_rect();
 
-        // Pressed (again, since it was let go of): it waits under the
-        // pointer, for a click or to be moved.
+        // Pressed (again, since it was let go of), or held with Super: it
+        // waits under the pointer, for a click or to be moved.
         const [px, py, mods] = global.get_pointer();
-        if (!(mods & BUTTONS_MASK)) {
+        if (this._manager.hover?.holds(window)) {
+            flight.vx = flight.vy = 0;
+            return;
+        }
+        if (flight.dodging) {
+            // Presses go through to what is underneath.
+        } else if (!(mods & BUTTONS_MASK)) {
             flight.released = true;
         } else if (flight.released &&
             overlaps(frame, {x: px, y: py, width: 1, height: 1})) {
@@ -470,14 +590,15 @@ export class PipSnap {
 
         const target = this._restingPlace(window, state, frame.width, frame.height);
         const {x1, y1, x2, y2} = this._bounds(window, state, frame.width, frame.height);
-        const decay = Math.exp(-STIFFNESS * dt);
+        const stiffness = flight.dodging ? DODGE_STIFFNESS : STIFFNESS;
+        const decay = Math.exp(-stiffness * dt);
         // One step of the spring, stopped at the edges (let go of beyond
         // one, it comes back from there).
         const step = (at, v, to, low, high) => {
-            const pull = v + STIFFNESS * (at - to);
+            const pull = v + stiffness * (at - to);
             const next = to + (at - to + pull * dt) * decay;
             const stopped = Math.clamp(next, Math.min(low, at), Math.max(high, at));
-            return [stopped, stopped === next ? (v - STIFFNESS * pull * dt) * decay : 0];
+            return [stopped, stopped === next ? (v - stiffness * pull * dt) * decay : 0];
         };
         [flight.x, flight.vx] = step(flight.x, flight.vx, target.x, x1, x2);
         [flight.y, flight.vy] = step(flight.y, flight.vy, target.y, y1, y2);
@@ -545,12 +666,17 @@ export class PipSnap {
         const finish = () => {
             if (window.is_fullscreen() || filled(window))
                 return;
+            const moved = frame.x !== grab.start.x || frame.y !== grab.start.y;
+            if (!this._snaps && (moved || !state.spot)) {
+                state.spot = null;
+                return;
+            }
             if (!MOVE_OPS.includes(op) && state.spot) {
                 // Resized: back to its edges, at its new place along them.
                 state.spot.x = frame.x;
                 state.spot.y = frame.y;
                 this._glide(window, state);
-            } else if (state.spot && frame.x === grab.start.x && frame.y === grab.start.y) {
+            } else if (state.spot && !moved) {
                 // Only clicked, or cancelled.
                 this._glide(window, state);
             } else {

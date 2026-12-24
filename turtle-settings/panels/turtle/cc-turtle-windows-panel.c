@@ -3,8 +3,8 @@
  * Windows panel (id "windows"): a hub with six subpages — Background Windows
  * (Click Behavior, Dimming with cross-link to Appearance), Dragging Files
  * (Behavior, Timing), Title Bar (Buttons editor, Click Actions), Minimize
- * (Animation, Timing, Genie Shape), Picture-in-Picture (controls, Overview,
- * Window Titles), and Tiling & Session (Edge Tiling, Reopen Windows).
+ * (Animation, Timing, Genie Shape), Picture-in-Picture (controls, On Hover,
+ * Overview, Window Titles), and Tiling & Session (Edge Tiling, Reopen Windows).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -51,6 +51,26 @@ static const char *const MINIMIZE_EFFECTS[] = {
 static const char *const MINIMIZE_EFFECT_LABELS[] = {
     N_("Genie"),
     N_("Scale"),
+};
+
+/* pip snap-to, in the order of the menu (cc-turtle-windows-panel.blp). */
+static const char *const PIP_SNAP_MODES[] = {
+    "off",
+    "edges",
+    "corners",
+};
+
+static const char *const PIP_SNAP_SUBTITLES[] = {
+    N_("They stay wherever you put them"),
+    N_("Drag or throw them to any edge or corner of the screen"),
+    N_("Drag or throw them to a corner of the screen"),
+};
+
+/* pip hover-action, in the order of the pictures. */
+static const char *const PIP_HOVER_ACTIONS[] = {
+    "stay",
+    "dodge",
+    "ghost",
 };
 
 static const char *const DIM_STYLES[] = { "darken", "tint", NULL };
@@ -124,7 +144,9 @@ struct _CcTurtleWindowsPanel {
     AdwPreferencesPage *pip_page;
     GtkSwitch *pip_enabled_switch;
     AdwSwitchRow *pip_tag_along_row;
-    AdwSwitchRow *pip_snap_row;
+    AdwComboRow *pip_snap_row;
+    AdwPreferencesGroup *pip_hover_group;
+    CcTurtleChoiceRow *pip_hover_row;
 };
 
 CC_PANEL_REGISTER (CcTurtleWindowsPanel, cc_turtle_windows_panel)
@@ -460,6 +482,47 @@ sync_pip_label (CcTurtleWindowsPanel *self)
     cc_list_row_set_secondary_label (self->pip_nav_row, enabled ? _("On") : _("Off"));
 }
 
+static gboolean
+pip_snap_get_mapping (GValue *value, GVariant *variant, gpointer data)
+{
+    g_value_set_uint (value, find_index (PIP_SNAP_MODES, G_N_ELEMENTS (PIP_SNAP_MODES),
+                                         g_variant_get_string (variant, NULL)));
+    return TRUE;
+}
+
+static GVariant *
+pip_snap_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
+{
+    guint selected = g_value_get_uint (value);
+
+    return g_variant_new_string (PIP_SNAP_MODES[MIN (selected, G_N_ELEMENTS (PIP_SNAP_MODES) - 1)]);
+}
+
+static void
+sync_pip_snap_subtitle (CcTurtleWindowsPanel *self)
+{
+    guint selected = adw_combo_row_get_selected (self->pip_snap_row);
+
+    if (selected < G_N_ELEMENTS (PIP_SNAP_SUBTITLES))
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->pip_snap_row), _(PIP_SNAP_SUBTITLES[selected]));
+}
+
+static gboolean
+pip_hover_get_mapping (GValue *value, GVariant *variant, gpointer data)
+{
+    g_value_set_uint (value, find_index (PIP_HOVER_ACTIONS, G_N_ELEMENTS (PIP_HOVER_ACTIONS),
+                                         g_variant_get_string (variant, NULL)));
+    return TRUE;
+}
+
+static GVariant *
+pip_hover_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
+{
+    guint selected = g_value_get_uint (value);
+
+    return g_variant_new_string (PIP_HOVER_ACTIONS[MIN (selected, G_N_ELEMENTS (PIP_HOVER_ACTIONS) - 1)]);
+}
+
 static void
 setup_pip (CcTurtleWindowsPanel *self)
 {
@@ -475,11 +538,31 @@ setup_pip (CcTurtleWindowsPanel *self)
     g_settings_bind (self->pip_settings, "enabled",
                      self->pip_tag_along_row, "visible", G_SETTINGS_BIND_GET);
     /* Hidden with an older Turtle Shell. */
-    if (cc_turtle_settings_has_key (self->pip_settings, "snap-to-edges")) {
-        g_settings_bind (self->pip_settings, "snap-to-edges",
-                         self->pip_snap_row, "active", G_SETTINGS_BIND_DEFAULT);
+    if (cc_turtle_settings_has_key (self->pip_settings, "snap-to")) {
+        g_signal_connect_object (self->pip_snap_row, "notify::selected",
+                                 G_CALLBACK (sync_pip_snap_subtitle), self, G_CONNECT_SWAPPED);
+        g_settings_bind_with_mapping (self->pip_settings, "snap-to",
+                                      self->pip_snap_row, "selected", G_SETTINGS_BIND_DEFAULT,
+                                      pip_snap_get_mapping, pip_snap_set_mapping, NULL, NULL);
+        sync_pip_snap_subtitle (self);
         g_settings_bind (self->pip_settings, "enabled",
                          self->pip_snap_row, "visible", G_SETTINGS_BIND_GET);
+    }
+    if (cc_turtle_settings_has_key (self->pip_settings, "hover-action")) {
+        cc_turtle_choice_row_add_option (self->pip_hover_row, _("S_tay"),
+                                         _("Click and drag them like any window"),
+                                         ASSETS "pip-stay@2x.webm");
+        cc_turtle_choice_row_add_option (self->pip_hover_row, _("_Dodge"),
+                                         _("Move to another corner, out of the way"),
+                                         ASSETS "pip-dodge@2x.webm");
+        cc_turtle_choice_row_add_option (self->pip_hover_row, _("_Ghost"),
+                                         _("Turn see-through and let clicks pass"),
+                                         ASSETS "pip-ghost@2x.webm");
+        g_settings_bind_with_mapping (self->pip_settings, "hover-action",
+                                      self->pip_hover_row, "selected", G_SETTINGS_BIND_DEFAULT,
+                                      pip_hover_get_mapping, pip_hover_set_mapping, NULL, NULL);
+        g_settings_bind (self->pip_settings, "enabled",
+                         self->pip_hover_group, "visible", G_SETTINGS_BIND_GET);
     }
     g_signal_connect_object (self->pip_settings, "changed::enabled",
                              G_CALLBACK (sync_pip_label), self, G_CONNECT_SWAPPED);
@@ -543,6 +626,8 @@ cc_turtle_windows_panel_class_init (CcTurtleWindowsPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_enabled_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_tag_along_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_snap_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_hover_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWindowsPanel, pip_hover_row);
 
     gtk_widget_class_bind_template_callback (widget_class, on_background_click_changed);
 }

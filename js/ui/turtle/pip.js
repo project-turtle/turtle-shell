@@ -25,9 +25,11 @@
 //    as soon as the button is released, so typing goes on where it was.
 //    An explicit choice (Main.activateWindow()) lets it keep the focus.
 //  - the dock slides away when it covers the dock, as for any window.
-//  - with `snap-to-edges` it rests at the edges and corners of the screen,
-//    glides there when let go of or thrown, and the top bar pushes it
-//    (pipSnap.js).
+//  - with `snap-to` it rests at the edges and corners of the screen (or
+//    only the corners), glides there when let go of or thrown, and the top
+//    bar pushes it (pipSnap.js).
+//  - with `hover-action` it moves out of the pointer's way, or turns
+//    see-through and lets clicks through, unless Super is held (pipHover.js).
 //  - in the overview, when it tags along, it has no window preview; a copy
 //    of it floats above the overview, pushed into the nearest corner of its
 //    monitor and smaller, following the overview 1:1. Clicks go through it
@@ -48,6 +50,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from '../main.js';
+import {PipHover, GHOST_OPACITY} from './pipHover.js';
 import {PipSnap} from './pipSnap.js';
 import * as SwitchProgress from './switchProgress.js';
 
@@ -71,8 +74,6 @@ const CORNER_MARGIN = 24;
 // Room left for the workspace strip at the top of a monitor in the overview
 // (workspaceStrip.js MAX_THUMBNAIL_SCALE, plus its padding).
 const STRIP_SCALE = 0.14;
-// The overview's PiP with the pointer over it.
-const HOVER_OPACITY = 64;
 const HOVER_TIME = 150;
 
 /** @returns {boolean} whether PiP handling is on (turtle mode or TURTLE_PIP=1) */
@@ -158,6 +159,11 @@ class OverviewLayer {
             const entry = {clone, rect: null, hovered: false, hover};
             hover.connect('notify::value', () => this._syncOpacity(entry));
             this._clones.set(window, entry);
+            // See-through already on the desktop: stays so.
+            if (this._manager.hover?.ghosts(window)) {
+                entry.hovered = true;
+                hover.value = 1;
+            }
         }
         this._actor.get_parent()?.set_child_above_sibling(this._actor, null);
         this.layout();
@@ -226,10 +232,12 @@ class OverviewLayer {
     }
 
     // See-through while the pointer is over it, as much as the overview is
-    // open (so it fades in and out with the overview, 1:1).
+    // open (so it fades in and out with the overview, 1:1). One that ghosts
+    // is on the desktop too.
     _syncOpacity(entry) {
-        const amount = entry.hover.value * SwitchProgress.overviewProgress();
-        entry.clone.opacity = Math.round(lerp(255, HOVER_OPACITY, amount));
+        const amount = entry.hover.value *
+            (this._manager.hover?.mode === 'ghost' ? 1 : SwitchProgress.overviewProgress());
+        entry.clone.opacity = Math.round(lerp(255, GHOST_OPACITY, amount));
     }
 
     _syncHover(px, py) {
@@ -277,8 +285,9 @@ export class PipManager {
         this._refocusId = 0;
         this._overviewLayer = null;
         this._snap = null;
+        this._hover = null;
         this._readSettings();
-        this._syncSnap();
+        this._syncBehavior();
 
         this._settings.connectObject('changed', (_s, key) => this._onSettingChanged(key), this);
         global.display.connectObject(
@@ -310,7 +319,7 @@ export class PipManager {
     _onSettingChanged(key) {
         this._readSettings();
         pipLog(`setting ${key} changed`);
-        this._syncSnap();
+        this._syncBehavior();
         // What a window is (and what was applied to it) may change.
         for (const window of this._windows)
             this._classify(window);
@@ -318,24 +327,44 @@ export class PipManager {
         this._overviewLayer?.layout();
     }
 
-    // --- snapping to the edges ----------------------------------------------
+    // --- snapping to the edges, and what the pointer does -------------------
 
-    _syncSnap() {
-        const on = this._settings.settings_schema.has_key('snap-to-edges') &&
-            this._settings.get_boolean('snap-to-edges');
-        if (on === !!this._snap)
-            return;
-        if (on) {
-            this._snap = new PipSnap(this);
+    _syncBehavior() {
+        const snapTo = this._settings.get_string('snap-to');
+        const hoverAction = this._settings.get_string('hover-action');
+
+        if (this._hover && this._hover.mode !== hoverAction) {
+            this._hover.destroy();
+            this._hover = null;
+        }
+
+        // (What dodges is moved by it too.)
+        if (snapTo === 'off' && hoverAction !== 'dodge') {
+            this._snap?.destroy();
+            this._snap = null;
+        } else if (this._snap) {
+            this._snap.setMode(snapTo);
+        } else {
+            this._snap = new PipSnap(this, snapTo);
             for (const window of this._pips.keys())
                 this._snap.add(window);
-        } else {
-            this._snap.destroy();
-            this._snap = null;
         }
+
+        if (!this._hover && hoverAction !== 'stay')
+            this._hover = new PipHover(this, hoverAction);
     }
 
-    /** @returns {?PipSnap} what snaps the PiPs to the edges, while that is on */
+    /** @returns {Meta.Window[]} the PiPs */
+    get windows() {
+        return [...this._pips.keys()];
+    }
+
+    /** @returns {?PipHover} what they do with the pointer over them, if anything */
+    get hover() {
+        return this._hover;
+    }
+
+    /** @returns {?PipSnap} what snaps and moves the PiPs, while something does */
     get snap() {
         return this._snap;
     }
@@ -410,6 +439,7 @@ export class PipManager {
         this._windows.delete(window);
         this._pips.delete(window);
         this._snap?.remove(window);
+        this._hover?.remove(window, {gone: true});
         if (this._lastFocus === window)
             this._lastFocus = null;
         if (this._grabbed === window)
@@ -454,6 +484,7 @@ export class PipManager {
         } else if (applied) {
             this._pips.delete(window);
             this._snap?.remove(window);
+            this._hover?.remove(window);
             pipLog(`${describe(window)} is no longer a PiP`);
             this._revert(window, applied);
         } else {
@@ -673,6 +704,8 @@ export class PipManager {
         const proto = Shell.App.prototype;
         proto.activate_full = this._origActivateFull;
         proto.activate = this._origActivate;
+        this._hover?.destroy();
+        this._hover = null;
         this._snap?.destroy();
         this._snap = null;
         this._overviewLayer?.destroy();

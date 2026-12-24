@@ -279,7 +279,13 @@ export async function run() {
         .forEach(k => wm.reset(k));
     // Minimize: Genie | Scale cards + Timing + Genie Shape directly on subpage.
     await photograph(input, ['windows', 'minimize'], 'windows-minimize', {scrolls: 1});
-    await photograph(input, ['windows', 'picture-in-picture'], 'windows-pip', {scrolls: 1});
+    // Picture-in-Picture: Snap To (dropdown) and On Hover (three cards).
+    const pip = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.pip'});
+    pip.set_string('snap-to', 'corners');
+    pip.set_string('hover-action', 'ghost');
+    await photograph(input, ['windows', 'picture-in-picture'], 'windows-pip', {scrolls: 2});
+    pip.reset('snap-to');
+    pip.reset('hover-action');
     await photograph(input, ['windows', 'tiling'], 'windows-tiling', {scrolls: 0});
 
     // Workspaces: 2-row hub + Switching (Motion + Seam) and App Switcher.

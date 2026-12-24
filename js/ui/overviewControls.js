@@ -571,6 +571,11 @@ class ControlsManager extends St.Widget {
             if (this._a11ySettings.get_boolean('stickykeys-enable'))
                 return;
 
+            // turtle-shell: Super was held to use a picture-in-picture
+            // window (turtle/pipHover.js).
+            if (Main.pip?.hover?.usedSuper())
+                return;
+
             // turtle-shell: Super alone can open a Spotlight view instead
             // (super-key-action); it also works over Spotlight, a popup.
             const spotlightMode = Main.spotlight?.superKeyMode;

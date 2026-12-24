@@ -343,6 +343,65 @@ def pip(t):
             raw(video, f'<rect x="{px - 3}" y="{py - 3}" width="{pw + 6}" height="{ph + 6}" rx="6" fill="#000"/>')]
 
 
+# What a picture-in-picture window does with the pointer over it: the screen,
+# an app, and the video in the corner.
+
+VIDEO = (56, 36)
+VIDEO_BOTTOM = (144, 80)
+VIDEO_TOP = (144, 14)
+
+
+def video_window(x, y, opacity=1.0):
+    w, h = VIDEO
+    body = (f'<path fill="#000" fill-rule="evenodd" d="M{x + 4:.2f} {y:.2f}h{w - 8}a4 4 0 0 1 4 4v{h - 8}'
+            f'a4 4 0 0 1 -4 4h-{w - 8}a4 4 0 0 1 -4 -4v-{h - 8}a4 4 0 0 1 4 -4z '
+            f'M{x + w / 2 - 4:.2f} {y + h / 2 - 8:.2f}v14l11 -7z"/>')
+    occ = f'<rect x="{x - 3:.2f}" y="{y - 3:.2f}" width="{w + 6}" height="{h + 6}" rx="6" fill="#000"/>'
+    # See-through, what is underneath shows.
+    return Layer(body, occ if opacity > 0.99 else '', opacity)
+
+
+def pip_stay(t):
+    # Clicked and dragged like any window.
+    x0, y0 = VIDEO_BOTTOM
+    x1, y1 = 74, 44
+    grab = (30, 22)
+    home = (54, 84)
+    v = seg(t, 0.3, 0.5) - seg(t, 0.62, 0.82)
+    vx, vy = lerp(x0, x1, v), lerp(y0, y1, v)
+    if between(t, 0.24, 0.86):
+        x, y = vx + grab[0], vy + grab[1]
+    else:
+        x, y = path(t, [(0.04, *home), (0.24, x0 + grab[0], y0 + grab[1]),
+                        (0.86, x0 + grab[0], y0 + grab[1]), (0.98, *home)])
+    return [screen(), video_window(vx, vy), click_ripple(t, x, y, 0.26, 0.1), cursor(x, y)]
+
+
+def pip_dodge(t):
+    # It goes to the other corner as the pointer comes, both ways.
+    (x0, y0), (_, y1) = VIDEO_BOTTOM, VIDEO_TOP
+    v = seg(t, 0.26, 0.38) - seg(t, 0.68, 0.80)
+    low, high = (x0 + 22, y0 + 18), (x0 + 22, y1 + 14)
+    x, y = path(t, [(0.04, 62, 66), (0.3, *low), (0.46, *low), (0.72, *high), (0.8, *high), (0.98, 62, 66)])
+    return [screen(), video_window(x0, lerp(y0, y1, v)), cursor(x, y)]
+
+
+def pip_ghost(t):
+    # See-through under the pointer; the click goes to the button below it.
+    app = (72, 18, 126, 96)
+    bx, by, bw, bh = 152, 92, 34, 12
+    home = (44, 60)
+    aim = (bx + 15, by + 5)
+    x, y = path(t, [(0.06, *home), (0.32, *aim), (0.68, *aim), (0.94, *home)])
+    faded = seg(t, 0.24, 0.32) - seg(t, 0.70, 0.78)
+    pressed = between(t, 0.44, 0.58)
+    button = raw(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="3" '
+                 f'fill="{"#000" if pressed else "none"}" stroke="#000" stroke-width="1.5"/>')
+    return [screen(), window(*app), button,
+            video_window(*VIDEO_BOTTOM, opacity=lerp(1, 0.25, faded)),
+            click_ripple(t, *aim, 0.44), cursor(x, y)]
+
+
 # ---- Windows: dragging files ----------------------------------------------------
 
 def drag_background(t):
@@ -569,6 +628,9 @@ SCENES = {
     'switcher-all': (switcher_all, 3.2),
     'switcher-current': (switcher_current, 2.4),
     'pip': (pip, None),  # a still
+    'pip-stay': (pip_stay, 3.4),
+    'pip-dodge': (pip_dodge, 3.6),
+    'pip-ghost': (pip_ghost, 3.2),
     'drag-background': (drag_background, 3.6),
     'raise-hover': (raise_hover, 3.6),
     'minimize-genie': (minimize_genie, 3.4),

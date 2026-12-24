@@ -21,7 +21,7 @@ Two separate illustrated switches in **Windows → Dragging Files** (both on by 
 - **Drag From Background (`drag-without-bringing-forward`):** left press on unfocused window goes to the app immediately without focusing/raising; focuses and raises on release, ~250 ms past drag threshold if no file drag started (e.g. text selection), or immediately on Mutter move/resize grab. Same exceptions as Bring Forward.
 - **Raise on Hover (`bring-forward-while-dragging`):** lingering a dragged file over a window **lifts** it to the front; moving to another window restores the previous window's exact stack order and lifts the new one. Moving over shell chrome (dock/top bar) or cancelling restores immediately. The dropped-on window always focuses and raises. Disabled in overview, Spotlight, and window-move drags.
 
-## Picture-in-picture windows (`pip.js`, `pipSnap.js`)
+## Picture-in-picture windows (`pip.js`, `pipSnap.js`, `pipHover.js`)
 
 Matched by exact title (`org.gnome.shell.turtle.pip`, **Windows → Picture-in-Picture** + **Advanced** for titles and overview size):
 
@@ -30,7 +30,9 @@ Matched by exact title (`org.gnome.shell.turtle.pip`, **Windows → Picture-in-P
 - Excluded from dock dots/picker, `Super+Tab`/`Alt+Tab` (from PiP, first press returns to prior window), and app activation. Takes focus only while clicked, returning focus on release.
 - Dock dodges PiP like normal windows; dragging a tagging-along PiP does not drop the workspace strip; stays put above sliding desktop workspaces.
 - **Overview (when tagging along):** no workspace preview; a click-through copy floats above the overview in its monitor's nearest corner at `overview-scale` (default `100%`, capped by `overview-max-size` default `0.25`), turning translucent on pointer hover scaled 1:1 with overview progress. Non-tag-along PiP behaves as a normal overview window.
-- **Snap to Edges (`snap-to-edges`, off by default):** let go of, a PiP glides to an edge or corner of the monitor holding most of it and rests 12 px from it. Thrown, it keeps the pointer's speed, slows down, and settles at the edge ahead. Pressed while gliding, it stops. Resized, it stays at its edge. At the top the bar pushes it 1:1: down as the bar comes, back up to the screen edge as it goes (fullscreen, workspace switches, overview). New ones open at the last spot, else bottom right, else a free corner. Never tiled or maximized by dropping it at an edge.
+- **Snap To (`snap-to`: `off` default, `edges` = edges and corners, `corners`; a dropdown):** let go of, a PiP glides to an edge or corner (or always a corner) of the monitor holding most of it and rests 12 px from it. Thrown, it keeps the pointer's speed, slows down, and settles at the edge ahead. Pressed while gliding, it stops. Resized, it stays at its edge. At the top the bar pushes it 1:1: down as the bar comes, back up to the screen edge as it goes (fullscreen, workspace switches, overview). New ones open at the last spot, else bottom right, else a free corner. Never tiled or maximized by dropping it at an edge.
+- **On Hover (`hover-action`, three cards):** **Stay** (`stay`, default) — an ordinary window to click and drag. **Dodge** (`dodge`) — glides to the nearest corner away from the pointer, free of other PiPs if it can, with or without Snap To; clicks go through it on the way. **Ghost** (`ghost`) — turns see-through (25%) and everything the pointer does reaches what is under it.
+- **Super holds a dodging or ghosting PiP:** solid, in place, and clickable (its close button too) while Super is down. Super+click clicks it instead of moving it; drag it by its title bar, or by its picture where the app allows it. Clicked or moved, it is left alone until the pointer leaves it. A tap of Super still opens the overview; a longer hold over a PiP doesn't.
 
 ## Tag-along windows & window menu
 
