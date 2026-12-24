@@ -39,7 +39,21 @@ const grid = new Gtk.Grid({
     column_spacing: 12, row_spacing: 12, margin_top: 12,
     halign: Gtk.Align.CENTER, valign: Gtk.Align.START,
 });
-window.content = grid;
+const scrolled = new Gtk.ScrolledWindow({child: grid});
+window.content = scrolled;
+
+// Screenshots of all pictures, a windowful at a time.
+async function shotAll(name) {
+    const {vadjustment} = scrolled;
+    /* eslint-disable no-await-in-loop */
+    for (let i = 0; i * vadjustment.page_size < vadjustment.upper; i++) {
+        vadjustment.value = i * vadjustment.page_size;
+        await sleep(200);
+        await shot(`${name}-${i + 1}`);
+    }
+    /* eslint-enable no-await-in-loop */
+    vadjustment.value = 0;
+}
 
 // What a picture really looks like now, as RGBA bytes.
 function pixels(picture) {
@@ -98,7 +112,7 @@ async function run() {
         'a new picture shows its still');
     await sleep(300);
     check(same(still, pixels(picker)), 'a still does not move');
-    await shot('stills');
+    await shotAll('stills');
 
     // Every step can be jumped to, and each one looks different.
     await Promise.all(all.map(async ([name, p]) => {
@@ -180,7 +194,13 @@ async function run() {
     Adw.StyleManager.get_default().color_scheme = Adw.ColorScheme.FORCE_DARK;
     await sleep(500);
     check(!pip.playing && countColor(pixels(pip), [255, 255, 255]) < 1000, 'a paused picture turns dark too');
-    await shot('dark');
+    await shotAll('dark');
+
+    // Back to the still, from anywhere.
+    picker.play(0);
+    await sleep(200);
+    picker.showStill();
+    check(!picker.playing && picker.position === times.still && picker.step === 1, 'it goes back to its still');
 
     // Taking it out of the window and closing leave nothing behind.
     picker.play();

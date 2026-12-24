@@ -4,6 +4,7 @@
 //   const picture = new TipPicture({picture: 'window-picker'});
 //   picture.play();       // from where it is
 //   picture.play(1);      // from the second step
+//   picture.showStill();  // stop, on its most telling moment (how it starts)
 //   picture.connect('notify::step', ...)   // -1 before the first step
 //
 // Gtk.Svg does the drawing. What it needs from us:
@@ -90,8 +91,30 @@ function stylesheet(colors) {
         .hot { fill: ${accent}; }
         .hot-line { fill: none; stroke: ${accent}; }
         .on-hot { fill: ${onAccent}; }
+        .on-hot-line { fill: none; stroke: ${onAccent}; }
+        .off { fill: rgb(17,17,19); }
         .pointer-edge { fill: ${ink}; stroke: ${paper}; }`;
 }
+
+// As wide as there is room, and always 16:9. (A Gtk.Picture that may shrink
+// says it needs no height at all, so it can't keep its shape by itself.)
+const WideLayout = GObject.registerClass(class WideLayout extends Gtk.LayoutManager {
+    vfunc_get_request_mode() {
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH;
+    }
+
+    vfunc_measure(_widget, orientation, forSize) {
+        if (orientation === Gtk.Orientation.HORIZONTAL)
+            return [160, 320, -1, -1];
+        const height = Math.round((forSize < 0 ? 320 : forSize) * 9 / 16);
+        return [height, height, -1, -1];
+    }
+
+    vfunc_allocate(widget, width, height, _baseline) {
+        for (const child of widget)
+            child.size_allocate(new Gdk.Rectangle({width, height}), -1);
+    }
+});
 
 export const TipPicture = GObject.registerClass({
     Properties: {
@@ -106,7 +129,7 @@ export const TipPicture = GObject.registerClass({
     },
 }, class TipPicture extends Gtk.Box {
     constructor(params) {
-        super(params);
+        super({layout_manager: new WideLayout(), ...params});
         installCss();
 
         const times = getPictures()[this.picture];
@@ -115,11 +138,12 @@ export const TipPicture = GObject.registerClass({
         this._length = times.length;
         this._steps = times.steps;
         this._svgText = readText(FOLDER.get_child(`${this.picture}.svg`));
-        this._position = times.still;
+        this._still = times.still;
+        this._position = this._still;
         this._playing = false;
         this._step = this._stepAt(this._position);
 
-        this._view = new Gtk.Picture({hexpand: true, vexpand: true, can_shrink: true});
+        this._view = new Gtk.Picture({can_shrink: true});
         this.append(this._view);
         this._colors = {};
         for (const name in THEME_COLORS) {
@@ -159,6 +183,16 @@ export const TipPicture = GObject.registerClass({
     pause() {
         this._rest();
         this._setPlaying(false);
+    }
+
+    /** Stops, on the most telling moment. */
+    showStill() {
+        if (!this._playing && this._position === this._still)
+            return;
+        this._rest();
+        this._position = this._still;
+        this._setPlaying(false);
+        this._start();
     }
 
     _setPlaying(playing) {
