@@ -608,6 +608,62 @@ def slide_wallpaper(t):
     return layers + [screen(sx, sy, sw, sh), raw(dots)]
 
 
+# How the windows change over (Workspaces → Switching → Animation): the same two workspaces.
+
+SWITCH_SCREEN = (14, 8, 192, 114)
+
+
+def switch_scene(t, draw):
+    sx, sy, sw, sh = SWITCH_SCREEN
+    # Starts halfway: at rest the pictures show the first frame, which has to
+    # tell them apart.
+    t = (t + 0.29) % 1
+    active = seg(t, 0.14, 0.44) - seg(t, 0.62, 0.92)
+    clip = (sx + 1, sy + 1, sw - 2, sh - 2)
+
+    def workspace(ws, dx=0.0, **kwargs):
+        x, y, w, h = ((22, 16, 92, 62), (78, 34, 96, 66))[ws]
+        return window(sx + x + dx, sy + y, w, h, **{'clip': clip, **kwargs})
+    dots = ''.join(
+        f'<circle cx="{110 + (i - 0.5) * 12}" cy="{sy + sh + 4.5}" r="2.2" fill="#000" '
+        f'fill-opacity="{lerp(0.35, 1, 1 - abs(active - i)):.3f}"/>' for i in range(2))
+    return draw(active, workspace) + [screen(*SWITCH_SCREEN), raw(dots)]
+
+
+def switch_slide(t):
+    sw = SWITCH_SCREEN[2]
+    return switch_scene(t, lambda v, workspace: [
+        workspace(0, -v * sw), workspace(1, (1 - v) * sw)])
+
+
+def switch_fade(t):
+    def draw(v, workspace):
+        layers = [workspace(0, opacity=1 - v), workspace(1, opacity=v)]
+        # See-through: neither cuts the other out.
+        for layer in layers:
+            if layer.opacity < 1:
+                layer.occluder = ''
+        return layers
+    return switch_scene(t, draw)
+
+
+def switch_wipe(t):
+    sx, sy, sw, sh = SWITCH_SCREEN
+
+    def draw(v, workspace):
+        edge = sx + sw * (1 - v)
+        bar = min(12, sw * v, sw * (1 - v))
+        left = sx + (sw - bar) * (1 - v)
+        old = workspace(0, clip=(sx + 1, sy + 1, max(edge - sx - 1, 0), sh - 2))
+        new = workspace(1, clip=(edge, sy + 1, max(sx + sw - 1 - edge, 0), sh - 2))
+        # Each only on its own side of the edge.
+        old.occluder = new.occluder = ''
+        seam = raw(f'<rect x="{left:.2f}" y="{sy}" width="{bar:.2f}" height="{sh}" fill="#000" fill-opacity=".6"/>',
+                   f'<rect x="{left:.2f}" y="{sy}" width="{bar:.2f}" height="{sh}" fill="#000"/>')
+        return [old, new, seam]
+    return switch_scene(t, draw)
+
+
 # ---- Mouse & Touchpad -----------------------------------------------------------
 
 def shake_pointer(t):
@@ -647,6 +703,9 @@ SCENES = {
     'minimize-genie': (minimize_genie, 3.4),
     'minimize-scale': (minimize_scale, 3.4),
     'slide-wallpaper': (slide_wallpaper, 3.2),
+    'switch-slide': (switch_slide, 3.0),
+    'switch-fade': (switch_fade, 3.0),
+    'switch-wipe': (switch_wipe, 3.0),
     'drag-minimize': (drag_minimize, 3.6),
     'shake-pointer': (shake_pointer, 3.0),
 }

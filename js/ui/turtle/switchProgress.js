@@ -46,12 +46,11 @@ export function blend(monitor, valueOf) {
     const vws = Main.virtualWorkspaces;
     if (!vws)
         return valueOf(0);
-    const progress = vws.getProgress(monitor);
-    const from = Math.floor(progress);
+    const {from, to, t} = vws.getBlend(monitor);
     const start = valueOf(from);
-    if (progress === from)
+    if (t === 0)
         return start;
-    return start + (valueOf(from + 1) - start) * (progress - from);
+    return start + (valueOf(to) - start) * t;
 }
 
 // Whether the window is there when the monitor shows its workspace ws

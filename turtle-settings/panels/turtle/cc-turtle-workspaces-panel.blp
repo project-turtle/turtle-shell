@@ -11,7 +11,7 @@ template $CcTurtleWorkspacesPanel: $CcPanel {
         $CcListRow switching_nav_row {
           visible: false;
           title: _("_Switching");
-          subtitle: _("Wallpaper slide, workspace seam, and scroll speed");
+          subtitle: _("Animation, scrolling, and seam");
           icon-name: "org.gnome.Settings-workspaces-symbolic";
           show-arrow: true;
           action-name: "navigation.push";
@@ -35,44 +35,66 @@ template $CcTurtleWorkspacesPanel: $CcPanel {
     tag: "switching";
     title: _("Switching");
 
-    child: Adw.ToolbarView {
-      [top]
-      Adw.HeaderBar {}
+    child: Adw.BreakpointBin {
+      width-request: 300;
+      height-request: 200;
 
-      content: Adw.PreferencesPage {
-        Adw.PreferencesGroup {
-          title: _("Motion");
+      Adw.Breakpoint {
+        condition ("max-width: 500sp")
 
-          $CcIllustratedRow wallpaper_slide_row {
-            title: _("Sl_ide Wallpaper");
-            use-underline: true;
-            subtitle: _("Move the wallpaper with windows when switching workspaces");
-            resource: "/org/gnome/control-center/turtle/assets/slide-wallpaper@2x.webm";
-            activatable-widget: "wallpaper_slide_switch";
+        setters {
+          switch_style_row.compact: true;
+        }
+      }
 
-            Switch wallpaper_slide_switch {
-              valign: center;
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {}
+
+        content: Adw.PreferencesPage {
+          Adw.PreferencesGroup switch_style_group {
+            title: _("Animation");
+            description: _("How workspaces switch on the desktop");
+            visible: false;
+
+            // The three options are added in code (cc-turtle-workspaces-panel.c).
+            $CcTurtleChoiceRow switch_style_row {}
+          }
+
+          Adw.PreferencesGroup {
+            title: _("Motion");
+
+            $CcIllustratedRow wallpaper_slide_row {
+              title: _("Sl_ide Wallpaper");
+              use-underline: true;
+              subtitle: _("Move the wallpaper with windows when switching workspaces");
+              resource: "/org/gnome/control-center/turtle/assets/slide-wallpaper@2x.webm";
+              activatable-widget: "wallpaper_slide_switch";
+
+              Switch wallpaper_slide_switch {
+                valign: center;
+              }
+            }
+
+            Adw.SwitchRow quick_workspace_scroll_row {
+              title: _("_Quick Workspace Scroll");
+              subtitle: _("Step through workspaces as fast as you scroll");
+              use-underline: true;
             }
           }
 
-          Adw.SwitchRow quick_workspace_scroll_row {
-            title: _("_Quick Workspace Scroll");
-            subtitle: _("Step through workspaces as fast as you scroll");
-            use-underline: true;
+          Adw.PreferencesGroup seam_group {
+            title: _("Seam");
+
+            Adw.SwitchRow seam_switch_row {
+              title: _("Workspace S_eam");
+              subtitle: _("Show a vertical bar between workspaces while switching");
+              use-underline: true;
+            }
+
+            // Seam Width, Style, Tone, and Advanced are added in code.
           }
-        }
-
-        Adw.PreferencesGroup seam_group {
-          title: _("Seam");
-
-          Adw.SwitchRow seam_switch_row {
-            title: _("S_eam");
-            subtitle: _("Draw a dividing bar between workspaces while they slide");
-            use-underline: true;
-          }
-
-          // Seam Width, Style, Tone, and Advanced are added in code.
-        }
+        };
       };
     };
   }

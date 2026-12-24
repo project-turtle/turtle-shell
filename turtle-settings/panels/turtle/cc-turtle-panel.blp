@@ -39,7 +39,7 @@ template $CcTurtlePanel: $CcPanel {
       Adw.HeaderBar {}
 
       content: Adw.PreferencesPage {
-        Adw.PreferencesGroup {
+        Adw.PreferencesGroup dock_visibility_group {
           title: _("Size &amp; Visibility");
 
           Adw.ActionRow dock_icon_size_row {
@@ -111,6 +111,8 @@ template $CcTurtlePanel: $CcPanel {
               value-changed => $on_dock_reveal_changed(template);
             }
           }
+
+          // Animation Duration is added in code.
         }
 
         Adw.PreferencesGroup {

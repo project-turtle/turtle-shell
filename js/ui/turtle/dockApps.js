@@ -1413,11 +1413,9 @@ export class DockApps {
                 add([[list.filter(w => vws.isWindowShown(w)).length, 1]]);
                 continue;
             }
-            const progress = vws.getProgress(monitor);
-            const from = Math.floor(progress);
-            const t = progress - from;
+            const {from, to, t} = vws.getBlend(monitor);
             const on = ws => list.filter(w => SwitchProgress.isWindowOn(w, monitor, ws)).length;
-            add(t > 0 ? [[on(from), 1 - t], [on(from + 1), t]] : [[on(from), 1]]);
+            add(t > 0 ? [[on(from), 1 - t], [on(to), t]] : [[on(from), 1]]);
         }
         return counts;
     }

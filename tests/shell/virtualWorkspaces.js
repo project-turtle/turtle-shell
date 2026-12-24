@@ -11,6 +11,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import MetaTest from 'gi://MetaTest';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -69,7 +70,7 @@ function dumpWindowsOnTimeout(kind) {
     }
 }
 
-const {check, waitFor, settle} = createTestHelpers('vws test', {
+const {check, waitFor, settle, screenshot} = createTestHelpers('vws test', {
     pollMs: 20,
     onFailure: dumpWindowsOnTimeout,
 });
@@ -480,7 +481,8 @@ async function testAnimationAndSwipe() {
     };
     keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.PRESSED);
     await Scripting.sleep(50);
-    await scroll(10, 20);
+    // (well over the 0.6 px/ms a swipe needs to go on, also when a frame is late)
+    await scroll(14, 20);
     await waitFor(() => vws._switchAnimation?.target === 2, 'the first swipe to animate on', 1000);
     await Scripting.sleep(40);
     const before = vws.getProgress(1);
@@ -489,7 +491,7 @@ async function testAnimationAndSwipe() {
     const after = vws.getProgress(1);
     check(overlays() === 1 && before > 1.05 && Math.abs(after - before) < 0.15,
         `a second swipe takes the animation over where it is (${before.toFixed(2)} -> ${after.toFixed(2)})`);
-    await scroll(-10, 20);
+    await scroll(-14, 20);
     keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
     keyboard.notify_keyval(now(), Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
     keyboard.notify_keyval(now(), Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
@@ -497,6 +499,150 @@ async function testAnimationAndSwipe() {
     await settle();
     check(vws.getActive(1) === 1 && visible(C) && overlays() === 0,
         `and ends where it was swiped back to (${vws.getActive(1)})`);
+}
+
+// workspace-switch-style 'fade' and 'wipe': the windows stay where they are,
+// the wallpaper never slides, and a switch to a workspace further away goes
+// straight there.
+async function testSwitchStyles() {
+    const B = find('B');
+    const C = find('C');
+    const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+    const stSettings = St.Settings.get();
+    const mon1 = Main.layoutManager.monitors[1];
+    const overlay = () => Main.layoutManager.uiGroup.get_children()
+        .find(a => a.name === 'turtle-vws-switch');
+    const named = name => overlay()?.get_children().find(a => a.name === name);
+    const groups = () => named('turtle-vws-switch-pile')?.get_children() ?? [];
+    const cloneOf = (ws, window) => groups()[ws]?.get_children()
+        .find(a => a.source === window.get_compositor_private());
+    const shown = () => groups().map((g, i) => g.visible ? i : -1).filter(i => i >= 0);
+    // Where a window is drawn, against where it really is.
+    const isStill = (ws, window) => {
+        const clone = cloneOf(ws, window);
+        const actor = window.get_compositor_private();
+        const [x, y] = clone?.get_transformed_position() ?? [NaN, NaN];
+        return Math.abs(x - actor.x) < 0.01 && Math.abs(y - actor.y) < 0.01;
+    };
+    const midway = () => waitFor(() => {
+        const {t} = vws.getBlend(1);
+        return t > 0.25 && t < 0.75;
+    }, 'the switch to be part-way', 3000);
+    const done = async () => {
+        await waitFor(() => !overlay(), 'the switch to end', 5000);
+        await settle();
+    };
+
+    check(settings.get_string('workspace-switch-style') === 'slide', 'windows slide by default');
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    stSettings.slow_down_factor = 6;
+    // (on, but it only goes with 'slide')
+    settings.set_boolean('wallpaper-slide', true);
+
+    // Fade: each workspace on its own still wallpaper, the higher one over
+    // the lower one.
+    settings.set_string('workspace-switch-style', 'fade');
+    vws.switchMonitor(1, 1, {animate: true});
+    await midway();
+    let {t} = vws.getBlend(1);
+    check(!named('turtle-vws-switch-wallpapers'), 'fade: the wallpaper doesn\'t slide');
+    check(isStill(0, B) && isStill(1, C), 'fade: the windows stay where they are');
+    check(JSON.stringify(shown()) === '[0,1]' && groups()[0].opacity === 255 &&
+        Math.abs(groups()[1].opacity - 255 * t) < 2,
+    `fade: the next workspace fades in over the other (${groups().map(g => g.opacity)}, t ${t.toFixed(2)})`);
+    check(groups().every(g => g.get_first_child() instanceof Meta.BackgroundGroup),
+        'fade: each workspace has the wallpaper, so it doesn\'t change on the way');
+    check(named('turtle-vws-switch-seam')?.visible, 'fade: the seam is its own setting');
+    await screenshot('switch-fade');
+    await done();
+    check(vws.getActive(1) === 1 && visible(C) && B.is_hidden(), 'fade: the switch commits');
+
+    settings.set_boolean('seam', false);
+    vws.switchMonitor(1, 0, {animate: true});
+    await midway();
+    check(!named('turtle-vws-switch-seam'), 'fade: no seam with it off');
+    await screenshot('switch-fade-no-seam');
+    await done();
+    check(vws.getActive(1) === 0 && visible(B) && C.is_hidden(), 'fade: and back');
+    settings.reset('seam');
+
+    // Wipe: each workspace cut off at the edge, which the seam covers.
+    settings.set_string('workspace-switch-style', 'wipe');
+    vws.switchMonitor(1, 1, {animate: true});
+    await midway();
+    ({t} = vws.getBlend(1));
+    const edge = mon1.width * (1 - t);
+    const clip = ws => groups()[ws].get_clip();
+    const [oldX, , oldWidth] = clip(0);
+    const [newX, , newWidth] = clip(1);
+    check(isStill(0, B) && isStill(1, C), 'wipe: the windows stay where they are');
+    check(oldX === 0 && oldWidth === newX && newX + newWidth === mon1.width &&
+        Math.abs(newX - edge) <= 1,
+    `wipe: the two meet at the edge (${oldWidth}, ${newX}+${newWidth}, expected ${edge.toFixed(1)})`);
+    const seam = named('turtle-vws-switch-seam');
+    check(seam?.visible && seam.x <= newX + 1 && seam.x + seam.width >= newX - 1,
+        `wipe: the seam covers the edge (${seam?.x.toFixed(1)}+${seam?.width.toFixed(1)}, edge ${newX})`);
+    await screenshot('switch-wipe');
+    await done();
+    check(vws.getActive(1) === 1 && visible(C) && B.is_hidden(), 'wipe: the switch commits');
+
+    // The seam covers the edge all the way, at any width.
+    const W = 1000;
+    let gap = 0;
+    for (const size of [1, 40, 120, 400]) {
+        for (let s = 0; s <= W; s++) {
+            const {left, width} = SwitchSeam.geometry(s, W, size);
+            gap = Math.max(gap, left - (W - s), W - s - (left + width));
+        }
+    }
+    check(gap < 0.01, `wipe: the seam covers the edge at every step (off by ${gap.toFixed(3)} px)`);
+
+    // Straight to a workspace further away: the one in between isn't shown.
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    for (const style of ['fade', 'wipe']) {
+        settings.set_string('workspace-switch-style', style);
+        const seen = new Set();
+        const blends = new Set();
+        vws.switchMonitor(1, 2, {animate: true});
+        const id = vws.connect('progress', () => {
+            shown().forEach(ws => seen.add(ws));
+            const {from, to} = vws.getBlend(1);
+            blends.add(`${from}-${to}`);
+        });
+        await done(); // eslint-disable-line no-await-in-loop
+        vws.disconnect(id);
+        check(vws.getActive(1) === 2 && !seen.has(1) && seen.has(0) && seen.has(2),
+            `${style}: from 0 to 2 without showing 1 (${[...seen]})`);
+        check(JSON.stringify([...blends]) === '["0-2"]',
+            `${style}: the dock and top bar skip it too (${[...blends]})`);
+        vws.switchMonitor(1, 0, {animate: false});
+        await settle(); // eslint-disable-line no-await-in-loop
+    }
+
+    // One more wheel step during such a switch: it lands, then goes on.
+    vws.switchMonitor(1, 2, {animate: true});
+    await midway();
+    vws.switchRelative(1, -1, {quick: true});
+    check(vws.getActive(1) === 2 && vws._switchAnimation?.target === 1,
+        `a quick step during it goes on from where it was going (${vws._switchAnimation?.target})`);
+    await done();
+    check(vws.getActive(1) === 1 && visible(C) && B.is_hidden(), 'and ends one before it');
+
+    // Activating a window during one: from where it was going.
+    vws.switchMonitor(1, 0, {animate: false});
+    await settle();
+    vws.switchMonitor(1, 2, {animate: true});
+    await midway();
+    C.activate(rt());
+    await done();
+    check(vws.getActive(1) === 1 && visible(C) && display.focus_window === C,
+        'activating a window during it reveals the window');
+
+    stSettings.slow_down_factor = 1;
+    ['workspace-switch-style', 'wallpaper-slide'].forEach(k => settings.reset(k));
+    check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
 }
 
 // Empty workspaces disappear once the monitor shows another one.
@@ -700,6 +846,10 @@ export async function run() {
         showOne(monitor, icon, label, ...rest);
     };
 
+    // The perf helper isn't used here, so it quits by itself after 30 s:
+    // don't ask it to at the end.
+    await Scripting.disableHelperAutoExit();
+
     const dir = GLib.dir_make_tmp('turtle-vws-XXXXXX');
     const clientPath = `${dir}/client.js`;
     GLib.file_set_contents(clientPath, CLIENT);
@@ -713,6 +863,7 @@ export async function run() {
     await testGuards();
     testSeamGeometry();
     await testAnimationAndSwipe();
+    await testSwitchStyles();
     await testCompaction();
     await testInsert();
     await testHotplug();
