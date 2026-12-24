@@ -10,42 +10,61 @@
     "dock-folder"
   ],
   "welcome": [
-    {
-      "picture": "welcome",
-      "title": "Welcome to Turtle Shell",
-      "about": "Here are four things worth knowing first."
-    },
+    { "picture": "welcome", "title": "Welcome to Turtle Shell", "about": "Learn four basic features to get started." },
     {
       "picture": "search",
-      "title": "Open anything by typing",
-      "about": "Apps, settings, and commands are all in Spotlight.",
-      "steps": ["Press {search}.", "Type a few letters.", "Press {Enter} to open it."]
+      "title": "Open apps and settings in Spotlight",
+      "about": "Spotlight searches your apps, Settings pages, and system commands.",
+      "steps": [
+        "Press {search} to open Spotlight.",
+        "Type part of an app, setting, or command name.",
+        "Press {Enter} to open the selected result.",
+        "Swipe down with three fingers to view all apps."
+      ],
+      "withoutTouchpad": {
+        "picture": "search-keys",
+        "steps": [
+          "Press {search} to open Spotlight.",
+          "Type part of an app, setting, or command name.",
+          "Press {Enter} to open the selected result."
+        ]
+      }
     },
     {
       "picture": "window-picker",
-      "title": "Find any window in the dock",
-      "about": "Dots under an app show how many windows it has.",
-      "steps": ["Click an app with more than one window.", "Click the window you want."]
+      "title": "Switch between an app’s windows",
+      "about": "Dots under a dock icon show how many windows the app has open.",
+      "steps": ["Click a dock icon that has more than one window open.", "Click a preview to switch to that window."]
     },
     {
       "picture": "workspaces",
-      "title": "Give your windows more room",
-      "about": "Each workspace is another desktop.",
-      "steps": ["Swipe left with three fingers for the next one.", "Swipe right to go back."],
+      "title": "Switch workspaces",
+      "about": "Use workspaces to organize open windows across separate desktops.",
+      "steps": [
+        "Swipe left with three fingers to move to the next workspace.",
+        "Swipe right with three fingers to move back."
+      ],
       "withoutTouchpad": {
         "picture": "workspaces-scroll",
-        "steps": ["Point at the dots in the top bar.", "Scroll down for the next one, or up to go back."]
+        "steps": [
+          "Point at the workspace indicator dots in the top bar.",
+          "Scroll down for the next workspace, or up to move back."
+        ]
       }
     },
     {
       "picture": "clipboard",
-      "title": "Paste something from earlier",
-      "about": "Spotlight remembers what you copy.",
-      "steps": ["Press {clipboard}.", "Pick what you want and press {Enter}.", "Press {Ctrl+V} to paste it."]
+      "title": "Paste from your clipboard history",
+      "about": "Spotlight keeps a list of items you have copied.",
+      "steps": [
+        "Press {clipboard} to open your clipboard history.",
+        "Select an item and press {Enter} to copy it again.",
+        "Press {Ctrl+V} to paste it."
+      ]
     },
     {
-      "title": "You’re ready",
-      "about": "There’s more to find whenever you like. Tips is in Spotlight, with all your other apps.",
+      "title": "Explore more tips",
+      "about": "You can open Tips again anytime from Spotlight.",
       "tips": ["pip-snap", "window-pull-out", "math"]
     }
   ],
@@ -56,79 +75,118 @@
       "tips": [
         {
           "id": "window-picker",
-          "title": "Pick the right window",
-          "about": "See every window of an app before you switch to it.",
+          "title": "Switch between an app’s windows",
+          "about": "Preview all open windows of an app from the dock, including windows on other workspaces.",
           "steps": [
-            "Click an app that has more than one window open.",
-            "Click the window you want. It opens even if it’s on another workspace."
+            "Click a dock icon that has more than one window open.",
+            "Click a preview to switch to that window."
           ],
-          "note": "Double-click the app to go straight to the window you used last.",
-          "opens": {"settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock"}
+          "opens": { "settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock" }
         },
         {
           "id": "window-pull-out",
-          "title": "Pull a window out of the dock",
-          "about": "Bring a window from another workspace to where you are.",
+          "title": "Drag a window from the dock",
+          "about": "Move a minimized window or a window from another workspace onto the current workspace.",
           "steps": [
-            "Click an app that has more than one window open.",
-            "Press on a window and drag it off the dock.",
-            "Let go where you want it."
-          ],
-          "note": "Drag the app’s own icon to pull out its last hidden window."
+            "Click a dock icon that has more than one window open.",
+            "Press and drag a window preview off the dock.",
+            "Release it on the desktop where you want the window placed."
+          ]
         },
         {
           "id": "minimize-drag",
-          "title": "Minimize by dragging down",
-          "about": "Put any window away without looking for a button.",
+          "title": "Minimize a window by dragging",
+          "about": "Drop a window onto the dock to minimize it.",
           "steps": [
             "Drag a window by its title bar down onto the dock.",
-            "Let go when its app lights up.",
-            "Click the app to bring the window back."
+            "Release it when the app’s icon highlights.",
+            "Click the app’s icon to restore the window."
           ],
-          "opens": {"settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock"}
+          "opens": { "settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock" }
         },
         {
           "id": "dock-folder",
-          "title": "Keep a folder in the dock",
-          "about": "Open your files from anywhere, without opening Files.",
+          "title": "Pin a folder to the dock",
+          "about": "Browse a folder’s contents in a popup without opening Files.",
           "steps": [
             "Drag a folder from Files onto the dock and drop it on **Pin to Dock**.",
-            "Click it to see what’s inside, and drag files in or out."
-          ],
-          "note": "Right-click the folder to change how it’s sorted and how much it shows."
+            "Click the pinned folder to view its files, open them, or drag files in and out."
+          ]
         },
         {
           "id": "dock-resize",
           "title": "Resize the dock",
-          "about": "Make it bigger or smaller right where it is.",
           "steps": [
-            "Point at one of the thin lines in the dock.",
-            "Drag up to make the dock bigger, or down to make it smaller."
+            "Point at a vertical separator line in the dock until the resize pointer appears.",
+            "Drag up to make the dock larger, or down to make it smaller."
           ],
-          "opens": {"settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock"}
+          "opens": { "settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock" }
         },
         {
           "id": "dock-drop",
-          "title": "Drop files on the dock",
-          "about": "Open, move, or throw away a file in one drag.",
+          "title": "Drop files onto the dock",
+          "about": "Open, move, or delete files by dragging them to a dock icon.",
           "steps": [
-            "Drop a file on an app to open it there.",
-            "Drop it on a folder to put it there.",
-            "Drop it on the trash to throw it away."
+            "Drop a file on an app icon to open it in that app.",
+            "Drop a file on a pinned folder or drive to move or copy it there.",
+            "Drop a file on the trash icon to move it to the trash."
           ]
         }
       ],
       "quick": [
-        "Dots under an app are its windows. **Bright** ones are on screen, **dim** ones are minimized or on another workspace.",
-        "Middle-click an app to open a new window.",
-        "Right-click an app to quit it and close all its windows at once.",
-        "Drag a pinned app or folder to the trash to take it off the dock.",
-        "Drag a drive to the trash to eject it.",
-        "Scroll over the dock to switch workspaces.",
-        "In full screen, push the pointer against the bottom edge to show the dock.",
-        "Right-click a pinned folder for **Sort By**, **View As**, and how many files to show.",
-        "Right-click an empty part of the dock to choose when it hides.",
-        "Make a click always open the last window: **Settings → Desktop & Dock → Dock → Click Action**."
+        {
+          "name": "Apps",
+          "tips": [
+            {
+              "title": "Window indicator dots",
+              "text": "Dots under a dock icon represent an app’s open windows.",
+              "list": ["**Bright:** Visible on the current workspace.", "**Dim:** Minimized or on another workspace."]
+            },
+            { "title": "Open a new window", "text": "Middle-click an app icon in the dock." },
+            {
+              "title": "Skip the window picker",
+              "text": "Double-click an app icon to focus its most recently used window."
+            },
+            {
+              "title": "Pull out a hidden window",
+              "text": "Drag an app icon off the dock to move its last minimized or off-workspace window here."
+            },
+            { "title": "Quit an app", "text": "Right-click an app icon and choose **Quit** to close all of its windows." }
+          ]
+        },
+        {
+          "name": "Folders and drives",
+          "tips": [
+            {
+              "title": "Customize a folder popup",
+              "text": "Right-click a pinned folder to change **Sort By**, **View As**, and how many items it shows."
+            },
+            {
+              "title": "Unpin an app or folder",
+              "text": "Drag a pinned app or folder onto the trash icon to remove it from the dock."
+            },
+            { "title": "Eject a drive", "text": "Drag a mounted drive onto the trash icon to eject it." }
+          ]
+        },
+        {
+          "name": "Using the dock",
+          "tips": [
+            {
+              "title": "Show a hidden dock",
+              "text": "Push the pointer against the bottom edge of the screen, including in full screen."
+            },
+            {
+              "title": "Change dock visibility quickly",
+              "text": "Right-click a separator, the Apps button, or the dock background to change **Visibility** or toggle **Apps Button** and **Trash Icon**."
+            },
+            { "title": "Switch workspaces from the dock", "text": "Scroll the mouse wheel over the dock." },
+            {
+              "title": "Change app click behavior",
+              "text": "Set **Click Action** to **Show Previews**, **Focus, Then Previews**, or **Focus Last Window**.",
+              "opens": { "settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock" }
+            }
+          ]
+        }
       ]
     },
     {
@@ -137,64 +195,124 @@
       "tips": [
         {
           "id": "search",
-          "title": "Open anything by typing",
-          "about": "Apps, settings, and commands like Restart are all here.",
-          "steps": ["Press {search}.", "Type a few letters of what you want.", "Press {Enter} to open it."],
-          "note": "{Ctrl+Enter} opens a new window instead.",
-          "opens": {"spotlight": "search"}
+          "title": "Search apps, settings, and commands",
+          "about": "Find and open apps, Settings pages, and system commands from Spotlight.",
+          "steps": [
+            "Press {search} to open Spotlight.",
+            "Type part of an app, setting, or command name.",
+            "Press {Enter} to open the selected result.",
+            "On a touchpad, swipe down with three fingers to view all apps."
+          ],
+          "opens": { "spotlight": "search" }
         },
         {
           "id": "math",
-          "title": "Do math and convert units",
-          "about": "The answer appears as you type.",
+          "title": "Calculate and convert units in Spotlight",
+          "about": "Type math expressions or unit conversions to see the result as you type.",
           "steps": [
-            "In Spotlight, type something like **15% of 80**.",
-            "Units work too: **5km to mi**, **300F to C**, or **2 cups to ml**.",
-            "Press {Enter} to copy the answer."
+            "Open Spotlight and type an expression, such as “15% of 80”.",
+            "Type a unit conversion, such as “5km to mi”, “300F to C”, or “2 cups to ml”.",
+            "Press {Enter} to copy the result to the clipboard."
           ],
-          "note": "Right-click the answer to copy the whole equation or open it in Calculator.",
-          "opens": {"spotlight": "search"}
+          "opens": { "spotlight": "search" }
         },
         {
           "id": "clipboard",
-          "title": "Paste something you copied earlier",
-          "about": "Spotlight remembers the last things you copied.",
-          "steps": ["Press {clipboard}.", "Pick what you want and press {Enter}.", "Press {Ctrl+V} to paste it."],
-          "note": "Passwords that your password manager marks as secret are never saved.",
-          "opens": {"spotlight": "clipboard"}
+          "title": "Paste from your clipboard history",
+          "about": "Browse and reuse items you have copied.",
+          "steps": [
+            "Press {clipboard} to open Spotlight’s Clipboard view.",
+            "Select an item and press {Enter} to copy it again.",
+            "Press {Ctrl+V} to paste it."
+          ],
+          "note": "Passwords marked as secret by your password manager are not saved.",
+          "opens": { "spotlight": "clipboard" }
         },
         {
           "id": "app-shortcut",
-          "title": "Give an app its own shortcut",
-          "about": "Open your favorite app with one key press.",
+          "title": "Assign a shortcut to an app",
+          "about": "Set a keyboard shortcut for an app or supported system command, such as **Power Off**.",
           "steps": [
-            "Find the app in Spotlight and right-click it.",
-            "Choose **Set Shortcut…**",
-            "Press the keys you want to use."
+            "Search for the app in Spotlight and right-click it.",
+            "Choose **Set Shortcut…** (or **Change Shortcut…** if it already has one).",
+            "Press the key combination you want to use."
           ],
-          "note": "Works for commands too, like Power Off.",
-          "opens": {"settings": "keyboard shortcuts turtle-launchers", "where": "Settings → Keyboard → Keyboard Shortcuts → Launchers"}
+          "opens": {
+            "settings": "keyboard shortcuts turtle-launchers",
+            "where": "Settings → Keyboard → Keyboard Shortcuts → Launchers"
+          }
         },
         {
           "id": "app-drag",
-          "title": "Drag an app where you want it",
-          "about": "Pin it, or open it on the workspace you choose.",
+          "title": "Drag an app out of Spotlight",
+          "about": "Pin an app to the dock or launch a new window.",
           "steps": [
-            "Drag an app out of Spotlight.",
+            "Press and drag an app out of Spotlight.",
             "Drop it on the dock to pin it, or on the desktop to open a new window."
           ]
         }
       ],
       "quick": [
-        "Type **a** and a space to see all apps, or **v** and a space for the clipboard. Backspace goes back.",
-        "{apps} shows all your apps. Click a category to see only those.",
-        "Type **Lock**, **Restart**, or **Empty Trash** and press {Enter}.",
-        "Type the name of a Settings page to jump straight to it.",
-        "Pin a copied item from its **⋯** menu and it stays, even after you log out.",
-        "Save pictures you copy too: **Settings → Spotlight → Clipboard History**.",
-        "Pause the clipboard history from the **⋯** menu when you want privacy.",
-        "Add **in rad** to a calculation to use radians instead of degrees.",
-        "Make {Super} open Spotlight instead of the overview: **Settings → Keyboard → Keyboard Shortcuts → Super Key**."
+        {
+          "name": "Search",
+          "tips": [
+            { "title": "Open a new app window", "text": "Select an app in Spotlight and press {Ctrl+Enter}." },
+            {
+              "title": "Run system commands",
+              "text": "Type **Lock Screen**, **Restart**, or **Empty Trash** and press {Enter}."
+            },
+            {
+              "title": "Open Spotlight with Super",
+              "text": "Change **Super Key** to **Spotlight Search** or **Spotlight Apps**.",
+              "opens": { "settings": "keyboard shortcuts", "where": "Settings → Keyboard → Keyboard Shortcuts" }
+            }
+          ]
+        },
+        {
+          "name": "Views and apps",
+          "tips": [
+            {
+              "title": "Switch views by typing",
+              "list": [
+                "**Apps:** Type “a” followed by a space.",
+                "**Clipboard:** Type “v” followed by a space.",
+                "**Search:** Press {Backspace} in an empty search box."
+              ]
+            },
+            { "title": "Filter apps by category", "text": "Press {apps} to view all apps, then click a category." }
+          ]
+        },
+        {
+          "name": "Calculator",
+          "tips": [
+            {
+              "title": "Copy equations or open Calculator",
+              "text": "Right-click a calculator result to choose **Copy Equation** or **Open in Calculator**."
+            },
+            {
+              "title": "Calculate in radians",
+              "text": "Add “in rad” to the end of an expression to use radians instead of degrees."
+            }
+          ]
+        },
+        {
+          "name": "Clipboard history",
+          "tips": [
+            {
+              "title": "Pin a copied item",
+              "text": "Open an item’s **⋯** menu and choose **Pin** to keep it across logouts."
+            },
+            {
+              "title": "Pause clipboard history",
+              "text": "Open the **⋯** menu next to the search box and choose **Pause** to stop saving new copies."
+            },
+            {
+              "title": "Save copied images",
+              "text": "Turn on **Save Images**.",
+              "opens": { "settings": "spotlight clipboard", "where": "Settings → Spotlight → Clipboard History" }
+            }
+          ]
+        }
       ]
     },
     {
@@ -203,71 +321,103 @@
       "tips": [
         {
           "id": "overview",
-          "title": "See every window at once",
-          "about": "The overview shows your windows, with your workspaces on top.",
+          "title": "View all windows in the overview",
+          "about": "See all open windows on the current workspace and the workspace strip above them.",
           "steps": [
             "Press {overview}, or swipe up with three fingers.",
-            "Click a window to go to it, or drag it to a workspace above."
+            "Click a window to focus it, or drag it onto a workspace in the strip above."
           ]
         },
         {
           "id": "move-window",
           "title": "Move a window to another workspace",
-          "about": "No need to open the overview first.",
+          "about": "Move a window without opening the overview.",
           "steps": [
-            "Drag a window to the dots at the top of the screen.",
-            "Drop it on a workspace. You stay where you are."
+            "Drag a window by its title bar to the workspace indicator dots at the top of the screen.",
+            "Drop it onto a workspace in the strip that appears. You stay on your current workspace."
           ]
         },
         {
           "id": "workspace-between",
-          "title": "Add a workspace in between",
-          "about": "Make room exactly where you want it.",
+          "title": "Insert a workspace between two others",
           "steps": [
-            "Drag a window to the dots at the top of the screen.",
-            "Rest between two workspaces until they move apart.",
-            "Let go to make a new workspace there."
+            "Drag a window to the workspace indicator dots at the top of the screen.",
+            "Hold the window between two workspaces in the strip until a space opens.",
+            "Release it to create a new workspace there."
           ]
         },
         {
           "id": "monitors",
-          "title": "Switch one monitor at a time",
-          "about": "Each monitor has its own workspaces.",
+          "title": "Switch workspaces on one monitor",
+          "about": "Each monitor manages its own workspaces independently.",
           "needs": "second-monitor",
           "steps": [
-            "Point at the dots at the top of a monitor. If they’re hidden, push the top edge.",
-            "Scroll to switch. Your other monitors stay as they are."
-          ],
-          "note": "Unplug a monitor and plug it back in: its windows return to it."
+            "Point at the workspace pill at the top of a monitor. If it is hidden, push the pointer against the top edge.",
+            "Scroll to switch workspaces on that monitor without changing the others."
+          ]
         },
         {
           "id": "tag-along",
-          "title": "Keep a window with you",
-          "about": "One window, on every workspace.",
+          "title": "Show a window on every workspace",
           "steps": [
-            "Right-click its title bar and choose **Tag Along**.",
-            "Switch workspaces. The window stays in place."
+            "Right-click the window’s title bar and choose **Tag Along**.",
+            "Switch workspaces. The window remains visible on every workspace of its monitor."
           ],
-          "note": "Not for maximized or full screen windows."
+          "note": "Not available for maximized or full-screen windows."
         },
         {
           "id": "switch-style",
-          "title": "Make switching calmer",
-          "about": "For when a sliding screen is too much.",
+          "title": "Change the workspace switch animation",
+          "about": "Replace the default sliding animation with **Fade** or **Wipe**.",
           "steps": [
-            "**Fade** blends one workspace into the next.",
-            "**Wipe** uncovers the next one behind a moving edge."
+            "Choose **Fade** to cross-fade directly into the next workspace.",
+            "Choose **Wipe** to uncover the next workspace behind a moving edge."
           ],
-          "opens": {"settings": "workspaces switching", "where": "Settings → Workspaces → Switching"}
+          "opens": { "settings": "workspaces switching", "where": "Settings → Workspaces → Switching" }
         }
       ],
       "quick": [
-        "Scroll over the dots in the top bar to switch workspaces.",
-        "On a second monitor, push the pointer against the middle of the top edge to show its dots.",
-        "Empty workspaces close by themselves when you leave them.",
-        "Scroll through workspaces as fast as your wheel turns: **Quick Workspace Scroll**.",
-        "Show only this workspace’s apps in {switch-apps}: **Settings → Workspaces → App Switcher**.",
-        "Let the wallpaper slide along: **Settings → Workspaces → Switching → Slide Wallpaper**."
+        {
+          "name": "Switching and monitors",
+          "tips": [
+            {
+              "title": "Scroll to switch workspaces",
+              "text": "Point at the workspace indicator dots in the top bar and scroll."
+            },
+            {
+              "title": "Reveal a second monitor’s workspace pill",
+              "text": "Push the pointer against the middle of a second monitor’s top edge."
+            },
+            {
+              "title": "Empty workspace cleanup",
+              "text": "Empty workspaces close automatically when you switch away from them."
+            },
+            {
+              "title": "Reconnect a monitor",
+              "text": "When you unplug and reconnect a monitor, its windows return to it."
+            }
+          ]
+        },
+        {
+          "name": "Workspace settings",
+          "tips": [
+            {
+              "title": "Scroll faster through workspaces",
+              "text": "Turn on **Quick Workspace Scroll** to switch workspaces with every scroll step.",
+              "opens": { "settings": "workspaces switching", "where": "Settings → Workspaces → Switching" }
+            },
+            {
+              "title": "Slide the wallpaper with windows",
+              "text": "Turn on **Slide Wallpaper** when using the **Slide** animation.",
+              "opens": { "settings": "workspaces switching", "where": "Settings → Workspaces → Switching" }
+            },
+            {
+              "title": "Limit app switcher to this workspace",
+              "text": "Choose **Current Workspace** to show only this workspace’s apps in {switch-apps}.",
+              "opens": { "settings": "workspaces app-switcher", "where": "Settings → Workspaces → App Switcher" }
+            }
+          ]
+        }
       ]
     },
     {
@@ -276,55 +426,94 @@
       "tips": [
         {
           "id": "drag-behind",
-          "title": "Drag a file from a window behind",
-          "about": "The window in front stays in front.",
-          "steps": ["Press on a file in a window behind and drag it.", "Drop it in the window in front."],
-          "opens": {"settings": "windows dragging-files", "where": "Settings → Windows → Dragging Files"}
+          "title": "Drag a file from a background window",
+          "about": "Drag files out of an inactive window without raising it over the window in front.",
+          "steps": ["Press and drag a file from a window behind the active one.", "Drop it into the window in front."],
+          "opens": { "settings": "windows dragging-files", "where": "Settings → Windows → Dragging Files" }
         },
         {
           "id": "drag-covered",
-          "title": "Reach a covered window while dragging",
-          "about": "Windows come forward when you hold a file over them.",
+          "title": "Raise a covered window while dragging",
+          "about": "Bring a covered window forward temporarily by holding a dragged file over it.",
           "steps": [
-            "Drag a file.",
-            "Hold it over the window you want until it comes forward.",
-            "Drop it. Move on to another window instead, and this one goes back."
+            "Start dragging a file.",
+            "Hold the pointer over a covered window until it rises to the front.",
+            "Drop the file there, or move to another window to return this one behind."
           ],
-          "opens": {"settings": "windows dragging-files", "where": "Settings → Windows → Dragging Files"}
+          "opens": { "settings": "windows dragging-files", "where": "Settings → Windows → Dragging Files" }
         },
         {
           "id": "bring-forward",
-          "title": "Avoid clicking things by accident",
-          "about": "Let the first click only bring a window forward.",
-          "steps": ["Click a window behind. It comes forward, and nothing in it is pressed.", "Click again to use it."],
-          "note": "This is off until you choose Bring Forward in Settings.",
-          "opens": {"settings": "windows background-windows", "where": "Settings → Windows → Background Windows"}
+          "title": "Focus a window before clicking inside it",
+          "about": "Make the first click on an inactive window raise it without clicking anything inside.",
+          "steps": ["Click a background window to bring it to the front.", "Click again to interact with it."],
+          "note": "Off by default. Choose **Bring Forward** or **When Covered** in Settings first.",
+          "opens": { "settings": "windows background-windows", "where": "Settings → Windows → Background Windows" }
         },
         {
           "id": "pip-snap",
-          "title": "Snap a video to a corner",
-          "about": "Throw a floating video and it finds its place.",
-          "steps": ["Drag a picture-in-picture window toward a corner.", "Let go. It glides the rest of the way."],
-          "note": "Turn on **Snap To** in Settings first.",
-          "opens": {"settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture"}
+          "title": "Snap picture-in-picture windows to edges",
+          "about": "Release or throw a picture-in-picture window to glide it to a screen edge or corner.",
+          "steps": [
+            "Drag a picture-in-picture window toward a corner or edge.",
+            "Release it to let it glide into place."
+          ],
+          "note": "Off by default. Set **Snap To** to **Edges & Corners** or **Corners Only** in Settings first.",
+          "opens": { "settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture" }
         },
         {
           "id": "pip-dodge",
-          "title": "Let a video get out of the way",
-          "about": "A floating video can move aside when you point at it.",
-          "steps": ["Point at the video. It slides over to the other side.", "Use what was under it."],
-          "note": "Choose **Dodge** under On Hover in Settings first. Hold {Super} to keep the video still and use its buttons.",
-          "opens": {"settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture"}
+          "title": "Move a picture-in-picture window on hover",
+          "about": "Slide a picture-in-picture window to the opposite side of the screen when you point at it.",
+          "steps": [
+            "Move the pointer over the picture-in-picture window to slide it to the other side.",
+            "Click what was underneath it."
+          ],
+          "note": "Off by default. Choose **Dodge** under **On Hover** in Settings first. Hold {Super} to keep the window still and use its controls.",
+          "opens": { "settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture" }
         }
       ],
       "quick": [
-        "Make a floating video see-through when you point at it: **On Hover → Ghost**.",
-        "With **Bring Forward** on, you can darken the windows behind: **Dim Background Windows**.",
-        "Keep a window above the others: right-click its title bar, then **Pin to Top**.",
-        "Choose between the **Genie** and **Scale** minimize animations.",
-        "Move the close button to the other side, or add a minimize button: **Settings → Windows → Title Bar**.",
-        "Choose what double-clicking a title bar does.",
-        "Log out without closing apps first. They get a chance to save, and you can cancel."
+        {
+          "name": "Window behavior",
+          "tips": [
+            { "title": "Keep a window on top", "text": "Right-click a window’s title bar and choose **Pin to Top**." },
+            {
+              "title": "Fade picture-in-picture windows on hover",
+              "text": "Choose **Ghost** under **On Hover** to fade a picture-in-picture window and click through it. Hold {Super} to interact with it.",
+              "opens": { "settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture" }
+            },
+            {
+              "title": "Dim inactive windows",
+              "text": "Turn on **Dim Background Windows** when using **Bring Forward** or **When Covered**.",
+              "opens": { "settings": "windows background-windows", "where": "Settings → Windows → Background Windows" }
+            },
+            {
+              "title": "Safe logout with open apps",
+              "text": "Before logging out, restarting, or powering off, Turtle Shell asks open apps to quit so you can save work or cancel."
+            }
+          ]
+        },
+        {
+          "name": "Appearance and title bar",
+          "tips": [
+            {
+              "title": "Change the minimize animation",
+              "text": "Choose between the **Genie** and **Scale** animations.",
+              "opens": { "settings": "windows minimize", "where": "Settings → Windows → Minimize" }
+            },
+            {
+              "title": "Customize title bar buttons",
+              "text": "Drag buttons under **Title Bar Buttons** to move them to either side, or add minimize and maximize buttons.",
+              "opens": { "settings": "windows title-bar", "where": "Settings → Windows → Title Bar" }
+            },
+            {
+              "title": "Change title bar click actions",
+              "text": "Choose what **Double Click**, **Middle Click**, and **Secondary Click** do on a title bar.",
+              "opens": { "settings": "windows title-bar", "where": "Settings → Windows → Title Bar" }
+            }
+          ]
+        }
       ]
     },
     {
@@ -333,48 +522,90 @@
       "tips": [
         {
           "id": "edit-layout",
-          "title": "Rearrange quick settings",
-          "about": "Put the controls you use where you want them.",
+          "title": "Rearrange quick settings and top bar",
+          "about": "Reorder controls, add new ones, or move controls between quick settings and the top bar.",
           "steps": [
             "Right-click quick settings or the top bar and choose **Edit Layout…**",
-            "Drag controls around, or up to the top bar.",
-            "Choose **Done**."
-          ],
-          "note": "Hold {Super} and drag to reorder controls at any time."
+            "Drag controls to reorder them, add them from the palette, or move them to the top bar.",
+            "Click **Done**."
+          ]
         },
         {
           "id": "screen-off",
           "title": "Turn off the screen without locking",
-          "about": "Rest your eyes, not your work.",
-          "steps": ["Press {screen-off}.", "Press any key or click to turn it back on. No password."],
-          "note": "You can add Screen Off to the Power Off menu too."
+          "steps": [
+            "Press {screen-off} to turn off all displays.",
+            "Press any key, click, or move the pointer to turn them back on without entering a password."
+          ]
         },
         {
           "id": "caffeine",
-          "title": "Keep the screen awake",
-          "about": "Good for recipes, slides, and long downloads.",
-          "steps": ["Open quick settings and click **Caffeine**.", "Open its menu to choose how long it stays on."]
-        },
-        {
-          "id": "top-bar-volume",
-          "title": "Change the volume from the top bar",
-          "about": "Put the slider where you can reach it.",
+          "title": "Keep the screen awake with Caffeine",
+          "about": "Prevent automatic screen blanking and suspend.",
           "steps": [
-            "Choose **Edit Layout…** and drag **Volume** from the list to the top bar.",
-            "Scroll over it to change the volume."
+            "Open quick settings and click **Caffeine**.",
+            "Open its menu to choose a duration or **Until Turned Off**."
           ]
         }
       ],
       "quick": [
-        "Right-click a control to see what else it can do.",
-        "Middle-click **Wi-Fi** or **Bluetooth** to turn it on or off without opening its menu.",
-        "Switch speakers from the name next to the volume slider.",
-        "Right-click **Power Off** to choose what’s in its menu.",
-        "Right-click the clock to show seconds or the weekday.",
-        "Right-click the battery to show its percentage.",
-        "Playing a game? Add the **Touchpad** control with **Edit Layout…** to keep the touchpad on while you type.",
-        "Reach the top bar in full screen by pushing the top edge: **Settings → Desktop & Dock → Top Bar → Reveal in Fullscreen**.",
-        "Add more controls with Turtle Extensions, from **extensions.turtleos.org**."
+        {
+          "name": "Quick settings",
+          "tips": [
+            {
+              "title": "Reorder controls without Edit Mode",
+              "text": "Hold {Super} and drag a control within quick settings or within the top bar."
+            },
+            {
+              "title": "Toggle Wi-Fi or Bluetooth directly",
+              "text": "Middle-click **Wi-Fi** or **Bluetooth** to turn it on or off without opening its menu."
+            },
+            {
+              "title": "Switch sound output",
+              "text": "Click the device name above the **Sound** slider in quick settings to choose another output."
+            },
+            {
+              "title": "See more control options",
+              "text": "Right-click any control to adjust its layout, click action, or settings."
+            }
+          ]
+        },
+        {
+          "name": "Top bar and menus",
+          "tips": [
+            {
+              "title": "Customize the Power Off menu",
+              "text": "Right-click **Power Off** in quick settings and open **Menu Items** to show or hide items, including **Screen Off**."
+            },
+            {
+              "title": "Customize the clock",
+              "text": "Right-click the clock in the top bar to toggle **Show Date**, **Show Weekday**, **Show Seconds**, or **24-Hour Time**."
+            },
+            {
+              "title": "Show battery percentage",
+              "text": "Right-click the battery button in quick settings and turn on **Show Percentage**."
+            }
+          ]
+        },
+        {
+          "name": "More controls and visibility",
+          "tips": [
+            {
+              "title": "Keep the touchpad on while typing",
+              "text": "Add the **Touchpad** control using **Edit Layout…** to toggle touchpad input while typing."
+            },
+            {
+              "title": "Reveal top bar in full screen",
+              "text": "Turn on **Reveal in Fullscreen** to show the top bar by pushing the top edge of the screen.",
+              "opens": { "settings": "turtle top-bar", "where": "Settings → Desktop & Dock → Top Bar" }
+            },
+            {
+              "title": "Install more controls",
+              "text": "Add third-party controls with Turtle Extensions from extensions.turtleos.org.",
+              "opens": { "settings": "extensions", "where": "Settings → Extensions" }
+            }
+          ]
+        }
       ]
     },
     {
@@ -383,27 +614,46 @@
       "tips": [
         {
           "id": "bluetooth-sound",
-          "title": "Move the sound in one click",
-          "about": "Send it to your headphones, and back again.",
+          "title": "Switch sound to a Bluetooth device",
+          "about": "Send audio to connected Bluetooth headphones or speakers from the Bluetooth menu.",
           "steps": [
-            "Open the Bluetooth menu, point at your headphones, and click the speaker.",
-            "Click it again to go back to your speakers."
+            "Open the Bluetooth menu, point at a connected audio device, and click the speaker button.",
+            "Click the speaker button again to switch back to the previous output."
           ]
         },
         {
           "id": "device-name",
-          "title": "Give a device your own name and icon",
-          "about": "Tell two pairs of headphones apart.",
-          "steps": ["Point at a device in the Bluetooth menu and choose the pencil. If it’s connected, click it first.", "Type a name and pick an icon."],
-          "note": "This only changes how Turtle Shell shows it.",
-          "opens": {"settings": "bluetooth", "where": "Settings → Bluetooth"}
+          "title": "Rename a Bluetooth device and icon",
+          "about": "Set a custom name and icon to tell similar devices apart.",
+          "steps": [
+            "Open the Bluetooth menu, point at a device, and click the pencil button. If the device is connected, click it first.",
+            "Type a new name and choose an icon."
+          ],
+          "note": "Only changes how Turtle Shell displays the device, not the device itself.",
+          "opens": { "settings": "bluetooth", "where": "Settings → Bluetooth" }
         }
       ],
       "quick": [
-        "Click a device’s round icon to disconnect it.",
-        "Devices that report their battery show it in the top bar.",
-        "Right-click that battery to show percentages.",
-        "Install **BudsLink** to see each earbud’s battery and use noise control."
+        {
+          "tips": [
+            {
+              "title": "Disconnect a device",
+              "text": "Click a connected device’s blue round icon in the Bluetooth menu."
+            },
+            {
+              "title": "Bluetooth batteries in the top bar",
+              "text": "Connected Bluetooth devices that report battery levels appear in the top bar with a level bar."
+            },
+            {
+              "title": "Show Bluetooth battery percentages",
+              "text": "Right-click the Bluetooth devices indicator in the top bar and turn on **Show Percentages**."
+            },
+            {
+              "title": "Per-earbud batteries and noise control",
+              "text": "Install the optional BudsLink app to see each earbud’s battery and use **Noise Control** for supported earbuds and headphones."
+            }
+          ]
+        }
       ]
     },
     {
@@ -412,19 +662,54 @@
       "tips": [
         {
           "id": "wallpaper-color",
-          "title": "Match your wallpaper",
-          "about": "The desktop and your apps can take their color from it.",
-          "steps": ["Open **Settings → Appearance**.", "Pick one of the first colors. They come from your wallpaper."],
-          "note": "Even the pictures in this app follow your color.",
-          "opens": {"settings": "background", "where": "Settings → Appearance"}
+          "title": "Match desktop colors to your wallpaper",
+          "about": "Tint the dock, popups, and supported apps using colors extracted from your wallpaper.",
+          "steps": [
+            "Open **Settings → Appearance**.",
+            "Under **Color**, select one of the first swatches extracted from your wallpaper."
+          ],
+          "opens": { "settings": "background", "where": "Settings → Appearance" }
         }
       ],
       "quick": [
-        "Color everything or just the highlights: **Apply Color To**.",
-        "Pick your own with **Custom Color**.",
-        "Make the top bar solid, or give it a soft shadow: **Settings → Desktop & Dock → Top Bar**.",
-        "Change the blur, borders, and shadows: **Appearance → Shell Appearance → Advanced**.",
-        "Older computer? Turn off **Transparency & Blur** to make it faster."
+        {
+          "name": "Colors",
+          "tips": [
+            {
+              "title": "Choose what gets tinted",
+              "text": "Under **Apply Color To**, choose **Accent Only**, **Shell**, or **Shell & Apps**.",
+              "opens": { "settings": "background", "where": "Settings → Appearance" }
+            },
+            {
+              "title": "Pick a custom color",
+              "text": "Select the **Custom Color** swatch under **Color**, then adjust **Custom Hue**.",
+              "opens": { "settings": "background", "where": "Settings → Appearance" }
+            }
+          ]
+        },
+        {
+          "name": "Surfaces and top bar",
+          "tips": [
+            {
+              "title": "Change top bar style",
+              "text": "Choose **Transparent**, **Shadow**, or **Solid** under **Style**.",
+              "opens": { "settings": "turtle top-bar", "where": "Settings → Desktop & Dock → Top Bar" }
+            },
+            {
+              "title": "Adjust blur, borders, and shadows",
+              "text": "Fine-tune live blur, opacity, borders, shadows, and surface tones.",
+              "opens": {
+                "settings": "background shell-advanced",
+                "where": "Settings → Appearance → Shell Appearance → Advanced"
+              }
+            },
+            {
+              "title": "Improve performance on slower hardware",
+              "text": "Turn off **Transparency & Blur** or **Animations** under **Shell Appearance**.",
+              "opens": { "settings": "background", "where": "Settings → Appearance" }
+            }
+          ]
+        }
       ]
     },
     {
@@ -433,36 +718,55 @@
       "tips": [
         {
           "id": "gestures",
-          "title": "Swipe with three fingers",
-          "about": "Three directions, three things to do.",
+          "title": "Use three-finger touchpad swipes",
           "needs": "touchpad",
-          "steps": ["Up shows all your windows.", "Down shows all your apps.", "Left or right switches workspaces."],
-          "opens": {"settings": "mouse", "where": "Settings → Mouse & Touchpad"}
+          "steps": [
+            "Swipe up with three fingers to open the overview.",
+            "Swipe down with three fingers to open Spotlight’s Apps view.",
+            "Swipe left or right with three fingers to switch workspaces."
+          ],
+          "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
         },
         {
           "id": "find-pointer",
-          "title": "Find a lost pointer",
-          "about": "It grows when you shake it.",
-          "steps": ["Move the pointer quickly from side to side.", "Stop, and it shrinks back."],
-          "opens": {"settings": "mouse", "where": "Settings → Mouse & Touchpad"}
+          "title": "Shake to find the pointer",
+          "about": "Briefly enlarge the pointer so it is easy to spot on screen.",
+          "steps": ["Move the pointer quickly from side to side.", "Stop moving to let it return to normal size."],
+          "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
         },
         {
           "id": "touchpad-speed",
-          "title": "Fit the speed to your touchpad",
-          "about": "Three swipes set the scrolling and gesture speed.",
+          "title": "Calibrate touchpad scroll and gesture speed",
+          "about": "Match scrolling and swipe speed to the physical size of your touchpad.",
           "needs": "touchpad",
           "steps": [
-            "Open **Settings → Mouse & Touchpad** and choose **Calibrate…**",
-            "Swipe up with two fingers, from bottom to top, three times."
+            "Open **Settings → Mouse & Touchpad** and click **Calibrate…**",
+            "Swipe up with two fingers from the bottom edge to the top edge three times."
           ],
-          "note": "With a mouse connected too, open **Touchpad** on that page first.",
-          "opens": {"settings": "mouse", "where": "Settings → Mouse & Touchpad"}
+          "note": "If a mouse is also connected, open **Touchpad** on that page first.",
+          "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
         }
       ],
       "quick": [
-        "Make swiping down open Search instead of your apps.",
-        "Set the scrolling speed apart from the pointer speed.",
-        "Tapping while you type doing nothing? Turn off **Disable While Typing**."
+        {
+          "tips": [
+            {
+              "title": "Change three-finger swipe down",
+              "text": "Set **Three-Finger Swipe Down** to **Spotlight Apps**, **Spotlight Search**, or **Off**.",
+              "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
+            },
+            {
+              "title": "Adjust scroll and gesture speed",
+              "text": "Set **Scroll Speed** and **Gesture Speed** independently of **Pointer Speed**.",
+              "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
+            },
+            {
+              "title": "Keep the touchpad active while typing",
+              "text": "Turn off **Disable While Typing**.",
+              "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
+            }
+          ]
+        }
       ]
     }
   ],
@@ -470,45 +774,55 @@
     {
       "name": "Spotlight",
       "items": [
-        {"name": "Search", "key": "search"},
-        {"name": "Apps", "key": "apps"},
-        {"name": "Clipboard", "key": "clipboard"}
+        { "name": "Search", "key": "search" },
+        { "name": "Apps", "key": "apps" },
+        { "name": "Clipboard", "key": "clipboard" }
       ]
     },
     {
       "name": "Windows & Workspaces",
       "items": [
-        {"name": "Overview", "key": "overview"},
-        {"name": "Switch apps", "key": "switch-apps"},
-        {"name": "Full screen", "key": "full-screen"},
-        {"name": "Hide the window", "key": "minimize"}
+        { "name": "Show overview", "key": "overview" },
+        { "name": "Switch apps", "key": "switch-apps" },
+        { "name": "Toggle full screen", "key": "full-screen" },
+        { "name": "Minimize window", "key": "minimize" }
       ]
     },
     {
       "name": "System",
       "items": [
-        {"name": "Notifications", "key": "notifications"},
-        {"name": "Turn off the screen", "key": "screen-off"},
-        {"name": "Next keyboard layout", "key": "keyboard-layout"}
+        { "name": "Notification list", "key": "notifications" },
+        { "name": "Turn off screen", "key": "screen-off" },
+        { "name": "Next keyboard layout", "key": "keyboard-layout" }
       ]
     },
     {
-      "name": "Open an App",
-      "items": [{"name": "Home Folder", "key": "home-folder"}, {"name": "Calculator", "key": "calculator"}]
+      "name": "Open Apps",
+      "items": [
+        { "name": "Home Folder", "key": "home-folder" },
+        { "name": "Calculator", "key": "calculator" }
+      ]
     }
   ],
   "keys": {
-    "search": {"default": "Super+Space", "setting": "org.gnome.shell.turtle toggle-spotlight"},
-    "apps": {"default": "Super+A", "setting": "org.gnome.shell.keybindings toggle-application-view"},
-    "clipboard": {"default": "Super+V", "setting": "org.gnome.shell.turtle toggle-clipboard"},
-    "overview": {"default": "Super", "setting": "org.gnome.shell.keybindings toggle-overview", "superKey": "overview"},
-    "switch-apps": {"default": "Super+Tab", "setting": "org.gnome.desktop.wm.keybindings switch-applications"},
-    "full-screen": {"default": "Super+F", "setting": "org.gnome.desktop.wm.keybindings toggle-fullscreen"},
-    "minimize": {"default": "Super+H", "setting": "org.gnome.desktop.wm.keybindings minimize"},
-    "notifications": {"default": "Super+N", "setting": "org.gnome.shell.keybindings toggle-message-tray"},
-    "screen-off": {"default": "Ctrl+Super+L", "setting": "org.gnome.shell.turtle turn-off-screen"},
-    "keyboard-layout": {"default": "Ctrl+Super+Space", "setting": "org.gnome.desktop.wm.keybindings switch-input-source"},
-    "home-folder": {"default": "Super+E", "launcher": "home-folder"},
-    "calculator": {"default": "Super+C", "launcher": "org.gnome.Calculator.desktop"}
+    "search": { "default": "Super+Space", "setting": "org.gnome.shell.turtle toggle-spotlight" },
+    "apps": { "default": "Super+A", "setting": "org.gnome.shell.keybindings toggle-application-view" },
+    "clipboard": { "default": "Super+V", "setting": "org.gnome.shell.turtle toggle-clipboard" },
+    "overview": {
+      "default": "Super",
+      "setting": "org.gnome.shell.keybindings toggle-overview",
+      "superKey": "overview"
+    },
+    "switch-apps": { "default": "Super+Tab", "setting": "org.gnome.desktop.wm.keybindings switch-applications" },
+    "full-screen": { "default": "Super+F", "setting": "org.gnome.desktop.wm.keybindings toggle-fullscreen" },
+    "minimize": { "default": "Super+H", "setting": "org.gnome.desktop.wm.keybindings minimize" },
+    "notifications": { "default": "Super+N", "setting": "org.gnome.shell.keybindings toggle-message-tray" },
+    "screen-off": { "default": "Ctrl+Super+L", "setting": "org.gnome.shell.turtle turn-off-screen" },
+    "keyboard-layout": {
+      "default": "Ctrl+Super+Space",
+      "setting": "org.gnome.desktop.wm.keybindings switch-input-source"
+    },
+    "home-folder": { "default": "Super+E", "launcher": "home-folder" },
+    "calculator": { "default": "Super+C", "launcher": "org.gnome.Calculator.desktop" }
   }
 }

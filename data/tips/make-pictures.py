@@ -292,10 +292,10 @@ def window_pull_out(s):
     ]
 
 
-@picture('search', steps=[0.2, 1.3, 2.8], still=2.4)
-def search(s):
+def spotlight_search(s, gone):
+    """Super+Space, a few letters, Enter: the app is open until `gone`."""
     return [
-        s.fade([(0, 0), (3.3, 0), (3.5, 1), (5.4, 1), (5.7, 0)],
+        s.fade([(0, 0), (3.3, 0), (3.5, 1), (gone, 1), (gone + 0.3, 0)],
                s.move([(0, (110, 60)), (3.3, (110, 60)), (3.8, (88, 16))],
                       s.scale([(0, 0.7), (3.3, 0.7), (3.8, 1)], window(144, 108, 'chart')))),
         search_box(s, 0.9, 3.2),
@@ -308,6 +308,27 @@ def search(s):
         s.shown(0.25, 2, s.keycap(100, 146, 50, 'Super', 0.6), s.keycap(158, 146, 62, 'Space', 0.7)),
         s.shown(2.4, 4.4, s.keycap(134, 146, 52, 'Enter', 2.8)),
     ]
+
+
+@picture('search', steps=[0.2, 1.3, 2.8, 5], still=2.4, length=8.8)
+def search(s):
+    """Then all apps, which come down with the fingers."""
+    apps = [rect(91 + col * 25, 70 + row * 24, 14, 14, 3.5, 'soft') for row in range(2) for col in range(6)]
+    return [
+        *spotlight_search(s, 4.8),
+        s.fade([(0, 0), (5.7, 0), (6.3, 1), (8.4, 1), (8.7, 0)],
+               s.move([(0, (0, -22)), (5.7, (0, -22)), (6.5, (0, 0))],
+                      box(76, 16, 168, 30, 8), line('M94 29.5a5 5 0 1 0 0 .1M92.5 33.5l4 4', STROKE * 0.9),
+                      box(76, 54, 168, 62, 8), at(0, -4, *apps))),
+        s.shown(4.9, 8.4, TOUCHPAD),
+        s.fingers(5.3, (0, -16), (0, 8)),
+    ]
+
+
+@picture('search-keys', steps=[0.2, 1.3, 2.8], still=2.4)
+def search_keys(s):
+    """For the welcome without a touchpad."""
+    return spotlight_search(s, 5.4)
 
 
 @picture('math', steps=[0.2, 2.6, 4.9], still=1.95, length=7)
@@ -499,21 +520,29 @@ def menu(w, *rows, hot=None):
 
 # ---- the dock ------------------------------------------------------------------
 
-@picture('minimize-drag', steps=[0.2, 2, 3.7], still=2.35, length=7)
+@picture('minimize-drag', steps=[0.2, 2.1, 3.9], still=2.6, length=7.2)
 def minimize_drag(s):
-    app = (160, 156)
+    app = (160, 157)
+    held = window(136, 94, 'text')
+    # It shrinks around the pointer, over the same time as it moves, so both
+    # are one motion. Once small, it moves up a bit: the app has to be seen.
+    grab, dock_at, drop, gone = 1.05, 2.3, 3.2, 3.55
     return [
         at(91, 143, dock((1, 0, 1, 0, 0), hot=None)),
-        s.fade([(0, 0), (1.9, 0), (2.1, 1), (2.9, 1), (3.2, 0)], rect(148, 146, 24, 24, 6, 'hot')),
-        s.fade([(0, 0), (4.6, 0), (4.7, 1), (5.2, 1), (5.4, 0)], rect(152, 149, 16, 16, 3.5, 'hot')),
-        s.fade([(0, 1), (2.95, 1), (3.1, 0), (4.75, 0), (4.85, 1)],
-               s.move([(0, (92, 20)), (1.05, (92, 20)), (1.7, (118, 82)), (2.1, (139, 118)), (2.75, (139, 118)),
-                       (3.05, app), (4.7, app), (5.2, (92, 20))],
-                      s.scale([(0, 1), (1.05, 1), (1.4, 0.95), (2.1, 0.3), (2.75, 0.3), (3.05, 0.06), (4.7, 0.06), (5.2, 1)],
-                              window(136, 94, 'text')))),
-        s.click(*app, 4.6),
-        s.pointer((0, (262, 118)), (0.3, (262, 118)), (0.95, (160, 27)), (1.05, (160, 27)), (1.7, (166, 92)),
-                  (2.1, app), (2.9, app), (3.6, (200, 122)), (3.9, (200, 122)), (4.45, app), (5.1, app), (6.2, (262, 118))),
+        s.fade([(0, 0), (1.8, 0), (2.1, 1), (gone, 1), (gone + 0.25, 0)], rect(148, 145, 24, 24, 6, 'hot')),
+        s.fade([(0, 0), (4.7, 0), (4.8, 1), (5.5, 1), (5.8, 0)], rect(152, 149, 16, 16, 3.5, 'hot')),
+        s.fade([(0, 1), (drop + 0.15, 1), (gone, 0)],
+               s.move([(0, (160, 27)), (grab, (160, 27)), (dock_at, (160, 154)), (drop, (160, 154)), (gone, app)],
+                      s.scale([(0, 1), (grab, 1), (dock_at, 0.3), (drop, 0.3), (gone, 0.08)],
+                              s.move([(0, (-68, -7)), (grab + 0.45, (-68, -7)), (dock_at, (-68, -88)), (drop, (-68, -88)),
+                                      (gone, (-68, -47))], held)))),
+        # clicked: it grows back out of the app
+        s.fade([(0, 0), (4.8, 0), (4.95, 1)],
+               s.move([(0, app), (4.8, app), (5.5, (160, 67))],
+                      s.scale([(0, 0.08), (4.8, 0.08), (5.5, 1)], at(-68, -47, held)))),
+        s.click(*app, 4.7),
+        s.pointer((0, (262, 118)), (0.3, (262, 118)), (0.95, (160, 27)), (grab, (160, 27)), (dock_at, (160, 154)),
+                  (3.35, (160, 154)), (3.85, (196, 122)), (4, (196, 122)), (4.6, app), (5.3, app), (6.5, (262, 118))),
     ]
 
 
@@ -942,28 +971,6 @@ def caffeine(s):
         s.click(204, 112, 1.1), s.click(226, 112, 2.2), s.click(143, 110, 3.5),
         s.pointer((0, (276, 158)), (0.3, (276, 158)), (0.95, (204, 112)), (1.6, (204, 112)), (2, (226, 112)), (2.4, (226, 112)),
                   (3.1, (143, 110)), (4.2, (143, 110)), (5.6, (276, 158))),
-    ]
-
-
-@picture('top-bar-volume', steps=[0.2, 2.6], still=3.75, length=7)
-def top_bar_volume(s):
-    def slider(x, y, w, track, cls='ink'):
-        fill = s.animate('width', *((t, w * v) for t, v in track))
-        knob = s.animate('cx', *((t, x + w * v) for t, v in track))
-        return (rect(x, y, w, 5, 2.5, 'soft') + rect(x, y, w * track[0][1], 5, 2.5, cls, '', fill)
-                + f'<circle cx="{num(x + w * track[0][1])}" cy="{num(y + 2.5)}" r="5" class="{cls}">{knob}</circle>')
-    row = speaker(8, 5) + bar(30, 8.5, 34, 5)
-    return [
-        top_bar(),
-        # the list of controls that can be added
-        s.shown(0, 2.5, at(48, 62, box(0, 0, 132, 84, 8), at(8, 58, circle(15, 9, 4, 'soft'), bar(30, 6.5, 44, 5, 'soft')),
-                           at(8, 7, circle(15, 11, 4, 'soft'), bar(30, 8.5, 38, 5, 'soft')), rect(8, 32, 116, 22, 6, 'soft'), at(8, 32, row)), fade=0.15),
-        s.fade([(0, 0), (0.95, 0), (1.05, 1), (1.9, 1), (2.1, 0)],
-               s.move([(0, (56, 94)), (1.1, (56, 94)), (2, (172, 13))], rect(0, 0, 84, 22, 7, 'hot'), row)),
-        s.fade([(0, 0), (1.95, 0), (2.15, 1), (6.4, 1), (6.7, 0)], speaker(182, 17.5),
-               slider(204, 21, 50, [(0, 0.3), (3.4, 0.3), (3.9, 0.6), (4.2, 0.6), (4.7, 0.9)], 'hot')),
-        wheel(s, 213, 74, 3.1, 2, down=False),
-        s.pointer((0, (262, 130)), (0.3, (262, 130)), (0.95, (116, 106)), (1.1, (116, 106)), (2, (228, 26)), (5.6, (228, 26)), (6.7, (262, 130))),
     ]
 
 

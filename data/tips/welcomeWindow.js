@@ -9,7 +9,8 @@ import {content, findTip} from './content.js';
 import {TipPicture} from './tipPicture.js';
 import {TipCard, TipSteps, mayAnimate} from './tipWidgets.js';
 
-const WIDTH = 600;
+// (its picture sets the height: four steps below it still fit a 1280x720 screen)
+const WIDTH = 560;
 const PICTURE_HEIGHT = WIDTH * 9 / 16;
 
 export const WelcomeWindow = GObject.registerClass(class WelcomeWindow extends Adw.ApplicationWindow {
@@ -63,16 +64,19 @@ export const WelcomeWindow = GObject.registerClass(class WelcomeWindow extends A
         const words = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 5, css_classes: ['welcome-page']});
         const align = steps ? {xalign: 0} : {justify: Gtk.Justification.CENTER};
         words.append(new Gtk.Label({label: title, wrap: true, css_classes: ['title-1'], ...align}));
-        words.append(new Gtk.Label({label: about, wrap: true, css_classes: ['dimmed'], ...align}));
+        if (about)
+            words.append(new Gtk.Label({label: about, wrap: true, css_classes: ['dimmed'], ...align}));
 
         let picture = null;
         if (name) {
             picture = new TipPicture({picture: name, css_classes: ['welcome-picture']});
             page.append(picture);
         } else {
+            // (this spacing makes the three equally wide)
             const cards = new Gtk.Box({
-                spacing: 12, homogeneous: true,
+                spacing: 10, homogeneous: true,
                 margin_start: 18, margin_end: 18, height_request: PICTURE_HEIGHT,
+                css_classes: ['welcome-cards'],
             });
             for (const id of tips) {
                 const card = new TipCard(findTip(id).tip, {about: false});
@@ -110,6 +114,6 @@ export const WelcomeWindow = GObject.registerClass(class WelcomeWindow extends A
         });
         const last = index === this._carousel.n_pages - 1;
         this._back.label = index ? 'Back' : 'Skip';
-        this._next.label = last ? 'See All Tips' : index ? 'Next' : 'Start';
+        this._next.label = last ? 'Open Tips' : index ? 'Next' : 'Start';
     }
 });

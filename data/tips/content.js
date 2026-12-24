@@ -8,6 +8,9 @@
 //               default on the website
 //   {Ctrl+V}    any other name in braces is just those keys
 //
+// A group has full tips (with a picture and steps) and sections of quick ones
+// ({title, text, list, opens}; all but the title may be missing).
+//
 // The format is checked by turtle-tools/pr-check.py.
 
 import Gio from 'gi://Gio';
@@ -98,7 +101,7 @@ const plain = text => parseText(text).map(piece => piece.text).join('').toLowerC
 
 /**
  * @param {string} query - what the user typed
- * @returns {{tips: object[], quick: {text: string, group: object}[]}} the tips with every word of it
+ * @returns {{tips: object[], quick: object[]}} the tips with every word of it
  */
 export function searchTips(query) {
     const words = query.toLowerCase().split(/\s+/).filter(word => word);
@@ -108,9 +111,9 @@ export function searchTips(query) {
     };
     return {
         tips: content.groups.flatMap(group => group.tips.filter(tip =>
-            matches(group, tip.title, tip.about, ...tip.steps, tip.note ?? ''))),
-        quick: content.groups.flatMap(group => group.quick.filter(text => matches(group, text))
-            .map(text => ({text, group}))),
+            matches(group, tip.title, tip.about ?? '', ...tip.steps, tip.note ?? ''))),
+        quick: content.groups.flatMap(group => group.quick.flatMap(({name = '', tips}) => tips.filter(tip =>
+            matches(group, name, tip.title, tip.text ?? '', ...tip.list ?? [], tip.opens?.where ?? '')))),
     };
 }
 

@@ -178,26 +178,30 @@ def check_tips(errors: list[str]) -> None:
         elif steps and len(steps) != len(pictures[name]["steps"]):
             bad(where, f"{len(steps)} steps, but its picture shows {len(pictures[name]['steps'])}")
 
-    for group in content["groups"]:
-        if not (tips_dir / "icons" / f"tips-{group['id']}-symbolic.svg").is_file():
-            bad(group["id"], "no icon for this group")
-        check_texts(group["id"], group["quick"])
-    for tip in tips:
-        where = tip["id"]
-        check_texts(where, [tip["title"], tip["about"], *tip["steps"], tip.get("note", "")])
-        check_picture(where, where, tip["steps"])
-        if tip.get("needs") not in (None, "touchpad", "second-monitor"):
-            bad(where, f"unknown \"needs\": {tip['needs']}")
-        opens = tip.get("opens", {})
+    def check_opens(where: str, opens: dict) -> None:
         if "settings" in opens:
             page = opens["settings"].split()[0]
             if not any((ROOT / "turtle-settings" / "panels").glob(f"*/gnome-{page}-panel.desktop.in")):
                 bad(where, f"Settings has no page named {page}")
 
+    for group in content["groups"]:
+        if not (tips_dir / "icons" / f"tips-{group['id']}-symbolic.svg").is_file():
+            bad(group["id"], "no icon for this group")
+        for tip in (tip for section in group["quick"] for tip in section["tips"]):
+            check_texts(tip["title"], [tip["title"], tip.get("text", ""), *tip.get("list", [])])
+            check_opens(tip["title"], tip.get("opens", {}))
+    for tip in tips:
+        where = tip["id"]
+        check_texts(where, [tip["title"], tip.get("about", ""), *tip["steps"], tip.get("note", "")])
+        check_picture(where, where, tip["steps"])
+        if tip.get("needs") not in (None, "touchpad", "second-monitor"):
+            bad(where, f"unknown \"needs\": {tip['needs']}")
+        check_opens(where, tip.get("opens", {}))
+
     for number, page in enumerate(content["welcome"], 1):
         where = f"welcome page {number}"
         for version in (page, {**page, **page.get("withoutTouchpad", {})}):
-            check_texts(where, [version["title"], version["about"], *version.get("steps", [])])
+            check_texts(where, [version["title"], version.get("about", ""), *version.get("steps", [])])
             if "picture" in version:
                 check_picture(where, version["picture"], version.get("steps", []))
     named = content["start"] + [i for page in content["welcome"] for i in page.get("tips", [])]

@@ -7,7 +7,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 
 import {content, findTip, searchTips} from './content.js';
 import * as Shell from './shellService.js';
-import {TipPlayer, TipSteps, TipText, cardGrid, needsLabel, plainList} from './tipWidgets.js';
+import {QuickTip, TipPlayer, TipSteps, TipText, cardGrid, needsLabel, plainList} from './tipWidgets.js';
 
 const VERTICAL = Gtk.Orientation.VERTICAL;
 const PAGE_WIDTH = 640;
@@ -24,7 +24,6 @@ function title(text, about) {
     return box;
 }
 
-const quickList = texts => plainList(texts.map(text => new TipText(text)));
 
 // A page with a header bar and scrolling content. More goes in `body`.
 const TipsPage = GObject.registerClass(class TipsPage extends Adw.NavigationPage {
@@ -133,7 +132,7 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
         } catch (e) {
             // (Turtle Shell was updated, but still runs the old version.)
             console.warn(`Tips: can't open it: ${e.message}`);
-            this._toasts.add_toast(new Adw.Toast({title: 'Couldn’t open it. Log out and back in, then try again.'}));
+            this._toasts.add_toast(new Adw.Toast({title: 'Couldn’t open that page. Log out and back in, then try again.'}));
         }
     }
 
@@ -141,18 +140,24 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
 
     _startPage() {
         const page = new TipsPage({name: 'Start Here'});
-        page.body.append(title('Start Here', 'Eight tips worth knowing first.'));
+        page.body.append(title('Start Here', 'Key features to learn first.'));
         page.body.append(cardGrid(content.start.map(id => findTip(id).tip), tip => this._pushTip(tip)));
         return page;
     }
 
     _groupPage({name, tips, quick}) {
         const page = new TipsPage({name});
-        page.body.append(title(name, `${count(tips.length, 'tip', 'tips')} and ${quick.length} quick ones`));
+        page.body.append(title(name));
         page.body.append(cardGrid(tips, tip => this._pushTip(tip)));
-        page.body.append(heading('Quick Tips'));
-        page.body.append(quickList(quick));
+        for (const section of quick) {
+            page.body.append(heading(section.name ?? 'Quick Tips'));
+            page.body.append(this._quickList(section.tips));
+        }
         return page;
+    }
+
+    _quickList(tips) {
+        return plainList(tips.map(tip => new QuickTip(tip, () => this._open(tip.opens))));
     }
 
     _tipPage(tip) {
@@ -185,7 +190,7 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
             page.body.append(new TipText(tip.note, {css_classes: ['dimmed', 'tip-aside']}));
         if (tip.opens) {
             const button = new Gtk.Button({
-                label: tip.opens.spotlight ? 'Try It' : 'Open Settings',
+                label: tip.opens.spotlight ? 'Open Spotlight' : 'Open Settings',
                 tooltip_text: tip.opens.where ?? null,
                 halign: Gtk.Align.START, css_classes: ['pill', 'suggested-action', 'tip-aside'],
             });
@@ -197,7 +202,7 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
 
     _shortcutsPage() {
         const page = new TipsPage({name: 'Shortcuts'});
-        page.body.append(title('Shortcuts', 'If you change one in Settings, it changes here too.'));
+        page.body.append(title('Shortcuts', 'Shortcuts shown here reflect your current Settings.'));
         for (const {name, items} of content.shortcuts) {
             page.body.append(heading(name));
             page.body.append(plainList(items.map(item => {
@@ -266,7 +271,7 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
                 page.body.remove(child);
             if (!found) {
                 page.body.append(new Adw.StatusPage({
-                    icon_name: 'edit-find-symbolic', title: 'No Tips Found', description: 'Try a different word.', vexpand: true,
+                    icon_name: 'edit-find-symbolic', title: 'No Tips Found', description: 'Try a different search term.', vexpand: true,
                 }));
                 return;
             }
@@ -274,7 +279,7 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
             page.body.append(cardGrid(tips, tip => this._pushTip(tip)));
             if (quick.length) {
                 page.body.append(heading('Quick Tips'));
-                page.body.append(quickList(quick.map(({text}) => text)));
+                page.body.append(this._quickList(quick));
             }
         };
         return page;

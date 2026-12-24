@@ -85,7 +85,7 @@ async function testFirstLogin(keyboard) {
     await settle(1500);
     check(global.display.focus_window === welcome, 'the welcome has the focus');
     const {width, height} = welcome.get_frame_rect();
-    check(width >= 600 && width < 680 && height > 500 && height < 700, `the welcome has a good size (${width}x${height})`);
+    check(width >= 560 && width < 640 && height > 500 && height < 690, `the welcome has a good size (${width}x${height})`);
     await screenshot('welcome');
     /* eslint-disable no-await-in-loop */
     for (let i = 0; i < 5; i++) {
@@ -139,7 +139,7 @@ async function testDriver() {
             } else if (word === 'spotlight') {
                 await waitFor(() => Main.spotlight.isOpen, `Spotlight (${what})`);
                 await settle(400);
-                check(Main.spotlight.mode === what, `Try It opens Spotlight's ${what} view`);
+                check(Main.spotlight.mode === what, `Open Spotlight opens Spotlight's ${what} view`);
                 Main.spotlight.close();
                 await waitFor(() => !Main.spotlight.isOpen, 'Spotlight to close');
             } else if (word === 'settings') {

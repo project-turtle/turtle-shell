@@ -12,7 +12,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 
 import {content, findTip} from '../../data/tips/content.js';
 import {TipPicture} from '../../data/tips/tipPicture.js';
-import {TipCard, TipPlayer, TipSteps, TipText} from '../../data/tips/tipWidgets.js';
+import {QuickTip, TipCard, TipPlayer, TipSteps, TipText} from '../../data/tips/tipWidgets.js';
 import {TipsWindow} from '../../data/tips/tipsWindow.js';
 import {WelcomeWindow} from '../../data/tips/welcomeWindow.js';
 
@@ -83,9 +83,14 @@ async function testPages(window) {
         window.openGroup(group.id);
         await sleep(400);
         cards = all(shown(), TipCard);
-        check(cards.length === group.tips.length && !looksWrong(shown()) &&
+        const quick = group.quick.flatMap(section => section.tips);
+        check(cards.length === group.tips.length && all(shown(), QuickTip).length === quick.length && !looksWrong(shown()) &&
             window._sidebar.selected_item.title === group.name, `${group.name} looks right (${looksWrong(shown())})`);
         await shot(`group-${group.id}`);
+        const {vadjustment} = all(shown(), Gtk.ScrolledWindow)[0];
+        vadjustment.value = vadjustment.upper;
+        await sleep(200);
+        await shot(`quick-${group.id}`);
         for (const tip of group.tips) {
             window.openTip(tip.id);
             await sleep(350);
@@ -105,7 +110,8 @@ async function testTip(window) {
     await sleep(400);
     all(shown(), TipCard).find(card => card.tip.id === 'window-pull-out').emit('clicked');
     await sleep(600);
-    check(texts(shown()).includes('Pull a window out of the dock'), 'a card opens its tip');
+    const {title} = findTip('window-pull-out').tip;
+    check(texts(shown()).includes(title), 'a card opens its tip');
     const {picture} = all(shown(), TipPlayer)[0];
     const steps = all(all(shown(), TipSteps)[0], Gtk.Button);
     const lit = () => steps.map(step => step.has_css_class('current')).indexOf(true);
@@ -119,7 +125,7 @@ async function testTip(window) {
     check(texts(shown()).includes(content.groups[0].tips[2].title), 'the next tip follows');
     button(shown(), 'Previous Tip').emit('clicked');
     await sleep(400);
-    check(texts(shown()).includes('Pull a window out of the dock'), 'and back');
+    check(texts(shown()).includes(title), 'and back');
     window._pageView.pop();
     await sleep(600);
     check(all(shown(), TipCard).length === content.groups[0].tips.length, 'Back shows the group again');
@@ -136,7 +142,7 @@ async function testShellButtons(window) {
     const tips = content.groups.flatMap(group => group.tips).filter(tip => tip.opens);
     window.openTip(tips.find(tip => tip.opens.spotlight).id);
     await sleep(400);
-    button(shown(), 'Try It').emit('clicked');
+    button(shown(), 'Open Spotlight').emit('clicked');
     await tell(`spotlight ${tips.find(tip => tip.opens.spotlight).opens.spotlight}`);
 
     const {id, opens} = tips.find(tip => tip.opens.settings?.startsWith('turtle '));
@@ -208,10 +214,10 @@ async function testNarrow(window) {
     await shot('narrow-tip');
     window._split.show_content = false;
     await sleep(500);
-    window._search.text = 'video';
+    window._search.text = 'picture';
     await sleep(900);
     check(window._split.show_content && window._searchPage.entry.get_mapped() &&
-        window._searchPage.entry.text === 'video' && !looksWrong(shown()), `narrow search shows results and its field (${looksWrong(shown())})`);
+        window._searchPage.entry.text === 'picture' && !looksWrong(shown()), `narrow search shows results and its field (${looksWrong(shown())})`);
     await shot('narrow-search');
     window._searchPage.entry.text = '';
     await sleep(500);
@@ -224,22 +230,26 @@ async function testWelcome(app) {
         welcome.present();
         /* eslint-disable no-await-in-loop */
         await sleep(900);
+        const height = welcome.get_height();
+        check(height <= 688, `the welcome fits below the top bar of a small screen (${height})`);
         const names = [];
         for (let i = 0; i < content.welcome.length; i++) {
             const page = welcome._carousel.get_nth_page(i);
             const playing = all(page, TipPicture).filter(picture => picture.playing);
             names.push(...playing.map(picture => picture.picture));
             check(!looksWrong(page), `page ${i + 1} of the welcome looks right (${looksWrong(page)})`);
-            if (touchpad && i === 3)
-                await shot('welcome-touchpad');
+            if (touchpad && all(page, TipPicture).some(picture => ['search', 'workspaces'].includes(picture.picture)))
+                await shot(`welcome-touchpad-${i + 1}`);
             if (i === content.welcome.length - 1)
                 break;
             welcome._next.emit('clicked');
             await sleep(800);
         }
-        const workspaces = touchpad ? 'workspaces' : 'workspaces-scroll';
-        check(names.join() === `welcome,search,window-picker,${workspaces},clipboard`,
+        const [search, workspaces] = touchpad ? ['search', 'workspaces'] : ['search-keys', 'workspaces-scroll'];
+        check(names.join() === `welcome,${search},window-picker,${workspaces},clipboard`,
             `only the page's own picture moves (${names.join()})`);
+        const heights = all(welcome, TipCard).map(card => card.get_height());
+        check(new Set(heights).size === 1, `the cards on the last page are as high (${heights})`);
         if (touchpad)
             welcome._next.emit('clicked');
         else

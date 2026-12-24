@@ -12,8 +12,8 @@ The Tips app is built (`data/tips/`). What's New and the website are still a pla
 - **Tips is an app** that comes with Turtle Shell. **turtleos.org/tips** shows the same tips, made from the same files.
 - **After a first install, Tips opens by itself** with a short welcome.
 - **What's New is a page in Settings**, at the top of the sidebar until you've read it, and always in System → About.
-- **Every full tip has a drawn, moving picture and two or three numbered steps.** The pictures are animated SVG files.
-- **32 full tips and 53 quick tips** in eight groups, plus a page of shortcuts.
+- **Every full tip has a drawn, moving picture and two to four numbered steps.** The pictures are animated SVG files.
+- **31 full tips and 58 quick tips** in eight groups, plus a page of shortcuts.
 
 ## App or website?
 
@@ -32,11 +32,11 @@ The app is a small GTK 4 and libadwaita app written in GJS, like the helpers alr
 ## What's in the app
 
 - **First run:** on the first login after installing, Tips opens by itself with a welcome, four basics (Spotlight, windows in the dock, workspaces, clipboard history), and a last page that leads to the rest. **Skip** is always there. It opens once. People who already use Turtle Shell when Tips ships don't get it; they see Tips in What's New.
-- **No touchpad?** The workspaces step shows scrolling over the dots instead of a swipe.
+- **No touchpad?** The workspaces page shows scrolling over the dots instead of a swipe, and the Spotlight page leaves its swipe out.
 - **Sidebar:** Search, Start Here, the eight groups, Shortcuts.
 - **Start Here:** eight tips picked from the groups. The tips are not written twice.
-- **A group:** cards for the full tips, then the quick tips as a plain list. Pointing at a card plays its picture.
-- **A tip:** the picture, the steps, one "good to know" line at most, and a button when there is something to open (**Try It** or **Open Settings**).
+- **A group:** cards for the full tips, then the quick tips, sorted under short headings. Pointing at a card plays its picture.
+- **A tip:** the picture, the steps, one "good to know" line at most, and a button when there is something to open (**Open Spotlight** or **Open Settings**).
 - **Steps follow the picture.** The step being shown lights up. Clicking a step plays that part.
 - **Tips that need hardware** (a touchpad, a second monitor) stay visible and say what they need.
 - **Shortcuts** are read from the user's settings, so changed ones are right.
@@ -74,11 +74,11 @@ Decided: drawn, not recorded, in the **Spot** style: outlines, flat, few details
 - The player (`data/tips/tipPicture.js`) does all of this, and the VM test `tipsPictures` checks it.
 - Not tested yet: a real computer, and power use.
 
-**Size:** all 35 together are 201 KB.
+**Size:** all 35 together are 202 KB.
 
 **Settings' current pictures** are WebM videos made by `make-illustrations.py`: 19 of them, 5 to 57 KB each, 531 KB together. Size isn't a problem. The limits are one color only, a fixed resolution, and a video player for each one. They could move to the same SVG format later, as separate work.
 
-All 35 are drawn: one per full tip, the welcome, and the workspaces page of the first run with and without a touchpad. Each picture has to show every numbered step of its tip; `pr-check.py` compares the numbers.
+All 35 are drawn: one per full tip, the welcome, the workspaces page of the first run with and without a touchpad, and its Spotlight page without one. Each picture has to show every numbered step of its tip; `pr-check.py` compares the numbers.
 
 ## What's New
 
@@ -112,8 +112,8 @@ Each pull request that changes something users can see adds one file:
 // data/tips/changes/2026-12-22-pip-snap.json
 {
   "type": "new",
-  "title": "Snap a video to a corner",
-  "text": "Throw a floating video and it finds its place.",
+  "title": "Snap picture-in-picture windows to edges",
+  "text": "Release a picture-in-picture window to glide it to a screen edge or corner.",
   "tip": "pip-snap"
 }
 ```
@@ -172,11 +172,13 @@ Every step needs VM tests. Before the app ships, try every tip in a VM and corre
 
 ## The tips
 
-All texts are in [`data/tips/tips.json`](../../data/tips/tips.json): 32 full tips and 53 quick ones, plus the welcome, Start Here, and Shortcuts. **Full** tips get a picture and steps. **Quick** tips are one line. Every text was checked against the code.
+All texts are in [`data/tips/tips.json`](../../data/tips/tips.json): 31 full tips and 58 quick ones, plus the welcome, Start Here, and Shortcuts. **Full** tips get a picture and steps. **Quick** tips have a title that says what you can do and one or two sentences that say how, with bullets where there are several cases. Every text was checked against the code.
+
+**Writing:** plain instructions. Say what to do and what happens, use the names shown on screen, and leave out anything that is only there for flavor.
 
 ### Left out on purpose
 
-- **Things people find on their own:** clicking to open an app, the volume slider, connecting Wi-Fi.
+- **Things people find on their own:** clicking to open an app, changing the volume, connecting Wi-Fi.
 - **Things that work without you:** tray icons, windows returning to their monitor (one line in a tip), no "Window is ready" messages.
 - **Fine-tuning:** blur radius, border strength, seam color. One quick tip points to Advanced.
 - **For developers:** the `turtle-ext` command and extension hot reload. These belong on the extensions site.

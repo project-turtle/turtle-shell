@@ -126,6 +126,33 @@ export const TipSteps = GObject.registerClass(class TipSteps extends Gtk.Box {
     }
 });
 
+// A tip without a picture: what it does, how, and a button when it is a setting.
+export const QuickTip = GObject.registerClass(class QuickTip extends Gtk.Box {
+    constructor({title, text, list = [], opens}, open) {
+        super({spacing: 12});
+        const words = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, hexpand: true});
+        words.append(new Gtk.Label({label: title, xalign: 0, wrap: true, css_classes: ['heading']}));
+        if (text)
+            words.append(new TipText(text, {css_classes: ['dimmed']}));
+        for (const item of list) {
+            const row = new Gtk.Box({spacing: 8, css_classes: ['dimmed']});
+            row.append(new Gtk.Label({label: '•', valign: Gtk.Align.START}));
+            row.append(new TipText(item));
+            words.append(row);
+        }
+        if (opens)
+            words.append(new Gtk.Label({label: opens.where, xalign: 0, wrap: true, css_classes: ['caption', 'accent']}));
+        this.append(words);
+        if (opens) {
+            const button = new Gtk.Button({
+                icon_name: 'go-next-symbolic', tooltip_text: 'Open Settings', valign: Gtk.Align.CENTER, css_classes: ['flat'],
+            });
+            button.connect('clicked', open);
+            this.append(button);
+        }
+    }
+});
+
 // A picture with a button to pause it.
 export const TipPlayer = GObject.registerClass(class TipPlayer extends Gtk.Overlay {
     constructor(name) {
@@ -165,7 +192,7 @@ export const TipCard = GObject.registerClass(class TipCard extends Gtk.Button {
 
         const words = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, css_classes: ['tip-words']});
         words.append(new Gtk.Label({label: tip.title, xalign: 0, wrap: true, css_classes: ['heading']}));
-        if (about)
+        if (about && tip.about)
             words.append(new Gtk.Label({label: tip.about, xalign: 0, wrap: true, css_classes: ['dimmed']}));
         if (about && tip.needs) {
             const needs = needsLabel(tip);
