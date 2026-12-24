@@ -877,6 +877,94 @@ async function testFamilies() {
     check(realSwitches === 0, `no real workspace switch (${realSwitches})`);
 }
 
+// A window moved to another workspace with the keyboard stays where it is on
+// screen while the workspaces slide behind it.
+async function testMoveWithWindow() {
+    const overlay = () => Main.layoutManager.uiGroup.get_children()
+        .find(a => a.name === 'turtle-vws-switch');
+    const cloneIn = (parent, window) => parent?.get_children()
+        .find(a => a.source === window.get_compositor_private());
+    // A window's clone among those of a workspace.
+    const slidingClone = (ws, window) => cloneIn(overlay()?.get_children()
+        .find(a => a.name === 'turtle-vws-switch-strip')?.get_child_at_index(ws), window);
+    const offset = (clone, window) =>
+        clone.get_transformed_position()[0] - window.get_compositor_private().x;
+    const carriedStill = window => {
+        const clone = cloneIn(overlay(), window);
+        return clone && clone === overlay().get_last_child() && Math.abs(offset(clone, window)) < 0.01;
+    };
+    const midway = () => waitFor(() => {
+        const {t} = vws.getBlend(0);
+        return vws.isSwitching(0) && t > 0.2 && t < 0.8;
+    }, 'the slide to be part-way', 3000);
+    const done = async () => {
+        await waitFor(() => !overlay(), 'the slide to end', 5000);
+        await settle();
+    };
+    const seat = global.stage.context.get_backend().get_default_seat();
+    const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const press = async key => {
+        const keys = [Clutter.KEY_Super_L, Clutter.KEY_Shift_L, key];
+        for (const k of keys)
+            keyboard.notify_keyval(GLib.get_monotonic_time(), k, Clutter.KeyState.PRESSED);
+        for (const k of keys.reverse())
+            keyboard.notify_keyval(GLib.get_monotonic_time(), k, Clutter.KeyState.RELEASED);
+        await Scripting.sleep(20);
+    };
+
+    vws.switchMonitor(0, 0, {animate: false});
+    await settle();
+    const stays = await openWindow('Stays', 0);
+    const moved = await openWindow('Moved', 0);
+    moved.activate(rt());
+    await waitFor(() => moved.has_focus(), 'the window to move to have the focus');
+    const width = Main.layoutManager.monitors[0].width;
+    const stSettings = St.Settings.get();
+    stSettings.slow_down_factor = 8;
+
+    await press(Clutter.KEY_Page_Down);
+    check(vws.getWorkspaceOf(moved) === 1 && vws.getActive(0) === 1,
+        'the shortcut moves the window and the user to the next workspace');
+    await midway();
+    await screenshot('move-with-window');
+    let progress = vws.getProgress(0);
+    check(carriedStill(moved), 'the moved window stays in place, on top');
+    check(!slidingClone(0, moved) && !slidingClone(1, moved), 'and doesn\'t slide as well');
+    check(Math.abs(offset(slidingClone(0, stays), stays) + progress * width) < 2,
+        `the window left behind slides away (${offset(slidingClone(0, stays), stays)} at ${progress.toFixed(2)})`);
+    check(vws.isWindowOnWorkspace(moved, 0, 0) && vws.isWindowOnWorkspace(moved, 0, 1) &&
+        !vws.isWindowOnWorkspace(stays, 0, 1), 'the bar and dock see the moved window all the way');
+
+    // Back again before it ended: from where it was.
+    progress = vws.getProgress(0);
+    await press(Clutter.KEY_Page_Up);
+    check(vws.getActive(0) === 0 && vws.isSwitching(0) && vws.getProgress(0) > 0.05 &&
+        vws.getProgress(0) <= progress + 0.4,
+    `moving back turns the slide around (${progress.toFixed(2)} -> ${vws.getProgress(0).toFixed(2)})`);
+    check(carriedStill(moved), 'with the window still in place');
+    await done();
+    check(vws.getWorkspaceOf(moved) === 0 && visible(moved) && visible(stays) && moved.has_focus() &&
+        moved.get_compositor_private().opacity === 255 && stays.get_compositor_private().opacity === 255,
+    'both windows are back on the first workspace');
+
+    // Another switch during the slide leaves the window on its workspace.
+    await press(Clutter.KEY_Page_Down);
+    await midway();
+    vws.switchRelative(0, -1, {quick: true});
+    check(!cloneIn(overlay(), moved) && slidingClone(1, moved),
+        'a switch during it slides the moved window away with its workspace');
+    await done();
+    check(vws.getActive(0) === 0 && moved.is_hidden() && visible(stays), 'and leaves it there');
+
+    stSettings.slow_down_factor = 1;
+    for (const [window, name] of [[stays, 'Stays'], [moved, 'Moved']]) {
+        window.delete(rt());
+        // eslint-disable-next-line no-await-in-loop
+        await waitFor(() => !find(name), `${name} to close`);
+    }
+    await settle();
+}
+
 async function hideOverview() {
     if (Main.overview.visible) {
         const hidden = new Promise(resolve => {
@@ -956,6 +1044,7 @@ export async function run() {
     await testInsert();
     await testHotplug();
     await testFamilies();
+    await testMoveWithWindow();
     check(osds.length === 0, `no OSD popup on workspace switches (${osds})`);
 
     for (const w of display.list_all_windows()) {
