@@ -619,8 +619,10 @@ export const WorkspaceStrip = GObject.registerClass({
             return vws.canInsert(app ? null : window, this._monitorIndex, target.index);
         if (app)
             return true;
-        return !(window.get_monitor() === this._monitorIndex &&
-            vws.getWorkspaceOf(window) === target.index);
+        // (No workspace: it was closed during the drag, or is on all of them.)
+        const ws = vws.getWorkspaceOf(window);
+        return ws !== undefined &&
+            !(window.get_monitor() === this._monitorIndex && ws === target.index);
     }
 
     // Moves the window to target (see canDrop()), or opens a new window of

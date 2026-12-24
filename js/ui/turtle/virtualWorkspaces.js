@@ -212,6 +212,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._changedId = 0;
 
         this._ws = new Map();           // root window -> virtual workspace index
+        this._family = new Map();       // child window -> its root, as last seen
+        this._keyTarget = null;         // see _targetMonitor()
         this._windowSignals = new Map(); // window -> [signal ids]
         this._pending = new Map();      // new window, placed at its first map -> timeout id
         this._lastUserTime = new Map();
@@ -373,16 +375,22 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // The used workspaces plus one empty one at the end (which may be the
     // one shown).
     getCount(monitor) {
-        let last = -1;
-        for (const [root, ws] of this._ws) {
-            if (this._monitorOf(root) === monitor && this._isManaged(root))
-                last = Math.max(last, ws);
-        }
+        let last = this._lastUsed(monitor);
         for (const expected of this._expected) {
             if (expected.monitor === monitor)
                 last = Math.max(last, expected.ws);
         }
         return Math.min(Math.max(last + 2, this.getActive(monitor) + 1), MAX_WORKSPACES);
+    }
+
+    // The last workspace of the monitor with a window (-1: none).
+    _lastUsed(monitor) {
+        let last = -1;
+        for (const [root, ws] of this._ws) {
+            if (this._monitorOf(root) === monitor && this._isManaged(root))
+                last = Math.max(last, ws);
+        }
+        return last;
     }
 
     activateWindow(window, time) {
@@ -461,6 +469,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const root = rootOf(window);
         if (!this._isManaged(root))
             return;
+        // A switch running lands first, or it would end on its own workspace
+        // afterwards and leave the window behind.
+        this._finishAnimation();
+        this._cancelAnimation();
         const monitor = this._monitorOf(root);
         index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
         vwsLog(`move ${describe(root)} m${monitor}: ${this._ws.get(root)} -> ${index}`);
@@ -486,7 +498,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // workspace limit.
     canInsert(window, monitor, index) {
         const root = window ? rootOf(window) : null;
-        if (root && (!this._isManaged(root) || this._pending.has(root)))
+        if (root && !this._isPlaced(root))
             return false;
         if (this._overviewSwipe || !Main.layoutManager.monitors[monitor] ||
             index < 0 || index >= this.getCount(monitor))
@@ -515,8 +527,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     moveWindowTo(window, monitor, index, params = {}) {
         const {insert = false} = params;
         const root = rootOf(window);
-        if (!this._isManaged(root) || this._pending.has(root) ||
-            !Main.layoutManager.monitors[monitor])
+        if (!this._isPlaced(root) || !Main.layoutManager.monitors[monitor])
             return false;
         if (insert) {
             if (!this.canInsert(window, monitor, index))
@@ -687,11 +698,43 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         // Before the next frame, so indicators never lag a switch.
         this._changedId = GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+            this._syncFamilies();
             this._compact(); // shown with this 'changed'
             this._changedId = 0;
             this.emit('changed');
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    // Whether the window is there and has its place (a drag can outlive the
+    // window it drags).
+    _isPlaced(root) {
+        return this._windowSignals.has(root) && this._isManaged(root) &&
+            !this._pending.has(root);
+    }
+
+    // Only the root of a family of windows has a workspace of its own. An app
+    // can give a window a parent later, or take it away (or close it); mutter
+    // has no signal for that, so this looks before the workspaces are used.
+    _syncFamilies() {
+        for (const window of this._windowSignals.keys()) {
+            if (!this._isPlaced(window))
+                continue;
+            const root = rootOf(window);
+            if (root !== window) {
+                this._family.set(window, root);
+                this._ws.delete(window);
+                continue;
+            }
+            if (!this._ws.has(window)) {
+                const ws = this._backend.isHidden(window)
+                    ? this._ws.get(this._family.get(window))
+                    : this.getActive(this._monitorOf(window));
+                if (ws !== undefined)
+                    this._ws.set(window, ws);
+            }
+            this._family.delete(window);
+        }
     }
 
     // A monitor's workspaces were renumbered (map: old index -> new index
@@ -870,6 +913,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     }
 
     _onMonitorsChanged() {
+        // A switch running counts as done.
+        const running = this._switchAnimation;
+        if (running?.target !== undefined)
+            this._active[running.monitor] = running.target;
         this._cancelAnimation();
         // Monitor indices mean something else now.
         [...this._expected].forEach(e => this._dropExpected(e, 'dropped (monitors changed)'));
@@ -1022,8 +1069,13 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             window.connect('notify::user-time', () => this._onUserTime(window)),
             window.connect('workspace-changed', () => this._onWorkspaceChanged(window)),
             // Put on every workspace or taken off: the overview and the
-            // strips show it elsewhere.
-            window.connect('notify::on-all-workspaces', () => this._queueChanged()),
+            // strips show it elsewhere. Once off, it stays where it is then
+            // (_handleExternalMove()), not where it was before.
+            window.connect('notify::on-all-workspaces', () => {
+                if (window.is_on_all_workspaces())
+                    this._ws.delete(window);
+                this._queueChanged();
+            }),
             window.connect('notify::fullscreen', () => this._onFillsScreen(window)),
             window.connect('notify::maximized-horizontally', () => this._onFillsScreen(window)),
             window.connect('notify::maximized-vertically', () => this._onFillsScreen(window)),
@@ -1053,6 +1105,14 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         if (ids)
             ids.forEach(id => window.disconnect(id));
         this._windowSignals.delete(window);
+        // Windows it leaves behind (a dialog that stays open) keep their
+        // place; they are roots now (_syncFamilies()).
+        const ws = this._ws.get(window);
+        this._family.delete(window);
+        for (const [child, root] of this._family) {
+            if (root === window && ws !== undefined && !this._ws.has(child))
+                this._ws.set(child, ws);
+        }
         if (this._ws.delete(window))
             this._queueChanged();
         this._lastUserTime.delete(window);
@@ -1168,6 +1228,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         if (index === from)
             return;
 
+        this._syncFamilies();
         this._active[monitor] = index;
         this._queueChanged();
         const roots = this._rootsOn(monitor);
@@ -1444,11 +1505,18 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
 
     // --- keyboard ----------------------------------------------------------
 
+    // The focused window's monitor. On an empty workspace nothing has the
+    // focus: still the monitor of the last shortcut then, unless the pointer
+    // went to another one.
     _targetMonitor() {
         const focus = global.display.focus_window;
+        const pointer = global.display.get_current_monitor();
         if (focus && !this._backend.isHidden(focus))
-            return this._monitorOf(focus);
-        return global.display.get_current_monitor();
+            this._keyTarget = {monitor: this._monitorOf(focus), pointer};
+        else if (this._keyTarget?.pointer !== pointer ||
+            !Main.layoutManager.monitors[this._keyTarget.monitor])
+            this._keyTarget = {monitor: pointer, pointer};
+        return this._keyTarget.monitor;
     }
 
     _setupKeybindings() {
@@ -1487,11 +1555,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         Main.wm.setCustomKeybindingHandler('switch-to-workspace-last', modes, () => {
             const monitor = this._targetMonitor();
-            this.switchMonitor(monitor, this.getCount(monitor) - 2);
+            this.switchMonitor(monitor, this._lastUsed(monitor));
         });
         Main.wm.setCustomKeybindingHandler('move-to-workspace-last', modes, (_display, window) => {
             if (window)
-                this.moveWindow(window, this.getCount(this._monitorOf(window)) - 2);
+                this.moveWindow(window, this._lastUsed(this._monitorOf(window)));
         });
     }
 
@@ -1525,7 +1593,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         tracker.connect('end', this._swipeEnd.bind(this));
         global.display.bind_property('compositor-modifiers',
             tracker, 'scroll-modifiers', GObject.BindingFlags.SYNC_CREATE);
-        Main.overview.connect('showing', () => this._cancelAnimation());
+        Main.overview.connect('showing', () => {
+            this._finishAnimation();
+            this._cancelAnimation();
+        });
         const controls = Main.overview._overview?.controls;
         const sync = () => {
             tracker.enabled = !Main.overview.visible || this._overviewInWindowPicker();
@@ -1611,7 +1682,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             container.add_child(pile);
         const data = {
             monitor, container, strip, count, bgManagers,
-            hiddenActors: [],
+            hiddenActors: new Set(),
             width: geometry.width,
             slides,
             // The two workspaces it goes straight between (_animateTo()).
@@ -1701,7 +1772,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             });
             workspaces[ws].add_child(clone);
             if (!this._backend.isHidden(window)) {
-                hiddenActors.push(actor);
+                hiddenActors.add(actor);
+                actor.connectObject('destroy', () => hiddenActors.delete(actor), container);
                 actor.opacity = 0;
             }
         }
@@ -1741,10 +1813,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._switchAnimation = null;
         data.strip.remove_all_transitions();
         this._queueChanged();
-        for (const actor of data.hiddenActors) {
-            if (!actor.is_destroyed?.())
-                actor.opacity = 255;
-        }
+        for (const actor of data.hiddenActors)
+            actor.opacity = 255;
         data.bgManagers.forEach(m => m.destroy());
         data.container.destroy();
         global.compositor.enable_unredirect();

@@ -670,6 +670,8 @@ class VirtualWorkspacesView extends WorkspacesView {
         this._scrollTo(index, duration, () => {
             this._gestureActive = false;
             this._updateVisibility();
+            // (A shortcut may have switched it on meanwhile.)
+            this._scrollToActive();
         });
     }
 
