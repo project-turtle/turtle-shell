@@ -69,17 +69,17 @@ async function testLists() {
     await fakes('budsLink', BUDS, CONFIG, STATE);
     await t.sees('L 80% · R 76% · Playing sound', 'with BudsLink, the row shows each earbud');
 
-    // The icon and Connect both connect; the icon disconnects.
-    await t.press('button', 'Connect');
-    await t.called('Connect connects', 'Connect', KEYBOARD);
+    // The icon connects and disconnects.
+    await t.press('button', 'Connect to Keychron K2');
+    await t.called('the round button connects', 'Connect', KEYBOARD);
     await t.until(async () => (await fakes('device', KEYBOARD)).Connected, 'the keyboard to connect');
     await t.press('button', 'Disconnect Keychron K2');
-    await t.called('the round button disconnects', 'Disconnect', KEYBOARD);
+    await t.called('and disconnects', 'Disconnect', KEYBOARD);
     await t.sees('Connect to Keychron K2');
 
     // A device that isn't there.
     await fakes('pairing', KEYBOARD, 'gone');
-    await t.press('button', 'Connect');
+    await t.press('button', 'Connect to Keychron K2');
     await t.until(async () => (await t.lines()).some(l => /Couldn’t connect/i.test(l)), 'a failure is told');
     await t.screenshot('connect-failed');
 }

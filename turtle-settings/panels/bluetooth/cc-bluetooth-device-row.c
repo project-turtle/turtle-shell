@@ -17,7 +17,6 @@ struct _CcBluetoothDeviceRow {
 
     GtkWidget *icon_button;
     GtkWidget *sound_button;
-    GtkWidget *connect_button;
     GtkWidget *spinner;
 };
 
@@ -129,8 +128,6 @@ cc_bluetooth_device_row_sync (CcBluetoothDeviceRow *self)
     gtk_widget_set_focusable (self->sound_button, can_switch);
     gtk_widget_set_tooltip_text (self->sound_button, playing ? _("Playing Sound Here") : _("Play Sound Here"));
 
-    gtk_widget_set_visible (self->connect_button, !connected && !busy && connectable);
-    set_label (self->connect_button, _("Connect to %s"), name);
     gtk_widget_set_visible (self->spinner, busy);
 }
 
@@ -175,11 +172,6 @@ cc_bluetooth_device_row_init (CcBluetoothDeviceRow *self)
     gtk_widget_add_css_class (self->sound_button, "turtle-bt-sound");
     g_signal_connect_swapped (self->sound_button, "clicked", G_CALLBACK (on_sound_clicked), self);
     adw_action_row_add_suffix (row, self->sound_button);
-
-    self->connect_button = gtk_button_new_with_label (_("Connect"));
-    gtk_widget_set_valign (self->connect_button, GTK_ALIGN_CENTER);
-    g_signal_connect_swapped (self->connect_button, "clicked", G_CALLBACK (on_connect_clicked), self);
-    adw_action_row_add_suffix (row, self->connect_button);
 
     self->spinner = adw_spinner_new ();
     gtk_widget_set_valign (self->spinner, GTK_ALIGN_CENTER);
