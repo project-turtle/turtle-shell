@@ -382,16 +382,6 @@ export class PanelLayout {
         return this._buttons.get(id)?.container ?? null;
     }
 
-    // The box a zone's items go in.
-    zoneBox(zone) {
-        return {
-            left: this._panel._leftBox,
-            centerBefore: this._center.before,
-            centerAfter: this._center.after,
-            right: this._panel._rightBox,
-        }[zone];
-    }
-
     get center() {
         return this._center;
     }

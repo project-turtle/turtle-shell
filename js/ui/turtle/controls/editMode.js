@@ -534,7 +534,15 @@ export class Editor {
             'control-added', syncPalette,
             'control-removed', syncPalette,
             this);
-        Main.layoutManager.connectObject('system-modal-opened', () => this.exit(), this);
+        Main.layoutManager.connectObject(
+            'system-modal-opened', () => {
+                this._drag?.cancel(); // (Super+drag: without Edit Mode)
+                this.exit();
+            },
+            'monitors-changed', () => {
+                if (this._active)
+                    this._placePalette();
+            }, this);
     }
 
     get active() {
@@ -636,7 +644,7 @@ export class Editor {
             return () => this._openContextMenu(hit.id ? {...hit, zone: Zone.PANEL} : null, x, y);
         }
         if (button !== Clutter.BUTTON_PRIMARY)
-            return null;
+            return this._active ? () => {} : null;
         if (this._active) {
             if (hit.id)
                 return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});

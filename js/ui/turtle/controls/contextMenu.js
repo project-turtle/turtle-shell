@@ -364,7 +364,7 @@ export class ContextMenus {
 }
 
 /**
- * @param {Clutter.Event} event
+ * @param {Clutter.Event|null} event
  * @returns {number} its button (0 for other events)
  */
 export function eventButton(event) {

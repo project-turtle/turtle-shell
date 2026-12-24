@@ -59,7 +59,7 @@ export function bluezPathOf(path) {
  * @returns {string|null} the themed icon (data/icons/scalable/status/bbm-*)
  */
 export function iconNameOf(name) {
-    if (!name)
+    if (!name || typeof name !== 'string')
         return null;
     if (name.endsWith('-symbolic'))
         return name;
@@ -89,6 +89,16 @@ function parseJson(variant) {
     } catch {
         return {};
     }
+}
+
+// A list of texts from its JSON ([] for anything else).
+function listOf(value) {
+    return Array.isArray(value) ? value.map(String) : [];
+}
+
+// A text from its JSON.
+function textOf(value) {
+    return typeof value === 'string' ? value : '';
 }
 
 export class BudsLinkDevice extends Signals.EventEmitter {
@@ -137,7 +147,7 @@ export class BudsLinkDevice extends Signals.EventEmitter {
         const batteries = [];
         for (const n of [1, 2, 3]) {
             const icon = this.config[`battery${n}Icon`];
-            if (!icon)
+            if (!icon || typeof icon !== 'string')
                 continue;
             const status = this.state[`battery${n}Status`];
             const level = Number(this.state[`battery${n}Level`]) || 0;
@@ -176,7 +186,7 @@ export class BudsLinkDevice extends Signals.EventEmitter {
                     continue;
                 buttons.push({
                     index,
-                    name: this.config[`toggle${id}Button${index}Name`] ?? '',
+                    name: textOf(this.config[`toggle${id}Button${index}Name`]),
                     icon: iconNameOf(icon),
                 });
             }
@@ -184,7 +194,7 @@ export class BudsLinkDevice extends Signals.EventEmitter {
                 continue;
             toggles.push({
                 id,
-                title: this.config[`toggle${id}Title`] ?? '',
+                title: textOf(this.config[`toggle${id}Title`]),
                 value: Number(this.state[`toggle${id}State`]) || 0,
                 buttons,
             });
@@ -202,18 +212,18 @@ export class BudsLinkDevice extends Signals.EventEmitter {
         const id = Number(this.state.optionsBoxVisible) || 0;
         if (id < 1 || id > 4)
             return null;
-        const [type] = this.config[`optionsBox${id}`] ?? [];
+        const [type] = listOf(this.config[`optionsBox${id}`]);
         switch (type) {
         case 'slider':
             return {
                 id, type,
-                title: this.config[`box${id}SliderTitle`] ?? '',
+                title: textOf(this.config[`box${id}SliderTitle`]),
                 value: Number(this.state[`box${id}SliderValue`]) || 0,
             };
         case 'check-button':
             return {
                 id, type, title: '',
-                checks: (this.config[`box${id}CheckButton`] ?? []).slice(0, 2).map((label, i) => ({
+                checks: listOf(this.config[`box${id}CheckButton`]).slice(0, 2).map((label, i) => ({
                     index: i + 1,
                     label,
                     active: !!Number(this.state[`box${id}CheckButton${i + 1}State`]),
@@ -222,9 +232,9 @@ export class BudsLinkDevice extends Signals.EventEmitter {
         case 'radio-button':
             return {
                 id, type,
-                title: this.config[`box${id}RadioTitle`] ?? '',
+                title: textOf(this.config[`box${id}RadioTitle`]),
                 value: Number(this.state[`box${id}RadioButtonState`]) || 0,
-                options: (this.config[`box${id}RadioButton`] ?? []).slice(0, 4).map((label, i) => ({
+                options: listOf(this.config[`box${id}RadioButton`]).slice(0, 4).map((label, i) => ({
                     index: i + 1,
                     label,
                 })),

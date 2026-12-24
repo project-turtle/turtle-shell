@@ -485,6 +485,21 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
     // they can ask about unsaved work. Resolves to false if canceled.
     async _quitApps(attended) {
         this._quittingApps = true;
+        let quit = false;
+        try {
+            quit = await this._quitAppsHidden(attended);
+        } finally {
+            // Also when it failed: later requests must show this dialog.
+            if (!quit) {
+                this._quittingApps = false;
+                this._stopAltCapture();
+                this._dbusImpl.emit_signal('Canceled', null);
+            }
+        }
+        return quit;
+    }
+
+    async _quitAppsHidden(attended) {
         this._stopTimer();
         if (this.state !== ModalDialog.State.CLOSED) {
             await new Promise(resolve => {
@@ -496,13 +511,7 @@ class EndSessionDialog extends ModalDialog.ModalDialog {
             });
         }
 
-        if (await this._appQuitter.run({...QuitAppsContent[this._type](), attended}))
-            return true;
-
-        this._quittingApps = false;
-        this._stopAltCapture();
-        this._dbusImpl.emit_signal('Canceled', null);
-        return false;
+        return this._appQuitter.run({...QuitAppsContent[this._type](), attended});
     }
 
     async _confirm(signal, {attended = true, bootLoaderMenu = false} = {}) {
