@@ -24,6 +24,7 @@
 # Needs only Python. Commit the generated files along with this script.
 
 import json
+import sys
 from pathlib import Path
 
 W, H = 320, 180
@@ -1079,7 +1080,7 @@ def touchpad_speed(s):
 
 
 def main():
-    out = Path(__file__).resolve().parent / 'pictures'
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / 'pictures'
     out.mkdir(exist_ok=True)
     for name, info in PICTURES.items():
         body = ''.join(info['draw'](Scene(name, info['length'])))
