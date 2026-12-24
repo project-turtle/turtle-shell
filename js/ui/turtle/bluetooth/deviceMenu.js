@@ -40,7 +40,7 @@ import {Slider} from '../../slider.js';
 import {BudsLinkClient} from './budsLink.js';
 import {LOW_LEVEL, PICKABLE_ICONS, SoundDirection} from './store.js';
 
-const ICON_COLUMNS = 6;
+const ICON_COLUMNS = 8;
 // How the card orders batteries: the case between the earbuds.
 const BATTERY_ORDER = ['left', 'case', 'right', 'single'];
 
@@ -803,7 +803,7 @@ class TurtleBtDeviceCard extends St.BoxLayout {
         const row = new St.BoxLayout({style_class: 'turtle-bt-footer', x_expand: true});
         const reset = textButton(_('Reset'));
         reset.connect('clicked', () => {
-            this.device?.setCustomization({name: '', icon: ''});
+            this.device?.setCustomization({name: '', icon: '', caseIcon: ''});
             entry.text = '';
         });
         row.add_child(reset);

@@ -1,0 +1,386 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $CcBluetoothPairDialog: Adw.Dialog {
+  title: _("Pair New Device");
+  content-width: 400;
+  content-height: 440;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Stack stack {
+      transition-type: crossfade;
+
+      StackPage {
+        name: "search";
+
+        child: Box {
+          orientation: vertical;
+
+          Box looking_box {
+            orientation: vertical;
+            valign: center;
+            vexpand: true;
+            margin-start: 24;
+            margin-end: 24;
+
+            Image {
+              icon-name: "bluetooth-active-symbolic";
+              halign: center;
+              margin-bottom: 24;
+              accessible-role: presentation;
+
+              styles [
+                "turtle-bt-badge",
+                "large",
+                "on",
+                "searching",
+              ]
+            }
+
+            Label {
+              label: _("Looking for Devices…");
+              wrap: true;
+              justify: center;
+
+              styles [
+                "title-2",
+              ]
+            }
+
+            Label {
+              label: _("Put your device in pairing mode and keep it close");
+              wrap: true;
+              justify: center;
+              margin-top: 6;
+
+              styles [
+                "dimmed",
+              ]
+            }
+          }
+
+          ScrolledWindow found_window {
+            hscrollbar-policy: never;
+            vexpand: true;
+            visible: false;
+
+            child: Box {
+              orientation: vertical;
+              spacing: 12;
+              margin-top: 6;
+              margin-bottom: 12;
+              margin-start: 12;
+              margin-end: 12;
+
+              Box {
+                spacing: 9;
+                margin-start: 3;
+
+                Adw.Spinner {}
+
+                Label {
+                  label: _("Looking for devices…");
+                  ellipsize: end;
+
+                  styles [
+                    "dimmed",
+                  ]
+                }
+              }
+
+              ListBox found_list {
+                selection-mode: none;
+                row-activated => $on_row_activated(template);
+
+                accessibility {
+                  label: _("Devices");
+                }
+
+                styles [
+                  "boxed-list",
+                ]
+              }
+            };
+          }
+
+          Label visible_label {
+            wrap: true;
+            wrap-mode: word_char;
+            justify: center;
+            margin-top: 6;
+            margin-bottom: 18;
+            margin-start: 12;
+            margin-end: 12;
+
+            styles [
+              "caption",
+              "dimmed",
+            ]
+          }
+        };
+      }
+
+      StackPage {
+        name: "progress";
+
+        child: Box {
+          orientation: vertical;
+          margin-start: 24;
+          margin-end: 24;
+          margin-bottom: 24;
+
+          Box {
+            orientation: vertical;
+            valign: center;
+            vexpand: true;
+
+            Overlay {
+              halign: center;
+              margin-bottom: 18;
+
+              child: Box {
+                styles [
+                  "turtle-bt-spin",
+                ]
+              };
+
+              [overlay]
+              Image progress_icon {
+                halign: center;
+                valign: center;
+                accessible-role: presentation;
+
+                styles [
+                  "turtle-bt-badge",
+                  "large",
+                ]
+              }
+            }
+
+            Label progress_title {
+              wrap: true;
+              wrap-mode: word_char;
+              justify: center;
+
+              styles [
+                "title-2",
+              ]
+            }
+
+            Label progress_body {
+              wrap: true;
+              justify: center;
+              margin-top: 6;
+
+              styles [
+                "dimmed",
+              ]
+            }
+
+            Label progress_code {
+              visible: false;
+              wrap: true;
+              wrap-mode: char;
+              justify: center;
+              margin-top: 18;
+
+              styles [
+                "turtle-bt-code",
+              ]
+            }
+          }
+
+          Button {
+            label: _("_Cancel");
+            use-underline: true;
+            halign: center;
+            clicked => $on_progress_cancelled(template);
+
+            styles [
+              "pill",
+            ]
+          }
+        };
+      }
+
+      StackPage {
+        name: "ask";
+
+        child: Box {
+          orientation: vertical;
+          margin-start: 24;
+          margin-end: 24;
+          margin-bottom: 24;
+
+          Box {
+            orientation: vertical;
+            valign: center;
+            vexpand: true;
+
+            Image ask_icon {
+              halign: center;
+              margin-bottom: 18;
+              accessible-role: presentation;
+
+              styles [
+                "turtle-bt-badge",
+                "large",
+              ]
+            }
+
+            Label ask_title {
+              wrap: true;
+              wrap-mode: word_char;
+              justify: center;
+
+              styles [
+                "title-2",
+              ]
+            }
+
+            Label ask_body {
+              wrap: true;
+              wrap-mode: word_char;
+              justify: center;
+              margin-top: 6;
+
+              styles [
+                "dimmed",
+              ]
+            }
+
+            Label ask_code {
+              margin-top: 18;
+
+              styles [
+                "turtle-bt-code",
+              ]
+            }
+
+            Entry ask_entry {
+              halign: center;
+              xalign: 0.5;
+              margin-top: 18;
+              max-length: 16;
+              activates-default: true;
+              changed => $on_ask_entry_changed(template);
+
+              accessibility {
+                label: _("PIN");
+              }
+
+              styles [
+                "title-3",
+              ]
+            }
+          }
+
+          Box {
+            halign: center;
+            homogeneous: true;
+            spacing: 12;
+
+            Button {
+              label: _("_Cancel");
+              use-underline: true;
+              clicked => $on_ask_rejected(template);
+
+              styles [
+                "pill",
+              ]
+            }
+
+            Button ask_accept {
+              use-underline: true;
+              clicked => $on_ask_accepted(template);
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            }
+          }
+        };
+      }
+
+      StackPage {
+        name: "failed";
+
+        child: Box {
+          orientation: vertical;
+          margin-start: 24;
+          margin-end: 24;
+          margin-bottom: 24;
+
+          Box {
+            orientation: vertical;
+            valign: center;
+            vexpand: true;
+
+            Image failed_icon {
+              halign: center;
+              margin-bottom: 18;
+              accessible-role: presentation;
+
+              styles [
+                "turtle-bt-badge",
+                "large",
+              ]
+            }
+
+            Label failed_title {
+              wrap: true;
+              wrap-mode: word_char;
+              justify: center;
+
+              styles [
+                "title-2",
+              ]
+            }
+
+            Label {
+              label: _("Make sure it’s in pairing mode and close by");
+              wrap: true;
+              justify: center;
+              margin-top: 6;
+
+              styles [
+                "dimmed",
+              ]
+            }
+          }
+
+          Box {
+            halign: center;
+            homogeneous: true;
+            spacing: 12;
+
+            Button {
+              label: _("_Back");
+              use-underline: true;
+              clicked => $on_failed_back(template);
+
+              styles [
+                "pill",
+              ]
+            }
+
+            Button failed_retry {
+              label: _("_Try Again");
+              use-underline: true;
+              clicked => $on_failed_retry(template);
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            }
+          }
+        };
+      }
+    };
+  };
+}

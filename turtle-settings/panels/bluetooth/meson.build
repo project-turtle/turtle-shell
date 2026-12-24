@@ -11,6 +11,7 @@ i18n.merge_file(
 )
 
 ui_sources = files(
+  'cc-bluetooth-pair-dialog.blp',
   'cc-bluetooth-panel.blp',
 )
 
@@ -26,23 +27,42 @@ blueprints = custom_target(
 )
 
 sources = files(
+  'cc-bluetooth-device-page.c',
+  'cc-bluetooth-device-row.c',
+  'cc-bluetooth-obex.c',
+  'cc-bluetooth-pair-dialog.c',
+  'cc-bluetooth-pairing.c',
   'cc-bluetooth-panel.c',
+  'cc-bluetooth-pin.c',
+  'cc-bluetooth-ring.c',
+  'cc-bluetooth-sound.c',
+  'cc-bluetooth-store.c',
+  'cc-budslink.c',
 )
 
 sources += gnome.compile_resources(
   'cc-' + cappletname + '-resources',
   cappletname + '.gresource.xml',
+  # turtle-shell: Turtle Shell's own device icons
+  source_dir: ['.', '../../../data/icons/scalable/status'],
   c_name: 'cc_' + cappletname,
   export: true,
   dependencies: blueprints,
 )
 
-deps = common_deps + [gnome_bluetooth_dep]
+deps = common_deps + [
+  dependency('gsound'),
+  gnome_bluetooth_dep,
+  json_glib_dep,
+  libgvc_dep,
+  liblanguage_dep,
+  m_dep,
+]
 
 bluetooth_panel_lib = static_library(
   cappletname,
   sources: sources,
-  include_directories: top_inc,
+  include_directories: [top_inc, common_inc],
   dependencies: deps,
   c_args: cflags
 )

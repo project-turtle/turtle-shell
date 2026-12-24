@@ -33,6 +33,8 @@ Most Turtle code is in `panels/turtle/`, but a few upstream files carry small Tu
 
 - `panels/common/cc-mask-paintable.c`: shows `…@2x.webm` files at half their pixel size (sharp pictures on scaled screens, see [settings-pages](settings-pages.md)).
 
+- `panels/bluetooth/`: rewritten. It uses `gnome-bluetooth-3.0` directly instead of `BluetoothSettingsWidget` from `gnome-bluetooth-ui-3.0`, so pairing, PINs, and receiving files are here too (`cc-bluetooth-pairing.c`, `-pin.c`, `-obex.c`, ported from gnome-bluetooth). Keep Turtle's files; look at what upstream changed for airplane mode. `cc-bluetooth-lib.h` declares the functions Fedora ships no headers for: check it when gnome-bluetooth updates.
+
 - `panels/multitasking/`: deleted (Workspaces and Windows replace it). When upstream changed it, git reports a modify/delete conflict: `git rm -r` it again.
 
 Add a line here when you change another upstream file.
