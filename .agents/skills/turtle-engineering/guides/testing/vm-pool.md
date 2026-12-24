@@ -82,3 +82,8 @@ It builds your tree, copies it to `~/gnome-shell-neg` in the VM, applies the rev
 ```
 
 Snapshots are `cp --reflink` copies under `_work/vms/snapshots/` (instant on Btrfs/XFS, full copies elsewhere).
+
+To spare the host's SSD:
+
+- VM disks run with QEMU's `cache=unsafe`: writes wait in the host's RAM. If the host crashes or loses power while a VM runs, that VM's disk may be corrupt. Reset it (`./turtle vm reset vmN --up`).
+- Crashes in a VM leave no core file. The stack trace is still in the journal: `./turtle vm ssh vmN -- coredumpctl info`. If you need the core for `gdb`, override it on a VM you hold: put `[Coredump]` and `Storage=external` in `/etc/systemd/coredump.conf.d/90-keep.conf`, reproduce the crash, then delete that file.
