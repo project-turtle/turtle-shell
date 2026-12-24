@@ -566,6 +566,15 @@ def cmd_scale(
         print(dim(f"note: restart running VM(s) ({', '.join(running_existing)}) for new vCPU/RAM settings to apply"))
 
 
+# Tests abort gnome-shell and ibus-daemon a lot, and each saved core is up to 20 MB of disk writes.
+# With Storage=none a crash and its stack trace still reach the VM's journal; only the core file is gone.
+# Set on every boot, so VMs reset to an older snapshot get it too.
+NO_CORE_FILES = (
+    "f=/etc/systemd/coredump.conf.d/50-turtle.conf; [ -f $f ] || "
+    "{ sudo mkdir -p ${f%/*} && printf '[Coredump]\\nStorage=none\\n' | sudo tee $f >/dev/null; }"
+)
+
+
 def ensure_vm_up(name: str, wait_ssh: int = 90) -> None:
     vdir = _vm_dir(name)
     disk = vdir / "disk.qcow2"
@@ -603,7 +612,10 @@ def ensure_vm_up(name: str, wait_ssh: int = 90) -> None:
             "-cpu", "host",
             "-smp", str(cfg["cpus"]),
             "-m", str(cfg["memory"]),
-            "-drive", f"file={disk},if=virtio",
+            # cache=unsafe ignores the guest's flushes, so its writes gather in the host's RAM and reach
+            # the SSD in fewer, larger batches. If the host itself crashes, the disk may be corrupt:
+            # `./turtle vm reset` restores it.
+            "-drive", f"file={disk},if=virtio,cache=unsafe",
             "-drive", f"file={seed},if=virtio,format=raw,readonly=on",
             "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{cfg['port']}-:22",
             "-display", "none",
@@ -622,6 +634,7 @@ def ensure_vm_up(name: str, wait_ssh: int = 90) -> None:
             # vm-run-test.sh refuses to run without this marker (safety belt
             # against running it on a real machine).
             ssh_run(name, "mkdir -p ~/turtle-tools && touch ~/.turtle-vm", capture=True, check=False)
+            ssh_run(name, NO_CORE_FILES, capture=True, check=False)
             print(f"{ok('ready')} {name}")
             return
         time.sleep(1.5)
@@ -724,6 +737,9 @@ def _snapshot_save_restore(action: str, snap_name: str, target: str, boot_after:
             stop_vm(target)
         step(f"saving snapshot '{snap_name}' from {target} (CoW reflink)")
         _reflink_copy(disk, snap_path)
+        # The VM's last writes may still be in RAM only (cache=unsafe): a snapshot has to be on the disk.
+        with open(snap_path, "rb") as f:
+            os.fsync(f.fileno())
         print(ok(f"saved snapshot '{snap_name}'") + f" -> {snap_path}")
         if boot_after or was_running:
             ensure_vm_up(target)
