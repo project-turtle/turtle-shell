@@ -1,8 +1,8 @@
 # Tips and What's New
 
-The pictures and their player are being built (`data/tips/`). The rest is still a plan. Mockups (open them in a browser):
+The Tips app is built (`data/tips/`). What's New and the website are still a plan. Mockups (open them in a browser):
 
-- [Tips app](tips-mockup.html) (layout only, the picture style is being replaced)
+- [Tips app](tips-mockup.html) (layout only, with older pictures)
 - [First run](tips-first-run-mockup.html)
 - [What's New in Settings](whats-new-mockup.html)
 - [Picture styles](tips-picture-styles.html) (picked: 2, Spot)
@@ -13,7 +13,7 @@ The pictures and their player are being built (`data/tips/`). The rest is still 
 - **After a first install, Tips opens by itself** with a short welcome.
 - **What's New is a page in Settings**, at the top of the sidebar until you've read it, and always in System → About.
 - **Every full tip has a drawn, moving picture and two or three numbered steps.** The pictures are animated SVG files.
-- **32 full tips and 54 quick tips** in eight groups, plus a page of shortcuts.
+- **32 full tips and 53 quick tips** in eight groups, plus a page of shortcuts.
 
 ## App or website?
 
@@ -27,7 +27,7 @@ Both, with the app first.
 | People can find it before they install | No | Yes |
 | Easy to link to in a chat or bug report | No | Yes |
 
-The app is a small GTK 4 and libadwaita app written in GJS, like the helpers already in `data/`. It needs no new dependency. Suggested id: `org.gnome.Shell.Turtle.Tips`. It only shows up in the Turtle Shell session.
+The app is a small GTK 4 and libadwaita app written in GJS, like the helpers already in `data/`. It needs no new dependency. Its id is `org.gnome.Shell.Turtle.Tips`. It only shows up in the Turtle Shell session.
 
 ## What's in the app
 
@@ -74,11 +74,11 @@ Decided: drawn, not recorded, in the **Spot** style: outlines, flat, few details
 - The player (`data/tips/tipPicture.js`) does all of this, and the VM test `tipsPictures` checks it.
 - Not tested yet: a real computer, and power use.
 
-**Size:** 2 to 9 KB each, about 1 KB compressed. All 32 should stay under 250 KB.
+**Size:** all 35 together are 201 KB.
 
 **Settings' current pictures** are WebM videos made by `make-illustrations.py`: 19 of them, 5 to 57 KB each, 531 KB together. Size isn't a problem. The limits are one color only, a fixed resolution, and a video player for each one. They could move to the same SVG format later, as separate work.
 
-Drawn so far: seven tips, plus the welcome and the workspaces page of the first run. The rest of the tips still need one. Each picture has to show every numbered step of its tip. The old filled drawings in the app mockup can guide the motion.
+All 35 are drawn: one per full tip, the welcome, and the workspaces page of the first run with and without a touchpad. Each picture has to show every numbered step of its tip; `pr-check.py` compares the numbers.
 
 ## What's New
 
@@ -140,7 +140,12 @@ data/tips/
   pictures/            one SVG per full tip, and pictures.json with their step times
   make-pictures.py     draws the pictures
   tipPicture.js        plays one in the app
-  changes/<date>-<name>.json
+  turtle-tips.js       the app (`--welcome`, `--tip ID`)
+  welcomeWindow.js     the first run
+  tipsWindow.js        sidebar, pages, search
+  content.js           reads tips.json and fills in the user's shortcuts
+  shellService.js      asks the shell to open Spotlight or a Settings page
+  changes/<date>-<name>.json   (What's New, not built yet)
 ```
 
 Shortcuts are written as a setting name with a default, so the app shows the user's keys and the website shows the default.
@@ -157,9 +162,9 @@ Shortcuts are written as a setting name with a default, so the app shows the use
 Each step can be its own pull request.
 
 1. **Pictures:** the script that makes them, and the player. Done.
-2. **Content files:** `data/tips/`, the checks, and the rule in the process guide.
-3. **The app:** first run, sidebar, groups, tip pages, search, Shortcuts.
-4. **The rest of the pictures.**
+2. **Content files:** `data/tips/`, the checks, and the rule in the process guide. Done.
+3. **The app:** first run, sidebar, groups, tip pages, search, Shortcuts. Done, tested in VMs only.
+4. **The rest of the pictures.** Done.
 5. **What's New:** the "seen" list, the notification, the Settings page and sidebar item, the About row.
 6. **Website:** the three pages.
 
@@ -167,164 +172,7 @@ Every step needs VM tests. Before the app ships, try every tip in a VM and corre
 
 ## The tips
 
-**Full** tips get a picture and steps. **Quick** tips are one line.
-
-### Dock
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Pick the right window** | See every window of an app before you switch to it. | Settings → Desktop & Dock → Dock | Drawn |
-| **Pull a window out of the dock** | Bring a window from another workspace to where you are. | – | Drawn |
-| **Minimize by dragging down** | Put any window away without looking for a button. | Settings → Desktop & Dock → Dock | To draw |
-| **Keep a folder in the dock** | Open your files from anywhere, without opening Files. | – | To draw |
-| **Resize the dock** | Make it bigger or smaller right where it is. | Settings → Desktop & Dock → Dock | To draw |
-| **Drop files on the dock** | Open, move, or delete a file in one drag. | – | To draw |
-
-Quick tips:
-
-- Dots under an app are its windows. **Bright** ones are on screen, **dim** ones are minimized or on another workspace.
-- Middle-click an app to open a new window.
-- Right-click an app and choose **Quit** to close all its windows at once.
-- Drag an app or folder to the trash to take it off the dock.
-- Drag a drive to the trash to eject it.
-- Scroll over the dock to switch workspaces.
-- In full screen, push the pointer against the bottom edge to show the dock.
-- Right-click a pinned folder for **Sort By**, **View As**, and how many files to show.
-- Right-click an empty part of the dock to choose when it hides.
-- Make a click always open the last window: **Settings → Desktop & Dock → Dock → Click Action**.
-
-### Spotlight
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Open anything by typing** | Apps, settings, and commands like Restart are all here. | Spotlight | Drawn |
-| **Do math and convert units** | The answer appears as you type. | Spotlight | Drawn |
-| **Paste something you copied earlier** | Spotlight remembers the last things you copied. | Spotlight, Clipboard view | Drawn |
-| **Give an app its own shortcut** | Open your favorite app with one key press. | Settings → Keyboard → Launchers | To draw |
-| **Drag an app where you want it** | Pin it, or open it on the workspace you choose. | – | To draw |
-
-Quick tips:
-
-- Type **a** and a space to see all apps, or **v** and a space for the clipboard. Backspace goes back.
-- `Super+A` shows all your apps. Click a category to see only those.
-- Type **Empty Trash**, **Lock**, or **Restart** to do it right away.
-- Type the name of a Settings page to jump straight to it.
-- Pin a copied item from its **⋯** menu and it stays, even after you log out.
-- Save pictures you copy too: **Settings → Spotlight → Clipboard History**.
-- Pause the clipboard history from the **⋯** menu when you want privacy.
-- Add **in rad** to a calculation to use radians instead of degrees.
-- Make `Super` open Spotlight instead of the overview: **Settings → Keyboard → Super Key**.
-
-### Workspaces
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **See every window at once** | The overview shows your windows, with your workspaces on top. | – | To draw |
-| **Move a window to another workspace** | No need to open the overview first. | – | To draw |
-| **Add a workspace in between** | Make room exactly where you want it. | – | To draw |
-| **Switch one monitor at a time** (needs a second monitor) | Each monitor has its own workspaces. | – | To draw |
-| **Keep a window with you** | One window, on every workspace. | – | To draw |
-| **Make switching calmer** | For when a sliding screen is too much. | Settings → Workspaces → Switching | To draw |
-
-Quick tips:
-
-- Scroll over the dots in the top bar to switch workspaces.
-- On a second monitor, push the pointer against the top edge to show its dots.
-- Empty workspaces close by themselves when you leave them.
-- Scroll through workspaces as fast as your wheel turns: **Quick Workspace Scroll**.
-- Show only this workspace’s apps in `Super+Tab`: **Settings → Workspaces → App Switcher**.
-- Let the wallpaper move along: **Slide Wallpaper**.
-
-### Windows
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Drag a file from a window behind** | The window in front stays in front. | Settings → Windows → Dragging Files | To draw |
-| **Reach a covered window while dragging** | Windows come forward when you hold a file over them. | Settings → Windows → Dragging Files | To draw |
-| **Avoid clicking things by accident** | Let the first click only bring a window forward. | Settings → Windows → Background Windows | To draw |
-| **Snap a video to a corner** | Throw a floating video and it finds its place. | Settings → Windows → Picture-in-Picture | Drawn |
-| **Let a video get out of the way** | A floating video can move aside when you point at it. | Settings → Windows → Picture-in-Picture | To draw |
-
-Quick tips:
-
-- Make a floating video see-through when you point at it: **On Hover → Ghost**.
-- Darken the windows you aren’t using: **Dim Background Windows**.
-- Keep a window above the others: right-click its title bar, then **Pin to Top**.
-- Choose between the **Genie** and **Scale** minimize animations.
-- Move the close and minimize buttons to the other side: **Settings → Windows → Title Bar**.
-- Choose what double-clicking a title bar does.
-- Open your windows again after you log in: **Reopen Windows**.
-- Log out without closing apps first. They get a chance to save, and you can cancel.
-
-### Top Bar & Controls
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Rearrange quick settings** | Put the controls you use where you want them. | – | To draw |
-| **Turn off the screen without locking** | Rest your eyes, not your work. | – | To draw |
-| **Keep the screen awake** | Good for recipes, slides, and long downloads. | – | To draw |
-| **Change the volume from the top bar** | Put the slider where you can reach it. | – | To draw |
-
-Quick tips:
-
-- Right-click any control for its size, its click action, and more.
-- Middle-click a control to do its other action: turn it on, or open its menu.
-- Switch speakers from the name next to the volume slider.
-- Right-click **Power Off** to choose what’s in its menu.
-- Right-click the clock to show seconds or the weekday.
-- Right-click the battery to show its percentage.
-- Playing a game? The **Touchpad** control keeps the touchpad on while you type.
-- Show the top bar in full screen: **Settings → Desktop & Dock → Top Bar**.
-- Add more controls with Turtle Extensions, from **extensions.turtleos.org**.
-
-### Bluetooth & Sound
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Move the sound in one click** | Send it to your headphones, and back again. | – | To draw |
-| **Give a device your own name and icon** | Tell two pairs of headphones apart. | Settings → Bluetooth | To draw |
-
-Quick tips:
-
-- Click a device’s round icon to disconnect it.
-- Connected devices show their battery in the top bar.
-- Right-click that battery to show percentages.
-- Install **BudsLink** to see each earbud’s battery and use noise control.
-
-### Look & Color
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Match your wallpaper** | The desktop and your apps can take their color from it. | Settings → Appearance | To draw |
-
-Quick tips:
-
-- Color everything or just the highlights: **Apply Color To**.
-- Pick any color you like with **Custom**.
-- Make the top bar solid, or give it a soft shadow: **Settings → Desktop & Dock → Top Bar**.
-- Change the blur, borders, and shadows: **Appearance → Shell Appearance → Advanced**.
-- Older computer? Turn off **Transparency & Blur** to make it faster.
-
-### Touchpad & Pointer
-
-| Full tip | What it's for | Opens | Picture |
-|---|---|---|---|
-| **Swipe with three fingers** (needs a touchpad) | Three directions, three things to do. | Settings → Mouse & Touchpad | Drawn |
-| **Find a lost pointer** | It grows when you shake it. | Settings → Mouse & Touchpad | To draw |
-| **Fit the speed to your touchpad** (needs a touchpad) | Three swipes set the scrolling and gesture speed. | Settings → Mouse & Touchpad | To draw |
-
-Quick tips:
-
-- Make swiping down open Search instead of your apps.
-- Set the scrolling speed apart from the pointer speed.
-- Tapping while you type doing nothing? Turn off **Disable While Typing**.
-
-### Shortcuts page
-
-- **Spotlight:** Search `Super+Space`, Apps `Super+A`, Clipboard `Super+V`
-- **Windows & Workspaces:** Overview `Super`, Switch apps `Super+Tab`, Full screen `Super+F`, Hide the window `Super+H`
-- **System:** Notifications `Super+N`, Turn off the screen `Ctrl+Super+L`, Next keyboard layout `Ctrl+Super+Space`
-- **Open an App:** Home Folder `Super+E`, Calculator `Super+C`
+All texts are in [`data/tips/tips.json`](../../data/tips/tips.json): 32 full tips and 53 quick ones, plus the welcome, Start Here, and Shortcuts. **Full** tips get a picture and steps. **Quick** tips are one line. Every text was checked against the code.
 
 ### Left out on purpose
 

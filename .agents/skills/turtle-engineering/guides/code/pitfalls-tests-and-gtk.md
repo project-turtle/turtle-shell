@@ -28,6 +28,7 @@ Tips pictures are drawn by `data/tips/make-pictures.py` and played by `data/tips
 - **There is no way to jump to a time.** Put `begin="-2s"` on every animation and load again to start two seconds in.
 - **Without `set_frame_clock()` a picture shows its first frame**, even with a negative `begin`.
 - **Unknown attributes are reported as errors** (`data-*`, `aria-*`): keep them out of the files.
+- **Clips work inside clips and inside moving groups**, but GTK redraws only what changed and can leave the top pixel row of a removed text behind in a VM (specks in the Tips header bar). `GSK_DEBUG=full-redraw` makes it go away; it isn't in our code.
 - **GTK can't read a CSS variable from code.** Give an empty widget `color: var(--accent-bg-color)` and use `get_color()`. `css_changed` doesn't run on widgets with `visible: false`, so keep it visible (it has no size).
 
 ## Headless test & build traps
@@ -45,6 +46,8 @@ Tips pictures are drawn by `data/tips/make-pictures.py` and played by `data/tips
 - **`PerfHelper` auto-exits after 30 s idle.** Call `Scripting.disableHelperAutoExit()` at startup in any test that can run >25 s.
 - **`Scripting.waitLeisure()` / `H.settle()` wait for animations to finish.** Sample mid-animation states with plain `Scripting.sleep()`.
 - **Check drawn state, not just `metaWindow.is_hidden()`.** Verify `actor.visible` (`painted()`), non-zero window/popup geometry, and inspect screenshots.
+- **A new `.desktop` file takes the shell several seconds to notice.** Wait for `appSystem.lookup_app(id)` before using it (`tipsApp`).
+- **`metaWindow.delete()` needs `global.display.get_current_time_roundtrip()`** in tests. Time `0` gives a "bad serial" warning, which is fatal.
 - **`Mtk.Region.get_extents()` segfaults the shell from JS** (GJS crashes copying the returned `Mtk.Rectangle`, e.g. on a paint context's redraw clip in a test probe). Use `contains_point()`, `is_empty()` or `subtract()` instead.
 - **`console.warn()` is fatal in headless tests** (`G_DEBUG=fatal-warnings`). Use `console.log()` for expected non-fatal paths.
 - **Pending timers during test shutdown crash on disposed actors.** `main.js` runs a shutdown main loop; pending timeouts (like the 4 s "Screen Lock disabled" banner) can fire after actors are disposed. Always cancel timeouts on destroy.

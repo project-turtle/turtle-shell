@@ -28,9 +28,10 @@ T3 Code defaults new threads to worktrees, so you should already be in one. If a
 - **Keep the upstream diff small** (see [architecture](../code/architecture.md)).
 - **Fix the cause, not the symptom.** Read `ref/mutter/` and the module's header comment before adding timers or workarounds.
 - Put temporary scratch files, diff patches, probe scripts, and cropped screenshots in `_work/tmp/` (auto-pruned after 7 days) — not directly at the root of `_work/`.
+- **Changed how a feature works, its name, or where its setting is?** Update its tip in `data/tips/tips.json` (and its picture in `data/tips/make-pictures.py`, then run it).
 - New `js/ui/turtle/*.js` files must be listed in `js/js-resources.gresource.xml`.
 - New tests go in both `tests/meson.build` and `turtle-tools/tests.list` (recipe: [add-shell-test](../../../add-shell-test/SKILL.md)).
-- **Linting:** `eslint` is not installed on the host. Check JS syntax with `gjs -m` (or a VM run) and run `python3 turtle-tools/pr-check.py` to verify gresource entries, test parity, GSettings schemas, script syntax, and doc links in <5 s.
+- **Linting:** `eslint` is not installed on the host. Check JS syntax with `gjs -m` (or a VM run) and run `python3 turtle-tools/pr-check.py` to verify gresource entries, test parity, GSettings schemas, script syntax, tips, and doc links in <5 s.
 
 ## Testing (pick the right tier)
 
