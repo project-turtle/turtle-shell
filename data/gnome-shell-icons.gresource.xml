@@ -99,12 +99,16 @@
     <file preprocess="xml-stripblanks">scalable/status/bbm-case-normal-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-case-oval-short-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-case-oval-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/bbm-case-pill-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-case-round-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-case-square-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-computer-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-bean-left-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-bean-right-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-bean-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-flatstem-left-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-flatstem-right-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-flatstem-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-left-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-neckband-symbolic.svg</file>
     <file preprocess="xml-stripblanks">scalable/status/bbm-earbuds-right-symbolic.svg</file>

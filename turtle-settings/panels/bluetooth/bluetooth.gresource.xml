@@ -24,12 +24,16 @@
     <file preprocess="xml-stripblanks">bbm-case-normal-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-case-oval-short-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-case-oval-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">bbm-case-pill-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-case-round-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-case-square-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-computer-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-earbuds-bean-left-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-earbuds-bean-right-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-earbuds-bean-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">bbm-earbuds-flatstem-left-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">bbm-earbuds-flatstem-right-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">bbm-earbuds-flatstem-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-earbuds-left-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-earbuds-neckband-symbolic.svg</file>
     <file preprocess="xml-stripblanks">bbm-earbuds-right-symbolic.svg</file>

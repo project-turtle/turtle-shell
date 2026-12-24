@@ -2,7 +2,7 @@
  *
  * turtle-shell: the page of one paired device: its batteries, connecting it,
  * playing the sound on it and using its microphone, BudsLink's controls, the
- * name and icon Turtle shows, and removing it.
+ * name and icon Turtle shows, and forgetting it.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

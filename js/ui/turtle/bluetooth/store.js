@@ -43,32 +43,49 @@ const BATTERY_PERCENTAGE = 1;
 export const LOW_LEVEL = 20;
 
 /**
- * Icons the user can pick for a device (data/icons/scalable/status/).
+ * Icons the user can pick for a device (data/icons/scalable/status/): what a
+ * device is, then the shapes of particular ones. Turtle Settings has the same
+ * (cc-bluetooth-device-page.c).
  */
 export const PICKABLE_ICONS = [
-    'bbm-earbuds-symbolic',
-    'bbm-earbuds-stem-symbolic',
-    'bbm-earbuds-stem2-symbolic',
-    'bbm-earbuds-bean-symbolic',
-    'bbm-earbuds-wingtip-symbolic',
-    'bbm-earbuds-neckband-symbolic',
-    'bbm-headphone1-symbolic',
     'bbm-audio-headphones-symbolic',
     'bbm-audio-headset-symbolic',
-    'bbm-audio-speakers-symbolic',
+    'bbm-earbuds-symbolic',
     'bbm-audio-speakers2-symbolic',
+    'bbm-input-microphone-symbolic',
     'bbm-input-keyboard-symbolic',
     'bbm-input-mouse-symbolic',
     'bbm-input-gaming-symbolic',
     'bbm-input-tablet-symbolic',
-    'bbm-input-microphone-symbolic',
     'bbm-phone-symbolic',
     'bbm-wearable-symbolic',
     'bbm-computer-symbolic',
     'bbm-video-display-symbolic',
     'bbm-multimedia-player-symbolic',
     'bbm-camera-photo-symbolic',
+    'bbm-camera-video-symbolic',
     'bbm-printer-symbolic',
+    'bbm-scanner-symbolic',
+    'bbm-headphone1-symbolic',
+    'bbm-earbuds-neckband-symbolic',
+    'bbm-earbuds-wingtip-symbolic',
+    'bbm-earbuds-wingtip2-symbolic',
+    'bbm-earbuds-stem-symbolic',
+    'bbm-earbuds-stem2-symbolic',
+    'bbm-earbuds-stem3-symbolic',
+    'bbm-earbuds-flatstem-symbolic',
+    'bbm-earbuds-bean-symbolic',
+    'bbm-audio-speakers3-symbolic',
+    'bbm-speakers-symbolic',
+    'bbm-audio-speakers-symbolic',
+    'bbm-input-keyboard2-symbolic',
+    'bbm-input-split-keyboard-symbolic',
+    'bbm-input-gaming2-symbolic',
+    'bbm-input-gaming3-symbolic',
+    'bbm-wearable2-symbolic',
+    'bbm-phone-apple-iphone-symbolic',
+    'bbm-phone-google-nexus-one-symbolic',
+    'bbm-phone-samsung-galaxy-s-symbolic',
 ];
 
 /**
@@ -118,7 +135,7 @@ export class BtDevice extends Signals.EventEmitter {
         return this.device.alias || this.device.name || this.device.address || _('Unknown Device');
     }
 
-    /** @returns {object} {name, icon} the user gave it in Turtle */
+    /** @returns {object} {name, icon, caseIcon} the user gave it in Turtle */
     get customization() {
         return this._store.customization(this.key);
     }
@@ -195,7 +212,7 @@ export class BtDevice extends Signals.EventEmitter {
             return [];
         const fromBudsLink = this.budsLink?.batteries ?? [];
         if (fromBudsLink.length > 0)
-            return fromBudsLink;
+            return this._customizeBatteries(fromBudsLink);
         if (this.device.battery_type === BATTERY_PERCENTAGE && this.device.battery_percentage > 0) {
             return [{
                 kind: 'single',
@@ -205,6 +222,20 @@ export class BtDevice extends Signals.EventEmitter {
             }];
         }
         return [];
+    }
+
+    // The icons the user gave the device, for BudsLink's batteries too.
+    _customizeBatteries(batteries) {
+        const {icon, caseIcon} = this.customization;
+        // Every kind of earbuds has a left and a right one, but a neckband.
+        const [, pair] = icon.match(/^(bbm-earbuds(?!-neckband).*)-symbolic$/) ?? [];
+        const icons = {
+            case: caseIcon,
+            single: icon,
+            left: pair && `${pair}-left-symbolic`,
+            right: pair && `${pair}-right-symbolic`,
+        };
+        return batteries.map(b => ({...b, icon: icons[b.kind] || b.icon}));
     }
 
     /**
@@ -519,12 +550,14 @@ export class BtDeviceStore extends Signals.EventEmitter {
         return {
             name: typeof entry?.name === 'string' ? entry.name.trim() : '',
             icon: typeof entry?.icon === 'string' ? entry.icon : '',
+            caseIcon: typeof entry?.caseIcon === 'string' ? entry.caseIcon : '',
         };
     }
 
     /**
      * @param {string} key - the device's address
-     * @param {object} changes - {name} and/or {icon}; '' or null resets one
+     * @param {object} changes - {name}, {icon} and/or {caseIcon}; '' or null
+     *   resets one
      */
     setCustomization(key, changes) {
         const entry = {...this.customization(key), ...changes};
@@ -534,6 +567,8 @@ export class BtDeviceStore extends Signals.EventEmitter {
             clean.name = entry.name.trim();
         if (entry.icon)
             clean.icon = entry.icon;
+        if (entry.caseIcon)
+            clean.caseIcon = entry.caseIcon;
         if (Object.keys(clean).length)
             next[key] = clean;
         else

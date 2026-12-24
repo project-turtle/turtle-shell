@@ -47,7 +47,8 @@ Same devices, names, icons, and order as the quick settings menu (same `device-c
 
 - **Main page:** the switch is a plain row (no icon, like Wi-Fi), not in the header bar, with **Pair New Device…** under it. Then **Connected** and **Paired** lists. Off, only the switch shows.
 - **Rows:** the round icon connects and disconnects, the speaker button moves the sound there, and the rest of the row opens the device's page. A state is never told by color alone: playing also says "Playing sound", and paired devices have a **Connect** button.
-- **Device page:** batteries and Connect/Disconnect, **Sound** (`Play Sound Here`, `Use Microphone` switches whose subtitles say where the sound is now), **Listening** (BudsLink), **Name & Icon** (no explanatory note), **Device** (details, links, Remove).
+- **Device page:** battery rings (one battery too), state and Connect/Disconnect (no large icon or name: the header bar and the rings have them), **Sound** (`Play Sound Here`, `Use Microphone` switches whose subtitles say where the sound is now), **Listening** (BudsLink), **Name & Icon** (no explanatory note), **Device** (details, links), **Forget Device…** (not "Remove").
+- **Icons** are picked from a drop-down (a button with the current icon; a grid of plain buttons with one hover each), with **Automatic** on top, then what a device is (headphones, keyboard, phone…), then the shapes of particular products. The quick settings grid has the same icons in the same order (`PICKABLE_ICONS`). **Case Icon** (only in Settings, only when BudsLink tells the case's battery) sets the case ring's icon in both places; earbud icons also set the left and right rings.
 - **Pair New Device** is the only place that searches, and only while it's open: closing and opening it searches afresh. Clicking a device switches the popup to "Pairing to …", then a code or a failure with Try Again. Devices that ask by themselves use the same popup.
 
 ## Turtle Extensions

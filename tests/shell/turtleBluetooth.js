@@ -688,6 +688,19 @@ async function testBudsLink() {
         'no tip once BudsLink is installed');
     const rings = card.get_children().find(c => c.has_style_class_name('turtle-bt-batteries'));
     check(rings?.get_n_children() === 3, 'three battery rings');
+
+    // Icons picked in Turtle (the case's in Turtle Settings) are the rings' too.
+    const icons = () => device.batteries.map(b => `${b.kind} ${b.icon}`).sort().join(', ');
+    const own = icons();
+    device.setCustomization({icon: 'bbm-earbuds-flatstem-symbolic', caseIcon: 'bbm-case-pill-symbolic'});
+    await sync();
+    check(icons() === 'case bbm-case-pill-symbolic, left bbm-earbuds-flatstem-left-symbolic, ' +
+        'right bbm-earbuds-flatstem-right-symbolic', `the picked icons are the batteries' too (${icons()})`);
+    device.setCustomization({icon: 'bbm-headphone1-symbolic', caseIcon: ''});
+    await sync();
+    check(icons() === own, `an icon without a left and a right leaves them (${icons()})`);
+    device.setCustomization({icon: ''});
+    await sync();
     check(rings.get_children().every(c => c.get_n_children() === 2), 'no names under the rings');
     const ringNames = rings.get_children().map(c => c.accessible_name);
     check(ringNames.join() === 'Left Earbud 80%,Case · Charging 41%,Right Earbud 76%',

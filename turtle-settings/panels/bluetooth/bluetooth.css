@@ -60,9 +60,13 @@ turtle-bt-ring.low { color: var(--warning-color); }
 turtle-bt-ring.charging { color: var(--success-color); }
 turtle-bt-ring > image { color: var(--window-fg-color); }
 
+.turtle-bt-icon-picker > contents { padding: 12px; }
+
 .turtle-bt-icon-choice {
-  min-height: 36px;
+  min-width: 40px;
+  min-height: 40px;
   padding: 0;
+  -gtk-icon-size: 22px;
 }
 
 .turtle-bt-icon-choice:checked {

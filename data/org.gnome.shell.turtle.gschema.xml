@@ -952,9 +952,10 @@
       <default>'{}'</default>
       <summary>Names and icons of Bluetooth devices</summary>
       <description>
-        JSON object mapping device addresses to {"name": …, "icon": …}: the
-        name and icon Turtle shows for the device. They change nothing on the
-        device itself, in BlueZ or in other apps.
+        JSON object mapping device addresses to {"name": …, "icon": …,
+        "caseIcon": …}: the name and icon Turtle shows for the device, and the
+        icon of its charging case. They change nothing on the device itself, in
+        BlueZ or in other apps.
       </description>
     </key>
     <key name="device-last-connected" type="s">

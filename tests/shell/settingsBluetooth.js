@@ -1,7 +1,7 @@
 // turtle-shell: checks Turtle Settings' Bluetooth page
 // (turtle-settings/panels/bluetooth): the switch, the Connected and Paired
 // lists, and a device's page (connecting, Play Sound Here and Use Microphone,
-// BudsLink's controls, its name and icon, removing it), and receiving files.
+// BudsLink's controls, its name and icons, forgetting it), and receiving files.
 // Pairing is in settingsBluetoothPairing.js, what's faked in
 // settingsBluetoothHelpers.js.
 
@@ -115,25 +115,35 @@ async function testNameAndIcon() {
     await t.press('text', 'Name');
     await t.type('work buds');
     await t.until(() => custom().includes('"work buds"'), 'the name is saved, for the quick settings too');
-    await t.press(null, 'Large Headphones');
-    await t.until(() => custom().includes('bbm-headphone1-symbolic') && custom().includes('"work buds"'),
+    await t.press('list item', 'Icon');
+    await t.sees('Automatic', 'the row opens the icons');
+    await t.screenshot('icons');
+    await t.press(null, 'Earbuds with Flat Stems');
+    await t.until(() => custom().includes('bbm-earbuds-flatstem-symbolic') && custom().includes('"work buds"'),
         'and so is the icon');
+    await t.seesNo('Automatic', 'picking one closes them');
     await t.seesNo('Apply', 'nothing is left to apply');
+    await t.press('list item', 'Case Icon');
+    await t.sees('Narrow Case');
+    await t.screenshot('case-icons');
+    await t.press(null, 'Rounded Case');
+    await t.until(() => custom().includes('"caseIcon":"bbm-case-pill-symbolic"') && custom().includes('flatstem'),
+        'and the case’s');
     await t.screenshot('icon');
     await t.press('button', 'Reset');
-    await t.until(() => !custom().includes(':01'), 'Reset forgets both');
+    await t.until(() => !custom().includes(':01'), 'Reset forgets them');
     await t.sees('Galaxy Buds');
     await t.seesNo('Apply');
 }
 
-async function testRemove() {
+async function testForget() {
     await t.press('list item', 'Galaxy Buds');
-    await t.press('button', 'Remove Device…');
-    await t.sees('Remove Device?');
+    await t.press('button', 'Forget Device…');
+    await t.sees('Forget Device?');
     await Scripting.sleep(500);
-    await t.screenshot('remove');
-    await t.press('button', 'Remove');
-    await t.called('Remove Device removes it', 'RemoveDevice', BUDS);
+    await t.screenshot('forget');
+    await t.press('button', 'Forget');
+    await t.called('Forget Device removes it', 'RemoveDevice', BUDS);
     await t.sees('MX Master 3', 'and its page closes');
     await t.seesNo('Galaxy Buds');
 }
@@ -173,9 +183,22 @@ async function photographDark() {
     await t.sees('Noise Control');
     await Scripting.sleep(500);
     await t.screenshot('device-dark');
+    await t.press('list item', 'Icon');
+    await t.screenshot('icons-dark');
     await t.press(null, 'Large Headphones');
-    await t.screenshot('icon-dark');
     await t.press('button', 'Reset');
+    await t.press('button', 'Back');
+    // One battery, and none while disconnected.
+    await t.press('list item', 'MX Master 3');
+    await t.sees('Connected');
+    await Scripting.sleep(500);
+    await t.screenshot('mouse-dark');
+    await t.press('button', 'Back');
+    await t.press('list item', 'Keychron K2');
+    await t.sees('Not connected');
+    await t.seesNo('Case Icon', 'no case, no icon for it');
+    await Scripting.sleep(500);
+    await t.screenshot('disconnected-dark');
     await t.press('button', 'Back');
     await t.sees('Pair New Device…');
 }
@@ -192,7 +215,7 @@ export async function run() {
     await testNameAndIcon();
     t.finish();
     await photographDark();
-    await testRemove();
+    await testForget();
     await testSwitch();
     await testReceive();
     t.finish();

@@ -50,7 +50,7 @@ Every user-facing feature and change Turtle Shell builds on top of GNOME Shell 5
 ## Bluetooth and BudsLink
 
 - **Compact device menu.** Devices sort by connected first, then most recently connected, with quick connect/disconnect buttons and expandable device cards.
-- **Custom names and icons.** Rename devices and pick custom icons in Turtle Shell without modifying the device itself or other apps.
+- **Custom names and icons.** Rename devices and pick custom icons (for the charging case too, in Settings) in Turtle Shell without modifying the device itself or other apps.
 - **Top bar battery bars.** Connected devices that report battery show a slim vertical bar beside their icon in the top bar, with optional percentages, amber low-battery indicators, and green charging status.
 - **Optional BudsLink support.** When [BudsLink](https://flathub.org/apps/io.github.maniacx.BudsLink) is installed, earbuds and headphones gain per-earbud and case battery rings, Noise Control modes, extra device controls, and a shortcut to BudsLink's settings.
 

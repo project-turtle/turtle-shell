@@ -21,37 +21,76 @@
 /* How long after its last change a slider counts as let go. */
 #define SLIDER_MS 400
 
-#define ICON_COLUMNS 8
-
-/* As in the shell's store.js (PICKABLE_ICONS); names for screen readers. */
-static const struct {
+typedef struct {
     const char *icon;
-    const char *name;
-} pickable_icons[] = {
-    { "bbm-earbuds-symbolic", N_("Earbuds") },
-    { "bbm-earbuds-stem-symbolic", N_("Earbuds with Stems") },
-    { "bbm-earbuds-stem2-symbolic", N_("Earbuds with Short Stems") },
-    { "bbm-earbuds-bean-symbolic", N_("Bean Earbuds") },
-    { "bbm-earbuds-wingtip-symbolic", N_("Earbuds with Wing Tips") },
-    { "bbm-earbuds-neckband-symbolic", N_("Neckband") },
-    { "bbm-headphone1-symbolic", N_("Large Headphones") },
+    const char *name; /* for its tooltip and screen readers */
+} IconChoice;
+
+/* The first two are the shell's PICKABLE_ICONS (store.js), in its order: what
+ * a device is, then the shapes of particular ones. */
+static const IconChoice basic_icons[] = {
     { "bbm-audio-headphones-symbolic", N_("Headphones") },
     { "bbm-audio-headset-symbolic", N_("Headset") },
-    { "bbm-audio-speakers-symbolic", N_("Speaker") },
-    { "bbm-audio-speakers2-symbolic", N_("Portable Speaker") },
+    { "bbm-earbuds-symbolic", N_("Earbuds") },
+    { "bbm-audio-speakers2-symbolic", N_("Speaker") },
+    { "bbm-input-microphone-symbolic", N_("Microphone") },
     { "bbm-input-keyboard-symbolic", N_("Keyboard") },
     { "bbm-input-mouse-symbolic", N_("Mouse") },
     { "bbm-input-gaming-symbolic", N_("Game Controller") },
     { "bbm-input-tablet-symbolic", N_("Drawing Tablet") },
-    { "bbm-input-microphone-symbolic", N_("Microphone") },
     { "bbm-phone-symbolic", N_("Phone") },
     { "bbm-wearable-symbolic", N_("Watch") },
     { "bbm-computer-symbolic", N_("Computer") },
     { "bbm-video-display-symbolic", N_("Display") },
     { "bbm-multimedia-player-symbolic", N_("Music Player") },
     { "bbm-camera-photo-symbolic", N_("Camera") },
+    { "bbm-camera-video-symbolic", N_("Video Camera") },
     { "bbm-printer-symbolic", N_("Printer") },
+    { "bbm-scanner-symbolic", N_("Scanner") },
 };
+
+static const IconChoice shape_icons[] = {
+    { "bbm-headphone1-symbolic", N_("Large Headphones") },
+    { "bbm-earbuds-neckband-symbolic", N_("Neckband") },
+    { "bbm-earbuds-wingtip-symbolic", N_("Earbuds with Wing Tips") },
+    { "bbm-earbuds-wingtip2-symbolic", N_("Earbuds with Ear Hooks") },
+    { "bbm-earbuds-stem-symbolic", N_("Earbuds with Stems") },
+    { "bbm-earbuds-stem2-symbolic", N_("Earbuds with Short Stems") },
+    { "bbm-earbuds-stem3-symbolic", N_("Earbuds with Long Stems") },
+    { "bbm-earbuds-flatstem-symbolic", N_("Earbuds with Flat Stems") },
+    { "bbm-earbuds-bean-symbolic", N_("Bean Earbuds") },
+    { "bbm-audio-speakers3-symbolic", N_("Outlined Speaker") },
+    { "bbm-speakers-symbolic", N_("Sound") },
+    { "bbm-audio-speakers-symbolic", N_("Bluetooth Sound") },
+    { "bbm-input-keyboard2-symbolic", N_("Wide Keyboard") },
+    { "bbm-input-split-keyboard-symbolic", N_("Split Keyboard") },
+    { "bbm-input-gaming2-symbolic", N_("Angular Game Controller") },
+    { "bbm-input-gaming3-symbolic", N_("Round Game Controller") },
+    { "bbm-wearable2-symbolic", N_("Round Watch") },
+    { "bbm-phone-apple-iphone-symbolic", N_("iPhone") },
+    { "bbm-phone-google-nexus-one-symbolic", N_("Google Phone") },
+    { "bbm-phone-samsung-galaxy-s-symbolic", N_("Samsung Phone") },
+};
+
+static const IconChoice case_icons[] = {
+    { "bbm-case-normal-symbolic", N_("Case") },
+    { "bbm-case-narrow-symbolic", N_("Narrow Case") },
+    { "bbm-case-oval-symbolic", N_("Oval Case") },
+    { "bbm-case-oval-short-symbolic", N_("Flat Oval Case") },
+    { "bbm-case-round-symbolic", N_("Round Case") },
+    { "bbm-case-square-symbolic", N_("Square Case") },
+    { "bbm-case-pill-symbolic", N_("Rounded Case") },
+};
+
+#define ICON_COLUMNS 6
+#define CASE_ICON_COLUMNS 4
+
+/* A row with a drop-down of icons. */
+typedef struct {
+    GtkWidget *row;
+    GtkWidget *button;
+    GPtrArray *choices; /* the buttons, the first one for the device's own icon */
+} IconPicker;
 
 typedef struct {
     GtkWidget *row;
@@ -67,10 +106,8 @@ struct _CcBluetoothDevicePage {
     gboolean syncing;
     guint settle_id;
 
-    GtkWidget *badge;
-    GtkWidget *name_label;
-    GtkWidget *state_label;
     GtkWidget *batteries;
+    GtkWidget *state_label;
     GtkWidget *connect_button;
 
     GtkWidget *sound_group;
@@ -87,8 +124,8 @@ struct _CcBluetoothDevicePage {
     GtkWidget *reset_button;
     GtkWidget *name_row;
     char *shown_name;
-    GtkWidget *icon_flow;
-    GtkWidget *auto_icon;
+    IconPicker icon;
+    IconPicker case_icon;
 
     GtkWidget *type_row;
     GtkWidget *address_row;
@@ -164,14 +201,12 @@ battery_name (CcBtBatteryKind kind)
     }
 }
 
-/* Rings only for several batteries: a single level is in the text above. */
 static void
-sync_batteries (CcBluetoothDevicePage *self)
+sync_batteries (CcBluetoothDevicePage *self, GPtrArray *batteries)
 {
-    g_autoptr(GPtrArray) batteries = cc_bluetooth_store_get_batteries (self->store, self->path);
     GtkWidget *cell = gtk_widget_get_first_child (self->batteries);
 
-    gtk_widget_set_visible (self->batteries, batteries->len > 1);
+    gtk_widget_set_visible (self->batteries, batteries->len > 0);
     for (guint i = 0; i < batteries->len; i++) {
         CcBtBattery *battery = g_ptr_array_index (batteries, i);
         g_autofree char *level = g_strdup_printf (_("%d%%"), battery->level);
@@ -213,34 +248,15 @@ sync_head (CcBluetoothDevicePage *self)
     gboolean connected = cc_bluetooth_store_is_connected (self->store, self->path);
     gboolean busy = cc_bluetooth_store_is_busy (self->store, self->path);
     g_autofree char *name = cc_bluetooth_store_get_name (self->store, self->path);
-    g_autofree char *icon = cc_bluetooth_store_get_icon (self->store, self->path);
-    g_autofree char *state = cc_bluetooth_describe_state (self->store, self->path);
     g_autoptr(GPtrArray) batteries = cc_bluetooth_store_get_batteries (self->store, self->path);
-    gboolean low = FALSE;
 
     adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (self), name);
-    gtk_label_set_label (GTK_LABEL (self->name_label), name);
-    gtk_image_set_from_icon_name (GTK_IMAGE (self->badge), icon);
-    if (connected)
-        gtk_widget_add_css_class (self->badge, "on");
+    sync_batteries (self, batteries);
+
+    if (busy)
+        gtk_label_set_label (GTK_LABEL (self->state_label), connected ? _("Disconnecting…") : _("Connecting…"));
     else
-        gtk_widget_remove_css_class (self->badge, "on");
-
-    gtk_widget_add_css_class (self->state_label, "dimmed");
-    /* The rings below say the levels already. */
-    if (state == NULL)
-        gtk_label_set_label (GTK_LABEL (self->state_label), _("Not connected"));
-    else if (connected && !busy && batteries->len > 1)
-        gtk_label_set_label (GTK_LABEL (self->state_label), _("Connected"));
-    else {
-        g_autofree char *battery = cc_bluetooth_store_get_battery_text (self->store, self->path, &low);
-
-        /* A low battery's color needs more contrast. */
-        if (battery != NULL && low)
-            gtk_widget_remove_css_class (self->state_label, "dimmed");
-        gtk_label_set_markup (GTK_LABEL (self->state_label), state);
-    }
-    sync_batteries (self);
+        gtk_label_set_label (GTK_LABEL (self->state_label), connected ? _("Connected") : _("Not connected"));
 
     gtk_button_set_label (GTK_BUTTON (self->connect_button), connected ? _("Disconnect") : _("Connect"));
     gtk_widget_set_sensitive (self->connect_button, !busy);
@@ -248,41 +264,24 @@ sync_head (CcBluetoothDevicePage *self)
                             connected || cc_bluetooth_store_is_connectable (self->store, self->path));
 }
 
+/* The header bar has the name already, and the batteries show the icon. */
 static GtkWidget *
 create_head (CcBluetoothDevicePage *self)
 {
     GtkWidget *group = adw_preferences_group_new ();
-    GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-
-    self->badge = gtk_image_new ();
-    gtk_widget_set_halign (self->badge, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class (self->badge, "turtle-bt-badge");
-    gtk_widget_add_css_class (self->badge, "large");
-    gtk_accessible_update_state (GTK_ACCESSIBLE (self->badge), GTK_ACCESSIBLE_STATE_HIDDEN, TRUE, -1);
-    gtk_box_append (GTK_BOX (box), self->badge);
-
-    self->name_label = gtk_label_new (NULL);
-    gtk_label_set_wrap (GTK_LABEL (self->name_label), TRUE);
-    gtk_label_set_wrap_mode (GTK_LABEL (self->name_label), PANGO_WRAP_WORD_CHAR);
-    gtk_label_set_justify (GTK_LABEL (self->name_label), GTK_JUSTIFY_CENTER);
-    gtk_widget_set_margin_top (self->name_label, 12);
-    gtk_widget_add_css_class (self->name_label, "title-2");
-    gtk_box_append (GTK_BOX (box), self->name_label);
-
-    self->state_label = gtk_label_new (NULL);
-    gtk_widget_set_margin_top (self->state_label, 3);
-    gtk_widget_add_css_class (self->state_label, "dimmed");
-    gtk_box_append (GTK_BOX (box), self->state_label);
+    GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
 
     self->batteries = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 24);
     gtk_box_set_homogeneous (GTK_BOX (self->batteries), TRUE);
     gtk_widget_set_halign (self->batteries, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_top (self->batteries, 18);
     gtk_box_append (GTK_BOX (box), self->batteries);
+
+    self->state_label = gtk_label_new (NULL);
+    gtk_widget_add_css_class (self->state_label, "dimmed");
+    gtk_box_append (GTK_BOX (box), self->state_label);
 
     self->connect_button = gtk_button_new ();
     gtk_widget_set_halign (self->connect_button, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_top (self->connect_button, 18);
     gtk_widget_add_css_class (self->connect_button, "pill");
     g_signal_connect_swapped (self->connect_button, "clicked", G_CALLBACK (on_connect_clicked), self);
     gtk_box_append (GTK_BOX (box), self->connect_button);
@@ -684,43 +683,61 @@ static void
 on_name_applied (CcBluetoothDevicePage *self)
 {
     g_autofree char *original = cc_bluetooth_store_get_original_name (self->store, self->path);
-    g_autofree char *icon = cc_bluetooth_store_get_custom_icon (self->store, self->path);
     g_autofree char *name = g_strdup (gtk_editable_get_text (GTK_EDITABLE (self->name_row)));
 
     g_strstrip (name);
     /* The device's own name, or none: nothing to remember. */
-    cc_bluetooth_store_set_custom (self->store, self->path,
-                                   *name != '\0' && g_strcmp0 (name, original) != 0 ? name : NULL, icon);
+    cc_bluetooth_store_set_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_NAME,
+                                   *name != '\0' && g_strcmp0 (name, original) != 0 ? name : NULL);
     /* Shows the name that counts now, trimmed. */
     g_clear_pointer (&self->shown_name, g_free);
 }
 
 static void
-on_icon_toggled (CcBluetoothDevicePage *self, GtkToggleButton *button)
+on_icon_clicked (CcBluetoothDevicePage *self, GtkWidget *choice)
 {
-    g_autofree char *name = NULL;
-
-    if (self->syncing || !gtk_toggle_button_get_active (button))
-        return;
-    name = cc_bluetooth_store_get_custom_name (self->store, self->path);
-    cc_bluetooth_store_set_custom (self->store, self->path, name, g_object_get_data (G_OBJECT (button), "icon"));
+    cc_bluetooth_store_set_custom (self->store, self->path, g_object_get_data (G_OBJECT (choice), "what"),
+                                   g_object_get_data (G_OBJECT (choice), "icon"));
+    gtk_popover_popdown (GTK_POPOVER (gtk_widget_get_ancestor (choice, GTK_TYPE_POPOVER)));
 }
 
 static void
 on_reset_clicked (CcBluetoothDevicePage *self)
 {
-    cc_bluetooth_store_set_custom (self->store, self->path, NULL, NULL);
+    cc_bluetooth_store_set_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_NAME, NULL);
+    cc_bluetooth_store_set_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_ICON, NULL);
+    cc_bluetooth_store_set_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_CASE_ICON, NULL);
     g_clear_pointer (&self->shown_name, g_free);
-    gtk_widget_grab_focus (self->auto_icon);
+    /* The button goes away. */
+    gtk_widget_grab_focus (self->icon.button);
+}
+
+/* shown: the icon in use; custom: the one picked, NULL for the device's own. */
+static void
+sync_icon_picker (IconPicker *picker, const char *shown, const char *custom)
+{
+    if (shown != NULL)
+        gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (picker->button), shown);
+    /* (none is for an icon that isn't one of these) */
+    for (guint i = 0; i < picker->choices->len; i++) {
+        GtkWidget *choice = g_ptr_array_index (picker->choices, i);
+
+        gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (choice),
+                                      g_strcmp0 (g_object_get_data (G_OBJECT (choice), "icon"), custom) == 0);
+    }
 }
 
 static void
 sync_custom (CcBluetoothDevicePage *self)
 {
     g_autofree char *name = cc_bluetooth_store_get_name (self->store, self->path);
-    g_autofree char *custom_name = cc_bluetooth_store_get_custom_name (self->store, self->path);
-    g_autofree char *custom_icon = cc_bluetooth_store_get_custom_icon (self->store, self->path);
-    GtkWidget *chosen = NULL;
+    g_autofree char *icon = cc_bluetooth_store_get_icon (self->store, self->path);
+    g_autofree char *custom_name = cc_bluetooth_store_get_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_NAME);
+    g_autofree char *custom_icon = cc_bluetooth_store_get_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_ICON);
+    g_autofree char *custom_case =
+        cc_bluetooth_store_get_custom (self->store, self->path, CC_BLUETOOTH_CUSTOM_CASE_ICON);
+    g_autoptr(GPtrArray) batteries = cc_bluetooth_store_get_batteries (self->store, self->path);
+    const char *case_icon = custom_case;
 
     /* A name being typed stays. */
     if (g_strcmp0 (name, self->shown_name) != 0) {
@@ -732,94 +749,115 @@ sync_custom (CcBluetoothDevicePage *self)
         adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (self->name_row), TRUE);
     }
 
-    if (custom_icon == NULL)
-        chosen = self->auto_icon;
-    for (GtkWidget *child = gtk_widget_get_first_child (self->icon_flow); child != NULL;
-         child = gtk_widget_get_next_sibling (child)) {
-        GtkWidget *button = gtk_flow_box_child_get_child (GTK_FLOW_BOX_CHILD (child));
+    sync_icon_picker (&self->icon, icon, custom_icon);
 
-        if (custom_icon != NULL && g_strcmp0 (g_object_get_data (G_OBJECT (button), "icon"), custom_icon) == 0)
-            chosen = button;
-        /* None is chosen for an icon that isn't one of these. */
-        if (chosen == NULL)
-            gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (button), FALSE);
+    /* Only for a device whose case is known: BudsLink tells its battery. */
+    for (guint i = 0; i < batteries->len; i++) {
+        CcBtBattery *battery = g_ptr_array_index (batteries, i);
+
+        if (battery->kind == CC_BT_BATTERY_CASE)
+            case_icon = battery->icon;
     }
-    if (chosen != NULL)
-        gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (chosen), TRUE);
+    gtk_widget_set_visible (self->case_icon.row, case_icon != NULL);
+    sync_icon_picker (&self->case_icon, case_icon, custom_case);
 
-    gtk_widget_set_visible (self->reset_button, custom_name != NULL || custom_icon != NULL);
+    gtk_widget_set_visible (self->reset_button, custom_name != NULL || custom_icon != NULL || custom_case != NULL);
 }
 
 static GtkWidget *
-add_icon_choice (CcBluetoothDevicePage *self, const char *icon, const char *name)
+add_icon_choice (CcBluetoothDevicePage *self, IconPicker *picker, const char *what, const char *icon)
 {
-    GtkWidget *button = gtk_toggle_button_new ();
-    GtkWidget *child;
+    GtkWidget *choice = gtk_toggle_button_new ();
 
-    if (icon != NULL)
-        gtk_button_set_icon_name (GTK_BUTTON (button), icon);
-    else
-        gtk_button_set_label (GTK_BUTTON (button), name);
-    gtk_widget_add_css_class (button, "flat");
-    gtk_widget_add_css_class (button, "turtle-bt-icon-choice");
-    gtk_widget_set_tooltip_text (button, icon != NULL ? name : _("The device’s own icon"));
-    g_object_set_data (G_OBJECT (button), "icon", (gpointer) icon);
-    if (self->auto_icon != NULL)
-        gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (button), GTK_TOGGLE_BUTTON (self->auto_icon));
-    g_signal_connect_object (button, "toggled", G_CALLBACK (on_icon_toggled), self, G_CONNECT_SWAPPED);
+    gtk_widget_add_css_class (choice, "turtle-bt-icon-choice");
+    g_object_set_data (G_OBJECT (choice), "what", (gpointer) what);
+    g_object_set_data (G_OBJECT (choice), "icon", (gpointer) icon);
+    if (picker->choices->len > 0)
+        gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (choice), g_ptr_array_index (picker->choices, 0));
+    g_signal_connect_object (choice, "clicked", G_CALLBACK (on_icon_clicked), self, G_CONNECT_SWAPPED);
+    g_ptr_array_add (picker->choices, choice);
+    return choice;
+}
 
-    gtk_flow_box_append (GTK_FLOW_BOX (self->icon_flow), button);
-    /* The button takes the focus, not the place it's in. */
-    child = gtk_widget_get_parent (button);
-    gtk_widget_set_focusable (child, FALSE);
-    return button;
+static GtkWidget *
+create_icon_grid (CcBluetoothDevicePage *self, IconPicker *picker, const char *what, const IconChoice *icons,
+                  int n_icons, int columns)
+{
+    GtkWidget *grid = gtk_grid_new ();
+
+    gtk_grid_set_row_spacing (GTK_GRID (grid), 6);
+    gtk_grid_set_column_spacing (GTK_GRID (grid), 6);
+    for (int i = 0; i < n_icons; i++) {
+        GtkWidget *choice = add_icon_choice (self, picker, what, icons[i].icon);
+
+        gtk_button_set_icon_name (GTK_BUTTON (choice), icons[i].icon);
+        gtk_widget_set_tooltip_text (choice, _(icons[i].name));
+        gtk_grid_attach (GTK_GRID (grid), choice, i % columns, i / columns, 1, 1);
+    }
+    return grid;
+}
+
+/* Returns the box in its drop-down, for the grids of icons. */
+static GtkBox *
+init_icon_picker (CcBluetoothDevicePage *self, IconPicker *picker, const char *what, const char *title)
+{
+    GtkWidget *popover = gtk_popover_new ();
+    GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+    GtkWidget *own;
+
+    picker->choices = g_ptr_array_new ();
+    own = add_icon_choice (self, picker, what, NULL);
+    gtk_button_set_label (GTK_BUTTON (own), _("Automatic"));
+    gtk_box_append (GTK_BOX (box), own);
+    gtk_widget_add_css_class (popover, "turtle-bt-icon-picker");
+    gtk_popover_set_child (GTK_POPOVER (popover), box);
+
+    picker->button = gtk_menu_button_new ();
+    gtk_menu_button_set_always_show_arrow (GTK_MENU_BUTTON (picker->button), TRUE);
+    gtk_menu_button_set_popover (GTK_MENU_BUTTON (picker->button), popover);
+    gtk_widget_set_valign (picker->button, GTK_ALIGN_CENTER);
+    set_accessible_label (picker->button, title);
+
+    picker->row = adw_action_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (picker->row), title);
+    adw_action_row_add_suffix (ADW_ACTION_ROW (picker->row), picker->button);
+    adw_action_row_set_activatable_widget (ADW_ACTION_ROW (picker->row), picker->button);
+    return GTK_BOX (box);
 }
 
 static GtkWidget *
 create_custom_group (CcBluetoothDevicePage *self)
 {
-    GtkWidget *group = adw_preferences_group_new ();
-    GtkWidget *icon_row = adw_preferences_row_new ();
-    GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 9);
-    GtkWidget *label = gtk_label_new (_("Icon"));
+    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    GtkBox *box;
 
-    adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (group), _("Name &amp; Icon"));
+    adw_preferences_group_set_title (group, _("Name &amp; Icon"));
 
     self->reset_button = gtk_button_new_with_label (_("Reset"));
     gtk_widget_set_valign (self->reset_button, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class (self->reset_button, "flat");
     g_signal_connect_swapped (self->reset_button, "clicked", G_CALLBACK (on_reset_clicked), self);
-    adw_preferences_group_set_header_suffix (ADW_PREFERENCES_GROUP (group), self->reset_button);
+    adw_preferences_group_set_header_suffix (group, self->reset_button);
 
     self->name_row = adw_entry_row_new ();
     adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->name_row), _("Name"));
     adw_entry_row_set_show_apply_button (ADW_ENTRY_ROW (self->name_row), TRUE);
     g_signal_connect_swapped (self->name_row, "apply", G_CALLBACK (on_name_applied), self);
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), self->name_row);
+    adw_preferences_group_add (group, self->name_row);
 
-    self->icon_flow = gtk_flow_box_new ();
-    gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (self->icon_flow), GTK_SELECTION_NONE);
-    gtk_flow_box_set_homogeneous (GTK_FLOW_BOX (self->icon_flow), TRUE);
-    gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (self->icon_flow), ICON_COLUMNS / 2);
-    gtk_flow_box_set_max_children_per_line (GTK_FLOW_BOX (self->icon_flow), ICON_COLUMNS);
-    self->auto_icon = add_icon_choice (self, NULL, _("Auto"));
-    for (guint i = 0; i < G_N_ELEMENTS (pickable_icons); i++)
-        add_icon_choice (self, pickable_icons[i].icon, _(pickable_icons[i].name));
-    set_accessible_label (self->icon_flow, _("Icon"));
+    box = init_icon_picker (self, &self->icon, CC_BLUETOOTH_CUSTOM_ICON, _("Icon"));
+    gtk_box_append (box, create_icon_grid (self, &self->icon, CC_BLUETOOTH_CUSTOM_ICON, basic_icons,
+                                           G_N_ELEMENTS (basic_icons), ICON_COLUMNS));
+    gtk_box_append (box, gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
+    gtk_box_append (box, create_icon_grid (self, &self->icon, CC_BLUETOOTH_CUSTOM_ICON, shape_icons,
+                                           G_N_ELEMENTS (shape_icons), ICON_COLUMNS));
+    adw_preferences_group_add (group, self->icon.row);
 
-    gtk_label_set_xalign (GTK_LABEL (label), 0);
-    gtk_box_append (GTK_BOX (box), label);
-    gtk_box_append (GTK_BOX (box), self->icon_flow);
-    gtk_widget_set_margin_top (box, 12);
-    gtk_widget_set_margin_bottom (box, 12);
-    gtk_widget_set_margin_start (box, 12);
-    gtk_widget_set_margin_end (box, 12);
-    gtk_list_box_row_set_child (GTK_LIST_BOX_ROW (icon_row), box);
-    gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (icon_row), FALSE);
-    gtk_widget_set_focusable (icon_row, FALSE);
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (icon_row), _("Icon"));
-    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), icon_row);
-    return group;
+    box = init_icon_picker (self, &self->case_icon, CC_BLUETOOTH_CUSTOM_CASE_ICON, _("Case Icon"));
+    gtk_box_append (box, create_icon_grid (self, &self->case_icon, CC_BLUETOOTH_CUSTOM_CASE_ICON, case_icons,
+                                           G_N_ELEMENTS (case_icons), CASE_ICON_COLUMNS));
+    adw_preferences_group_add (group, self->case_icon.row);
+    return GTK_WIDGET (group);
 }
 
 /* ---- the device ---------------------------------------------------------- */
@@ -848,23 +886,23 @@ on_send_activated (CcBluetoothDevicePage *self)
 }
 
 static void
-on_remove_confirmed (CcBluetoothDevicePage *self)
+on_forget_confirmed (CcBluetoothDevicePage *self)
 {
     cc_bluetooth_store_remove_device (self->store, self->path);
 }
 
 static void
-on_remove_activated (CcBluetoothDevicePage *self)
+on_forget_activated (CcBluetoothDevicePage *self)
 {
     g_autofree char *name = cc_bluetooth_store_get_name (self->store, self->path);
-    AdwDialog *dialog = adw_alert_dialog_new (_("Remove Device?"), NULL);
+    AdwDialog *dialog = adw_alert_dialog_new (_("Forget Device?"), NULL);
 
     adw_alert_dialog_format_body (ADW_ALERT_DIALOG (dialog),
                                   /* Translators: %s is a device name like "MyPhone" */
                                   _("To use %s again, you’ll have to pair it again."), name);
-    adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (dialog), "cancel", _("_Cancel"), "remove", _("_Remove"), NULL);
-    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "remove", ADW_RESPONSE_DESTRUCTIVE);
-    g_signal_connect_object (dialog, "response::remove", G_CALLBACK (on_remove_confirmed), self, G_CONNECT_SWAPPED);
+    adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (dialog), "cancel", _("_Cancel"), "forget", _("_Forget"), NULL);
+    adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (dialog), "forget", ADW_RESPONSE_DESTRUCTIVE);
+    g_signal_connect_object (dialog, "response::forget", G_CALLBACK (on_forget_confirmed), self, G_CONNECT_SWAPPED);
     adw_dialog_present (dialog, GTK_WIDGET (self));
 }
 
@@ -924,14 +962,14 @@ create_device_group (CcBluetoothDevicePage *self)
 }
 
 static GtkWidget *
-create_remove_group (CcBluetoothDevicePage *self)
+create_forget_group (CcBluetoothDevicePage *self)
 {
     GtkWidget *group = adw_preferences_group_new ();
     GtkWidget *row = adw_button_row_new ();
 
-    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Remove Device…"));
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _("Forget Device…"));
     gtk_widget_add_css_class (row, "destructive-action");
-    g_signal_connect_object (row, "activated", G_CALLBACK (on_remove_activated), self, G_CONNECT_SWAPPED);
+    g_signal_connect_object (row, "activated", G_CALLBACK (on_forget_activated), self, G_CONNECT_SWAPPED);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), row);
     return group;
 }
@@ -971,6 +1009,8 @@ cc_bluetooth_device_page_dispose (GObject *object)
     g_clear_pointer (&self->shown_name, g_free);
     g_clear_pointer (&self->listening_key, g_free);
     g_clear_pointer (&self->listening_rows, g_ptr_array_unref);
+    g_clear_pointer (&self->icon.choices, g_ptr_array_unref);
+    g_clear_pointer (&self->case_icon.choices, g_ptr_array_unref);
 
     G_OBJECT_CLASS (cc_bluetooth_device_page_parent_class)->dispose (object);
 }
@@ -1002,7 +1042,7 @@ cc_bluetooth_device_page_init (CcBluetoothDevicePage *self)
     groups[2] = self->listening_group;
     groups[3] = self->custom_group = create_custom_group (self);
     groups[4] = create_device_group (self);
-    groups[5] = create_remove_group (self);
+    groups[5] = create_forget_group (self);
     for (guint i = 0; i < G_N_ELEMENTS (groups); i++)
         adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (groups[i]));
 

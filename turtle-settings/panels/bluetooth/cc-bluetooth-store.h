@@ -56,11 +56,14 @@ char *cc_bluetooth_store_get_name (CcBluetoothStore *self, const char *path);
 char *cc_bluetooth_store_get_original_name (CcBluetoothStore *self, const char *path);
 char *cc_bluetooth_store_get_icon (CcBluetoothStore *self, const char *path);
 
-/* The name and icon given in Turtle: NULL when there's none, or to reset it. */
+/* What's given in Turtle, by its name in the settings (as in the shell's
+ * store.js): NULL when there's none, or to reset it. */
+#define CC_BLUETOOTH_CUSTOM_NAME "name"
+#define CC_BLUETOOTH_CUSTOM_ICON "icon"
+#define CC_BLUETOOTH_CUSTOM_CASE_ICON "caseIcon"
 gboolean cc_bluetooth_store_can_customize (CcBluetoothStore *self);
-char *cc_bluetooth_store_get_custom_name (CcBluetoothStore *self, const char *path);
-char *cc_bluetooth_store_get_custom_icon (CcBluetoothStore *self, const char *path);
-void cc_bluetooth_store_set_custom (CcBluetoothStore *self, const char *path, const char *name, const char *icon);
+char *cc_bluetooth_store_get_custom (CcBluetoothStore *self, const char *path, const char *what);
+void cc_bluetooth_store_set_custom (CcBluetoothStore *self, const char *path, const char *what, const char *value);
 
 /* Its batteries (CcBtBattery): the left earbud, the case and the right one,
  * or a single one; none when it isn't connected or doesn't tell. */

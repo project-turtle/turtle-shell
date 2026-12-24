@@ -28,7 +28,7 @@ struct _CcBluetoothStore {
     GListModel *devices; /* of BluetoothDevice */
     GPtrArray *watched;  /* the devices followed now */
     GSettings *settings; /* NULL without Turtle Shell's schema */
-    JsonObject *customizations; /* address → {name, icon} */
+    JsonObject *customizations; /* address → {name, icon, caseIcon} */
     JsonObject *last_connected; /* address → seconds since 1970 */
     CcBluetoothSound *sound;
     CcBudsLink *budslink;
@@ -247,8 +247,8 @@ get_last_connected (CcBluetoothStore *self, const char *path)
     return node != NULL && JSON_NODE_HOLDS_VALUE (node) ? json_node_get_int (node) : 0;
 }
 
-static char *
-get_custom (CcBluetoothStore *self, const char *path, const char *member)
+char *
+cc_bluetooth_store_get_custom (CcBluetoothStore *self, const char *path, const char *what)
 {
     g_autofree char *key = get_key (self, path);
     JsonNode *entry = json_object_get_member (self->customizations, key);
@@ -256,7 +256,7 @@ get_custom (CcBluetoothStore *self, const char *path, const char *member)
     g_autofree char *text = NULL;
 
     if (entry != NULL && JSON_NODE_HOLDS_OBJECT (entry))
-        value = json_object_get_member (json_node_get_object (entry), member);
+        value = json_object_get_member (json_node_get_object (entry), what);
     if (value != NULL && JSON_NODE_HOLDS_VALUE (value))
         text = g_strdup (json_node_get_string (value));
     if (text == NULL || *g_strstrip (text) == '\0')
@@ -605,7 +605,7 @@ cc_bluetooth_store_get_original_name (CcBluetoothStore *self, const char *path)
 char *
 cc_bluetooth_store_get_name (CcBluetoothStore *self, const char *path)
 {
-    char *name = cc_bluetooth_store_get_custom_name (self, path);
+    char *name = cc_bluetooth_store_get_custom (self, path, CC_BLUETOOTH_CUSTOM_NAME);
 
     return name != NULL ? name : cc_bluetooth_store_get_original_name (self, path);
 }
@@ -613,7 +613,7 @@ cc_bluetooth_store_get_name (CcBluetoothStore *self, const char *path)
 char *
 cc_bluetooth_store_get_icon (CcBluetoothStore *self, const char *path)
 {
-    g_autofree char *icon = cc_bluetooth_store_get_custom_icon (self, path);
+    g_autofree char *icon = cc_bluetooth_store_get_custom (self, path, CC_BLUETOOTH_CUSTOM_ICON);
 
     if (icon == NULL && cc_bluetooth_store_is_connected (self, path))
         icon = cc_budslink_get_icon (self->budslink, path);
@@ -630,38 +630,28 @@ cc_bluetooth_store_can_customize (CcBluetoothStore *self)
     return cc_turtle_settings_has_key (self->settings, KEY_CUSTOMIZATIONS);
 }
 
-char *
-cc_bluetooth_store_get_custom_name (CcBluetoothStore *self, const char *path)
-{
-    return get_custom (self, path, "name");
-}
-
-char *
-cc_bluetooth_store_get_custom_icon (CcBluetoothStore *self, const char *path)
-{
-    return get_custom (self, path, "icon");
-}
-
 void
-cc_bluetooth_store_set_custom (CcBluetoothStore *self, const char *path, const char *name, const char *icon)
+cc_bluetooth_store_set_custom (CcBluetoothStore *self, const char *path, const char *what, const char *value)
 {
     g_autofree char *key = get_key (self, path);
     g_autoptr(JsonNode) root = json_node_new (JSON_NODE_OBJECT);
     g_autofree char *text = NULL;
+    JsonNode *node;
+    JsonObject *entry;
 
     if (!cc_bluetooth_store_can_customize (self) || key == NULL)
         return;
-    if (name != NULL || icon != NULL) {
-        JsonObject *entry = json_object_new ();
-
-        if (name != NULL)
-            json_object_set_string_member (entry, "name", name);
-        if (icon != NULL)
-            json_object_set_string_member (entry, "icon", icon);
-        json_object_set_object_member (self->customizations, key, entry);
-    } else if (json_object_has_member (self->customizations, key)) {
+    node = json_object_get_member (self->customizations, key);
+    if (node == NULL || !JSON_NODE_HOLDS_OBJECT (node))
+        json_object_set_object_member (self->customizations, key, json_object_new ());
+    entry = json_object_get_object_member (self->customizations, key);
+    if (value != NULL)
+        json_object_set_string_member (entry, what, value);
+    else if (json_object_has_member (entry, what))
+        json_object_remove_member (entry, what);
+    if (json_object_get_size (entry) == 0)
         json_object_remove_member (self->customizations, key);
-    }
+
     json_node_set_object (root, self->customizations);
     text = json_to_string (root, FALSE);
     g_settings_set_string (self->settings, KEY_CUSTOMIZATIONS, text);
@@ -672,6 +662,37 @@ static int
 compare_batteries (gconstpointer a, gconstpointer b)
 {
     return (int) (*(CcBtBattery **) a)->kind - (int) (*(CcBtBattery **) b)->kind;
+}
+
+/* The icons the user gave the device, for BudsLink's batteries too. As in the
+ * shell's store.js. */
+static void
+customize_batteries (CcBluetoothStore *self, const char *path, GPtrArray *batteries)
+{
+    g_autofree char *icon = cc_bluetooth_store_get_custom (self, path, CC_BLUETOOTH_CUSTOM_ICON);
+    g_autofree char *case_icon = cc_bluetooth_store_get_custom (self, path, CC_BLUETOOTH_CUSTOM_CASE_ICON);
+    g_autofree char *pair = NULL;
+
+    /* Every kind of earbuds has a left and a right one, but a neckband. */
+    if (icon != NULL && g_str_has_prefix (icon, "bbm-earbuds") && g_str_has_suffix (icon, "-symbolic")
+        && strstr (icon, "neckband") == NULL)
+        pair = g_strndup (icon, strlen (icon) - strlen ("-symbolic"));
+
+    for (guint i = 0; i < batteries->len; i++) {
+        CcBtBattery *battery = g_ptr_array_index (batteries, i);
+        char *custom = NULL;
+
+        if (battery->kind == CC_BT_BATTERY_CASE)
+            custom = g_strdup (case_icon);
+        else if (battery->kind == CC_BT_BATTERY_SINGLE)
+            custom = g_strdup (icon);
+        else if (pair != NULL)
+            custom = g_strconcat (pair, battery->kind == CC_BT_BATTERY_LEFT ? "-left" : "-right", "-symbolic", NULL);
+        if (custom != NULL) {
+            g_free (battery->icon);
+            battery->icon = custom;
+        }
+    }
 }
 
 GPtrArray *
@@ -689,6 +710,7 @@ cc_bluetooth_store_get_batteries (CcBluetoothStore *self, const char *path)
         g_ptr_array_set_size (batteries, 0);
     } else if (batteries->len > 0) {
         g_ptr_array_sort (batteries, compare_batteries);
+        customize_batteries (self, path, batteries);
     } else if (type == BLUETOOTH_BATTERY_TYPE_PERCENTAGE && percentage > 0) {
         g_autofree char *icon = cc_bluetooth_store_get_icon (self, path);
 
