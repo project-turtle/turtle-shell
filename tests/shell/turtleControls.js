@@ -47,6 +47,26 @@ class Input {
         const seat = global.stage.context.get_backend().get_default_seat();
         this.pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         this.keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        this.touchscreen = seat.create_virtual_device(Clutter.InputDeviceType.TOUCHSCREEN_DEVICE);
+    }
+
+    async touchDown(finger, [x, y]) {
+        this.touchscreen.notify_touch_down(GLib.get_monotonic_time(), finger, x, y);
+        await Scripting.sleep(60);
+    }
+
+    async touchMove(finger, from, to, steps = 12) {
+        for (let i = 1; i <= steps; i++) {
+            this.touchscreen.notify_touch_motion(GLib.get_monotonic_time(), finger,
+                from[0] + (to[0] - from[0]) * i / steps,
+                from[1] + (to[1] - from[1]) * i / steps);
+            await Scripting.sleep(25); // eslint-disable-line no-await-in-loop
+        }
+    }
+
+    async touchUp(finger) {
+        this.touchscreen.notify_touch_up(GLib.get_monotonic_time(), finger);
+        await Scripting.sleep(200);
     }
 
     async move([x, y], delay = 30) {
@@ -694,6 +714,59 @@ async function testContextMenu() {
     await waitFor(() => !menus.menu, 'the menu to close');
 }
 
+// In Edit Mode, a finger drags like the mouse does.
+async function testTouchDrag() {
+    const editor = controls.editMode;
+    const {settings} = registry;
+    const savedGrid = settings.get_strv('qs-grid');
+    const savedPanel = settings.get_string('panel-layout');
+    const barRect = rect(Main.panel);
+    const offBar = [barRect.x + 40, barRect.y + barRect.height + 120];
+
+    // Off the bar: removed from it.
+    const from = center(button('turtle.touchpad').container);
+    await input.touchDown(0, from);
+    check(editor.dragging, 'a finger on a control drags it');
+    await input.touchMove(0, from, offBar);
+    check(registry.placement('turtle.touchpad').panel === null, 'it follows the finger');
+    // Another finger and the mouse neither move nor drop it.
+    const elsewhere = center(button('turtle.caffeine').container);
+    await input.touchDown(1, elsewhere);
+    await input.touchMove(1, elsewhere, from, 4);
+    await input.touchUp(1);
+    await input.click(from);
+    check(editor.dragging && registry.placement('turtle.touchpad').panel === null,
+        'another finger or the mouse doesn\'t take the drag over');
+    await screenshot('edit-mode-touch');
+    await input.touchUp(0);
+    check(!editor.dragging && registry.placement('turtle.touchpad').panel === null,
+        'lifting the finger drops it');
+
+    // From the palette, back onto the bar.
+    const item = editor.palette.items.find(i => i.itemId === 'turtle.touchpad');
+    const itemAt = center(item);
+    await input.touchDown(0, itemAt);
+    check(editor.dragging, 'a finger drags a palette item');
+    await input.touchMove(0, itemAt, from);
+    await input.touchUp(0);
+    check(!editor.dragging && registry.placement('turtle.touchpad').panel !== null,
+        'dropped on the top bar, it\'s added');
+
+    // In quick settings, and Escape puts it back.
+    const [first, second] = controls.qsLayout.views('qs-grid').filter(v => spanOf(v.actor) === 2);
+    const tileAt = center(first.actor);
+    await input.touchDown(0, tileAt);
+    await input.touchMove(0, tileAt, center(second.actor));
+    check(registry.zoneIds('qs-grid').join() !== savedGrid.join(), 'a finger moves a tile');
+    await input.tap(Clutter.KEY_Escape);
+    await input.touchUp(0);
+    check(!editor.dragging && editor.active && settings.get_strv('qs-grid').join() === savedGrid.join(),
+        'Escape puts it back');
+
+    settings.set_string('panel-layout', savedPanel);
+    await settle(300);
+}
+
 async function testEditMode() {
     // Hidden controls stay hidden through Edit Mode (moving a hidden stock
     // tile to the stash and back mustn't show it: show-on-set-parent).
@@ -1075,6 +1148,8 @@ async function testEditMode() {
     check(registry.settings.get_strv('qs-grid').join() === savedGrid.join() &&
         registry.settings.get_string('panel-layout') === savedPanel,
     'cancelled drags save nothing');
+
+    await testTouchDrag();
 
     // Quick settings → palette: removed from quick settings.
     await input.drag(center(dark.largeTile), center(editor.palette));

@@ -365,13 +365,17 @@ export class ContextMenus {
 
 /**
  * @param {Clutter.Event|null} event
- * @returns {number} its button (0 for other events)
+ * @returns {number} its button (a finger is the primary one, 0 for other
+ *   events)
  */
 export function eventButton(event) {
     const type = event?.type();
     if (type === Clutter.EventType.BUTTON_PRESS ||
         type === Clutter.EventType.BUTTON_RELEASE)
         return event.get_button();
+    if (type === Clutter.EventType.TOUCH_BEGIN ||
+        type === Clutter.EventType.TOUCH_END)
+        return Clutter.BUTTON_PRIMARY;
     return 0;
 }
 

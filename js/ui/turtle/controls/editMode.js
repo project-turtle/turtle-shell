@@ -7,7 +7,8 @@
 //  - secondary button: the context menu (contextMenu.js);
 //  - Super + primary: drag a control to reorder it within the top bar or
 //    within quick settings;
-//  - in Edit Mode, any primary press: drag (nothing gets activated).
+//  - in Edit Mode, any primary press or finger: drag (nothing gets
+//    activated).
 // App indicator icons keep their own right click (the app's menu); in Edit
 // Mode the App Indicators box is dragged as a whole.
 //
@@ -113,6 +114,14 @@ function isDrop(target) {
     return !!target && !target.invalid;
 }
 
+/**
+ * @param {Clutter.Event} event
+ * @returns {number|null} the finger it's from (null for the pointer)
+ */
+function fingerOf(event) {
+    return event.get_event_sequence()?.get_slot() ?? null;
+}
+
 // --- Dragging ---
 
 class Drag {
@@ -124,9 +133,12 @@ class Drag {
      * @param {Clutter.Actor} params.actor - what is dragged
      * @param {number} params.x - pointer x
      * @param {number} params.y - pointer y
+     * @param {number|null} params.finger - the finger dragging it (null: the
+     *   pointer)
      */
-    constructor(editor, {id, from, actor, x, y}) {
+    constructor(editor, {id, from, actor, x, y, finger}) {
         this._editor = editor;
+        this._finger = finger;
         this.id = id;
         this.from = from;
         this._source = actor;
@@ -158,7 +170,7 @@ class Drag {
         });
         Main.uiGroup.add_child(this._reason);
 
-        // Everything goes to us until the button is released.
+        // Everything goes to us until the button or finger is released.
         this._grabActor = new Clutter.Actor({reactive: true});
         Main.uiGroup.add_child(this._grabActor);
         this._grabActor.connect('event', (_a, event) => this._onEvent(event));
@@ -167,15 +179,23 @@ class Drag {
     }
 
     _onEvent(event) {
+        // Only what started it moves and ends it: not another finger, or the
+        // pointer during a touch.
         switch (event.type()) {
-        case Clutter.EventType.MOTION: {
-            const [x, y] = event.get_coords();
-            this._move(x, y);
+        case Clutter.EventType.MOTION:
+        case Clutter.EventType.TOUCH_UPDATE:
+            if (fingerOf(event) === this._finger)
+                this._move(...event.get_coords());
             return Clutter.EVENT_STOP;
-        }
         case Clutter.EventType.BUTTON_RELEASE:
-            if (event.get_button() === Clutter.BUTTON_PRIMARY)
+        case Clutter.EventType.TOUCH_END:
+            if (fingerOf(event) === this._finger &&
+                eventButton(event) === Clutter.BUTTON_PRIMARY)
                 this._end(true);
+            return Clutter.EVENT_STOP;
+        case Clutter.EventType.TOUCH_CANCEL:
+            if (fingerOf(event) === this._finger)
+                this._end(false);
             return Clutter.EVENT_STOP;
         case Clutter.EventType.KEY_PRESS:
             if (event.get_key_symbol() === Clutter.KEY_Escape)
@@ -249,7 +269,7 @@ class Drag {
         if (reason) {
             this._reason.text = reason;
             const [, width] = this._reason.get_preferred_width(-1);
-            const monitor = Main.layoutManager.currentMonitor;
+            const monitor = Main.layoutManager.findMonitorForPoint(x, y);
             let rx = Math.round(x + 12);
             if (monitor)
                 rx = Math.min(rx, monitor.x + monitor.width - width);
@@ -596,7 +616,11 @@ export class Editor {
             if (!event || !target)
                 return false;
             const [x, y] = event.get_coords();
-            pending = handler({event, target, x, y, button: eventButton(event)});
+            pending = handler({
+                event, target, x, y,
+                button: eventButton(event),
+                finger: fingerOf(event),
+            });
             return pending !== null;
         });
         gesture.connect('recognize', () => {
@@ -632,7 +656,7 @@ export class Editor {
         return {};
     }
 
-    _panelPress({event, target, x, y, button}) {
+    _panelPress({event, target, x, y, button, finger}) {
         const hit = this._panelTarget(target);
         if (button === Clutter.BUTTON_SECONDARY) {
             if (hit.tray) // the app's own menu; the box has no options
@@ -647,11 +671,11 @@ export class Editor {
             return this._active ? () => {} : null;
         if (this._active) {
             if (hit.id)
-                return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+                return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y, finger});
             return () => {}; // nothing gets activated while editing
         }
         if (hit.id && superHeld(event))
-            return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+            return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y, finger});
         return null;
     }
 
@@ -670,7 +694,7 @@ export class Editor {
         return {};
     }
 
-    _qsPress({event, target, x, y, button}) {
+    _qsPress({event, target, x, y, button, finger}) {
         const hit = this._qsTarget(target);
         if (button === Clutter.BUTTON_SECONDARY) {
             if (!hit.id && !this._active && this._qsBackground(target)) {
@@ -690,11 +714,11 @@ export class Editor {
             return this._active ? () => {} : null;
         if (this._active) {
             if (hit.id)
-                return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+                return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y, finger});
             return () => {};
         }
         if (hit.id && superHeld(event))
-            return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y});
+            return () => this._startDrag({id: hit.id, from: hit.zone, actor: hit.actor, x, y, finger});
         return null;
     }
 
@@ -724,13 +748,13 @@ export class Editor {
         return false;
     }
 
-    _palettePress({target, x, y, button}) {
+    _palettePress({target, x, y, button, finger}) {
         if (!this._active || button !== Clutter.BUTTON_PRIMARY)
             return null;
         const item = this._palette.itemAt(target);
         if (!item)
             return null;
-        return () => this._startDrag({id: item.itemId, from: 'palette', actor: item, x, y});
+        return () => this._startDrag({id: item.itemId, from: 'palette', actor: item, x, y, finger});
     }
 
     _openContextMenu(target, x, y) {
