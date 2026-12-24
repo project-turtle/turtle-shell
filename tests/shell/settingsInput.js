@@ -1,5 +1,6 @@
 // turtle-shell: checks how Turtle Settings takes input: scrolling a page over
-// a slider scrolls the page, picture cards are picked with the keyboard,
+// a slider scrolls the page, Background Opacity works without Live Blur,
+// picture cards are picked with the keyboard,
 // links into a window that is already open go to their page (once), and a
 // Flatpak override file that can't be read is left alone. Settings built in
 // the VM ($TURTLE_SETTINGS_PREFIX, TURTLE_SETTINGS_APP=1) runs in the
@@ -139,6 +140,27 @@ async function testSliderScroll(input, turtle) {
     await stopSettings(proc);
 }
 
+// Background Opacity works with Live Blur off (the shell uses it then too).
+async function testOpacityWithoutBlur(input) {
+    const blur = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.blur'});
+    blur.set_boolean('dock-blur', false);
+    const proc = await openSettings(['background', 'shell-advanced', 'surfaces']);
+    await screenshot('surfaces-no-blur');
+    const frame = settingsWindow().get_frame_rect();
+    const before = blur.get_double('dock-background-opacity');
+    // Down from the header, until a click changes it: on the slider.
+    for (let y = frame.y + 90; y < frame.y + 300 &&
+        blur.get_double('dock-background-opacity') === before; y += 10) {
+        await input.moveTo(frame.x + 900, y); // eslint-disable-line no-await-in-loop
+        await input.click(); // eslint-disable-line no-await-in-loop
+    }
+    await screenshot('surfaces-no-blur-clicked');
+    check(blur.get_double('dock-background-opacity') !== before && !blur.get_boolean('dock-blur'),
+        'Background Opacity can be changed while Live Blur is off');
+    ['dock-blur', 'dock-background-opacity'].forEach(k => blur.reset(k));
+    await stopSettings(proc);
+}
+
 async function testLinksAndCards(input, turtle) {
     const mutter = new Gio.Settings({schema_id: 'org.gnome.mutter'});
 
@@ -217,6 +239,7 @@ export async function run() {
     const tint = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.tint'});
     const input = new Input();
     await testSliderScroll(input, turtle);
+    await testOpacityWithoutBlur(input);
     await testLinksAndCards(input, turtle);
     await testFlatpakFile(input, tint);
     console.log('settingsInput test: all checks passed');

@@ -150,6 +150,7 @@ typedef struct {
 typedef struct {
     CcTurtleAppearance *owner;
     GtkWidget *live_blur_row;
+    GtkWidget *background_opacity_row;
     GtkWidget *background_color_row;
     GtkWidget *border_color_row;
     GtkWidget *tint_border_row;
@@ -1318,6 +1319,8 @@ sync_advanced_visibility (AdvancedWidgets *w)
 
     if (w->live_blur_row != NULL)
         gtk_widget_set_visible (w->live_blur_row, transparent);
+    if (w->background_opacity_row != NULL)
+        gtk_widget_set_visible (w->background_opacity_row, transparent);
     if (w->background_color_row != NULL)
         gtk_widget_set_visible (w->background_color_row, !tinted);
     if (w->border_color_row != NULL)
@@ -1383,13 +1386,15 @@ add_surfaces_group (CcTurtleAppearance *self, AdwPreferencesPage *page, Advanced
     adw_expander_row_add_row (ADW_EXPANDER_ROW (expander),
                               cc_turtle_scale_row_new (blur, "dock-blur-radius", _("Blur Radius"), NULL,
                                                        0, 100, 1, CC_TURTLE_UNIT_PX));
-    adw_expander_row_add_row (ADW_EXPANDER_ROW (expander),
-                              cc_turtle_scale_row_new (blur, "dock-background-opacity",
-                                                       _("Background Opacity"), NULL,
-                                                       0, 1, 0.01, CC_TURTLE_UNIT_PERCENT));
-    w->background_color_row = color_row_new (blur, "dock-background-color", _("Background Color"));
-    adw_expander_row_add_row (ADW_EXPANDER_ROW (expander), w->background_color_row);
     adw_preferences_group_add (group, expander);
+
+    /* Not under Live Blur: they are used without it too. */
+    w->background_opacity_row = cc_turtle_scale_row_new (blur, "dock-background-opacity",
+                                                         _("Background Opacity"), NULL,
+                                                         0, 1, 0.01, CC_TURTLE_UNIT_PERCENT);
+    adw_preferences_group_add (group, w->background_opacity_row);
+    w->background_color_row = color_row_new (blur, "dock-background-color", _("Background Color"));
+    adw_preferences_group_add (group, w->background_color_row);
 
     expander = cc_turtle_expander_row_new (blur, "dock-border", _("_Border"),
                                            _("A thin outline around the dock and popups"));
