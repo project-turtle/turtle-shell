@@ -9,6 +9,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
@@ -280,6 +281,7 @@ export async function run() {
     await screenshot('02b-revealed');
     await waitFor(() => isHidden(), 'revealed dock to hide without the pointer', 3000);
     check(isHidden(), 'revealed dock hides again without the pointer');
+    await testSlideDuration();
 
     // Beside the pill the pointer neither keeps it up nor is caught by it.
     await testPointerBesidePill(maximized);
@@ -527,6 +529,47 @@ function overviewPreview(win) {
 // After an edge push, the pointer moving up beside the pill (not over it)
 // doesn't keep the dock up, and the window below gets it; over the pill it
 // does keep it up.
+async function testSlideDuration() {
+    const {dock} = Main;
+    const {menu} = Main.panel.statusArea.quickSettings;
+    const iface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+    const hideAgain = () => waitFor(() => isHidden(), 'the dock to hide again', 4000);
+
+    check(turtleSettings.get_int('dock-slide-duration') === 200,
+        'the dock slides for 200 ms by default');
+    turtleSettings.set_int('dock-slide-duration', 800);
+    dock._reveal();
+    check(dock.get_transition('translation-y')?.duration === 800,
+        `dock-slide-duration sets how long it slides (${dock.get_transition('translation-y')?.duration})`);
+    await waitFor(() => isShown(), 'the slow dock to show');
+    await hideAgain();
+
+    turtleSettings.set_int('dock-slide-duration', 0);
+    dock._reveal();
+    check(isShown() && !dock.get_transition('translation-y'), 'at 0 it shows at once');
+    await hideAgain();
+    turtleSettings.reset('dock-slide-duration');
+
+    // Animations off (Settings → Appearance): no slide, and popups come and
+    // go without a fade or scale.
+    iface.set_boolean('enable-animations', false);
+    await waitFor(() => !St.Settings.get().enable_animations, 'animations to turn off');
+    dock._reveal();
+    check(isShown() && !dock.get_transition('translation-y'),
+        'with animations off the dock shows at once');
+    menu.open(BoxPointer.PopupAnimation.FULL);
+    const box = menu._boxPointer;
+    const moving = () => ['opacity', 'scale-x', 'scale-y', 'translation-x', 'translation-y']
+        .filter(name => box.get_transition(name));
+    check(box.visible && box.opacity === 255 && moving().length === 0,
+        `and a popup opens without a fade or scale (opacity ${box.opacity}, ${moving()})`);
+    menu.close(BoxPointer.PopupAnimation.FULL);
+    check(!box.visible && moving().length === 0, 'and closes without one');
+    iface.reset('enable-animations');
+    await waitFor(() => St.Settings.get().enable_animations, 'animations to turn on');
+    await hideAgain();
+}
+
 async function testPointerBesidePill(window) {
     const dock = Main.dock;
     const m = Main.layoutManager.primaryMonitor;

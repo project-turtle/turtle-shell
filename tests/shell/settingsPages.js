@@ -244,7 +244,17 @@ export async function run() {
 
     // Desktop & Dock: 2-row hub + Dock and Top Bar subpages.
     await photograph(input, ['turtle'], 'desktop-dock', {scrolls: 0});
-    await photograph(input, ['turtle', 'dock'], 'dock', {scrolls: 1});
+    // Animation Duration hides with animations off.
+    await photograph(input, ['turtle', 'dock'], 'dock', {
+        scrolls: 1,
+        before: async () => {
+            iface.set_boolean('enable-animations', false);
+            await Scripting.sleep(1500);
+            await screenshot('dock-no-animations');
+            iface.reset('enable-animations');
+            await Scripting.sleep(1500);
+        },
+    });
     await photograph(input, ['turtle', 'top-bar'], 'top-bar', {scrolls: 0});
 
     // Windows: 6-row hub + each subpage.
@@ -290,7 +300,17 @@ export async function run() {
 
     // Workspaces: 2-row hub + Switching (Motion + Seam) and App Switcher.
     await photograph(input, ['workspaces'], 'workspaces', {scrolls: 0});
-    await photograph(input, ['workspaces', 'switching'], 'workspaces-switching', {scrolls: 1});
+    // Slide Wallpaper only shows with the Slide style.
+    await photograph(input, ['workspaces', 'switching'], 'workspaces-switching', {
+        scrolls: 1,
+        before: async () => {
+            turtle.set_string('workspace-switch-style', 'wipe');
+            await Scripting.sleep(1500);
+            await screenshot('workspaces-switching-wipe');
+            turtle.reset('workspace-switch-style');
+            await Scripting.sleep(1500);
+        },
+    });
     await photograph(input, ['workspaces', 'app-switcher'], 'workspaces-app-switcher', {scrolls: 0});
     tint.reset('seam-tint');
 

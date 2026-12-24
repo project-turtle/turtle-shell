@@ -1,7 +1,8 @@
 /* cc-turtle-workspaces-panel.c
  *
  * Workspaces panel (id "workspaces"): a hub with two subpages — Switching
- * (Motion: Slide Wallpaper, Quick Workspace Scroll; Seam: enable switch,
+ * (Animation: Slide / Fade / Wipe; Motion: Slide Wallpaper [only with
+ * Slide], Quick Workspace Scroll; Seam: enable switch,
  * width, color style, tone, and link to Appearance → Shell Appearance →
  * Workspace Seam) and App Switcher (All Workspaces / Current Workspace).
  *
@@ -30,6 +31,9 @@ static const char *const SEAM_STYLE_SUBTITLES[] = {
     NULL,
 };
 
+/* workspace-switch-style, in the order of the pictures. */
+static const char *const SWITCH_STYLES[] = { "slide", "fade", "wipe" };
+
 struct _CcTurtleWorkspacesPanel {
     CcPanel parent_instance;
 
@@ -42,6 +46,8 @@ struct _CcTurtleWorkspacesPanel {
     CcListRow *switching_nav_row;
     CcListRow *app_switcher_nav_row;
 
+    AdwPreferencesGroup *switch_style_group;
+    CcTurtleChoiceRow *switch_style_row;
     CcIllustratedRow *wallpaper_slide_row;
     GtkSwitch *wallpaper_slide_switch;
     AdwSwitchRow *quick_workspace_scroll_row;
@@ -58,6 +64,67 @@ struct _CcTurtleWorkspacesPanel {
 };
 
 CC_PANEL_REGISTER (CcTurtleWorkspacesPanel, cc_turtle_workspaces_panel)
+
+/* ---- Animation ---------------------------------------------------------- */
+
+static gboolean
+switch_style_get_mapping (GValue *value, GVariant *variant, gpointer data)
+{
+    const char *style = g_variant_get_string (variant, NULL);
+
+    for (guint i = 0; i < G_N_ELEMENTS (SWITCH_STYLES); i++) {
+        if (g_strcmp0 (style, SWITCH_STYLES[i]) == 0) {
+            g_value_set_uint (value, i);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static GVariant *
+switch_style_set_mapping (const GValue *value, const GVariantType *type, gpointer data)
+{
+    guint selected = g_value_get_uint (value);
+
+    if (selected >= G_N_ELEMENTS (SWITCH_STYLES))
+        return NULL;
+    return g_variant_new_string (SWITCH_STYLES[selected]);
+}
+
+/* The wallpaper only slides along with sliding windows. */
+static void
+sync_wallpaper_slide_visible (CcTurtleWorkspacesPanel *self)
+{
+    gboolean slides = TRUE;
+
+    if (cc_turtle_settings_has_key (self->settings, "workspace-switch-style")) {
+        g_autofree char *style = g_settings_get_string (self->settings, "workspace-switch-style");
+        slides = g_strcmp0 (style, "slide") == 0;
+    }
+    gtk_widget_set_visible (GTK_WIDGET (self->wallpaper_slide_row),
+                            slides && cc_turtle_settings_has_key (self->settings, "wallpaper-slide"));
+}
+
+static void
+setup_switch_style (CcTurtleWorkspacesPanel *self)
+{
+    /* Hidden with an older Turtle Shell. */
+    if (!cc_turtle_settings_has_key (self->settings, "workspace-switch-style"))
+        return;
+
+    cc_turtle_choice_row_add_option (self->switch_style_row, _("S_lide"),
+                                     _("Move windows sideways across the screen"), ASSETS "switch-slide@2x.webm");
+    cc_turtle_choice_row_add_option (self->switch_style_row, _("_Fade"),
+                                     _("Blend workspaces while windows stay still"), ASSETS "switch-fade@2x.webm");
+    cc_turtle_choice_row_add_option (self->switch_style_row, _("Wi_pe"),
+                                     _("Sweep an edge across while windows stay still"), ASSETS "switch-wipe@2x.webm");
+    g_settings_bind_with_mapping (self->settings, "workspace-switch-style",
+                                  self->switch_style_row, "selected", G_SETTINGS_BIND_DEFAULT,
+                                  switch_style_get_mapping, switch_style_set_mapping, NULL, NULL);
+    g_signal_connect_object (self->settings, "changed::workspace-switch-style",
+                             G_CALLBACK (sync_wallpaper_slide_visible), self, G_CONNECT_SWAPPED);
+    gtk_widget_set_visible (GTK_WIDGET (self->switch_style_group), TRUE);
+}
 
 /* ---- Seam --------------------------------------------------------------- */
 
@@ -247,6 +314,8 @@ cc_turtle_workspaces_panel_class_init (CcTurtleWorkspacesPanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, page);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, switching_nav_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, app_switcher_nav_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, switch_style_group);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, switch_style_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, wallpaper_slide_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, wallpaper_slide_switch);
     gtk_widget_class_bind_template_child (widget_class, CcTurtleWorkspacesPanel, quick_workspace_scroll_row);
@@ -269,8 +338,8 @@ cc_turtle_workspaces_panel_init (CcTurtleWorkspacesPanel *self)
         if (cc_turtle_settings_has_key (self->settings, "wallpaper-slide"))
             g_settings_bind (self->settings, "wallpaper-slide",
                              self->wallpaper_slide_switch, "active", G_SETTINGS_BIND_DEFAULT);
-        else
-            gtk_widget_set_visible (GTK_WIDGET (self->wallpaper_slide_row), FALSE);
+        setup_switch_style (self);
+        sync_wallpaper_slide_visible (self);
 
         setup_seam (self);
 

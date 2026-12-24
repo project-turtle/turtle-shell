@@ -45,9 +45,10 @@
 //  - 'changed': a monitor's current workspace, its workspace count or the
 //    window model changed. Emitted once, before the next frame.
 //  - 'progress' (monitor): a switch animation or swipe moved; read
-//    getProgress(monitor). Chrome that depends on a workspace's windows
-//    (the top bar's look, the dock) follows it 1:1 (switchProgress.js),
-//    using isSwitching() and isWindowOnWorkspace().
+//    getProgress(monitor), or getBlend(monitor) for the two workspaces it
+//    is between. Chrome that depends on a workspace's windows (the top
+//    bar's look, the dock) follows it 1:1 (switchProgress.js), using
+//    isSwitching() and isWindowOnWorkspace().
 //  - 'window-moved' (window): moveWindow() or moveWindowTo() moved it to
 //    another workspace (the overview drops its preview there right away).
 //  - 'swipe-end' (monitor, index, duration): a swipe in the overview ended;
@@ -161,6 +162,14 @@ function rootOf(window) {
     for (let parent = root.get_transient_for(); parent; parent = parent.get_transient_for())
         root = parent;
     return root;
+}
+
+// The two workspaces a progress is between and how far (t, 0..1) it is from
+// the lower one to the higher one: its neighbors, or those of span.
+function blendAt(progress, span = null) {
+    const from = span?.[0] ?? Math.floor(progress);
+    const to = span?.[1] ?? from + 1;
+    return {from, to, t: Math.clamp((progress - from) / (to - from), 0, 1)};
 }
 
 // Hides windows by moving them to the PARK workspace.
@@ -299,6 +308,16 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         return this.getActive(monitor);
     }
 
+    // The two workspaces the monitor is between and how far (t, 0..1) it is
+    // from the lower one (from) to the higher one (to). They are neighbors,
+    // except in a switch that goes straight to a workspace further away
+    // (_animateTo()).
+    getBlend(monitor) {
+        const data = this._switchAnimation;
+        return blendAt(this.getProgress(monitor),
+            data?.monitor === monitor ? data.span : null);
+    }
+
     // Whether a switch animation or swipe runs on the monitor (its progress
     // moves).
     isSwitching(monitor) {
@@ -395,7 +414,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     switchRelative(monitor, delta, params = {}) {
         const {quick = false, time = global.get_current_time()} = params;
         const data = this._switchAnimation;
-        if (quick && data?.monitor === monitor && data.target !== undefined) {
+        // (A switch straight to a workspace further away can't turn.)
+        if (quick && data?.monitor === monitor && data.span) {
+            this._finishAnimation();
+        } else if (quick && data?.monitor === monitor && data.target !== undefined) {
             const target = data.target + delta;
             if (target >= 0 && target < data.count)
                 this._animateTo(data, target, SWITCH_DURATION, time);
@@ -419,6 +441,13 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     get slideWallpaper() {
         this._turtleSettings ??= new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
         return this._turtleSettings.get_boolean('wallpaper-slide');
+    }
+
+    // How the windows change over when switching workspaces on the desktop
+    // (workspace-switch-style): 'slide', 'fade' or 'wipe'.
+    get switchStyle() {
+        this._turtleSettings ??= new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
+        return this._turtleSettings.get_string('workspace-switch-style');
     }
 
     // The monitor under the pointer.
@@ -1256,8 +1285,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         vwsLog(`reveal ${describe(root)}: m${monitor} ws ${ws}`);
         // Where the monitor is now (part-way through a switch running on it).
-        const from = this.getProgress(monitor);
-        if (this._switchAnimation?.monitor !== monitor)
+        // (One going straight to a workspace further away counts as there.)
+        const running = this._switchAnimation;
+        const from = running?.monitor === monitor && running.span
+            ? running.target : this.getProgress(monitor);
+        if (running?.monitor !== monitor)
             this._finishAnimation(); // another monitor's switch lands first
         this._cancelAnimation();
         this._switch(monitor, ws, {focus: false});
@@ -1510,6 +1542,18 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // own copy of the wallpaper (so the wallpaper slides too, as in stock
     // GNOME); off (the default), one still wallpaper lies under the sliding
     // windows. A seam (switchSeam.js) is drawn where two workspaces meet.
+    //
+    // With workspace-switch-style 'fade' or 'wipe' nothing travels across
+    // the screen (sliding windows can cause nausea): the workspaces lie on
+    // top of each other, still, and the wallpaper never slides. The strip is
+    // empty then and only carries the progress.
+    //  - fade: the higher of the two workspaces fades in or out over the
+    //    lower one. Each has its own copy of the wallpaper, so this is a true
+    //    cross-fade: what is the same on both doesn't change on the way.
+    //  - wipe: each is cut off at the edge between them as it crosses the
+    //    monitor. The seam always covers that edge (its path is never
+    //    further from it than its width).
+    //
     // The real windows of the current workspace are hidden meanwhile; other
     // monitors keep running live. The overview's switches don't use this
     // overlay.
@@ -1545,7 +1589,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             }));
         };
         const count = this.getCount(monitor);
-        const slideWallpaper = this.slideWallpaper;
+        const style = this.switchStyle;
+        const slides = style !== 'fade' && style !== 'wipe';
+        const slideWallpaper = slides && this.slideWallpaper;
         // The wallpaper: still, or one copy per workspace side by side,
         // moving with the windows.
         let wallpapers = null;
@@ -1554,26 +1600,51 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             container.add_child(wallpapers);
             for (let ws = 0; ws < count; ws++)
                 addWallpaper(wallpapers, ws * geometry.width);
-        } else {
+        } else if (style !== 'fade') {
             addWallpaper(container);
         }
         const strip = new Clutter.Actor({name: 'turtle-vws-switch-strip'});
         container.add_child(strip);
+        // Holds the workspaces when they don't slide.
+        const pile = slides ? null : new Clutter.Actor({name: 'turtle-vws-switch-pile'});
+        if (pile)
+            container.add_child(pile);
+        const data = {
+            monitor, container, strip, count, bgManagers,
+            hiddenActors: [],
+            width: geometry.width,
+            slides,
+            // The two workspaces it goes straight between (_animateTo()).
+            span: null,
+        };
+        const workspaces = []; // one per workspace: its windows bottom to top
         const seam = this._turtleSettings.get_boolean('seam')
             ? new SwitchSeam.Seam(container, geometry.width, geometry.height,
                 this._turtleSettings.get_int('seam-width'))
             : null;
         const follow = () => {
             const x = strip.translation_x;
-            seam?.update(-x / geometry.width, count);
+            const {from, to, t} = blendAt(-x / geometry.width, data.span);
+            seam?.update(from + t, count);
             if (wallpapers)
                 wallpapers.translation_x = x;
+            if (slides)
+                return;
+            const edge = Math.round(geometry.width * (1 - t));
+            workspaces.forEach((group, ws) => {
+                group.visible = (ws === from && t < 1) || (ws === to && t > 0);
+                if (style === 'fade')
+                    group.opacity = ws === to ? Math.round(255 * t) : 255;
+                else if (ws === to)
+                    group.set_clip(edge, 0, geometry.width - edge, geometry.height);
+                else
+                    group.set_clip(0, 0, edge, geometry.height);
+            });
         };
         strip.connect('notify::translation-x', () => {
             follow();
             this.emit('progress', monitor);
         });
-        follow();
         Main.layoutManager.uiGroup.insert_child_above(container, global.window_group);
         // mutter scans a window covering the monitor (fullscreen) out
         // directly, skipping the stage, so the overlay wouldn't be drawn
@@ -1581,20 +1652,23 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         // keep it compositing while the overlay is up.
         global.compositor.disable_unredirect();
 
-        // One per workspace: its windows bottom to top.
-        const workspaces = [];
         for (let ws = 0; ws < count; ws++) {
             const group = new Clutter.Actor({
-                x: ws * geometry.width,
+                x: slides ? ws * geometry.width : 0,
                 width: geometry.width,
                 height: geometry.height,
                 clip_to_allocation: true,
+                // Fades as one picture, not window by window.
+                offscreen_redirect: Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY,
             });
-            strip.add_child(group);
+            if (style === 'fade')
+                addWallpaper(group);
+            (pile ?? strip).add_child(group);
             workspaces.push(group);
         }
+        follow();
+        const {hiddenActors} = data;
         const roots = new Set(this._rootsOn(monitor));
-        const hiddenActors = [];
         // Clones of tag-along windows, held still: [clone, workspace].
         const still = [];
         for (const actor of global.get_window_actors()) {
@@ -1631,7 +1705,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 actor.opacity = 0;
             }
         }
-        if (still.length > 0) {
+        if (slides && still.length > 0) {
             const holdStill = () => {
                 for (const [clone, ws] of still)
                     clone.translation_x = -strip.translation_x - ws * geometry.width;
@@ -1657,7 +1731,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             // (See-through under the pointer, pipHover.js.)
             actor.bind_property('opacity', clone, 'opacity', GObject.BindingFlags.SYNC_CREATE);
         }
-        return {monitor, container, strip, count, hiddenActors, bgManagers, width: geometry.width};
+        return data;
     }
 
     _destroyAnimation() {
@@ -1700,6 +1774,14 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     _animateTo(data, index, duration, time) {
         data.target = index;
         data.time = time;
+        // Fading or wiping to a workspace further away goes straight there,
+        // or the ones in between would flash by. (Not from part-way, where
+        // the windows of two neighbors show.)
+        const progress = -data.strip.translation_x / data.width;
+        const from = Math.round(progress);
+        const direct = !data.slides && Math.abs(progress - from) < 1e-4 &&
+            Math.abs(index - from) > 1;
+        data.span = direct ? [Math.min(from, index), Math.max(from, index)] : null;
         // A new swipe can take over a running ease (_swipeBegin()); then
         // this one's end must not commit or tear down anything.
         const ease = data.ease = (data.ease ?? 0) + 1;
@@ -1748,6 +1830,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         }
         this._overviewSwipe = null;
+        // A switch straight to a workspace further away ends first: a swipe
+        // goes through the ones in between.
+        if (this._switchAnimation?.span)
+            this._finishAnimation();
         let data = this._switchAnimation;
         if (data && data.monitor === monitor) {
             // Catch the running switch where it is: the strip stays put and

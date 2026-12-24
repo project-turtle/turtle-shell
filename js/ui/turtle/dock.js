@@ -19,7 +19,8 @@
 //  - Dodging windows, fullscreen and the overview follow workspace switches
 //    of the primary monitor and the overview 1:1 (switchProgress.js): mid
 //    swipe the dock is part-way between where the two workspaces want it,
-//    and it slides in as the overview opens. Other changes ease.
+//    and it slides in as the overview opens. Other changes ease over
+//    dock-slide-duration (0: at once).
 //  - It is always shown in the overview and replaces the overview's own
 //    dash, which is hidden. ControlsManagerLayout keeps the dock's height
 //    free (see overviewControls.js). Its "Show Apps" button drives the
@@ -69,7 +70,7 @@ const TURTLE_SCHEMA = 'org.gnome.shell.turtle';
 // largest icon size that fits.
 const DOCK_MAX_HEIGHT_RATIO = 0.1;
 
-const ANIMATION_TIME = 200; // ms
+const DEFAULT_SLIDE_DURATION = 200; // ms
 const HIDE_DELAY = 500; // ms after the pointer leaves the dock
 const REVEAL_TIMEOUT = 1500; // ms a revealed dock waits for the pointer
 
@@ -163,6 +164,7 @@ class Dock extends St.Bin {
         this._hideTimeoutId = 0;
 
         this._hideMode = 'dodge-windows';
+        this._slideDuration = DEFAULT_SLIDE_DURATION;
         this._sensitivity = 'standard';
         this._pressureThreshold = PRESSURE_THRESHOLDS.standard;
         this._iconSize = DEFAULT_ICON_SIZE;
@@ -260,6 +262,13 @@ class Dock extends St.Bin {
                 this._pressureThreshold = PRESSURE_THRESHOLDS[this._sensitivity];
                 this._rebuildPressureBarrier();
             }, this);
+        }
+        if (schema.has_key('dock-slide-duration')) {
+            const read = () => {
+                this._slideDuration = this._settings.get_int('dock-slide-duration');
+            };
+            read();
+            this._settings.connectObject('changed::dock-slide-duration', read, this);
         }
         if (schema.has_key('dock-click-action')) {
             const read = () => {
@@ -751,13 +760,13 @@ class Dock extends St.Bin {
     _setHidden(value, ease) {
         this._shown = value < 1;
         const target = value * this.height;
-        if (ease && St.Settings.get().enable_animations) {
+        if (ease && this._slideDuration > 0 && St.Settings.get().enable_animations) {
             if (value === this._hiddenTo)
                 return;
             this._hiddenTo = value;
             this.ease({
                 translation_y: target,
-                duration: ANIMATION_TIME,
+                duration: this._slideDuration,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 onStopped: finished => {
                     // Translation doesn't notify allocation; refresh the

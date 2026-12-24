@@ -8,6 +8,7 @@
   - `dodge-active` (Dodge Active Window): hides only for the focused window (or its parent if a dialog is focused).
   - `always-hide` (Always Hide).
   - `overview-only` (Overview Only): never shown on desktop, only in overview.
+- **Animation duration (`dock-slide-duration`, 200 ms; Desktop & Dock → Dock → Animation Duration, 0–1000 ms in 50 ms steps):** how long showing and hiding takes; 0 is instant.
 - **Edge reveal (`dock-pressure-sensitivity`):** `'extra'` Firm / `'standard'` Normal / `'sensitive'` Light / `'instant'` Touch (reveals immediately on reaching the bottom edge with zero pressure).
 - **Fullscreen:** pushed away by fullscreen windows (even if pointer rests there); bottom-edge push reveals it over fullscreen (hover/menu/folder popup keep it open), then it hides again. Drags elsewhere in the fullscreen app don't reveal it.
 - **Sizing (`dock-icon-size`, 24–64, default 48):** scales the whole dock (padding, corner radii, bottom gap scale by `size/64`; icon spacing by `size/48`; borders and separator thickness stay constant). Crowded-dock icon shrinking does not shrink spacing. **Dragging a separator** up/down resizes the dock 1:1 in even steps (vertical resize cursor on separators).

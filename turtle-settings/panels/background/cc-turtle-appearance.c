@@ -5,7 +5,7 @@
  *    Custom hue), conditional Custom Hue slider, 3-step illustrated color
  *    mode (Accent Only | Shell | Shell & Apps), conditional Intensity slider,
  *    and conditional Flatpak Apps prompt (with restart notice dialog).
- *  - Shell Appearance: Transparency & Blur and Advanced.
+ *  - Shell Appearance: Transparency & Blur, Animations and Advanced.
  *  - Advanced subpage: Surfaces & Effects, Surface Tones, App Styling
  *    Compatibility (GTK 4 stylesheet override & Flatpak access), Background
  *    Window Dimming, and Workspace Seam. Windows and Workspaces link straight
@@ -1954,7 +1954,7 @@ cc_turtle_appearance_attach (CcPanel             *panel,
                                  G_CONNECT_SWAPPED);
     }
 
-    /* 2. Shell Appearance: Transparency & Blur + Advanced. */
+    /* 2. Shell Appearance: Transparency & Blur + Animations + Advanced. */
     if (appearance_group != NULL) {
         group = appearance_group;
         gtk_widget_set_visible (GTK_WIDGET (group), TRUE);
@@ -1967,6 +1967,13 @@ cc_turtle_appearance_attach (CcPanel             *panel,
                                    cc_turtle_switch_row_new (self->turtle_settings, "transparent-ui",
                                                              _("_Transparency &amp; Blur"),
                                                              _("Blur behind the dock, popups, and overview")));
+
+    /* GNOME's own switch, which apps follow too. Unlike Accessibility's
+     * Reduced Motion it leaves no fades either, for slower computers. */
+    adw_preferences_group_add (group,
+                               cc_turtle_switch_row_new (self->interface_settings, "enable-animations",
+                                                         _("A_nimations"),
+                                                         _("Animate transitions on the desktop and in supported apps")));
 
     row = cc_turtle_nav_row_new (_("Ad_vanced"),
                                  _("Blur, surface tones, app compatibility, dimming, and seam"),

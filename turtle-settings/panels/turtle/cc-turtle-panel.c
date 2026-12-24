@@ -11,6 +11,7 @@
 
 #include "cc-turtle-panel.h"
 #include "cc-turtle-resources.h"
+#include "cc-turtle-rows.h"
 #include "shell/cc-window.h"
 
 #include "cc-illustrated-row.h"
@@ -119,6 +120,7 @@ struct _CcTurtlePanel {
     CcPanel parent_instance;
 
     GSettings *settings;
+    GSettings *interface_settings;
     gboolean updating;
 
     AdwPreferencesPage *page;
@@ -126,6 +128,8 @@ struct _CcTurtlePanel {
     CcListRow *top_bar_nav_row;
 
     AdwComboRow *dock_hide_mode_row;
+    AdwPreferencesGroup *dock_visibility_group;
+    GtkWidget *dock_slide_duration_row;
     AdwActionRow *dock_reveal_row;
     GtkAdjustment *dock_reveal_adjustment;
     AdwComboRow *dock_click_action_row;
@@ -169,6 +173,39 @@ has_key (GSettings *settings, const char *key)
 
 /* ---- Dock --------------------------------------------------------------- */
 
+/* The dock only slides by itself on the desktop, with animations on. */
+static void
+sync_dock_slide_duration (CcTurtlePanel *self)
+{
+    g_autofree char *mode = NULL;
+
+    if (self->dock_slide_duration_row == NULL)
+        return;
+    mode = g_settings_get_string (self->settings, "dock-hide-mode");
+    gtk_widget_set_visible (self->dock_slide_duration_row,
+                            g_strcmp0 (mode, "overview-only") != 0 &&
+                            g_settings_get_boolean (self->interface_settings, "enable-animations"));
+}
+
+static void
+setup_dock_slide_duration (CcTurtlePanel *self)
+{
+    /* Hidden with an older Turtle Shell. */
+    if (!has_key (self->settings, "dock-slide-duration"))
+        return;
+
+    self->dock_slide_duration_row =
+        cc_turtle_scale_row_new (self->settings, "dock-slide-duration", _("Animation _Duration"),
+                                 _("Time for the dock to slide in or out"),
+                                 0, 1000, 50, CC_TURTLE_UNIT_MS);
+    adw_preferences_group_add (self->dock_visibility_group, self->dock_slide_duration_row);
+
+    self->interface_settings = g_settings_new ("org.gnome.desktop.interface");
+    g_signal_connect_object (self->interface_settings, "changed::enable-animations",
+                             G_CALLBACK (sync_dock_slide_duration), self, G_CONNECT_SWAPPED);
+    sync_dock_slide_duration (self);
+}
+
 static void
 sync_dock_hide_mode (CcTurtlePanel *self)
 {
@@ -184,6 +221,7 @@ sync_dock_hide_mode (CcTurtlePanel *self)
     cc_list_row_set_secondary_label (self->dock_nav_row, _(DOCK_HIDE_LABELS[idx]));
     gtk_widget_set_visible (GTK_WIDGET (self->dock_reveal_row),
                             g_strcmp0 (DOCK_HIDE_MODES[idx], "overview-only") != 0);
+    sync_dock_slide_duration (self);
 }
 
 static void
@@ -541,6 +579,7 @@ cc_turtle_panel_finalize (GObject *object)
     CcTurtlePanel *self = CC_TURTLE_PANEL (object);
 
     g_clear_object (&self->settings);
+    g_clear_object (&self->interface_settings);
 
     G_OBJECT_CLASS (cc_turtle_panel_parent_class)->finalize (object);
 }
@@ -566,6 +605,7 @@ cc_turtle_panel_class_init (CcTurtlePanelClass *klass)
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_nav_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, top_bar_nav_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_hide_mode_row);
+    gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_visibility_group);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_row);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_reveal_adjustment);
     gtk_widget_class_bind_template_child (widget_class, CcTurtlePanel, dock_click_action_row);
@@ -613,6 +653,7 @@ cc_turtle_panel_init (CcTurtlePanel *self)
 
     self->settings = g_settings_new (TURTLE_SCHEMA);
 
+    setup_dock_slide_duration (self);
     sync_dock_hide_mode (self);
     sync_dock_reveal (self);
     sync_dock_click_action (self);

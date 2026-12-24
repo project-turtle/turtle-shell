@@ -45,6 +45,15 @@
         'extra' (firm push).
       </description>
     </key>
+    <key name="dock-slide-duration" type="i">
+      <range min="0" max="1000"/>
+      <default>200</default>
+      <summary>How long the dock takes to show or hide</summary>
+      <description>
+        In milliseconds; 0 shows and hides it at once. While a workspace
+        switch or the overview moves the dock, it follows that instead.
+      </description>
+    </key>
     <key name="dock-click-action" type="s">
       <choices>
         <choice value="show-previews"/>
@@ -89,6 +98,24 @@
         away and the slide follows to the newest workspace.
       </description>
     </key>
+    <key name="workspace-switch-style" type="s">
+      <choices>
+        <choice value="slide"/>
+        <choice value="fade"/>
+        <choice value="wipe"/>
+      </choices>
+      <default>'slide'</default>
+      <summary>How windows change over when switching workspaces</summary>
+      <description>
+        On the desktop, 'slide' moves the windows across the screen
+        (default). With 'fade' and 'wipe' they stay in place, which is easier
+        on people who get motion sick: 'fade' cross-fades the two workspaces,
+        'wipe' uncovers the next one from one edge to the other, behind the
+        seam. The wallpaper doesn't slide with either (wallpaper-slide). The
+        seam is drawn or not with all three (seam). Switches in the overview
+        are not affected.
+      </description>
+    </key>
     <key name="wallpaper-slide" type="b">
       <default>false</default>
       <summary>Slide the wallpaper when switching workspaces</summary>
@@ -96,7 +123,8 @@
         With this on, switching workspaces on the desktop slides each
         workspace in on its own copy of the wallpaper, as in stock GNOME.
         Off (the default), the wallpaper stays still and only the windows
-        slide over it. Switches in the overview are not affected.
+        slide over it. Only with the 'slide' workspace-switch-style. Switches
+        in the overview are not affected.
       </description>
     </key>
     <!-- The seam (js/ui/turtle/switchSeam.js): a bar drawn where two
