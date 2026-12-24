@@ -102,6 +102,10 @@ void shell_util_set_background_click_handler (ShellBackgroundClickFunc handler,
 
 const char *shell_util_get_background_click_hook_state (void);
 
+void shell_util_set_modified_click_handler (ShellBackgroundClickFunc handler,
+                                            gpointer                 user_data,
+                                            GDestroyNotify           notify);
+
 void shell_util_set_background_drag_handler (ShellBackgroundClickFunc handler,
                                              gpointer                 user_data,
                                              GDestroyNotify           notify);

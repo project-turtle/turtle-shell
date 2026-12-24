@@ -53,6 +53,8 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/popupLayer.js` | Raises Wayland app popups (`xdg_popup`) above shell chrome |
 | `js/ui/turtle/settingsPanels.js` | Raises the running Turtle Settings window when opening a Settings page instead of "Settings is ready" |
 | `js/ui/turtle/pip.js` | Picture-in-Picture floating layer (`TURTLE_PIP=1`, `org.gnome.shell.turtle.pip`): always on top, tag-along, excluded from dock/Super+Tab, floats above overview |
+| `js/ui/turtle/pipSnap.js` | Where PiP windows rest: **Snap To** (`snap-to`; owned by `pip.js` as `Main.pip.snap`): throwing, gliding to edges and corners, following the top bar, undoing mutter's edge tiling. Also slides the ones that dodge |
+| `js/ui/turtle/pipHover.js` | **On Hover** for PiP windows (`hover-action`: Dodge, Ghost; `Main.pip.hover`): letting the pointer through, and holding them with Super |
 | `js/ui/turtle/quitApps.js` | **Quit apps before logout** (`TURTLE_QUIT_APPS=1`): `EndSessionDialog._confirm()` asks open apps to quit (SIGTERM for Chromium/Electron, Firefox left alone, else close windows) and shows the "Logging Out…" card |
 | `js/ui/turtle/appIndicators.js` + `appIndicators/` | Tray icons (`TURTLE_APP_INDICATORS=1`, `org.gnome.shell.turtle.appindicator`), vendored from Ubuntu's appindicator extension (`ref/appindicator`; local edits marked `turtle-shell`) |
 | `js/ui/turtle/trayIconShadow.js` | Radial drop shadow wrapper behind tray icons on the clear top bar (works for raw `IconPixmap` and XEmbed icons) |
@@ -64,7 +66,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/shakeToLocate.js` | Shake to enlarge pointer (`TURTLE_SHAKE_TO_LOCATE=1`, `shake-to-enlarge*`) |
 | `js/ui/turtle/touchpadSpeed.js` | Touchpad **gesture** speed (`touchpad-gesture-speed`) |
 | `js/ui/turtle/backgroundClick.js` | **Bring Forward** (`TURTLE_BACKGROUND_CLICK=1`) and **Dim Background Windows** shader/blur effect synced with `switchProgress.js` |
-| `src/shell-background-click.c` | Interposes `clutter_event_add_filter()` for Bring Forward and Drag Without Bringing Forward (`TURTLE_DISABLE_BACKGROUND_CLICK_HOOK=1`) |
+| `src/shell-background-click.c` | Interposes `clutter_event_add_filter()` for Bring Forward, Drag Without Bringing Forward, and Super+click on a held PiP (`Shell.util_set_modified_click_handler()`) (`TURTLE_DISABLE_BACKGROUND_CLICK_HOOK=1`) |
 | `js/ui/turtle/dragHover.js` | **Bring Forward While Dragging** (`MetaDnd` hover-lift and restore) |
 | `src/shell-scroll-hook.c` | Touchpad **scroll** speed: interposes `libinput_event_pointer_get_scroll_value()` (never add a version script to libshell; `TURTLE_DISABLE_SCROLL_HOOK=1`) |
 | `src/shell-util.c` | Recognizes `turtle-shell@*` systemd units alongside `org.gnome.Shell*` (starts `gsd-xsettings` and IBus) |

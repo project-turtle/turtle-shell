@@ -46,6 +46,13 @@
  * activated until the release, and a replayed press goes to the app the same
  * unfocused way.
  *
+ * Super+click (the modified click handler): with the compositor modifier
+ * held, Mutter starts moving the window instead of passing the press on. For
+ * a window JS says yes for, the app gets it: handed over with the stage as
+ * the actor, as above, Mutter doesn't tie it to the window. Used by
+ * picture-in-picture windows that are only there for the pointer while Super
+ * is held (js/ui/turtle/pipHover.js).
+ *
  * Everything else (scrolling, hover, keys, other buttons, drops onto the
  * window) passes straight on.
  *
@@ -105,6 +112,7 @@ static struct {
 
   Handler click_handler;
   Handler drag_handler;
+  Handler modified_click_handler;
 
   ClickState click;
   ClutterEvent *press;
@@ -400,6 +408,34 @@ maybe_take_press (const ClutterEvent *event,
   return TRUE;
 }
 
+/* Whether the app gets this press although Super is held. */
+static gboolean
+wants_modified_click (const ClutterEvent *event,
+                      ClutterActor       *event_actor)
+{
+  ClutterModifierType grab_mods;
+  ClutterStage *stage;
+  MetaWindow *window;
+
+  if (!hook.modified_click_handler.func || !event_actor ||
+      clutter_event_get_button (event) != CLUTTER_BUTTON_PRIMARY)
+    return FALSE;
+
+  stage = CLUTTER_STAGE (clutter_actor_get_stage (event_actor));
+  if (!stage || clutter_stage_get_grab_actor (stage))
+    return FALSE;
+
+  window = window_for_actor (event_actor);
+  if (!window || meta_window_is_override_redirect (window))
+    return FALSE;
+
+  grab_mods = meta_display_get_compositor_modifiers (meta_window_get_display (window));
+  if (!grab_mods || (clutter_event_get_state (event) & grab_mods) != grab_mods)
+    return FALSE;
+
+  return ask (&hook.modified_click_handler, window);
+}
+
 static gboolean
 background_click_filter (const ClutterEvent *event,
                          ClutterActor       *event_actor,
@@ -415,6 +451,9 @@ background_click_filter (const ClutterEvent *event,
     {
       if (type == CLUTTER_BUTTON_PRESS && maybe_take_press (event, event_actor, &retval))
         return retval;
+
+      if (type == CLUTTER_BUTTON_PRESS && wants_modified_click (event, event_actor))
+        return forward_unfocused (event, event_actor);
 
       return forward (event, event_actor);
     }
@@ -600,6 +639,14 @@ _shell_background_click_set_drag_handler (ShellBackgroundClickFunc handler,
   set_handler (&hook.drag_handler, handler, user_data, notify);
   if (!handler)
     clear_deferred ();
+}
+
+void
+_shell_background_click_set_modified_handler (ShellBackgroundClickFunc handler,
+                                              gpointer                 user_data,
+                                              GDestroyNotify           notify)
+{
+  set_handler (&hook.modified_click_handler, handler, user_data, notify);
 }
 
 ClutterEventType

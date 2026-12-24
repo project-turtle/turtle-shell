@@ -593,6 +593,26 @@ shell_util_set_background_drag_handler (ShellBackgroundClickFunc handler,
 }
 
 /**
+ * shell_util_set_modified_click_handler:
+ * @handler: (scope notified) (closure user_data) (destroy notify) (nullable):
+ *   asked about each primary press on a window with the window modifier
+ *   (Super) held, or %NULL to let Mutter move the window as usual
+ * @user_data: data for @handler
+ * @notify: (nullable): frees @user_data
+ *
+ * turtle-shell: when @handler returns %TRUE for a press, the app gets it
+ * instead of Mutter moving the window. The window is neither focused nor
+ * raised. See shell-background-click.c.
+ */
+void
+shell_util_set_modified_click_handler (ShellBackgroundClickFunc handler,
+                                       gpointer                 user_data,
+                                       GDestroyNotify           notify)
+{
+  _shell_background_click_set_modified_handler (handler, user_data, notify);
+}
+
+/**
  * shell_util_get_hooked_event_type:
  *
  * turtle-shell: the type of the last input event (leaving out crossing

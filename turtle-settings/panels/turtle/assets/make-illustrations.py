@@ -343,6 +343,76 @@ def pip(t):
             raw(video, f'<rect x="{px - 3}" y="{py - 3}" width="{pw + 6}" height="{ph + 6}" rx="6" fill="#000"/>')]
 
 
+# What a picture-in-picture window does with the pointer over it: the screen,
+# an app, and the video in the corner.
+
+VIDEO = (56, 36)
+VIDEO_BOTTOM = (144, 80)
+VIDEO_TOP = (144, 14)
+
+
+def video_window(x, y, opacity=1.0, clip=None):
+    w, h = VIDEO
+    body = (f'<path fill="#000" fill-rule="evenodd" d="M{x + 4:.2f} {y:.2f}h{w - 8}a4 4 0 0 1 4 4v{h - 8}'
+            f'a4 4 0 0 1 -4 4h-{w - 8}a4 4 0 0 1 -4 -4v-{h - 8}a4 4 0 0 1 4 -4z '
+            f'M{x + w / 2 - 4:.2f} {y + h / 2 - 8:.2f}v14l11 -7z"/>')
+    occ = f'<rect x="{x - 3:.2f}" y="{y - 3:.2f}" width="{w + 6}" height="{h + 6}" rx="6" fill="#000"/>'
+    # See-through, what is underneath shows.
+    return Layer(body, occ if opacity > 0.99 and not clip else '', opacity, clip)
+
+
+def pip_stay(t):
+    # Clicked and dragged like any window.
+    x0, y0 = VIDEO_BOTTOM
+    x1, y1 = 74, 44
+    grab = (30, 22)
+    home = (54, 84)
+    v = seg(t, 0.3, 0.5) - seg(t, 0.62, 0.82)
+    vx, vy = lerp(x0, x1, v), lerp(y0, y1, v)
+    if between(t, 0.24, 0.86):
+        x, y = vx + grab[0], vy + grab[1]
+    else:
+        x, y = path(t, [(0.04, *home), (0.24, x0 + grab[0], y0 + grab[1]),
+                        (0.86, x0 + grab[0], y0 + grab[1]), (0.98, *home)])
+    return [screen(), video_window(vx, vy), click_ripple(t, x, y, 0.26, 0.1), cursor(x, y)]
+
+
+def pip_dodge(t):
+    # As the pointer comes it slides off the screen and in at the other side,
+    # both ways.
+    x0, y0 = VIDEO_BOTTOM
+    sx, sw = 14, 192
+    x1 = 2 * sx + sw - x0 - VIDEO[0]
+    out_right, out_left = sx + sw + 4, sx - VIDEO[0] - 4
+    home, right, left = (110, 44), (x0 + 22, y0 + 18), (x1 + 16, y0 + 18)
+    if t < 0.36:
+        vx = lerp(x0, out_right, seg(t, 0.26, 0.36))
+    elif t < 0.66:
+        vx = lerp(out_left, x1, seg(t, 0.36, 0.48))
+    elif t < 0.76:
+        vx = lerp(x1, out_left, seg(t, 0.66, 0.76))
+    else:
+        vx = lerp(out_right, x0, seg(t, 0.76, 0.88))
+    x, y = path(t, [(0.04, *home), (0.28, *right), (0.46, *right), (0.68, *left), (0.8, *left), (0.98, *home)])
+    return [screen(), video_window(vx, y0, clip=(sx + 1, 9, sw - 2, 112)), cursor(x, y)]
+
+
+def pip_ghost(t):
+    # See-through under the pointer; the click goes to the button below it.
+    app = (72, 18, 126, 96)
+    bx, by, bw, bh = 152, 92, 34, 12
+    home = (44, 60)
+    aim = (bx + 15, by + 5)
+    x, y = path(t, [(0.06, *home), (0.32, *aim), (0.68, *aim), (0.94, *home)])
+    faded = seg(t, 0.24, 0.32) - seg(t, 0.70, 0.78)
+    pressed = between(t, 0.44, 0.58)
+    button = raw(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="3" '
+                 f'fill="{"#000" if pressed else "none"}" stroke="#000" stroke-width="1.5"/>')
+    return [screen(), window(*app), button,
+            video_window(*VIDEO_BOTTOM, opacity=lerp(1, 0.25, faded)),
+            click_ripple(t, *aim, 0.44), cursor(x, y)]
+
+
 # ---- Windows: dragging files ----------------------------------------------------
 
 def drag_background(t):
@@ -569,6 +639,9 @@ SCENES = {
     'switcher-all': (switcher_all, 3.2),
     'switcher-current': (switcher_current, 2.4),
     'pip': (pip, None),  # a still
+    'pip-stay': (pip_stay, 3.4),
+    'pip-dodge': (pip_dodge, 3.6),
+    'pip-ghost': (pip_ghost, 3.2),
     'drag-background': (drag_background, 3.6),
     'raise-hover': (raise_hover, 3.6),
     'minimize-genie': (minimize_genie, 3.4),

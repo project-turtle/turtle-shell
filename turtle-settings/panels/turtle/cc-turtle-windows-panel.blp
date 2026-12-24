@@ -50,7 +50,7 @@ template $CcTurtleWindowsPanel: $CcPanel {
         $CcListRow pip_nav_row {
           visible: false;
           title: _("_Picture-in-Picture");
-          subtitle: _("Floating video players and overview size");
+          subtitle: _("Floating video players, snapping, and hover behavior");
           icon-name: "video-x-generic-symbolic";
           show-arrow: true;
           action-name: "navigation.push";
@@ -236,32 +236,75 @@ template $CcTurtleWindowsPanel: $CcPanel {
     tag: "picture-in-picture";
     title: _("Picture-in-Picture");
 
-    child: Adw.ToolbarView {
-      [top]
-      Adw.HeaderBar {}
+    child: Adw.BreakpointBin {
+      width-request: 300;
+      height-request: 200;
 
-      content: Adw.PreferencesPage pip_page {
-        Adw.PreferencesGroup {
-          $CcIllustratedRow pip_enabled_row {
-            title: _("_Picture-in-Picture");
-            use-underline: true;
-            subtitle: _("Keep floating video players from browsers on top and out of the way");
-            resource: "/org/gnome/control-center/turtle/assets/pip.svg";
-            activatable-widget: "pip_enabled_switch";
+      Adw.Breakpoint {
+        condition ("max-width: 500sp")
 
-            Switch pip_enabled_switch {
-              valign: center;
+        setters {
+          pip_hover_row.compact: true;
+        }
+      }
+
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {}
+
+        content: Adw.PreferencesPage pip_page {
+          Adw.PreferencesGroup {
+            $CcIllustratedRow pip_enabled_row {
+              title: _("_Picture-in-Picture");
+              use-underline: true;
+              subtitle: _("Keep floating video players from browsers on top and out of the way");
+              resource: "/org/gnome/control-center/turtle/assets/pip.svg";
+              activatable-widget: "pip_enabled_switch";
+
+              Switch pip_enabled_switch {
+                valign: center;
+              }
+            }
+
+            Adw.SwitchRow pip_tag_along_row {
+              title: _("Tag _Along");
+              subtitle: _("Show picture-in-picture windows on every workspace and above the overview");
+              use-underline: true;
+            }
+
+            Adw.ComboRow pip_snap_row {
+              visible: false;
+              title: _("_Snap To");
+              use-underline: true;
+
+              model: StringList {
+                strings [
+                  _("Off"),
+                  _("Edges & Corners"),
+                  _("Corners Only"),
+                ]
+              };
+            }
+
+            Adw.SwitchRow pip_gap_row {
+              visible: false;
+              title: _("_Edge Gap");
+              use-underline: true;
+              subtitle: _("Leave some space between them and the edges of the screen");
             }
           }
 
-          Adw.SwitchRow pip_tag_along_row {
-            title: _("Tag _Along");
-            subtitle: _("Show picture-in-picture windows on every workspace and above the overview");
-            use-underline: true;
-          }
-        }
+          Adw.PreferencesGroup pip_hover_group {
+            visible: false;
+            title: _("On Hover");
+            description: _("What picture-in-picture windows do when the pointer is over them. Hold Super to use one that dodges or ghosts.");
 
-        // Overview and Window Titles groups are added in code (cc-turtle-pip-page.c).
+            // Stay, Dodge and Ghost are added in code (cc-turtle-windows-panel.c).
+            $CcTurtleChoiceRow pip_hover_row {}
+          }
+
+          // Overview and Window Titles groups are added in code (cc-turtle-pip-page.c).
+        };
       };
     };
   }

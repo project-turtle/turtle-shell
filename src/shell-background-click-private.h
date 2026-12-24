@@ -29,6 +29,10 @@ void _shell_background_click_set_drag_handler (ShellBackgroundClickFunc handler,
                                                gpointer                 user_data,
                                                GDestroyNotify           notify);
 
+void _shell_background_click_set_modified_handler (ShellBackgroundClickFunc handler,
+                                                   gpointer                 user_data,
+                                                   GDestroyNotify           notify);
+
 ClutterEventType _shell_background_click_get_last_event_type (void);
 
 G_END_DECLS
