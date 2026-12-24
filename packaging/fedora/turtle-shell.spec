@@ -92,7 +92,7 @@ BuildRequires:  pkgconfig(cups) >= 1.4
 BuildRequires:  pkgconfig(epoxy)
 BuildRequires:  pkgconfig(fontconfig)
 BuildRequires:  pkgconfig(gnome-bg-4)
-BuildRequires:  pkgconfig(gnome-bluetooth-ui-3.0)
+BuildRequires:  pkgconfig(gnome-bluetooth-3.0)
 BuildRequires:  pkgconfig(gnome-qr-gtk-4)
 BuildRequires:  pkgconfig(gnome-settings-daemon) >= 48.rc
 BuildRequires:  pkgconfig(gnutls)

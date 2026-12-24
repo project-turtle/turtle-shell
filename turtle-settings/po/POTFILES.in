@@ -16,7 +16,14 @@ panels/background/cc-background-item.c
 panels/background/cc-background-panel.blp
 panels/background/cc-background-panel.c
 panels/background/gnome-background-panel.desktop.in
+panels/bluetooth/cc-bluetooth-device-page.c
+panels/bluetooth/cc-bluetooth-device-row.c
+panels/bluetooth/cc-bluetooth-obex.c
+panels/bluetooth/cc-bluetooth-pair-dialog.blp
+panels/bluetooth/cc-bluetooth-pair-dialog.c
+panels/bluetooth/cc-bluetooth-pairing.c
 panels/bluetooth/cc-bluetooth-panel.blp
+panels/bluetooth/cc-bluetooth-store.c
 panels/bluetooth/gnome-bluetooth-panel.desktop.in
 panels/color/cc-color-calibrate.blp
 panels/color/cc-color-calibrate.c

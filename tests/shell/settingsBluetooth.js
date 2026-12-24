@@ -1,0 +1,199 @@
+// turtle-shell: checks Turtle Settings' Bluetooth page
+// (turtle-settings/panels/bluetooth): the switch, the Connected and Paired
+// lists, and a device's page (connecting, Play Sound Here and Use Microphone,
+// BudsLink's controls, its name and icon, removing it), and receiving files.
+// Pairing is in settingsBluetoothPairing.js, what's faked in
+// settingsBluetoothHelpers.js.
+
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+
+import {BUDS, BluetoothTest, KEYBOARD, fakes, ui} from './settingsBluetoothHelpers.js';
+
+export var METRICS = {};
+
+const t = new BluetoothTest('settingsBluetooth', 'sbluetooth');
+
+const CONFIG = {
+    commonIcon: 'earbuds-stem',
+    battery1Icon: 'earbuds-stem-left',
+    battery2Icon: 'earbuds-stem-right',
+    battery3Icon: 'case-normal',
+    toggle1Title: 'Noise Control',
+    toggle1Button1Icon: 'bbm-anc-off-symbolic',
+    toggle1Button1Name: 'Off',
+    toggle1Button2Icon: 'bbm-transperancy-symbolic',
+    toggle1Button2Name: 'Transparency',
+    toggle1Button3Icon: 'bbm-adaptive-symbolic',
+    toggle1Button3Name: 'Adaptive',
+    toggle1Button4Icon: 'bbm-anc-on-symbolic',
+    toggle1Button4Name: 'Noise Cancellation',
+    toggle2Title: 'Conversation Awareness',
+    toggle2Button1Icon: 'bbm-ca-on-symbolic',
+    toggle2Button1Name: 'On',
+    toggle2Button2Icon: 'bbm-ca-off-symbolic',
+    toggle2Button2Name: 'Off',
+    optionsBox1: ['slider'],
+    box1SliderTitle: 'Noise Cancellation Level',
+    showSettingsButton: true,
+};
+const STATE = {
+    computedBatteryLevel: 76,
+    battery1Level: 80, battery1Status: 'discharging',
+    battery2Level: 76, battery2Status: 'discharging',
+    battery3Level: 41, battery3Status: 'charging',
+    toggle1Visible: true, toggle1State: 3,
+    toggle2Visible: true, toggle2State: 1,
+    optionsBoxVisible: 1, box1SliderValue: 50,
+};
+
+async function isOn(name) {
+    return (await ui('dump')).some(l => l.role === 'switch' && l.name === name && l.on);
+}
+
+async function testLists() {
+    await t.sees('78% · Playing sound', 'the row says its battery and that the sound plays there');
+    await t.sees('20%', 'the mouse shows its battery');
+    const lines = await t.lines();
+    const at = text => lines.indexOf(text);
+    t.check(at('Connected') < at('Galaxy Buds') && at('Galaxy Buds') < at('MX Master 3') &&
+        at('MX Master 3') < at('Paired') && at('Paired') < at('Keychron K2'),
+    'connected devices come first, the others under Paired');
+    await t.sees('Get BudsLink', 'without BudsLink, there is a tip');
+    await t.screenshot('page');
+
+    t.installBudsLink();
+    await t.seesNo('Get BudsLink', 'the tip goes when BudsLink is installed');
+    await fakes('budsLink', BUDS, CONFIG, STATE);
+    await t.sees('L 80% · R 76% · Playing sound', 'with BudsLink, the row shows each earbud');
+
+    // The icon and Connect both connect; the icon disconnects.
+    await t.press('button', 'Connect');
+    await t.called('Connect connects', 'Connect', KEYBOARD);
+    await t.until(async () => (await fakes('device', KEYBOARD)).Connected, 'the keyboard to connect');
+    await t.press('button', 'Disconnect Keychron K2');
+    await t.called('the round button disconnects', 'Disconnect', KEYBOARD);
+    await t.sees('Connect to Keychron K2');
+
+    // A device that isn't there.
+    await fakes('pairing', KEYBOARD, 'gone');
+    await t.press('button', 'Connect');
+    await t.until(async () => (await t.lines()).some(l => /Couldn’t connect/i.test(l)), 'a failure is told');
+    await t.screenshot('connect-failed');
+}
+
+async function testDevicePage() {
+    await t.press('list item', 'Galaxy Buds');
+    await t.sees('Noise Control', 'the row opens the device’s page');
+    await Scripting.sleep(500);
+    await t.screenshot('device');
+
+    t.check(await isOn('Play Sound Here'), 'the sound plays on the earbuds');
+    await t.sees('Playing here now');
+    await t.press('switch', 'Play Sound Here');
+    await t.sees('Playing on Laptop Speakers', 'turned off, the sound goes back to the speakers');
+    t.check(!await isOn('Play Sound Here'), 'and the switch is off');
+    await t.press('switch', 'Play Sound Here');
+    await t.sees('Playing here now', 'and back to the earbuds');
+    await t.press('switch', 'Use Microphone');
+    await t.sees('Lowers sound quality', 'the microphone is used, with its cost');
+    await t.press('switch', 'Use Microphone');
+    await t.sees('Using Laptop Microphone', 'and let go of');
+
+    await t.press(null, 'Transparency');
+    await t.called('Noise Control reaches BudsLink', 'UiAction', 'toggle1State', 2);
+    await t.screenshot('device-changed');
+    await t.press(null, 'More Settings');
+    await Scripting.sleep(500);
+}
+
+async function testNameAndIcon() {
+    const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle.bluetooth'});
+    const custom = () => settings.get_string('device-customizations');
+    await t.press('text', 'Name');
+    await t.type('work buds');
+    await t.until(() => custom().includes('"work buds"'), 'the name is saved, for the quick settings too');
+    await t.press(null, 'Large Headphones');
+    await t.until(() => custom().includes('bbm-headphone1-symbolic') && custom().includes('"work buds"'),
+        'and so is the icon');
+    await t.seesNo('Apply', 'nothing is left to apply');
+    await t.screenshot('icon');
+    await t.press('button', 'Reset');
+    await t.until(() => !custom().includes(':01'), 'Reset forgets both');
+    await t.sees('Galaxy Buds');
+    await t.seesNo('Apply');
+}
+
+async function testRemove() {
+    await t.press('list item', 'Galaxy Buds');
+    await t.press('button', 'Remove Device…');
+    await t.sees('Remove Device?');
+    await Scripting.sleep(500);
+    await t.screenshot('remove');
+    await t.press('button', 'Remove');
+    await t.called('Remove Device removes it', 'RemoveDevice', BUDS);
+    await t.sees('MX Master 3', 'and its page closes');
+    await t.seesNo('Galaxy Buds');
+}
+
+async function testSwitch() {
+    await t.press('switch', 'Bluetooth');
+    await t.called('the switch turns Bluetooth off', 'Rfkill', 'BluetoothAirplaneMode', true);
+    await t.seesNo('Pair New Device…', 'off, there is only the switch');
+    await t.seesNo('Keychron K2');
+    await Scripting.sleep(500);
+    await t.screenshot('off');
+    await t.press('switch', 'Bluetooth');
+    await t.sees('Keychron K2', 'on again, the devices are back');
+    t.check(await isOn('Bluetooth'), 'and the switch is on');
+
+    await fakes('rfkill', {AirplaneMode: true, BluetoothAirplaneMode: true});
+    await t.sees('Airplane Mode is On');
+    await t.screenshot('airplane');
+    await t.press('button', 'Turn Off Airplane Mode');
+    await t.sees('Pair New Device…', 'airplane mode off, the page is back');
+}
+
+async function testReceive() {
+    const folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ??
+        `${GLib.get_home_dir()}/Downloads`;
+    const name = `turtle-test-${GLib.random_int()}.txt`;
+    await fakes('send', 'AA:BB:CC:DD:EE:02', `../../${name}`, 'hello');
+    const path = `${folder}/${name}`;
+    await t.until(() => GLib.file_test(path, GLib.FileTest.EXISTS), 'a file from a paired device lands in Downloads');
+    GLib.unlink(path);
+}
+
+async function photographDark() {
+    await t.reopenDark();
+    await t.screenshot('page-dark');
+    await t.press('list item', 'Galaxy Buds');
+    await t.sees('Noise Control');
+    await Scripting.sleep(500);
+    await t.screenshot('device-dark');
+    await t.press(null, 'Large Headphones');
+    await t.screenshot('icon-dark');
+    await t.press('button', 'Reset');
+    await t.press('button', 'Back');
+    await t.sees('Pair New Device…');
+}
+
+/** @returns {void} */
+export async function run() {
+    await t.start({sound: true});
+    await t.useSound('bluez_output.AA_BB_CC_DD_EE_01.1', 'alsa_input.laptop');
+    await t.addBattery('AA:BB:CC:DD:EE:01', 78);
+    await t.addBattery('AA:BB:CC:DD:EE:02', 20);
+    await t.openSettings();
+    await testLists();
+    await testDevicePage();
+    await testNameAndIcon();
+    t.finish();
+    await photographDark();
+    await testRemove();
+    await testSwitch();
+    await testReceive();
+    t.finish();
+}

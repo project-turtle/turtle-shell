@@ -1,0 +1,92 @@
+/* turtle-shell: the Bluetooth page. */
+
+.turtle-bt-icon {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.turtle-bt-icon.connected {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+.turtle-bt-icon.connected:hover {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 90%, white);
+}
+
+.turtle-bt-icon.connected:active {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 80%, black);
+}
+
+.turtle-bt-sound.playing {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 25%, transparent);
+  color: var(--accent-color);
+}
+
+/* A low battery's color needs more than a subtitle's contrast. */
+.turtle-bt-low .subtitle { opacity: 1; }
+
+/* A round icon that isn't a button: the head of a device's page and of the
+   pairing window. */
+.turtle-bt-badge {
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.turtle-bt-badge.large {
+  min-width: 72px;
+  min-height: 72px;
+  -gtk-icon-size: 32px;
+}
+
+.turtle-bt-badge.on {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+@keyframes turtle-bt-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-bg-color) 45%, transparent); }
+  to { box-shadow: 0 0 0 18px transparent; }
+}
+
+.turtle-bt-badge.searching {
+  animation: turtle-bt-pulse 1.8s ease-out infinite;
+}
+
+turtle-bt-ring.low { color: var(--warning-color); }
+turtle-bt-ring.charging { color: var(--success-color); }
+turtle-bt-ring > image { color: var(--window-fg-color); }
+
+.turtle-bt-icon-choice {
+  min-height: 36px;
+  padding: 0;
+}
+
+.turtle-bt-icon-choice:checked {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+.turtle-bt-code {
+  font-size: 24pt;
+  font-weight: 800;
+  letter-spacing: 4px;
+  font-feature-settings: "tnum";
+}
+
+@keyframes turtle-bt-spin {
+  to { transform: rotate(1turn); }
+}
+
+/* A ring that turns around a badge. */
+.turtle-bt-spin {
+  min-width: 88px;
+  min-height: 88px;
+  border-radius: 9999px;
+  border: 3px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-top-color: var(--accent-color);
+  animation: turtle-bt-spin 1s linear infinite;
+}

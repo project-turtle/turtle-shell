@@ -69,3 +69,5 @@ turtleSession         | vm  | turtle | 0 | 240 | -         | REAL_APPS=1        
 settingsLaunchers     | vm  | user   | 1 | 180 | -         | TURTLE_LAUNCHERS=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile  | core
 settingsPages         | vm  | user   | 1 | 300 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile | core
 settingsInput         | vm  | user   | 1 | 240 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile | core
+settingsBluetooth     | vm  | user   | 1 | 240 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile | core
+settingsBluetoothPairing | vm | user | 1 | 240 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_SETTINGS_APP=1 GSETTINGS_BACKEND=keyfile | core

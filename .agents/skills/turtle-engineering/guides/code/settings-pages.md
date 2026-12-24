@@ -30,5 +30,6 @@ Settings builds and runs natively in the VMs ([vm-pool](../testing/vm-pool.md#tu
 - Open pages directly from the CLI (`keyboard shortcuts turtle-launchers add APP-ID`) instead of clicking to them.
 - Move a fresh virtual pointer a few times and wait ~300 ms before scrolling so the first scroll events aren't dropped.
 - Expanders open via mnemonic (`Alt+letter`) only when unique; Tab follows the focus chain; avoid typing into GTK popovers (unreliable).
+- `settingsBluetooth` and `settingsBluetoothPairing` cover the Bluetooth page with fake devices, sound, and BudsLink (`settingsBluetoothFakes.js`). They read and click widgets by name through accessibility (`settingsBluetoothUi.js`). Real pairing and sound need real hardware.
 - `settingsInput` covers scrolling over sliders, keyboard use, and links into the open window.
 - `GSETTINGS_BACKEND=keyfile` shares live GSettings changes between Settings and the shell (~1 s sync).

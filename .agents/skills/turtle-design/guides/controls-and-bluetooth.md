@@ -41,6 +41,15 @@ Items in the top bar and quick settings are **Controls** (`js/ui/turtle/controls
   - **Connected Devices** (top bar right by default, `audio-headset-symbolic`): shows connected battery devices as icon + slim vertical fill bar (amber ≤20%, green charging; earbuds show lower earbud; percentages off by default via right-click → Show Percentages). Dropdown lists connected device cards (auto-opens single card). Hidden when no connected device reports battery (shows placeholder in Edit Mode).
   - Lock screen: device cards keep only batteries and BudsLink buttons (no Customize/More Settings/tip); both Bluetooth controls hide.
 
+### Settings → Bluetooth
+
+Same devices, names, icons, and order as the quick settings menu (same `device-customizations` key), laid out as a page:
+
+- **Main page:** the switch is a plain row (no icon, like Wi-Fi), not in the header bar, with **Pair New Device…** under it. Then **Connected** and **Paired** lists. Off, only the switch shows.
+- **Rows:** the round icon connects and disconnects, the speaker button moves the sound there, and the rest of the row opens the device's page. A state is never told by color alone: playing also says "Playing sound", and paired devices have a **Connect** button.
+- **Device page:** batteries and Connect/Disconnect, **Sound** (`Play Sound Here`, `Use Microphone` switches whose subtitles say where the sound is now), **Listening** (BudsLink), **Name & Icon** (no explanatory note), **Device** (details, links, Remove).
+- **Pair New Device** is the only place that searches, and only while it's open: closing and opening it searches afresh. Clicking a device switches the popup to "Pairing to …", then a code or a failure with Try Again. Devices that ask by themselves use the same popup.
+
 ## Turtle Extensions
 
 Plugins adding Controls (`js/ui/turtle/extensions/`; GNOME Shell extensions stay disabled in the Turtle session):
