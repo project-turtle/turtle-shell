@@ -7,7 +7,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 
 import {content, findTip, searchTips} from './content.js';
 import * as Shell from './shellService.js';
-import {QuickTip, TipPlayer, TipSteps, TipText, cardGrid, needsLabel, plainList} from './tipWidgets.js';
+import {TipPlayer, TipSteps, TipText, cardGrid, needsLabel, plainList, quickList} from './tipWidgets.js';
 
 const VERTICAL = Gtk.Orientation.VERTICAL;
 const PAGE_WIDTH = 640;
@@ -157,7 +157,7 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
     }
 
     _quickList(tips) {
-        return plainList(tips.map(tip => new QuickTip(tip, () => this._open(tip.opens))));
+        return quickList(tips, tip => this._open(tip.opens));
     }
 
     _tipPage(tip) {

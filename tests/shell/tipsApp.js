@@ -3,9 +3,10 @@
 //  - The first login: the shell finds that it is one, and opens the real app
 //    on its welcome. A virtual keyboard goes through it, into the app.
 //  - Then tipsAppDriver.js goes through every page of the app from the
-//    inside. It prints what it wants from here: "shot <name>", "spotlight
-//    <view>" and "settings <page>" (after its button for that), and waits
-//    for a line on stdin. Settings is a stand-in that shows its arguments.
+//    inside. It prints what it wants from here: "shot <name>", "point <x>
+//    <y>" (at a place in its window), "click", "spotlight <view>" and
+//    "settings <page>" (after clicking something for that), and waits for a
+//    line on stdin. Settings is a stand-in that shows its arguments.
 // Fails on anything GTK complains about too.
 
 import Clutter from 'gi://Clutter';
@@ -17,14 +18,14 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import * as Tips from 'resource:///org/gnome/shell/ui/turtle/tips.js';
 
-import {createTestHelpers} from './turtleHelpers.js';
+import {createTestHelpers, now} from './turtleHelpers.js';
 
 export var METRICS = {};
 
 const APP_ID = 'org.gnome.Shell.Turtle.Tips';
 const TESTS = Gio.File.new_for_uri(import.meta.url).get_parent();
 const APP = TESTS.resolve_relative_path('../../data/tips/turtle-tips.js').get_path();
-const SETTINGS_PAGES = ['turtle', 'keyboard'];
+const SETTINGS_PAGES = ['turtle', 'keyboard', 'mouse'];
 
 const FAKE_SETTINGS = `#!/usr/bin/env -S gjs -m
 import Gtk from 'gi://Gtk?version=4.0';
@@ -109,7 +110,7 @@ async function testFirstLogin(keyboard) {
     await waitFor(() => !windows().length, 'the app to close');
 }
 
-async function testDriver() {
+async function testDriver(pointer) {
     const launcher = new Gio.SubprocessLauncher({
         flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE,
     });
@@ -136,6 +137,13 @@ async function testDriver() {
 
             if (word === 'shot') {
                 await screenshot(what);
+            } else if (word === 'point') {
+                const {x, y} = windowOf('Tips').get_frame_rect();
+                pointer.notify_absolute_motion(now(), x + Number(rest[0]), y + Number(rest[1]));
+                await settle(400);
+            } else if (word === 'click') {
+                for (const state of [Clutter.ButtonState.PRESSED, Clutter.ButtonState.RELEASED])
+                    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, state);
             } else if (word === 'spotlight') {
                 await waitFor(() => Main.spotlight.isOpen, `Spotlight (${what})`);
                 await settle(400);
@@ -171,10 +179,11 @@ export async function run() {
 
     const seat = global.stage.get_context().get_backend().get_default_seat();
     const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    const pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     installApps();
     const apps = Shell.AppSystem.get_default();
     await waitFor(() => apps.lookup_app(`${APP_ID}.desktop`) && apps.lookup_app('gnome-turtle-panel.desktop'),
         'the shell to notice the new apps', 15000);
     await testFirstLogin(keyboard);
-    await testDriver();
+    await testDriver(pointer);
 }

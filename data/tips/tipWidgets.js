@@ -126,10 +126,10 @@ export const TipSteps = GObject.registerClass(class TipSteps extends Gtk.Box {
     }
 });
 
-// A tip without a picture: an icon for what it does, how to do it, and a
-// button when it is a setting.
+// A tip without a picture: an icon for what it does, how to do it, and an
+// arrow when its row opens a setting.
 export const QuickTip = GObject.registerClass(class QuickTip extends Gtk.Box {
-    constructor({icon, title, text, list = [], opens}, open) {
+    constructor({icon, title, text, list = [], opens}) {
         super({spacing: 14});
         this.append(new Gtk.Image({
             icon_name: icon, pixel_size: 20, valign: Gtk.Align.START, css_classes: ['tip-icon'],
@@ -148,13 +148,8 @@ export const QuickTip = GObject.registerClass(class QuickTip extends Gtk.Box {
         if (opens)
             words.append(new Gtk.Label({label: opens.where, xalign: 0, wrap: true, css_classes: ['caption', 'accent']}));
         this.append(words);
-        if (opens) {
-            const button = new Gtk.Button({
-                icon_name: 'go-next-symbolic', tooltip_text: 'Open Settings', valign: Gtk.Align.CENTER, css_classes: ['flat'],
-            });
-            button.connect('clicked', open);
-            this.append(button);
-        }
+        if (opens)
+            this.append(new Gtk.Image({icon_name: 'go-next-symbolic', accessible_role: Gtk.AccessibleRole.PRESENTATION}));
     }
 });
 
@@ -298,5 +293,23 @@ export function plainList(rows) {
     const list = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list']});
     for (const child of rows)
         list.append(new Gtk.ListBoxRow({child, activatable: false, focusable: false, css_classes: ['tip-row']}));
+    return list;
+}
+
+/**
+ * @param {object[]} tips - quick tips from tips.json
+ * @param {Function} open - called with the tip whose row was clicked
+ * @returns {Gtk.ListBox} a list of them; the ones with a setting can be clicked
+ */
+export function quickList(tips, open) {
+    const list = plainList(tips.map(tip => new QuickTip(tip)));
+    tips.forEach(({title, opens}, i) => {
+        if (!opens)
+            return;
+        const row = list.get_row_at_index(i);
+        row.activatable = row.focusable = true;
+        row.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION], [title, opens.where]);
+    });
+    list.connect('row-activated', (_list, row) => open(tips[row.get_index()]));
     return list;
 }

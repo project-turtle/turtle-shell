@@ -155,6 +155,30 @@ async function testShellButtons(window) {
     await tell(`settings ${opens.settings}`);
 }
 
+// A quick tip with a setting opens it from anywhere on its row.
+async function testQuickTips(window) {
+    const shown = () => window._pageView.visible_page;
+    const isMouse = tip => tip.opens?.settings === 'mouse';
+    const {id, quick} = content.groups.find(group => group.quick.some(({tips}) => tips.some(isMouse)));
+    window.openGroup(id);
+    await sleep(400);
+    const {vadjustment} = all(shown(), Gtk.ScrolledWindow)[0];
+    vadjustment.value = vadjustment.upper;
+    await sleep(300);
+    const tips = quick.flatMap(section => section.tips);
+    const rows = all(shown(), QuickTip).map(tip => tip.get_ancestor(Gtk.ListBoxRow));
+    check(rows.every((row, i) => row.activatable === !!tips[i].opens && row.focusable === row.activatable &&
+        !all(row, Gtk.Button).length), 'only quick tips with a setting can be clicked, as a whole');
+
+    const words = all(rows[tips.findIndex(isMouse)], Gtk.Label)[0];
+    const [, area] = words.compute_bounds(window);
+    await tell(`point ${Math.round(area.get_x() + 20)} ${Math.round(area.get_y() + area.get_height() / 2)}`);
+    await shot('quick-hover');
+    await tell('click');
+    await tell('settings mouse');
+    await tell('point 1 1');
+}
+
 async function testShortcuts(window) {
     const shown = () => window._pageView.visible_page;
     window._openPage(window._pages.length - 1);
@@ -276,6 +300,7 @@ async function run(app) {
     await testPages(window);
     await testTip(window);
     await testShellButtons(window);
+    await testQuickTips(window);
     await testShortcuts(window);
     await testSearch(window);
 
