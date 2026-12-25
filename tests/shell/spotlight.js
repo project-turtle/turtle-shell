@@ -181,9 +181,9 @@ async function waitClosed(spotlight, what) {
 // before lifting (no fling).
 async function swipe(steps, stop = false, tracker = Main.overview._swipeTracker) {
     const gesture = tracker._touchpadGesture;
-    const monitor = Main.layoutManager.primaryMonitor;
+    const [x, y] = global.get_pointer(); // (where a touchpad's swipe begins)
     let time = Math.round(GLib.get_monotonic_time() / 1000);
-    gesture.emit('begin', time, monitor.x + monitor.width / 2, monitor.y + monitor.height / 2);
+    gesture.emit('begin', time, x, y);
     const mid = {};
     for (let i = 0; i < Math.abs(steps); i++) {
         time += 16;
@@ -1701,8 +1701,58 @@ export async function run() {
     await waitFor(() => spotlight.isOpen, 'Super+Space to open Spotlight');
     check(onMonitor(monitors[primary]),
         'Super+Space opens it on the monitor of the focused window, not the pointer\'s');
-    await input.tap(Clutter.KEY_Escape);
-    await waitClosed(spotlight, 'Spotlight to close');
+
+    // Open on one monitor, a swipe down on the other moves it there (in
+    // the swipe view, Apps): it fades out, then follows the fingers there.
+    await input.type('term');
+    await Scripting.sleep(200);
+    {
+        const gesture = spotlight._swipeTracker._touchpadGesture;
+        const [x, y] = global.get_pointer();
+        let time = Math.round(GLib.get_monotonic_time() / 1000);
+        const down = async n => {
+            for (let i = 0; i < n; i++) {
+                time += 16;
+                gesture.emit('update', time, -20, 400);
+                await Scripting.sleep(8); // eslint-disable-line no-await-in-loop
+            }
+        };
+        gesture.emit('begin', time, x, y);
+        await down(3);
+        check(spotlight._move?.state === 'fading' && onMonitor(monitors[primary]),
+            `going down, it first fades out where it is (${spotlight._move?.state})`);
+        await Scripting.sleep(400);
+        const first = spotlight._frame.opacity;
+        check(spotlight._move?.state === 'moved' && onMonitor(other) && first > 0 && first < 255,
+            `then shows on the other monitor, where the fingers are (${spotlight._move?.state}, ${first})`);
+        await down(5);
+        const later = spotlight._frame.opacity;
+        check(later > first && later < 255 && spotlight._frame.translation_y < 0,
+            `and follows them there (${first} → ${later})`);
+        time += 16;
+        gesture.emit('end', time, 400);
+    }
+    await waitFor(() => spotlight.isOpen && spotlight._frame.opacity === 255 &&
+        spotlight._move === null && onMonitor(other), 'a swipe down on the other monitor to move Spotlight');
+    check(spotlight.mode === 'apps' && spotlight._entry.text === '' &&
+        global.stage.get_grab_actor() === spotlight,
+    `it moved to the other monitor in the Apps view, emptied, still grabbing (${spotlight.mode}, ` +
+        `"${spotlight._entry.text}")`);
+    await screenshot('swiped-to-other-monitor');
+
+    // A swipe down on its own monitor changes nothing; a swipe up on the
+    // other one still closes it.
+    await swipe(-30, false, spotlight._swipeTracker);
+    await Scripting.sleep(500);
+    check(spotlight.isOpen && spotlight._frame.opacity === 255 && onMonitor(other),
+        'a swipe down on its own monitor leaves it open there');
+    input.pointer.notify_absolute_motion(GLib.get_monotonic_time(),
+        monitors[primary].x + monitors[primary].width / 2,
+        monitors[primary].y + monitors[primary].height / 2);
+    await Scripting.sleep(300);
+    await swipe(30, false, spotlight._swipeTracker);
+    await waitClosed(spotlight, 'a swipe up on the other monitor to close Spotlight');
+    check(Main.actionMode === Shell.ActionMode.NORMAL, 'a swipe up on another monitor closes it');
 
     for (const w of [...windowsOf(TEST_ID), ...windowsOf(OTHER_ID)])
         w.delete(global.display.get_current_time_roundtrip());
