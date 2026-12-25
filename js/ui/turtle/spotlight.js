@@ -41,7 +41,8 @@
 // search is empty. Apps can be dragged out: onto the dock to pin them, or onto a
 // workspace (the overview, the strip under the workspace indicator or a
 // pill, or the desktop of a monitor) to open them there. Escape, a click
-// outside or a 3-finger swipe up (followed 1:1) closes it. It fades in
+// outside or a 3-finger swipe up (followed 1:1) closes it; a swipe down
+// on another monitor moves it there (_swipeBegin()). It fades in
 // sliding down as it opens (and back up as it closes); in Apps and Clipboard
 // the results grow out below the search box meanwhile, rather than the whole
 // thing scaling.
@@ -463,6 +464,7 @@ export const Spotlight = GObject.registerClass({
         this._selected = -1;
         this._grab = null;
         this._gesture = false;
+        this._move = null; // a swipe down on another monitor (_swipeBegin())
         this._drag = null;
         this._gridItems = null; // app id -> GridItem, built on first use
         this._recentItems = null; // the same, for the row of recent apps
@@ -1139,26 +1141,86 @@ export const Spotlight = GObject.registerClass({
 
     // A swipe up while open: progress -1 (open) .. 0 (closed), the overview
     // gesture's scale (overviewControls.js gestureBegin(): Spotlight is -1).
+    //
+    // A swipe on another monitor (the pointer's) can also go down, to move
+    // it there: progress -1 (open there) .. 0 .. 1 (closed). Going down, it
+    // fades out where it is (CLOSE_TIME), then opens again on that monitor
+    // in the swipe view, following the fingers from where they are by then;
+    // the grab stays meanwhile. Spotlight is one actor, so it never shows
+    // on both monitors at once.
     _swipeBegin(tracker) {
+        this._move = null;
         if (!this.isOpen)
             return;
         this._progress.remove_transition('value');
         if (!this._reveal)
             this._startReveal();
+        const monitor = this._monitor(true);
+        if (this._swipeAction !== 'none' && !this._capture && !this._drag &&
+            monitor !== this._monitorRect) {
+            this._move = {state: 'start', from: this._progress.value, progress: 0, end: null};
+            tracker.confirmSwipe(global.screen_height, [-1, 0, 1], 0, 0);
+            return;
+        }
         tracker.confirmSwipe(global.screen_height, [-1, 0],
             -this._progress.value, -1);
     }
 
     _swipeUpdate(_tracker, progress) {
-        if (this.isOpen)
+        if (!this.isOpen)
+            return;
+        const move = this._move;
+        if (!move) {
             this._setProgress(-progress);
+            return;
+        }
+        move.progress = Math.max(-progress, 0);
+        if (move.state === 'moved')
+            this._setProgress(move.progress);
+        else if (move.state === 'start' && progress > 0)
+            this._setProgress(move.from * (1 - progress));
+        else if (move.state === 'start' && progress < 0)
+            this._startMove(move);
+    }
+
+    _startMove(move) {
+        move.state = 'fading';
+        this._openMenu?.close(false);
+        this._animateTo(0, CLOSE_TIME, () => {
+            if (this._move !== move || !this.isOpen)
+                return;
+            const mode = this._swipeAction === 'search' ? Mode.SEARCH : Mode.APPS;
+            this._resetView();
+            this._prepare(true, mode, '');
+            move.state = 'moved';
+            this._setProgress(move.progress);
+            if (move.end) {
+                this._move = null;
+                this._endSwipe(move.end.endProgress < 0, move.end.duration);
+            }
+        });
     }
 
     _swipeEnd(_tracker, duration, endProgress) {
+        const move = this._move;
         // Closed some other way meanwhile (Escape): close() took over.
-        if (!this.isOpen)
+        if (!this.isOpen) {
+            this._move = null;
             return;
-        if (endProgress < 0) {
+        }
+        // Still fading out where it was: ends once it opened on the other
+        // monitor (_startMove()).
+        if (move?.state === 'fading') {
+            move.end = {duration, endProgress};
+            return;
+        }
+        this._move = null;
+        this._endSwipe(move?.state === 'start' ? endProgress <= 0 : endProgress < 0, duration);
+    }
+
+    // Eases open, or closes (giving up the grab).
+    _endSwipe(open, duration) {
+        if (open) {
             this._animateTo(1, duration);
             return;
         }
@@ -1359,24 +1421,31 @@ export const Spotlight = GObject.registerClass({
     }
 
     _finishClose() {
+        this._move = null;
+        this._stopBlink();
+        // Hidden first: then _search() doesn't run for the emptied text.
+        this.hide();
+        this._resetView();
+        this._scheduleIdleUnload();
+        Shell.util_queue_trim_heap();
+        this.emit('closed');
+    }
+
+    // Back to an empty Search view (closing, or moving to another monitor).
+    _resetView() {
         this._progress.remove_transition('value');
         this._endReveal();
         this._hideTooltip();
-        this._stopBlink();
-        this.hide();
         this._mode = Mode.SEARCH;
         this._category = null;
         this._syncCategoryButtons();
         this._setText('');
-        // Hidden, _search() doesn't run: free the list's rows (and their
-        // thumbnails) now. The grid's items stay cached a while.
+        // Free the list's rows (and their thumbnails) now: hidden,
+        // _search() doesn't run. The grid's items stay cached a while.
         this._setList([]);
         this._selected = -1;
         this._scroll.visible = false;
         this._notice.visible = false;
-        this._scheduleIdleUnload();
-        Shell.util_queue_trim_heap();
-        this.emit('closed');
     }
 
     _cancelIdleUnload() {
