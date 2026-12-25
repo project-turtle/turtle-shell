@@ -334,6 +334,36 @@ cc_bluetooth_store_is_busy (CcBluetoothStore *self, const char *path)
     return path != NULL && g_hash_table_contains (self->busy, path);
 }
 
+gboolean
+cc_bluetooth_store_get_auto_connect (CcBluetoothStore *self, const char *path)
+{
+    return get_boolean (self, path, "trusted");
+}
+
+static void
+on_kept_away (GObject *source, GAsyncResult *res, gpointer data)
+{
+    g_autoptr(GError) error = NULL;
+
+    if (!bluetooth_client_connect_service_finish (BLUETOOTH_CLIENT (source), res, &error))
+        g_debug ("Keeping a Bluetooth device away: %s", error->message);
+}
+
+void
+cc_bluetooth_store_set_auto_connect (CcBluetoothStore *self, const char *path, gboolean auto_connect)
+{
+    if (!cc_bluetooth_store_has_device (self, path)
+        || cc_bluetooth_store_get_auto_connect (self, path) == auto_connect)
+        return;
+    bluetooth_client_set_trusted (self->client, path, auto_connect);
+    /* The computer itself looks out for Bluetooth Low Energy devices, and
+     * stops only when an untrusted one is disconnected, even if it already
+     * is (org.bluez.Device1's Disconnect). The shell does the same at login
+     * (js/ui/status/bluetooth.js), as BlueZ forgets it when it restarts. */
+    if (!auto_connect && !cc_bluetooth_store_is_connected (self, path) && !cc_bluetooth_store_is_busy (self, path))
+        bluetooth_client_connect_service (self->client, path, FALSE, NULL, on_kept_away, NULL);
+}
+
 static void
 on_device_removed (GObject *source, GAsyncResult *res, gpointer data)
 {

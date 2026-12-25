@@ -180,6 +180,10 @@ shell_tests = [
     'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1', 'TURTLE_BLUETOOTH': '1'},
   },
   {
+    'name': 'bluetoothAutoConnect',
+    'env': {'TURTLE_BLUETOOTH': '1'},
+  },
+  {
     'name': 'turtleExtensions',
     'env': {'TURTLE_CONTROLS': '1', 'TURTLE_PANEL': '1'},
   },

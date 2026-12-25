@@ -75,6 +75,11 @@ char *cc_bluetooth_store_get_battery_text (CcBluetoothStore *self, const char *p
 void cc_bluetooth_store_set_connected (CcBluetoothStore *self, const char *path, gboolean connected);
 gboolean cc_bluetooth_store_is_busy (CcBluetoothStore *self, const char *path);
 
+/* Whether the device may connect by itself: BlueZ's "trusted". Without it, a
+ * paired device only connects when asked to from here. */
+gboolean cc_bluetooth_store_get_auto_connect (CcBluetoothStore *self, const char *path);
+void cc_bluetooth_store_set_auto_connect (CcBluetoothStore *self, const char *path, gboolean auto_connect);
+
 void cc_bluetooth_store_remove_device (CcBluetoothStore *self, const char *path);
 
 G_END_DECLS

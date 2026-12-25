@@ -25,6 +25,7 @@ struct _CcBluetoothPairing {
     BluetoothAgent *agent;
     GtkWidget *parent;             /* weak */
     CcBluetoothPairDialog *dialog; /* weak */
+    GHashTable *accepted;          /* paths the user let pair, until they have */
 };
 
 G_DEFINE_FINAL_TYPE (CcBluetoothPairing, cc_bluetooth_pairing, G_TYPE_OBJECT)
@@ -55,6 +56,28 @@ static gboolean
 is_ours (CcBluetoothPairing *self, const char *path)
 {
     return self->dialog != NULL && cc_bluetooth_pair_dialog_is_pairing (self->dialog, path);
+}
+
+/* A device that pairs may connect by itself from then on, until that's turned
+ * off on its page. Not before it has paired: BlueZ keeps trusted devices. */
+static void
+trust_accepted (CcBluetoothPairing *self)
+{
+    GHashTableIter iter;
+    const char *path;
+
+    g_hash_table_iter_init (&iter, self->accepted);
+    while (g_hash_table_iter_next (&iter, (gpointer *) &path, NULL)) {
+        g_autoptr(BluetoothDevice) device = cc_bluetooth_store_dup_device (self->store, path);
+        gboolean paired = FALSE;
+
+        if (device != NULL)
+            g_object_get (device, "paired", &paired, NULL);
+        if (!paired)
+            continue;
+        bluetooth_client_set_trusted (cc_bluetooth_store_get_client (self->store), path, TRUE);
+        g_hash_table_iter_remove (&iter);
+    }
 }
 
 /* ---- answers ------------------------------------------------------------- */
@@ -94,6 +117,8 @@ on_answer (gboolean accepted, const char *text, gpointer data)
     } else {
         if (question->trust)
             bluetooth_client_set_trusted (cc_bluetooth_store_get_client (self->store), question->path, TRUE);
+        else
+            g_hash_table_add (self->accepted, g_strdup (question->path));
         g_dbus_method_invocation_return_value (question->invocation,
                                                question->wants_pin ? g_variant_new ("(s)", pin) : NULL);
         if (question->show_body != NULL && self->dialog != NULL)
@@ -292,10 +317,13 @@ on_authorize_service (GDBusMethodInvocation *invocation, GDBusProxy *device, con
     g_autofree char *body = NULL;
     Question *question;
 
-    /* The device paired by itself, so nobody could say it's trusted. */
+    /* A paired device that isn't trusted has Connect Automatically off,
+     * unless it's only just pairing. */
     if (get_flag (device, "Paired") && !get_flag (device, "Trusted")) {
-        bluetooth_client_set_trusted (cc_bluetooth_store_get_client (self->store), path, TRUE);
-        g_dbus_method_invocation_return_value (invocation, NULL);
+        if (is_ours (self, path) || g_hash_table_contains (self->accepted, path))
+            g_dbus_method_invocation_return_value (invocation, NULL);
+        else
+            g_dbus_method_invocation_return_dbus_error (invocation, ERROR_REJECTED, "Doesn't connect automatically");
         return;
     }
     /* Only mice, keyboards and the like connect without pairing. */
@@ -342,6 +370,7 @@ cc_bluetooth_pairing_dispose (GObject *object)
     if (self->agent != NULL)
         bluetooth_agent_unregister (self->agent);
     g_clear_object (&self->agent);
+    g_clear_pointer (&self->accepted, g_hash_table_unref);
     g_clear_object (&self->store);
 
     G_OBJECT_CLASS (cc_bluetooth_pairing_parent_class)->dispose (object);
@@ -356,6 +385,7 @@ cc_bluetooth_pairing_class_init (CcBluetoothPairingClass *klass)
 static void
 cc_bluetooth_pairing_init (CcBluetoothPairing *self)
 {
+    self->accepted = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
     self->agent = bluetooth_agent_new (AGENT_PATH);
     bluetooth_agent_set_pincode_func (self->agent, on_request_pincode, self);
     bluetooth_agent_set_passkey_func (self->agent, on_request_passkey, self);
@@ -375,6 +405,7 @@ cc_bluetooth_pairing_new (CcBluetoothStore *store, GtkWidget *parent)
     CcBluetoothPairing *self = g_object_new (CC_TYPE_BLUETOOTH_PAIRING, NULL);
 
     self->store = g_object_ref (store);
+    g_signal_connect_object (store, "changed", G_CALLBACK (trust_accepted), self, G_CONNECT_SWAPPED);
     g_set_weak_pointer (&self->parent, parent);
     return self;
 }
