@@ -22,6 +22,9 @@
 //    first focused (at most LAUNCH_TIMEOUT_MS), isLaunching() keeps the
 //    "is ready" notification away, and the launch's own activation doesn't
 //    switch the monitor to it.
+//  - Moving a window to another workspace with the keyboard (moveWindow())
+//    takes the user along: the window stays where it is on screen while the
+//    workspaces slide behind it, like in stock GNOME.
 //  - Switch order: show the new windows, focus one, then hide the old ones.
 //  - Like GNOME's dynamic workspaces, an empty workspace disappears once the
 //    monitor shows another one (in the overview too); there is always one
@@ -349,6 +352,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // monitor's switching windows, like the switch animation leaves them).
     isWindowOnWorkspace(window, monitor, ws) {
         const root = rootOf(window);
+        // Carried along by the switch (moveWindow()): there all the way.
+        const data = this._switchAnimation;
+        if (data?.monitor === monitor && data.carried === root)
+            return true;
         if (this._backend.isHidden(window))
             return this._monitorOf(root) === monitor && this._ws.get(root) === ws;
         if (this._monitorOf(root) !== monitor || this._pending.has(root) ||
@@ -422,8 +429,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     switchRelative(monitor, delta, params = {}) {
         const {quick = false, time = global.get_current_time()} = params;
         const data = this._switchAnimation;
-        // (A switch straight to a workspace further away can't turn.)
-        if (quick && data?.monitor === monitor && data.span) {
+        // (A switch straight to a workspace further away can't turn, nor one
+        // that carries a window to its new workspace.)
+        if (quick && data?.monitor === monitor && (data.span || data.carried)) {
             this._finishAnimation();
         } else if (quick && data?.monitor === monitor && data.target !== undefined) {
             const target = data.target + delta;
@@ -469,11 +477,16 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         const root = rootOf(window);
         if (!this._isManaged(root))
             return;
+        const monitor = this._monitorOf(root);
+        const running = this._switchAnimation;
+        // Fingers are on the touchpad: their swipe ends here, and what is
+        // left of it must not drag a new animation along.
+        const swiping = running && running.target === undefined;
+        const from = this._shownProgress(monitor);
         // A switch running lands first, or it would end on its own workspace
         // afterwards and leave the window behind.
         this._finishAnimation();
         this._cancelAnimation();
-        const monitor = this._monitorOf(root);
         index = Math.max(0, Math.min(index, this.getCount(monitor) - 1));
         vwsLog(`move ${describe(root)} m${monitor}: ${this._ws.get(root)} -> ${index}`);
         this._ws.set(root, index);
@@ -489,6 +502,10 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             this._changing--;
         }
         root.activate(params.time ?? global.get_current_time());
+        // The window stays put while the workspaces slide behind it, from
+        // where the monitor was.
+        if (!swiping && this._canAnimate())
+            this._slideFrom(monitor, from, {carried: root});
     }
 
     // Whether a window (or, with window null, a new window of an app) can be
@@ -1345,12 +1362,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             return;
         }
         vwsLog(`reveal ${describe(root)}: m${monitor} ws ${ws}`);
-        // Where the monitor is now (part-way through a switch running on it).
-        // (One going straight to a workspace further away counts as there.)
-        const running = this._switchAnimation;
-        const from = running?.monitor === monitor && running.span
-            ? running.target : this.getProgress(monitor);
-        if (running?.monitor !== monitor)
+        const from = this._shownProgress(monitor);
+        if (this._switchAnimation?.monitor !== monitor)
             this._finishAnimation(); // another monitor's switch lands first
         this._cancelAnimation();
         this._switch(monitor, ws, {focus: false});
@@ -1358,12 +1371,8 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._reconcile(root);
         // Shown as a slide from where the monitor was. Synchronous: mutter
         // focuses the window right after this.
-        if (animate && from !== ws && this._canAnimate() && !this._overviewSwipe) {
-            const data = this._buildAnimation(monitor);
-            this._switchAnimation = data;
-            this._setProgress(data, from);
-            this._animateTo(data, ws, SWITCH_DURATION, global.get_current_time());
-        }
+        if (animate && this._canAnimate() && !this._overviewSwipe)
+            this._slideFrom(monitor, from);
     }
 
     _finishPending(window) {
@@ -1634,7 +1643,11 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
     // has a clone of it among its windows, held still on screen and cut off
     // at the workspace's edges, so the window is behind whatever is above
     // it on each workspace, as it will be once the switch is done.
-    _buildAnimation(monitor) {
+    //
+    // The window the user carries to another workspace (carried, a root
+    // window; moveWindow()) stays put with its dialogs too, but above the
+    // workspaces and the seam: it has the focus and is on top at the end.
+    _buildAnimation(monitor, {carried = null} = {}) {
         const geometry = Main.layoutManager.monitors[monitor];
         const container = new Clutter.Actor({
             name: 'turtle-vws-switch',
@@ -1685,6 +1698,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             hiddenActors: new Set(),
             width: geometry.width,
             slides,
+            carried,
             // The two workspaces it goes straight between (_animateTo()).
             span: null,
         };
@@ -1740,6 +1754,16 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         follow();
         const {hiddenActors} = data;
         const roots = new Set(this._rootsOn(monitor));
+        // A clone above the workspaces that stays where its window is.
+        // (The top bar can push a window meanwhile, panelLook.js, pipSnap.js.)
+        const addOnTop = actor => {
+            const clone = new Clutter.Clone({source: actor});
+            container.add_child(clone);
+            const sync = () => clone.set_position(actor.x - geometry.x, actor.y - geometry.y);
+            actor.connectObject('notify::position', sync, clone);
+            sync();
+            return clone;
+        };
         // Clones of tag-along windows, held still: [clone, workspace].
         const still = [];
         for (const actor of global.get_window_actors()) {
@@ -1765,12 +1789,15 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
             const ws = this._ws.get(root);
             if (ws === undefined || ws >= count)
                 continue;
-            const clone = new Clutter.Clone({
-                source: actor,
-                x: actor.x - geometry.x,
-                y: actor.y - geometry.y,
-            });
-            workspaces[ws].add_child(clone);
+            if (root === carried) {
+                addOnTop(actor);
+            } else {
+                workspaces[ws].add_child(new Clutter.Clone({
+                    source: actor,
+                    x: actor.x - geometry.x,
+                    y: actor.y - geometry.y,
+                }));
+            }
             if (!this._backend.isHidden(window)) {
                 hiddenActors.add(actor);
                 actor.connectObject('destroy', () => hiddenActors.delete(actor), container);
@@ -1794,12 +1821,7 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
                 actor.get_parent() !== global.window_group ||
                 window.get_monitor() !== monitor)
                 continue;
-            const clone = new Clutter.Clone({source: actor});
-            container.add_child(clone);
-            // (The top bar can push a PiP meanwhile, pipSnap.js.)
-            const follow = () => clone.set_position(actor.x - geometry.x, actor.y - geometry.y);
-            actor.connectObject('notify::position', follow, clone);
-            follow();
+            const clone = addOnTop(actor);
             // (See-through under the pointer, pipHover.js.)
             actor.bind_property('opacity', clone, 'opacity', GObject.BindingFlags.SYNC_CREATE);
         }
@@ -1878,6 +1900,29 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         this._animateTo(data, to, SWITCH_DURATION, time);
     }
 
+    // Where the monitor is now, for _slideFrom(): part-way through a switch
+    // running on it. (One going straight to a workspace further away counts
+    // as there.)
+    _shownProgress(monitor) {
+        const running = this._switchAnimation;
+        return running?.monitor === monitor && running.span
+            ? running.target : this.getProgress(monitor);
+    }
+
+    // Plays a switch that is already done as a slide from progress to the
+    // monitor's current workspace. carried: see _buildAnimation().
+    _slideFrom(monitor, progress, {carried = null} = {}) {
+        const to = this.getActive(monitor);
+        // (The workspaces past the last one went with the window that left.)
+        const from = Math.min(progress, this.getCount(monitor) - 1);
+        if (from === to)
+            return;
+        const data = this._buildAnimation(monitor, {carried});
+        this._switchAnimation = data;
+        this._setProgress(data, from);
+        this._animateTo(data, to, SWITCH_DURATION, global.get_current_time());
+    }
+
     _swipeBegin(tracker, gestureMonitor) {
         // The monitor under the pointer (scroll events can carry stale
         // coordinates).
@@ -1901,8 +1946,9 @@ export class VirtualWorkspaces extends Signals.EventEmitter {
         }
         this._overviewSwipe = null;
         // A switch straight to a workspace further away ends first: a swipe
-        // goes through the ones in between.
-        if (this._switchAnimation?.span)
+        // goes through the ones in between. So does one that carries a
+        // window: a swipe leaves the window on its new workspace.
+        if (this._switchAnimation?.span || this._switchAnimation?.carried)
             this._finishAnimation();
         let data = this._switchAnimation;
         if (data && data.monitor === monitor) {
