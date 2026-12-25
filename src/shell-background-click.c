@@ -39,7 +39,8 @@
  * or raised. Then the window is activated when the button is released, or
  * NOT_A_FILE_DRAG_MS after the pointer moved past the drag threshold with no
  * file drag started (selecting text, rubber-band selection), or right away
- * when Mutter starts moving or resizing it. If the app starts a Wayland file
+ * when Mutter starts moving or resizing it (then the window that had the focus
+ * needs its size sent again, see restore_focused_size()). If the app starts a Wayland file
  * drag (MetaDnd's dnd-enter, which Mutter 51 emits for every drag despite
  * the "modal" in its handler names) the window stays where it is. With both
  * handlers saying yes, the click is held as for Bring Forward but nothing is
@@ -125,6 +126,7 @@ static struct {
 
   /* Drag From Behind: the window waiting to be activated. */
   MetaWindow *deferred; /* weak */
+  MetaWindow *focused; /* weak; had the focus at the press */
   guint32 last_time;
   guint not_a_drag_id;
   MetaDnd *dnd;
@@ -149,6 +151,7 @@ clear_deferred (void)
     g_object_remove_weak_pointer (G_OBJECT (hook.deferred),
                                   (gpointer *) &hook.deferred);
   hook.deferred = NULL;
+  g_clear_weak_pointer (&hook.focused);
 }
 
 /* Brings the deferred window forward after all. */
@@ -309,6 +312,26 @@ on_dnd_enter (MetaDnd  *dnd,
   clear_deferred ();
 }
 
+/* Mutter focuses a window as it starts resizing it. If it wasn't focused
+ * already (it is, after any press Mutter ties to it), the window losing the
+ * focus is told to take the size of the resized one: Mutter doesn't know yet
+ * which window is resized, and is_drag_resizing_window() in
+ * meta-window-wayland.c takes that for a match. This follows in the same
+ * breath, so the app gets both at once, and keeps the size it has. */
+static void
+restore_focused_size (void)
+{
+  MtkRectangle rect;
+
+  if (!hook.focused || hook.focused == hook.deferred ||
+      meta_window_get_client_type (hook.focused) != META_WINDOW_CLIENT_TYPE_WAYLAND)
+    return;
+
+  meta_window_get_frame_rect (hook.focused, &rect);
+  meta_window_move_resize_frame (hook.focused, FALSE,
+                                 rect.x, rect.y, rect.width, rect.height);
+}
+
 /* Mutter moves or resizes the window (title bar drag, resize edge): it
  * comes forward at once. */
 static void
@@ -318,8 +341,12 @@ on_grab_op_begin (MetaDisplay *display,
                   gpointer     sprite,
                   gpointer     user_data)
 {
-  if (hook.deferred && window == hook.deferred)
-    activate_deferred (hook.last_time);
+  if (!hook.deferred || window != hook.deferred)
+    return;
+
+  if (op & META_GRAB_OP_WINDOW_DIR_MASK)
+    restore_focused_size ();
+  activate_deferred (hook.last_time);
 }
 
 static void
@@ -348,6 +375,8 @@ defer_activation (MetaWindow *window,
   clear_deferred ();
   hook.deferred = window;
   g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &hook.deferred);
+  g_set_weak_pointer (&hook.focused,
+                      meta_display_get_focus_window (meta_window_get_display (window)));
   hook.last_time = time_ms;
 }
 
