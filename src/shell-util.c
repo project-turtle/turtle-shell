@@ -601,8 +601,8 @@ shell_util_set_background_drag_handler (ShellBackgroundClickFunc handler,
  * @notify: (nullable): frees @user_data
  *
  * turtle-shell: when @handler returns %TRUE for a press, the app gets it
- * instead of Mutter moving the window. The window is neither focused nor
- * raised. See shell-background-click.c.
+ * instead of Mutter moving the window. Mutter neither focuses nor raises the
+ * window for it; @handler can. See shell-background-click.c.
  */
 void
 shell_util_set_modified_click_handler (ShellBackgroundClickFunc handler,

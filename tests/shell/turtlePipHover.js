@@ -23,6 +23,7 @@ const APP_ID = 'org.turtle.PipHoverTest';
 // Appends the key of the window clicked, or 'hover' as the pointer enters a
 // PiP, to the file in argv.
 const CLIENT = `
+import Gdk from 'gi://Gdk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -52,6 +53,19 @@ app.connect('startup', () => {
         }
         const area = new Gtk.Box({hexpand: true, vexpand: true});
         area.add_controller(click);
+        if (pip) {
+            // Resizes it from inside, like browsers' PiPs.
+            const edge = new Gtk.Box({width_request: 30});
+            const press = new Gtk.GestureClick();
+            press.connect('pressed', () => {
+                w.get_surface().begin_resize(Gdk.SurfaceEdge.WEST, press.get_device(),
+                    press.get_current_button(), 0, 0, press.get_current_event_time());
+                // The release never comes: mutter has the pointer now.
+                press.reset();
+            });
+            edge.add_controller(press);
+            area.append(edge);
+        }
         w.set_child(area);
         w.present();
     });
@@ -200,6 +214,45 @@ async function testGhost(M, P) {
     await moveTo(...at);
     await waitFor(() => opacityOf(P) < 100, 'it to turn see-through again');
 
+    // Clicked right after Super, before a poll or a frame: it still means the
+    // PiP, not the window underneath.
+    let moved = null;
+    const begin = display.connect('grab-op-begin', (_d, window) => (moved = window));
+    GLib.file_set_contents(log, '');
+    superKey(true);
+    got = await click();
+    check(got.endsWith('pip') && !moved, `a click right after Super goes to it (${got}, ${moved?.get_title()} moved)`);
+    superKey(false);
+    await moveTo(mon.x + 250, mon.y + 600);
+    await settle(300);
+
+    // Resized by its app: the focused window keeps its size.
+    M.focus(global.get_current_time());
+    await settle();
+    const size = rectStr(M.get_frame_rect());
+    let f = P.get_frame_rect();
+    const {width} = f;
+    await moveTo(f.x + 15, f.y + f.height / 2 + 20);
+    superKey(true);
+    await Scripting.sleep(100);
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+    await waitFor(() => moved === P, 'its app to resize it');
+    await moveTo(f.x - 45, f.y + f.height / 2 + 20, 200);
+    await waitFor(() => P.get_frame_rect().width > width + 40, 'it to grow');
+    pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    await settle(300);
+    superKey(false);
+    await settle(300);
+    f = P.get_frame_rect();
+    check(rectStr(M.get_frame_rect()) === size && display.focus_window === M,
+        `resized with Super held, only it changed (${rectStr(f)}; ${size} -> ${rectStr(M.get_frame_rect())})`);
+    display.disconnect(begin);
+    P.move_resize_frame(true, mon.x + 480, mon.y + 260, width, f.height);
+    await moveTo(mon.x + 250, mon.y + 600);
+    await settle(300);
+    await moveTo(...at);
+    await waitFor(() => opacityOf(P) < 100, 'it to turn see-through once more');
+
     // Super held without a click, then a tap.
     superKey(true);
     await Scripting.sleep(500);
@@ -239,7 +292,9 @@ async function testGhost(M, P) {
     await waitFor(() => opacityOf(P) < 100, 'it to turn see-through');
     settings.set_string('hover-action', 'stay');
     await settle();
-    check(surfaces(P).some(s => s.reactive) && opacityOf(P) === SOLID && !pip.hover && await click() === 'pip', 'Stay again: as it was');
+    check(surfaces(P).some(s => s.reactive) && opacityOf(P) === SOLID && !pip.hover, 'Stay again: solid, and there for the pointer');
+    got = await click();
+    check(got === 'pip', `and as it was, clicks go to it (${got}, pointer ${global.get_pointer().slice(0, 2)}, ${rectStr(P.get_frame_rect())})`);
 }
 
 async function landed(P, message) {

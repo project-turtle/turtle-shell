@@ -21,11 +21,14 @@
 // touches, which have no Super to hold; a full screen one takes everything.
 //
 // Shell event handlers never see the pointer over a window, nor Super: the
-// cursor tracker tells when the pointer moves, and while it is over a PiP
-// Super is polled.
+// cursor tracker tells when the pointer moves, the keymap when Super goes
+// down, and while the pointer is over a PiP both are polled. Super+click
+// means the PiP from the first moment: a press that still went to the window
+// underneath would have mutter move that one.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import * as Main from '../main.js';
@@ -117,9 +120,11 @@ export class PipHover {
 
         this._tracker = global.backend.get_cursor_tracker();
         this._tracker.connectObject('position-invalidated', () => this.sync(), this);
+        this._keymap = global.stage.context.get_backend().get_default_seat().get_keymap();
+        this._keymap.connectObject('state-changed', () => this.sync(), this);
         Main.overview.connectObject('hidden', () => this.sync(), this);
         global.display.connectObject('grab-op-end', () => this.sync(), this);
-        Shell.util_set_modified_click_handler(window => this.holds(window) || this._catch(window));
+        Shell.util_set_modified_click_handler(() => this._takeClick());
         this.sync();
     }
 
@@ -162,12 +167,32 @@ export class PipHover {
         return this._usedSuper && nowMs() - this._heldUntil < RELEASE_GRACE_MS;
     }
 
-    // A click with Super before the next poll noticed it.
-    _catch(window) {
-        if (!this._manager.isPip(window))
-            return false;
+    // A press with Super held: whether a PiP's app gets it, instead of mutter
+    // moving the window. Super may be noticed only now, with the press on its
+    // way to the window underneath; sync() has the pointer on the PiP then.
+    _takeClick() {
         this.sync();
-        return this.holds(window);
+        const window = this._windowOf(this._pick());
+        if (!this.holds(window))
+            return false;
+        // As mutter does for any press on a window. Not only for the keys: if
+        // the app has it resized from this press and it isn't focused yet,
+        // mutter gives its size to the window that loses the focus
+        // (is_drag_resizing_window() in meta-window-wayland.c).
+        window.focus(global.get_current_time());
+        return true;
+    }
+
+    // What a click would go to now.
+    _pick() {
+        const [x, y] = global.get_pointer();
+        return global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+    }
+
+    _windowOf(actor) {
+        while (actor && !(actor instanceof Meta.WindowActor))
+            actor = actor.get_parent();
+        return actor?.meta_window ?? null;
     }
 
     // --- the pointer --------------------------------------------------------
@@ -287,8 +312,17 @@ export class PipHover {
         if (through) {
             state.through = new ClickThrough(window.get_compositor_private());
         } else {
+            const under = this._pick();
             state.through.destroy();
             state.through = null;
+            // The relayout is a frame away, too late for a click right after
+            // Super. Clutter looks again at once when what the pointer is on
+            // stops being reactive.
+            if (state.held && under.has_pointer && under !== global.stage &&
+                this._windowOf(this._pick()) === window) {
+                under.reactive = false;
+                under.reactive = true;
+            }
         }
         this._repick(window);
     }
@@ -326,6 +360,7 @@ export class PipHover {
         this._stopPoll();
         Shell.util_set_modified_click_handler(null);
         this._tracker.disconnectObject(this);
+        this._keymap.disconnectObject(this);
         Main.overview.disconnectObject(this);
         global.display.disconnectObject(this);
         for (const window of [...this._states.keys()])

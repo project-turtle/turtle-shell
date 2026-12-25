@@ -15,6 +15,8 @@
 //   that is clear, with the button still down;
 // - dragging a file out of a background window leaves it behind, and the
 //   file drops on the window in front;
+// - resizing a background window by its edge brings it forward, and the window
+//   that had the focus keeps its size;
 // - holding a dragged file over a window lifts it, another window puts it
 //   back, the top bar puts it back, the drop window comes forward with the
 //   focus, Escape puts everything back, and nothing is lifted with the
@@ -54,7 +56,7 @@ app.connect('activate', () => {
     for (const [title, cls] of [['${TITLES[0]}', 'a'], ['${TITLES[1]}', 'b'], ['${TITLES[2]}', 'f']]) {
         const win = new Gtk.ApplicationWindow({application: app, title,
             default_width: ${WIDTH}, default_height: ${HEIGHT}, decorated: false,
-            resizable: false, css_classes: [cls]});
+            css_classes: [cls]});
         // The "drag me" square: 160x120 at (20, 20).
         const handle = new Gtk.Box({css_classes: ['handle'], width_request: 160, height_request: 120,
             halign: Gtk.Align.START, valign: Gtk.Align.START, margin_start: 20, margin_top: 20});
@@ -84,8 +86,15 @@ app.connect('activate', () => {
         const legacy = new Gtk.EventControllerLegacy({propagation_phase: Gtk.PropagationPhase.CAPTURE});
         legacy.connect('event', (_c, event) => {
             const type = event.get_event_type();
-            if (type === Gdk.EventType.BUTTON_PRESS)
+            if (type === Gdk.EventType.BUTTON_PRESS) {
                 out('press ' + title + ' ' + event.get_button());
+                // Its left edge resizes it.
+                const [, x, y] = event.get_position();
+                if (x < 12) {
+                    win.get_surface().begin_resize(Gdk.SurfaceEdge.WEST, event.get_device(),
+                        event.get_button(), x, y, event.get_time());
+                }
+            }
             else if (type === Gdk.EventType.BUTTON_RELEASE)
                 out('release ' + title + ' ' + event.get_button());
             return false;
@@ -319,6 +328,36 @@ export async function run() {
         await settle(400);
         check(global.display.focus_window === f && isAbove(f, a),
             `file drag: after the drop A is still behind F (${state()})`);
+
+        // 2d. Resizing A by its edge: it comes forward, and F, losing the
+        // focus as that starts, keeps its size (not even briefly A's).
+        const resize = async (w, width, height) => {
+            const {x, y} = w.get_frame_rect();
+            w.move_resize_frame(false, x, y, width, height);
+            await waitFor(() => w.get_frame_rect().width === width &&
+                w.get_frame_rect().height === height, `${name(w)} is ${width}x${height}`);
+        };
+        await resize(f, 360, 250);
+        await focus(f);
+        const sizes = [];
+        const sizeId = f.connect('size-changed', () => {
+            const {width, height} = f.get_frame_rect();
+            sizes.push(`${width}x${height}`);
+        });
+        await moveTo(L + 5, T + 250, 150);
+        await button(true, 150);
+        await waitFor(() => global.display.focus_window === a && isAbove(a, f),
+            `resize: A comes forward (${state()})`);
+        await glide(L - 55, T + 250);
+        await waitFor(() => a.get_frame_rect().width === WIDTH + 60, 'resize: A grows');
+        await button(false, 400);
+        const kept = f.get_frame_rect();
+        check(sizes.length === 0 && kept.width === 360 && kept.height === 250,
+            `resize: F keeps its size (${kept.width}x${kept.height}; changes: ${sizes.join(', ') || 'none'})`);
+        f.disconnect(sizeId);
+        await resize(a, WIDTH, HEIGHT);
+        await place(a, L, T);
+        await resize(f, WIDTH, HEIGHT);
 
         // 3. Bring Forward While Dragging.
         await setKey(KEYS[1], true);
