@@ -283,14 +283,17 @@ export class BluetoothTest {
         await Scripting.sleep(300);
         const frame = this.window.get_frame_rect();
         let [x, y] = await ui('where', role, name);
-        // (some can't be focused: those are scrolled to, from the margin)
-        for (let i = 0; i < 40 && (y > frame.height - 30 || y < 60); i++) {
+        // (some can't be focused: those are scrolled to, from the margin; the
+        // header bar's buttons don't move)
+        for (let i = 0, still = 0; i < 40 && still < 5 && (y > frame.height - 30 || y < 60); i++) {
             /* eslint-disable no-await-in-loop */
             this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), frame.x + 290 + i % 2, frame.y + 400);
             this._pointer.notify_discrete_scroll(GLib.get_monotonic_time(),
                 y < 60 ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
             await Scripting.sleep(250);
-            [x, y] = await ui('where', role, name);
+            const [newX, newY] = await ui('where', role, name);
+            still = newY === y ? still + 1 : 0;
+            [x, y] = [newX, newY];
             /* eslint-enable no-await-in-loop */
         }
         // (a window that opens still moves)

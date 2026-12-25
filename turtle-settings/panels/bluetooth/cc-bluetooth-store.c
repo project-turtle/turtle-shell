@@ -15,6 +15,7 @@
 
 #define SCHEMA_ID "org.gnome.shell.turtle.bluetooth"
 #define KEY_CUSTOMIZATIONS "device-customizations"
+#define KEY_HIDDEN "hidden-devices"
 #define KEY_LAST_CONNECTED "device-last-connected"
 #define KEY_USE_BUDSLINK "use-budslink"
 
@@ -364,6 +365,45 @@ cc_bluetooth_store_set_auto_connect (CcBluetoothStore *self, const char *path, g
         bluetooth_client_connect_service (self->client, path, FALSE, NULL, on_kept_away, NULL);
 }
 
+gboolean
+cc_bluetooth_store_can_hide (CcBluetoothStore *self)
+{
+    return cc_turtle_settings_has_key (self->settings, KEY_HIDDEN);
+}
+
+gboolean
+cc_bluetooth_store_is_hidden (CcBluetoothStore *self, const char *path)
+{
+    g_autofree char *key = get_key (self, path);
+    g_auto(GStrv) hidden = NULL;
+
+    if (!cc_bluetooth_store_can_hide (self) || key == NULL)
+        return FALSE;
+    hidden = g_settings_get_strv (self->settings, KEY_HIDDEN);
+    return g_strv_contains ((const char *const *) hidden, key);
+}
+
+void
+cc_bluetooth_store_set_hidden (CcBluetoothStore *self, const char *path, gboolean hidden)
+{
+    g_autofree char *key = get_key (self, path);
+    g_autoptr(GStrvBuilder) builder = g_strv_builder_new ();
+    g_auto(GStrv) before = NULL;
+    g_auto(GStrv) after = NULL;
+
+    if (!cc_bluetooth_store_can_hide (self) || key == NULL || cc_bluetooth_store_is_hidden (self, path) == hidden)
+        return;
+    before = g_settings_get_strv (self->settings, KEY_HIDDEN);
+    for (guint i = 0; before[i] != NULL; i++) {
+        if (g_strcmp0 (before[i], key) != 0)
+            g_strv_builder_add (builder, before[i]);
+    }
+    if (hidden)
+        g_strv_builder_add (builder, key);
+    after = g_strv_builder_end (builder);
+    g_settings_set_strv (self->settings, KEY_HIDDEN, (const char *const *) after);
+}
+
 static void
 on_device_removed (GObject *source, GAsyncResult *res, gpointer data)
 {
@@ -390,6 +430,8 @@ cc_bluetooth_store_remove_device (CcBluetoothStore *self, const char *path)
     g_object_get (self->client, "default-adapter", &adapter, NULL);
     if (proxy == NULL || adapter == NULL)
         return;
+    /* Paired again, it shows again. */
+    cc_bluetooth_store_set_hidden (self, path, FALSE);
     g_dbus_connection_call (g_dbus_proxy_get_connection (proxy), "org.bluez", adapter, "org.bluez.Adapter1",
                             "RemoveDevice", g_variant_new ("(o)", path), NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
                             on_device_removed, g_object_ref (self));

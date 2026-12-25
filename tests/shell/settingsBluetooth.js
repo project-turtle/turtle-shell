@@ -1,7 +1,7 @@
 // turtle-shell: checks Turtle Settings' Bluetooth page
 // (turtle-settings/panels/bluetooth): the switch, the Connected and Paired
-// lists, and a device's page (connecting, Connect Automatically, Play Sound
-// Here and Use Microphone,
+// lists, and a device's page (connecting, Connect Automatically, Show in Quick
+// Settings, Play Sound Here and Use Microphone,
 // BudsLink's controls, its name and icons, forgetting it), and receiving files.
 // Pairing is in settingsBluetoothPairing.js, what's faked in
 // settingsBluetoothHelpers.js.
@@ -135,6 +135,36 @@ async function testAutoConnect() {
     await t.sees('Pair New Device…');
 }
 
+const hiddenDevices = () =>
+    new Gio.Settings({schema_id: 'org.gnome.shell.turtle.bluetooth'}).get_strv('hidden-devices').join();
+
+async function testShowInQuickSettings() {
+    await t.press('list item', 'Keychron K2');
+    await t.sees('Show in Quick Settings');
+    t.check(await isOn('Show in Quick Settings'), 'a device shows in quick settings at first');
+    await t.press('switch', 'Show in Quick Settings');
+    await t.until(() => hiddenDevices() === 'AA:BB:CC:DD:EE:03', 'turned off, the shell is told to hide it');
+    t.check(!await isOn('Show in Quick Settings'), 'and the switch stays off');
+    await t.screenshot('hidden');
+    await t.press('button', 'Back');
+    await t.sees('Keychron K2', 'Settings still lists it');
+
+    // Several at once.
+    await t.press('list item', 'MX Master 3');
+    t.check(await isOn('Show in Quick Settings'), 'the others still show');
+    await t.press('switch', 'Show in Quick Settings');
+    await t.until(() => hiddenDevices() === 'AA:BB:CC:DD:EE:03,AA:BB:CC:DD:EE:02', 'another one hides too');
+    await t.press('switch', 'Show in Quick Settings');
+    await t.until(() => hiddenDevices() === 'AA:BB:CC:DD:EE:03', 'and shows again by itself');
+    await t.press('button', 'Back');
+    await t.press('list item', 'Keychron K2');
+    t.check(!await isOn('Show in Quick Settings'), 'the first one stays hidden');
+    await t.press('switch', 'Show in Quick Settings');
+    await t.until(() => hiddenDevices() === '', 'until it is turned on again');
+    await t.press('button', 'Back');
+    await t.sees('Pair New Device…');
+}
+
 async function testDevicePage() {
     await t.press('list item', 'Galaxy Buds');
     await t.sees('Noise Control', 'the row opens the device’s page');
@@ -189,6 +219,8 @@ async function testNameAndIcon() {
 
 async function testForget() {
     await t.press('list item', 'Galaxy Buds');
+    await t.press('switch', 'Show in Quick Settings');
+    await t.until(() => hiddenDevices() === 'AA:BB:CC:DD:EE:01', 'the earbuds are hidden');
     await t.press('button', 'Forget Device…');
     await t.sees('Forget Device?');
     await Scripting.sleep(500);
@@ -197,6 +229,7 @@ async function testForget() {
     await t.called('Forget Device removes it', 'RemoveDevice', BUDS);
     await t.sees('MX Master 3', 'and its page closes');
     await t.seesNo('Galaxy Buds');
+    await t.until(() => hiddenDevices() === '', 'paired again, it would show');
 }
 
 async function testSwitch() {
@@ -263,6 +296,7 @@ export async function run() {
     await t.openSettings();
     await testLists();
     await testAutoConnect();
+    await testShowInQuickSettings();
     await testDevicePage();
     await testNameAndIcon();
     t.finish();

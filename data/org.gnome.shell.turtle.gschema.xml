@@ -958,6 +958,15 @@
         BlueZ or in other apps.
       </description>
     </key>
+    <key name="hidden-devices" type="as">
+      <default>[]</default>
+      <summary>Bluetooth devices hidden in quick settings</summary>
+      <description>
+        Addresses of the paired devices the Bluetooth menu in quick settings
+        leaves out. They still show in Settings and, with a battery, in the
+        Connected Devices control.
+      </description>
+    </key>
     <key name="device-last-connected" type="s">
       <default>'{}'</default>
       <summary>When Bluetooth devices last connected</summary>

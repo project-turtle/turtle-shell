@@ -11,7 +11,8 @@
 // and icon), shown while the row is hovered or Edit is open; a spinner takes
 // Edit's place while (dis)connecting. Lists are sorted by the store
 // (connected, then recently connected) while closed, and fold after 8
-// devices behind "Show N More". The card:
+// devices behind "Show N More". The quick settings list leaves out the devices
+// hidden in Settings (store.js); Connected Devices shows them. The card:
 //  - battery rings in equal columns when there are several (the left
 //    earbud, the case and the right earbud with BudsLink; which is which
 //    shows in a tooltip); a single level shows in the row only,
@@ -1377,7 +1378,7 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
 
     _wanted() {
         const devices = this._connectedOnly
-            ? this._store.connectedDevices : this._store.devices;
+            ? this._store.connectedDevices : this._store.devices.filter(d => !d.hidden);
         return devices.filter(d => d.connectable);
     }
 
@@ -1446,13 +1447,14 @@ export class DeviceSection extends PopupMenu.PopupMenuSection {
 
 /**
  * The Bluetooth quick settings toggle's subtitle: the connected device's
- * name and battery, or how many are connected.
+ * name and battery, or how many are connected. Like the list, without the
+ * hidden devices.
  *
  * @param {BtDeviceStore} store
  * @returns {string|null}
  */
 export function toggleSubtitle(store) {
-    const connected = store.connectedDevices;
+    const connected = store.connectedDevices.filter(d => !d.hidden);
     if (connected.length === 0)
         return null;
     if (connected.length > 1) {
