@@ -255,7 +255,7 @@
         {
           "id": "app-shortcut",
           "title": "Assign a shortcut to an app",
-          "about": "Set a keyboard shortcut for an app or supported system command, such as **Power Off**.",
+          "about": "Set a keyboard shortcut for an app or supported system command, such as Power Off.",
           "steps": [
             "Search for the app in Spotlight and right-click it.",
             "Choose **Set Shortcut…** (or **Change Shortcut…** if it already has one).",
@@ -408,7 +408,7 @@
         {
           "id": "switch-style",
           "title": "Change the workspace switch animation",
-          "about": "Replace the default sliding animation with **Fade** or **Wipe**.",
+          "about": "Replace the default sliding animation with Fade or Wipe.",
           "steps": [
             "Choose **Fade** to cross-fade directly into the next workspace.",
             "Choose **Wipe** to uncover the next workspace behind a moving edge."

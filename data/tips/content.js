@@ -7,6 +7,7 @@
 //   {search}    a shortcut from the "keys" table: the user's own here, its
 //               default on the website
 //   {Ctrl+V}    any other name in braces is just those keys
+// (not in titles and "about", which are plain text)
 //
 // A group has full tips (with a picture and steps) and sections of quick ones
 // ({icon, title, text, list, opens}; all but the icon and title may be missing).

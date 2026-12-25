@@ -172,6 +172,11 @@ def check_tips(errors: list[str]) -> None:
                 if name not in keys:
                     bad(where, f'{{{name}}} is not in "keys"')
 
+    def check_plain(where: str, texts: list[str]) -> None:
+        for text in texts:
+            if "**" in text or "{" in text:
+                bad(where, f"titles and \"about\" can't have ** or {{ in them: {text}")
+
     def check_picture(where: str, name: str, steps: list[str]) -> None:
         if name not in pictures:
             bad(where, f"no picture named {name}")
@@ -195,11 +200,13 @@ def check_tips(errors: list[str]) -> None:
         check_icon(group["id"], f"tips-{group['id']}-symbolic")
         for tip in (tip for section in group["quick"] for tip in section["tips"]):
             check_icon(tip["title"], tip.get("icon", ""))
-            check_texts(tip["title"], [tip["title"], tip.get("text", ""), *tip.get("list", [])])
+            check_plain(tip["title"], [tip["title"]])
+            check_texts(tip["title"], [tip.get("text", ""), *tip.get("list", [])])
             check_opens(tip["title"], tip.get("opens", {}))
     for tip in tips:
         where = tip["id"]
-        check_texts(where, [tip["title"], tip.get("about", ""), *tip["steps"], tip.get("note", "")])
+        check_plain(where, [tip["title"], tip.get("about", "")])
+        check_texts(where, [*tip["steps"], tip.get("note", "")])
         check_picture(where, where, tip["steps"])
         if tip.get("needs") not in (None, "touchpad", "second-monitor"):
             bad(where, f"unknown \"needs\": {tip['needs']}")
@@ -208,7 +215,8 @@ def check_tips(errors: list[str]) -> None:
     for number, page in enumerate(content["welcome"], 1):
         where = f"welcome page {number}"
         for version in (page, {**page, **page.get("withoutTouchpad", {})}):
-            check_texts(where, [version["title"], version.get("about", ""), *version.get("steps", [])])
+            check_plain(where, [version["title"], version.get("about", "")])
+            check_texts(where, version.get("steps", []))
             if "picture" in version:
                 check_picture(where, version["picture"], version.get("steps", []))
     named = content["start"] + [i for page in content["welcome"] for i in page.get("tips", [])]
