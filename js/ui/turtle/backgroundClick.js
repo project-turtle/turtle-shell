@@ -16,6 +16,12 @@
 //   fades out and in 1:1 with the overview (its state adjustment), and
 //   windows parked on other workspaces already have the look they will
 //   have once shown, so a workspace switch slides them in dimmed.
+// - `companion-apps`: app IDs whose windows are companion windows (by
+//   default the preview Files opens with Space). A companion never covers a
+//   window, and while it has the focus, the window it was opened from (its
+//   parent, else the last window used) stays as if it still had it: not
+//   dimmed, and it takes clicks right away. The other way around, a
+//   companion doesn't wait while its parent has the focus.
 // - `drag-without-bringing-forward` (Drag From Background): a left
 //   press on a window that isn't focused doesn't focus or raise it yet; it
 //   comes forward on the release, or as soon as it is clear the press
@@ -60,8 +66,9 @@ const KEY_TONE = 'dim-tone';
 const KEY_OPACITY = 'dim-opacity';
 const KEY_BLUR = 'dim-blur';
 const KEY_DRAG = 'drag-without-bringing-forward';
+const KEY_COMPANIONS = 'companion-apps';
 const LOOK_KEYS = [KEY_STYLE, KEY_DARKNESS, KEY_TONE, KEY_OPACITY, KEY_BLUR];
-const KEYS = [KEY_MODE, KEY_DIM, KEY_DRAG, ...LOOK_KEYS];
+const KEYS = [KEY_MODE, KEY_DIM, KEY_DRAG, KEY_COMPANIONS, ...LOOK_KEYS];
 const WM_SCHEMA = 'org.gnome.desktop.wm.preferences';
 
 export const Mode = {
@@ -218,6 +225,7 @@ export class BackgroundClick {
         this._handlerSet = false;
         this._dragHandlerSet = false;
         this._deferDrag = false;
+        this._companionApps = new Set();
         this._tracking = false;
         this._dimLaterId = 0;
         this._dimmed = new Set();
@@ -301,6 +309,7 @@ export class BackgroundClick {
         this._mode = this._settings.get_string(KEY_MODE);
         this._dim = this._enabled && this._hookActive &&
             this._settings.get_boolean(KEY_DIM);
+        this._companionApps = new Set(this._settings.get_strv(KEY_COMPANIONS));
 
         if (this._enabled !== this._handlerSet) {
             this._handlerSet = this._enabled;
@@ -405,7 +414,42 @@ export class BackgroundClick {
 
         if (this._mode === Mode.WHEN_COVERED)
             return this._isCovered(window, shown, sorted);
-        return true;
+        return !this._sharesFocus(window, shown, isFocused);
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether it is a window of one of the companion-apps
+     */
+    isCompanion(window) {
+        return this._companionApps.has(window.get_wm_class()) ||
+            this._companionApps.has(window.get_gtk_application_id());
+    }
+
+    // Whether the focus is on a companion opened from `window`, or `window`
+    // is a companion opened from the window with the focus.
+    _sharesFocus(window, shown, isFocused) {
+        // A window can get the focus just before its actor shows.
+        const focused = [global.display.focus_window, ...shown].find(w => w && isFocused(w));
+        if (!focused)
+            return false;
+        if (this.isCompanion(focused))
+            return window === (this._companionParent(focused) ?? this._lastUsed(shown));
+        return this.isCompanion(window) && this._companionParent(window) === focused;
+    }
+
+    // The window a companion belongs to, if its app told.
+    _companionParent(companion) {
+        let parent = companion.get_transient_for();
+        while (parent && this.isCompanion(parent))
+            parent = parent.get_transient_for();
+        return parent;
+    }
+
+    // The last window used that isn't a companion.
+    _lastUsed(shown) {
+        return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(w =>
+            shown.includes(w) && !this.isCompanion(w) && !Main.pip?.isPip(w));
     }
 
     _isCovered(window, shown, sorted = null) {
@@ -418,7 +462,7 @@ export class BackgroundClick {
         return sorted.slice(index + 1).some(w =>
             !w.is_override_redirect() &&
             COVERING_TYPES.includes(w.get_window_type()) &&
-            !w._turtleUnmanaged && !Main.pip?.isPip(w) &&
+            !w._turtleUnmanaged && !Main.pip?.isPip(w) && !this.isCompanion(w) &&
             overlaps(rect, w.get_frame_rect()));
     }
 
@@ -491,6 +535,7 @@ export class BackgroundClick {
             'position-changed', queueGeom,
             'size-changed', queueGeom,
             'notify::minimized', queue,
+            'notify::wm-class', queue,
             'workspace-changed', queue,
             'shown', queue,
             'unmanaged', () => {

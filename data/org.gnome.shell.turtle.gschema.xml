@@ -303,6 +303,18 @@
         windows whose next click would only bring them forward.
       </description>
     </key>
+    <key name="companion-apps" type="as">
+      <default>['org.gnome.NautilusPreviewer']</default>
+      <summary>Apps whose windows are companion windows</summary>
+      <description>
+        App IDs of windows that go with the window they were opened from
+        instead of putting it in the background: while one has the focus,
+        that window isn't dimmed (dim-background-windows) and takes clicks
+        right away (background-click), and a companion window never counts as
+        covering another window. By default the preview Files opens with
+        Space.
+      </description>
+    </key>
     <key name="dim-style" type="s">
       <choices>
         <choice value="darken"/>
