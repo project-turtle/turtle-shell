@@ -1,6 +1,7 @@
 // turtle-shell: checks Turtle Settings' Bluetooth page
 // (turtle-settings/panels/bluetooth): the switch, the Connected and Paired
-// lists, and a device's page (connecting, Play Sound Here and Use Microphone,
+// lists, and a device's page (connecting, Connect Automatically, Play Sound
+// Here and Use Microphone,
 // BudsLink's controls, its name and icons, forgetting it), and receiving files.
 // Pairing is in settingsBluetoothPairing.js, what's faked in
 // settingsBluetoothHelpers.js.
@@ -82,6 +83,56 @@ async function testLists() {
     await t.press('button', 'Connect to Keychron K2');
     await t.until(async () => (await t.lines()).some(l => /Couldn’t connect/i.test(l)), 'a failure is told');
     await t.screenshot('connect-failed');
+}
+
+const AUDIO_SINK = '0000110b-0000-1000-8000-00805f9b34fb';
+const HID = '00001124-0000-1000-8000-00805f9b34fb';
+
+async function testAutoConnect() {
+    const trusted = async path => (await fakes('device', path)).Trusted;
+    const answers = name => t.countCalls(name);
+
+    // Connected: it stays so, and only can't come back by itself.
+    await t.press('list item', 'Galaxy Buds');
+    await t.sees('Connect Automatically');
+    await Scripting.sleep(500);
+    t.check(await isOn('Connect Automatically'), 'a device connects by itself at first');
+    await t.seesNo('When off, you may need another mouse or keyboard to connect it');
+    let disconnects = await t.countCalls('Disconnect');
+    await t.press('switch', 'Connect Automatically');
+    await t.until(async () => !await trusted(BUDS), 'turned off, BlueZ no longer trusts it');
+    await Scripting.sleep(700);
+    t.check(!await isOn('Connect Automatically'), 'and the switch stays off');
+    t.check(await t.countCalls('Disconnect') === disconnects && (await fakes('device', BUDS)).Connected,
+        'a connected device stays connected');
+    await t.screenshot('auto-connect-off');
+
+    // With Settings open, its agent answers the devices that come by.
+    let refusals = await answers('Refusal');
+    await fakes('ask', 'AuthorizeService', '(os)', [BUDS, AUDIO_SINK]);
+    await t.until(async () => await answers('Refusal') === refusals + 1, 'it may not connect by itself');
+    t.check(!await trusted(BUDS), 'and asking doesn’t turn the switch on');
+    await t.press('switch', 'Connect Automatically');
+    await t.until(() => trusted(BUDS), 'turned on, it is trusted again');
+    await t.press('button', 'Back');
+
+    // Not connected: BlueZ is told to stop looking out for it.
+    await t.press('list item', 'Keychron K2');
+    await t.sees('When off, you may need another mouse or keyboard to connect it', 'a keyboard comes with a warning');
+    disconnects = await t.countCalls('Disconnect');
+    await t.press('switch', 'Connect Automatically');
+    await t.until(async () => await t.countCalls('Disconnect') === disconnects + 1, 'a device that is away is kept away');
+    const calls = await fakes('calls');
+    const last = name => calls.findLastIndex(c => c[0] === name && c[1] === KEYBOARD);
+    t.check(last('Set') < last('Disconnect') && !await trusted(KEYBOARD), 'after it stops being trusted');
+    refusals = await answers('Refusal');
+    await fakes('ask', 'AuthorizeService', '(os)', [KEYBOARD, HID]);
+    await t.until(async () => await answers('Refusal') === refusals + 1, 'nor may a keyboard connect by itself');
+    await t.screenshot('auto-connect-keyboard');
+    await t.press('switch', 'Connect Automatically');
+    await t.until(() => trusted(KEYBOARD), 'and on again');
+    await t.press('button', 'Back');
+    await t.sees('Pair New Device…');
 }
 
 async function testDevicePage() {
@@ -211,6 +262,7 @@ export async function run() {
     await t.addBattery('AA:BB:CC:DD:EE:02', 20);
     await t.openSettings();
     await testLists();
+    await testAutoConnect();
     await testDevicePage();
     await testNameAndIcon();
     t.finish();

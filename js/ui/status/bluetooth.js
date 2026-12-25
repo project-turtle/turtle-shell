@@ -196,6 +196,20 @@ const BtClient = GObject.registerClass({
         device.connect('notify::connected', () => this._queueDevicesChanged());
 
         this._deviceNotifyConnected.add(path);
+        this._keepAway(device);
+    }
+
+    // turtle-shell: a paired device that isn't trusted has Connect
+    // Automatically off (Settings → Bluetooth). BlueZ then refuses it, but it
+    // looks out for Bluetooth Low Energy devices itself, until Disconnect() is
+    // called, and again after it restarts. So this asks for that whenever
+    // BlueZ comes with such a device (at login). Not for one that pairs later:
+    // it's trusted in a moment, and Disconnect() would stop it connecting.
+    _keepAway(device) {
+        if (!TurtleBluetooth.isEnabled() || !device.paired || device.trusted || device.connected)
+            return;
+        this._client.connect_service(device.get_object_path(), false, null).catch(e =>
+            console.debug(`Keeping device "${device.name}" away: ${e.message}`));
     }
 });
 

@@ -109,6 +109,7 @@ struct _CcBluetoothDevicePage {
     GtkWidget *batteries;
     GtkWidget *state_label;
     GtkWidget *connect_button;
+    GtkWidget *auto_connect_row;
 
     GtkWidget *sound_group;
     SoundSwitch sound[CC_BLUETOOTH_SOUND_N_DIRECTIONS];
@@ -287,6 +288,43 @@ create_head (CcBluetoothDevicePage *self)
     gtk_box_append (GTK_BOX (box), self->connect_button);
 
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), box);
+    return group;
+}
+
+/* ---- connecting by itself ------------------------------------------------ */
+
+static void
+on_auto_connect_switched (CcBluetoothDevicePage *self)
+{
+    if (self->syncing)
+        return;
+    cc_bluetooth_store_set_auto_connect (self->store, self->path,
+                                         adw_switch_row_get_active (ADW_SWITCH_ROW (self->auto_connect_row)));
+    queue_settle (self);
+}
+
+static void
+sync_auto_connect (CcBluetoothDevicePage *self)
+{
+    guint type = cc_bluetooth_store_get_device_type (self->store, self->path);
+    gboolean is_input = (type & (BLUETOOTH_TYPE_MOUSE | BLUETOOTH_TYPE_KEYBOARD | BLUETOOTH_TYPE_TABLET)) != 0;
+
+    adw_switch_row_set_active (ADW_SWITCH_ROW (self->auto_connect_row),
+                               cc_bluetooth_store_get_auto_connect (self->store, self->path));
+    adw_action_row_set_subtitle (ADW_ACTION_ROW (self->auto_connect_row),
+                                 is_input ? _("When off, you may need another mouse or keyboard to connect it") : "");
+}
+
+static GtkWidget *
+create_auto_connect_group (CcBluetoothDevicePage *self)
+{
+    GtkWidget *group = adw_preferences_group_new ();
+
+    self->auto_connect_row = adw_switch_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->auto_connect_row), _("Connect Automatically"));
+    g_signal_connect_object (self->auto_connect_row, "notify::active", G_CALLBACK (on_auto_connect_switched), self,
+                             G_CONNECT_SWAPPED);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), self->auto_connect_row);
     return group;
 }
 
@@ -985,6 +1023,7 @@ sync_page (CcBluetoothDevicePage *self)
     }
     self->syncing = TRUE;
     sync_head (self);
+    sync_auto_connect (self);
     sync_sound (self);
     sync_listening (self);
     sync_custom (self);
@@ -1031,18 +1070,19 @@ cc_bluetooth_device_page_init (CcBluetoothDevicePage *self)
 {
     GtkWidget *toolbar = adw_toolbar_view_new ();
     GtkWidget *page = adw_preferences_page_new ();
-    GtkWidget *groups[6];
+    GtkWidget *groups[7];
 
     self->listening_rows = g_ptr_array_new ();
     self->listening_group = adw_preferences_group_new ();
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (self->listening_group), _("Listening"));
 
     groups[0] = create_head (self);
-    groups[1] = self->sound_group = create_sound_group (self);
-    groups[2] = self->listening_group;
-    groups[3] = self->custom_group = create_custom_group (self);
-    groups[4] = create_device_group (self);
-    groups[5] = create_forget_group (self);
+    groups[1] = create_auto_connect_group (self);
+    groups[2] = self->sound_group = create_sound_group (self);
+    groups[3] = self->listening_group;
+    groups[4] = self->custom_group = create_custom_group (self);
+    groups[5] = create_device_group (self);
+    groups[6] = create_forget_group (self);
     for (guint i = 0; i < G_N_ELEMENTS (groups); i++)
         adw_preferences_page_add (ADW_PREFERENCES_PAGE (page), ADW_PREFERENCES_GROUP (groups[i]));
 

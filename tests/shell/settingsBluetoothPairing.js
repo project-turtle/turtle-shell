@@ -111,6 +111,9 @@ async function testRequest() {
     await fakes('ask', 'RequestConfirmation', '(ou)', [path(15), 123456]);
     await t.press('button', 'Pair');
     await t.called('Pair accepts', 'Answer', 'RequestConfirmation');
+    t.check(!(await fakes('device', path(15))).Trusted, 'it isn’t trusted before it has paired');
+    await fakes('set', path(15), {Paired: true});
+    await t.until(async () => (await fakes('device', path(15))).Trusted, 'paired, it may connect by itself');
     await t.until(async () => !await searching(), 'without searching');
 }
 
