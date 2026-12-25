@@ -13,12 +13,11 @@ import * as IconGrid from './iconGrid.js';
 import * as Main from './main.js';
 import * as Overview from './overview.js';
 import * as Blur from './turtle/blur.js';
+import {DockLabel} from './turtle/dockLabel.js';
 
 export const DASH_ANIMATION_TIME = 200;
-// turtle-shell: the dock's labels show right away (upstream: after 300 ms,
-// fading in over 150 ms).
-const DASH_ITEM_LABEL_SHOW_TIME = 0;
-const DASH_ITEM_LABEL_HIDE_TIME = 100;
+// turtle-shell: the dock's labels show and hide right away (upstream: after
+// 300 ms, fading in over 150 ms and out over 100 ms).
 const DASH_ITEM_HOVER_TIMEOUT = 0;
 
 export const DashIcon = GObject.registerClass(
@@ -101,7 +100,7 @@ class DashItemContainer extends St.Widget {
         });
 
         this._labelText = '';
-        this.label = new St.Label({style_class: 'dash-label'});
+        this.label = new DockLabel({style_class: 'dash-label'});
         this.label.hide();
         Main.layoutManager.addChrome(this.label);
         this.label.connectObject('destroy', () => (this.label = null), this);
@@ -147,7 +146,6 @@ class DashItemContainer extends St.Widget {
         Blur.track(this.label, Blur.Group.POPUPS);
 
         this.label.set_text(this._labelText);
-        this.label.opacity = 0;
         this.label.show();
 
         const [stageX, stageY] = this.get_transformed_position();
@@ -161,15 +159,13 @@ class DashItemContainer extends St.Widget {
         const node = this.label.get_theme_node();
         const yOffset = node.get_length('-y-offset');
 
-        // turtle-shell: above where the dock rests, if it is still sliding in
-        const y = stageY - (Main.dock?.slideOffset(this) ?? 0) - this.label.height - yOffset;
+        // turtle-shell: above where the dock rests, if it is still sliding in,
+        // with the label's arrow pointing at the icon
+        const y = stageY - (Main.dock?.slideOffset(this) ?? 0) -
+            this.label.height - this.label.arrowHeight - yOffset;
 
         this.label.set_position(x, y);
-        this.label.ease({
-            opacity: 255,
-            duration: DASH_ITEM_LABEL_SHOW_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
+        this.label.pointAt(stageX + itemWidth / 2 - x);
     }
 
     setLabelText(text) {
@@ -178,12 +174,7 @@ class DashItemContainer extends St.Widget {
     }
 
     hideLabel() {
-        this.label.ease({
-            opacity: 0,
-            duration: DASH_ITEM_LABEL_HIDE_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => this.label.hide(),
-        });
+        this.label.hide();
     }
 
     setChild(actor) {
