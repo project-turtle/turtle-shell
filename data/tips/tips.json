@@ -138,49 +138,73 @@
           "name": "Apps",
           "tips": [
             {
+              "icon": "tips-dots-symbolic",
               "title": "Window indicator dots",
               "text": "Dots under a dock icon represent an app’s open windows.",
               "list": ["**Bright:** Visible on the current workspace.", "**Dim:** Minimized or on another workspace."]
             },
-            { "title": "Open a new window", "text": "Middle-click an app icon in the dock." },
             {
+              "icon": "window-new-symbolic",
+              "title": "Open a new window",
+              "text": "Middle-click an app icon in the dock."
+            },
+            {
+              "icon": "media-skip-forward-symbolic",
               "title": "Skip the window picker",
               "text": "Double-click an app icon to focus its most recently used window."
             },
             {
+              "icon": "send-to-symbolic",
               "title": "Pull out a hidden window",
               "text": "Drag an app icon off the dock to move its last minimized or off-workspace window here."
             },
-            { "title": "Quit an app", "text": "Right-click an app icon and choose **Quit** to close all of its windows." }
+            {
+              "icon": "application-exit-symbolic",
+              "title": "Quit an app",
+              "text": "Right-click an app icon and choose **Quit** to close all of its windows."
+            }
           ]
         },
         {
           "name": "Folders and drives",
           "tips": [
             {
+              "icon": "view-sort-descending-symbolic",
               "title": "Customize a folder popup",
               "text": "Right-click a pinned folder to change **Sort By**, **View As**, and how many items it shows."
             },
             {
+              "icon": "tips-unpin-symbolic",
               "title": "Unpin an app or folder",
               "text": "Drag a pinned app or folder onto the trash icon to remove it from the dock."
             },
-            { "title": "Eject a drive", "text": "Drag a mounted drive onto the trash icon to eject it." }
+            {
+              "icon": "media-eject-symbolic",
+              "title": "Eject a drive",
+              "text": "Drag a mounted drive onto the trash icon to eject it."
+            }
           ]
         },
         {
           "name": "Using the dock",
           "tips": [
             {
+              "icon": "tips-dock-show-symbolic",
               "title": "Show a hidden dock",
               "text": "Push the pointer against the bottom edge of the screen, including in full screen."
             },
             {
+              "icon": "view-conceal-symbolic",
               "title": "Change dock visibility quickly",
               "text": "Right-click a separator, the Apps button, or the dock background to change **Visibility** or toggle **Apps Button** and **Trash Icon**."
             },
-            { "title": "Switch workspaces from the dock", "text": "Scroll the mouse wheel over the dock." },
             {
+              "icon": "tips-workspaces-symbolic",
+              "title": "Switch workspaces from the dock",
+              "text": "Scroll the mouse wheel over the dock."
+            },
+            {
+              "icon": "tips-click-symbolic",
               "title": "Change app click behavior",
               "text": "Set **Click Action** to **Show Previews**, **Focus, Then Previews**, or **Focus Last Window**.",
               "opens": { "settings": "turtle dock", "where": "Settings → Desktop & Dock → Dock" }
@@ -256,12 +280,18 @@
         {
           "name": "Search",
           "tips": [
-            { "title": "Open a new app window", "text": "Select an app in Spotlight and press {Ctrl+Enter}." },
             {
+              "icon": "window-new-symbolic",
+              "title": "Open a new app window",
+              "text": "Select an app in Spotlight and press {Ctrl+Enter}."
+            },
+            {
+              "icon": "system-run-symbolic",
               "title": "Run system commands",
               "text": "Type **Lock Screen**, **Restart**, or **Empty Trash** and press {Enter}."
             },
             {
+              "icon": "edit-find-symbolic",
               "title": "Open Spotlight with Super",
               "text": "Change **Super Key** to **Spotlight Search** or **Spotlight Apps**.",
               "opens": { "settings": "keyboard shortcuts", "where": "Settings → Keyboard → Keyboard Shortcuts" }
@@ -272,6 +302,7 @@
           "name": "Views and apps",
           "tips": [
             {
+              "icon": "insert-text-symbolic",
               "title": "Switch views by typing",
               "list": [
                 "**Apps:** Type “a” followed by a space.",
@@ -279,17 +310,23 @@
                 "**Search:** Press {Backspace} in an empty search box."
               ]
             },
-            { "title": "Filter apps by category", "text": "Press {apps} to view all apps, then click a category." }
+            {
+              "icon": "tips-filter-symbolic",
+              "title": "Filter apps by category",
+              "text": "Press {apps} to view all apps, then click a category."
+            }
           ]
         },
         {
           "name": "Calculator",
           "tips": [
             {
+              "icon": "edit-copy-symbolic",
               "title": "Copy equations or open Calculator",
               "text": "Right-click a calculator result to choose **Copy Equation** or **Open in Calculator**."
             },
             {
+              "icon": "tips-radians-symbolic",
               "title": "Calculate in radians",
               "text": "Add “in rad” to the end of an expression to use radians instead of degrees."
             }
@@ -299,14 +336,17 @@
           "name": "Clipboard history",
           "tips": [
             {
+              "icon": "view-pin-symbolic",
               "title": "Pin a copied item",
               "text": "Open an item’s **⋯** menu and choose **Pin** to keep it across logouts."
             },
             {
+              "icon": "media-playback-pause-symbolic",
               "title": "Pause clipboard history",
               "text": "Open the **⋯** menu next to the search box and choose **Pause** to stop saving new copies."
             },
             {
+              "icon": "image-x-generic-symbolic",
               "title": "Save copied images",
               "text": "Turn on **Save Images**.",
               "opens": { "settings": "spotlight clipboard", "where": "Settings → Spotlight → Clipboard History" }
@@ -381,18 +421,22 @@
           "name": "Switching and monitors",
           "tips": [
             {
+              "icon": "tips-workspaces-symbolic",
               "title": "Scroll to switch workspaces",
               "text": "Point at the workspace indicator dots in the top bar and scroll."
             },
             {
+              "icon": "view-reveal-symbolic",
               "title": "Reveal a second monitor’s workspace pill",
               "text": "Push the pointer against the middle of a second monitor’s top edge."
             },
             {
+              "icon": "edit-clear-all-symbolic",
               "title": "Empty workspace cleanup",
               "text": "Empty workspaces close automatically when you switch away from them."
             },
             {
+              "icon": "video-joined-displays-symbolic",
               "title": "Reconnect a monitor",
               "text": "When you unplug and reconnect a monitor, its windows return to it."
             }
@@ -402,16 +446,19 @@
           "name": "Workspace settings",
           "tips": [
             {
+              "icon": "media-seek-forward-symbolic",
               "title": "Scroll faster through workspaces",
               "text": "Turn on **Quick Workspace Scroll** to switch workspaces with every scroll step.",
               "opens": { "settings": "workspaces switching", "where": "Settings → Workspaces → Switching" }
             },
             {
+              "icon": "object-flip-horizontal-symbolic",
               "title": "Slide the wallpaper with windows",
               "text": "Turn on **Slide Wallpaper** when using the **Slide** animation.",
               "opens": { "settings": "workspaces switching", "where": "Settings → Workspaces → Switching" }
             },
             {
+              "icon": "tips-filter-symbolic",
               "title": "Limit app switcher to this workspace",
               "text": "Choose **Current Workspace** to show only this workspace’s apps in {switch-apps}.",
               "opens": { "settings": "workspaces app-switcher", "where": "Settings → Workspaces → App Switcher" }
@@ -477,18 +524,25 @@
         {
           "name": "Window behavior",
           "tips": [
-            { "title": "Keep a window on top", "text": "Right-click a window’s title bar and choose **Pin to Top**." },
             {
+              "icon": "go-top-symbolic",
+              "title": "Keep a window on top",
+              "text": "Right-click a window’s title bar and choose **Pin to Top**."
+            },
+            {
+              "icon": "tips-ghost-symbolic",
               "title": "Fade picture-in-picture windows on hover",
               "text": "Choose **Ghost** under **On Hover** to fade a picture-in-picture window and click through it. Hold {Super} to interact with it.",
               "opens": { "settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture" }
             },
             {
+              "icon": "display-brightness-symbolic",
               "title": "Dim inactive windows",
               "text": "Turn on **Dim Background Windows** when using **Bring Forward** or **When Covered**.",
               "opens": { "settings": "windows background-windows", "where": "Settings → Windows → Background Windows" }
             },
             {
+              "icon": "system-log-out-symbolic",
               "title": "Safe logout with open apps",
               "text": "Before logging out, restarting, or powering off, Turtle Shell asks open apps to quit so you can save work or cancel."
             }
@@ -498,16 +552,19 @@
           "name": "Appearance and title bar",
           "tips": [
             {
+              "icon": "go-bottom-symbolic",
               "title": "Change the minimize animation",
               "text": "Choose between the **Genie** and **Scale** animations.",
               "opens": { "settings": "windows minimize", "where": "Settings → Windows → Minimize" }
             },
             {
+              "icon": "tips-title-bar-symbolic",
               "title": "Customize title bar buttons",
               "text": "Drag buttons under **Title Bar Buttons** to move them to either side, or add minimize and maximize buttons.",
               "opens": { "settings": "windows title-bar", "where": "Settings → Windows → Title Bar" }
             },
             {
+              "icon": "tips-click-symbolic",
               "title": "Change title bar click actions",
               "text": "Choose what **Double Click**, **Middle Click**, and **Secondary Click** do on a title bar.",
               "opens": { "settings": "windows title-bar", "where": "Settings → Windows → Title Bar" }
@@ -553,18 +610,22 @@
           "name": "Quick settings",
           "tips": [
             {
+              "icon": "list-drag-handle-symbolic",
               "title": "Reorder controls without Edit Mode",
               "text": "Hold {Super} and drag a control within quick settings or within the top bar."
             },
             {
+              "icon": "network-wireless-symbolic",
               "title": "Toggle Wi-Fi or Bluetooth directly",
               "text": "Middle-click **Wi-Fi** or **Bluetooth** to turn it on or off without opening its menu."
             },
             {
+              "icon": "audio-speakers-symbolic",
               "title": "Switch sound output",
               "text": "Click the device name above the **Sound** slider in quick settings to choose another output."
             },
             {
+              "icon": "view-more-horizontal-symbolic",
               "title": "See more control options",
               "text": "Right-click any control to adjust its layout, click action, or settings."
             }
@@ -574,14 +635,17 @@
           "name": "Top bar and menus",
           "tips": [
             {
+              "icon": "system-shutdown-symbolic",
               "title": "Customize the Power Off menu",
               "text": "Right-click **Power Off** in quick settings and open **Menu Items** to show or hide items, including **Screen Off**."
             },
             {
+              "icon": "preferences-system-time-symbolic",
               "title": "Customize the clock",
               "text": "Right-click the clock in the top bar to toggle **Show Date**, **Show Weekday**, **Show Seconds**, or **24-Hour Time**."
             },
             {
+              "icon": "tips-percent-symbolic",
               "title": "Show battery percentage",
               "text": "Right-click the battery button in quick settings and turn on **Show Percentage**."
             }
@@ -591,15 +655,18 @@
           "name": "More controls and visibility",
           "tips": [
             {
+              "icon": "input-touchpad-symbolic",
               "title": "Keep the touchpad on while typing",
               "text": "Add the **Touchpad** control using **Edit Layout…** to toggle touchpad input while typing."
             },
             {
+              "icon": "view-fullscreen-symbolic",
               "title": "Reveal top bar in full screen",
               "text": "Turn on **Reveal in Fullscreen** to show the top bar by pushing the top edge of the screen.",
               "opens": { "settings": "turtle top-bar", "where": "Settings → Desktop & Dock → Top Bar" }
             },
             {
+              "icon": "application-x-addon-symbolic",
               "title": "Install more controls",
               "text": "Add third-party controls with Turtle Extensions from extensions.turtleos.org.",
               "opens": { "settings": "extensions", "where": "Settings → Extensions" }
@@ -637,18 +704,22 @@
         {
           "tips": [
             {
+              "icon": "bluetooth-disabled-symbolic",
               "title": "Disconnect a device",
               "text": "Click a connected device’s blue round icon in the Bluetooth menu."
             },
             {
+              "icon": "battery-level-80-symbolic",
               "title": "Bluetooth batteries in the top bar",
               "text": "Connected Bluetooth devices that report battery levels appear in the top bar with a level bar."
             },
             {
+              "icon": "tips-percent-symbolic",
               "title": "Show Bluetooth battery percentages",
               "text": "Right-click the Bluetooth devices indicator in the top bar and turn on **Show Percentages**."
             },
             {
+              "icon": "audio-headphones-symbolic",
               "title": "Per-earbud batteries and noise control",
               "text": "Install the optional BudsLink app to see each earbud’s battery and use **Noise Control** for supported earbuds and headphones."
             }
@@ -676,11 +747,13 @@
           "name": "Colors",
           "tips": [
             {
+              "icon": "applications-graphics-symbolic",
               "title": "Choose what gets tinted",
               "text": "Under **Apply Color To**, choose **Accent Only**, **Shell**, or **Shell & Apps**.",
               "opens": { "settings": "background", "where": "Settings → Appearance" }
             },
             {
+              "icon": "color-select-symbolic",
               "title": "Pick a custom color",
               "text": "Select the **Custom Color** swatch under **Color**, then adjust **Custom Hue**.",
               "opens": { "settings": "background", "where": "Settings → Appearance" }
@@ -691,11 +764,13 @@
           "name": "Surfaces and top bar",
           "tips": [
             {
+              "icon": "focus-top-bar-symbolic",
               "title": "Change top bar style",
               "text": "Choose **Transparent**, **Shadow**, or **Solid** under **Style**.",
               "opens": { "settings": "turtle top-bar", "where": "Settings → Desktop & Dock → Top Bar" }
             },
             {
+              "icon": "tips-sliders-symbolic",
               "title": "Adjust blur, borders, and shadows",
               "text": "Fine-tune live blur, opacity, borders, shadows, and surface tones.",
               "opens": {
@@ -704,6 +779,7 @@
               }
             },
             {
+              "icon": "power-profile-performance-symbolic",
               "title": "Improve performance on slower hardware",
               "text": "Turn off **Transparency & Blur** or **Animations** under **Shell Appearance**.",
               "opens": { "settings": "background", "where": "Settings → Appearance" }
@@ -751,16 +827,19 @@
         {
           "tips": [
             {
+              "icon": "tips-swipe-down-symbolic",
               "title": "Change three-finger swipe down",
               "text": "Set **Three-Finger Swipe Down** to **Spotlight Apps**, **Spotlight Search**, or **Off**.",
               "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
             },
             {
+              "icon": "power-profile-performance-symbolic",
               "title": "Adjust scroll and gesture speed",
               "text": "Set **Scroll Speed** and **Gesture Speed** independently of **Pointer Speed**.",
               "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }
             },
             {
+              "icon": "input-touchpad-symbolic",
               "title": "Keep the touchpad active while typing",
               "text": "Turn off **Disable While Typing**.",
               "opens": { "settings": "mouse", "where": "Settings → Mouse & Touchpad" }

@@ -9,7 +9,9 @@
 //   {Ctrl+V}    any other name in braces is just those keys
 //
 // A group has full tips (with a picture and steps) and sections of quick ones
-// ({title, text, list, opens}; all but the title may be missing).
+// ({icon, title, text, list, opens}; all but the icon and title may be missing).
+// The icon shows what the tip does, not how (a pin, not a mouse button). It is
+// one of Adwaita's, or one of our own from icons/ (tips-…-symbolic).
 //
 // The format is checked by turtle-tools/pr-check.py.
 

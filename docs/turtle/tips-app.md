@@ -35,7 +35,7 @@ The app is a small GTK 4 and libadwaita app written in GJS, like the helpers alr
 - **No touchpad?** The workspaces page shows scrolling over the dots instead of a swipe, and the Spotlight page leaves its swipe out.
 - **Sidebar:** Search, Start Here, the eight groups, Shortcuts.
 - **Start Here:** eight tips picked from the groups. The tips are not written twice.
-- **A group:** cards for the full tips, then the quick tips, sorted under short headings. Pointing at a card plays its picture.
+- **A group:** cards for the full tips, then the quick tips, sorted under short headings, each with an icon for what it does (a pin for pinning, a funnel for filtering), not for how you do it. Pointing at a card plays its picture.
 - **A tip:** the picture, the steps, one "good to know" line at most, and a button when there is something to open (**Open Spotlight** or **Open Settings**).
 - **Steps follow the picture.** The step being shown lights up. Clicking a step plays that part.
 - **Tips that need hardware** (a touchpad, a second monitor) stay visible and say what they need.
@@ -137,6 +137,7 @@ This also works after skipping builds, switching from nightly to a release, or g
 ```
 data/tips/
   tips.json            groups, titles, steps, buttons, hardware
+  icons/               the groups' icons, and quick tip icons that Adwaita doesn't have
   pictures/            one SVG per full tip, and pictures.json with their step times
   make-pictures.py     draws the pictures
   tipPicture.js        plays one in the app

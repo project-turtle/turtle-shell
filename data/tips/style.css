@@ -28,6 +28,14 @@
   padding: 11px 14px;
 }
 
+.tip-icon {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+}
+
 .tip-step {
   padding: 7px 10px;
   border-radius: 10px;

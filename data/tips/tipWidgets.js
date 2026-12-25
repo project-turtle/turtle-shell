@@ -126,10 +126,15 @@ export const TipSteps = GObject.registerClass(class TipSteps extends Gtk.Box {
     }
 });
 
-// A tip without a picture: what it does, how, and a button when it is a setting.
+// A tip without a picture: an icon for what it does, how to do it, and a
+// button when it is a setting.
 export const QuickTip = GObject.registerClass(class QuickTip extends Gtk.Box {
-    constructor({title, text, list = [], opens}, open) {
-        super({spacing: 12});
+    constructor({icon, title, text, list = [], opens}, open) {
+        super({spacing: 14});
+        this.append(new Gtk.Image({
+            icon_name: icon, pixel_size: 20, valign: Gtk.Align.START, css_classes: ['tip-icon'],
+            accessible_role: Gtk.AccessibleRole.PRESENTATION,
+        }));
         const words = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, hexpand: true});
         words.append(new Gtk.Label({label: title, xalign: 0, wrap: true, css_classes: ['heading']}));
         if (text)

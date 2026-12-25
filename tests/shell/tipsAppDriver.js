@@ -70,6 +70,9 @@ async function testPages(window) {
     const shown = () => window._pageView.visible_page;
     const items = [...Array(window._pages.length).keys()].map(i => window._sidebar.get_item(i));
     check(items.every(item => theme.has_icon(item.icon_name)), 'every page has an icon');
+    const missing = content.groups.flatMap(group => group.quick).flatMap(section => section.tips)
+        .filter(({icon}) => !theme.has_icon(icon)).map(({title, icon}) => `${title}: ${icon}`);
+    check(!missing.length, `every quick tip has an icon (${missing})`);
 
     let cards = all(shown(), TipCard);
     check(cards.map(card => card.tip.id).join() === content.start.join(), 'it opens on Start Here');

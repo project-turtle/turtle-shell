@@ -184,10 +184,17 @@ def check_tips(errors: list[str]) -> None:
             if not any((ROOT / "turtle-settings" / "panels").glob(f"*/gnome-{page}-panel.desktop.in")):
                 bad(where, f"Settings has no page named {page}")
 
+    # (tests/shell/tipsApp.js looks for Adwaita's icons)
+    def check_icon(where: str, icon: str) -> None:
+        if not icon.endswith("-symbolic"):
+            bad(where, "needs a symbolic icon")
+        elif icon.startswith("tips-") and not (tips_dir / "icons" / f"{icon}.svg").is_file():
+            bad(where, f"no icon named {icon}")
+
     for group in content["groups"]:
-        if not (tips_dir / "icons" / f"tips-{group['id']}-symbolic.svg").is_file():
-            bad(group["id"], "no icon for this group")
+        check_icon(group["id"], f"tips-{group['id']}-symbolic")
         for tip in (tip for section in group["quick"] for tip in section["tips"]):
+            check_icon(tip["title"], tip.get("icon", ""))
             check_texts(tip["title"], [tip["title"], tip.get("text", ""), *tip.get("list", [])])
             check_opens(tip["title"], tip.get("opens", {}))
     for tip in tips:
