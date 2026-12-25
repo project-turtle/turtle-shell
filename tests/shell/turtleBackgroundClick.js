@@ -11,7 +11,9 @@
 // windows Dim Background Windows darkens, and how (dim-style 'darken' with
 // dim-darkness, 'tint' with dim-tone and dim-opacity, dim-blur); that the
 // dim fades with the overview's progress;
-// and that windows on another workspace slide in already dimmed.
+// that windows on another workspace slide in already dimmed; and that a
+// companion window (companion-apps, such as the Files preview) leaves the
+// window it was opened from undimmed and clickable.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -39,29 +41,29 @@ async function pickColor(x, y) {
 const colorStr = c => `rgb(${c.red}, ${c.green}, ${c.blue})`;
 
 const TITLES = ['BgClick-A', 'BgClick-B'];
+const COMPANION = 'BgClick-Companion';
+const COMPANION_APP = 'org.gnome.NautilusPreviewer';
 const WIDTH = 400;
 const HEIGHT = 300;
 
 const CLIENT = `
 import Gdk from 'gi://Gdk?version=4.0';
+import 'gi://GdkWayland?version=4.0'; // for set_application_id()
+import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
+import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 const css = new Gtk.CssProvider();
 css.load_from_string('window.a { background: #3060c0; } window.b { background: #30a050; } ' +
+    'window.companion { background: #d08030; } ' +
     '.mark { background: #ffffff; }');
 const out = s => print(s);
 const app = new Gtk.Application({application_id: 'org.turtle.BackgroundClickTestClient'});
 app.connect('activate', () => {
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
-    for (const [title, cls] of [['${TITLES[0]}', 'a'], ['${TITLES[1]}', 'b']]) {
-        const win = new Gtk.ApplicationWindow({application: app, title,
-            default_width: ${WIDTH}, default_height: ${HEIGHT}, decorated: false,
-            resizable: false, css_classes: [cls]});
-        // A white square near A's top left corner, for seeing blur.
-        if (cls === 'a') {
-            win.set_child(new Gtk.Box({css_classes: ['mark'], width_request: 40, height_request: 40,
-                halign: Gtk.Align.START, valign: Gtk.Align.START, margin_start: 40, margin_top: 40}));
-        }
+    const windows = {};
+    const watch = (win, title) => {
         const legacy = new Gtk.EventControllerLegacy();
         legacy.connect('event', (_c, event) => {
             const type = event.get_event_type();
@@ -82,6 +84,48 @@ app.connect('activate', () => {
             return false;
         });
         win.add_controller(legacy);
+    };
+    // Commands: 'companion' opens a window like the Files preview (its app ID,
+    // a child of A), 'orphan' takes its parent away, 'close' closes it.
+    const commands = {
+        companion() {
+            const win = new Gtk.Window({title: '${COMPANION}', transient_for: windows.a,
+                default_width: 200, default_height: 150, decorated: false,
+                resizable: false, css_classes: ['companion']});
+            watch(win, '${COMPANION}');
+            win.connect_after('map', () =>
+                win.get_surface().set_application_id('${COMPANION_APP}'));
+            win.present();
+            windows.companion = win;
+        },
+        orphan: () => windows.companion.set_transient_for(null),
+        close: () => windows.companion.close(),
+    };
+    const stdin = new Gio.DataInputStream({
+        base_stream: new GioUnix.InputStream({fd: 0, close_fd: false})});
+    const read = () => stdin.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, res) => {
+        const [line] = s.read_line_finish_utf8(res);
+        if (line === null)
+            return;
+        try {
+            commands[line]();
+        } catch (e) {
+            out('error ' + line + ': ' + e.message);
+        }
+        read();
+    });
+    read();
+    for (const [title, cls] of [['${TITLES[0]}', 'a'], ['${TITLES[1]}', 'b']]) {
+        const win = new Gtk.ApplicationWindow({application: app, title,
+            default_width: ${WIDTH}, default_height: ${HEIGHT}, decorated: false,
+            resizable: false, css_classes: [cls]});
+        // A white square near A's top left corner, for seeing blur.
+        if (cls === 'a') {
+            win.set_child(new Gtk.Box({css_classes: ['mark'], width_request: 40, height_request: 40,
+                halign: Gtk.Align.START, valign: Gtk.Align.START, margin_start: 40, margin_top: 40}));
+        }
+        watch(win, title);
+        windows[cls] = win;
         win.present();
     }
     out('ready');
@@ -117,7 +161,8 @@ export async function run() {
 
     const settings = new Gio.Settings({schema_id: 'org.gnome.shell.turtle'});
     const KEYS = ['background-click', 'dim-background-windows', 'dim-darkness',
-        'dim-style', 'dim-tone', 'dim-opacity', 'dim-blur', 'drag-without-bringing-forward'];
+        'dim-style', 'dim-tone', 'dim-opacity', 'dim-blur', 'drag-without-bringing-forward',
+        'companion-apps'];
     const bc = () => Main.backgroundClick;
     const setMode = async mode => {
         settings.set_string(KEYS[0], mode);
@@ -153,12 +198,14 @@ export async function run() {
 
     const scriptPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'turtle-background-click-client.js']);
     GLib.file_set_contents(scriptPath, CLIENT);
-    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDOUT_PIPE});
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE});
     launcher.setenv('GSK_RENDERER', 'cairo', true);
     launcher.setenv('GTK_A11Y', 'none', true);
     const client = Meta.WaylandClient.new_subprocess(
         global.context, launcher, ['gjs', '-m', scriptPath]);
     const proc = client.get_subprocess();
+
+    const command = line => proc.get_stdin_pipe().write_all(`${line}\n`, null);
 
     const lines = [];
     const stdout = new Gio.DataInputStream({base_stream: proc.get_stdout_pipe()});
@@ -498,7 +545,69 @@ export async function run() {
         moveTo(bx, by);
         await settle();
 
-        // 3. Only when covered.
+        // 3. A companion over A, opened from it (the Files preview).
+        await setDim(true);
+        await focus(a);
+        command('companion');
+        await waitFor(() => find(COMPANION)?.get_compositor_private()?.visible, 'the companion maps');
+        const companion = find(COMPANION);
+        await waitFor(() => companion.get_wm_class() === COMPANION_APP, 'the companion has its app ID');
+        check(companion.get_transient_for() === a,
+            `companion: a child of A with the Files preview's app ID ` +
+            `(${companion.get_transient_for()?.get_title()})`);
+        await place(companion, left + 180, top + 100);
+        const besideCompanion = [left + 90, top + 200];
+        await focus(companion);
+        await waitFor(() => dimmed(b) && !dimmed(a) && !dimmed(companion),
+            `companion: with the focus on it, A isn't dimmed, B still is (${dimState()})`);
+        await settle(300);
+        await screenshot('companion');
+        mark = await click(a, {at: besideCompanion});
+        check(pressesSince(mark, a).length === 1 && global.display.focus_window === a,
+            `companion: a click goes right into A (${eventsSince(mark).join('; ')})`);
+        check(isAbove(companion, a) && !dimmed(companion) && !dimmed(a),
+            `companion: with the focus on A, the companion above it isn't dimmed (${dimState()})`);
+        mark = await click(companion);
+        check(pressesSince(mark, companion).length === 1 && global.display.focus_window === companion,
+            `companion: a click goes right into the companion (${eventsSince(mark).join('; ')})`);
+        await focus(b);
+        await waitFor(() => dimmed(a) && dimmed(companion) && !dimmed(b),
+            `companion: with the focus on B, both A and the companion are dimmed (${dimState()})`);
+        mark = await click(a, {at: besideCompanion});
+        check(pressesSince(mark, a).length === 0 && global.display.focus_window === a,
+            `companion: then a click only brings A forward (${eventsSince(mark).join('; ')})`);
+
+        // It covers nothing.
+        await setMode('when-covered');
+        await focus(companion);
+        await settle(150);
+        check(bc().dimmedWindows().length === 0,
+            `companion: when-covered, A under it isn't dimmed (${dimState()})`);
+        mark = await click(a, {at: besideCompanion});
+        check(pressesSince(mark, a).length === 1, 'companion: when-covered, a click goes right into A');
+        // Not a companion: an ordinary window over A.
+        await focus(companion);
+        settings.set_strv('companion-apps', []);
+        await waitFor(() => dimmed(a), `companion-apps empty: A is covered and dimmed (${dimState()})`);
+        await setMode('bring-forward');
+        await waitFor(() => dimmed(a) && dimmed(b),
+            `companion-apps empty: bring-forward dims A and B (${dimState()})`);
+        settings.reset('companion-apps');
+        await waitFor(() => !dimmed(a) && dimmed(b), `companion-apps back: A is clear (${dimState()})`);
+
+        // Without a parent it goes by the last window used.
+        command('orphan');
+        await waitFor(() => !companion.get_transient_for(), 'the companion has no parent');
+        await click(a, {at: besideCompanion});
+        await click(b);
+        check(global.display.focus_window === b, 'B was used last');
+        await focus(companion);
+        await waitFor(() => dimmed(a) && !dimmed(b) && !dimmed(companion),
+            `companion without a parent: B, used last, isn't dimmed (${dimState()})`);
+        command('close');
+        await waitFor(() => !find(COMPANION), 'the companion closes');
+
+        // 4. Only when covered.
         await setMode('when-covered');
         await focus(a);
         await settle(150);
@@ -529,7 +638,7 @@ export async function run() {
         check(global.display.focus_window === a, 'if-covered: the click focuses A');
         check(pressesSince(mark, a).length === 0, "if-covered: the covered A doesn't get the click");
 
-        // 4. Back to the default: a covered window clicks through.
+        // 5. Back to the default: a covered window clicks through.
         await setMode('click-through');
         await waitFor(() => bc().dimmedWindows().length === 0,
             `feature off: nothing is dimmed (${dimState()})`);

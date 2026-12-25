@@ -18,6 +18,7 @@ Use these names consistently in code, Settings UI, docs, and replies:
 - **Mini window:** the small translucent dragged window copy under the cursor over the workspace strip or dock (`windowDrop.js`, `dockApps.js`).
 - **Seam:** the bar drawn between two workspaces during a desktop workspace switch (`js/ui/turtle/switchSeam.js`).
 - **Bring Forward / Click Through / waiting window:** clicking a background window either only focuses and raises it (**Bring Forward**) or passes straight to the app (**Click Through**). A window whose next click only brings it forward is a **waiting** window; **Dim Background Windows** darkens or tints waiting windows. (Never say "First Click Brings Forward", "Dim Until Clicked", "focus-first", or "click shield".)
+- **Companion window:** a window that goes with the one it was opened from, such as the preview Files opens with Space (`companion-apps`, `js/ui/turtle/backgroundClick.js`). It doesn't put that window in the background, so it isn't dimmed and takes clicks right away. (Never say "popup window" or "floating window".)
 - **App indicators (tray icons):** StatusNotifierItem/AppIndicator and XEmbed tray icons in the top bar (`js/ui/turtle/appIndicators.js`).
 - **Spotlight:** the search overlay (`js/ui/turtle/spotlight.js`) with three **views**: **Search** (`Super+Space`), **Apps** (`Super+A`, Show Apps, 3-finger swipe down), and **Clipboard** (`Super+V`).
 - **Calculator:** Spotlight Search's answer row for math and unit conversions (`js/ui/turtle/spotlightCalc.js`); call it the calculator, not a "search provider".
