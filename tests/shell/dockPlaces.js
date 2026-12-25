@@ -289,8 +289,8 @@ export async function run() {
 
     // 2. Labels show and hide right away, with an arrow pointing at the icon.
     const arrowOffset = item => {
-        const [x] = item.label.arrow.get_transformed_position();
-        return Math.abs(x + item.label.arrow.width / 2 - at(item)[0]);
+        const [x] = item.label.get_transformed_position();
+        return Math.abs(x + item.label.arrowX - at(item)[0]);
     };
     const appItem = () => dock.getAppItems().find(i => i.app.get_id() === APP_ID)?.item;
     await input.move(...at(appItem()), 10);

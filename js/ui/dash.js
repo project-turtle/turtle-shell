@@ -100,7 +100,7 @@ class DashItemContainer extends St.Widget {
         });
 
         this._labelText = '';
-        this.label = new DockLabel({style_class: 'dash-label'});
+        this.label = new DockLabel();
         this.label.hide();
         Main.layoutManager.addChrome(this.label);
         this.label.connectObject('destroy', () => (this.label = null), this);
@@ -161,8 +161,7 @@ class DashItemContainer extends St.Widget {
 
         // turtle-shell: above where the dock rests, if it is still sliding in,
         // with the label's arrow pointing at the icon
-        const y = stageY - (Main.dock?.slideOffset(this) ?? 0) -
-            this.label.height - this.label.arrowHeight - yOffset;
+        const y = stageY - (Main.dock?.slideOffset(this) ?? 0) - this.label.height - yOffset;
 
         this.label.set_position(x, y);
         this.label.pointAt(stageX + itemWidth / 2 - x);

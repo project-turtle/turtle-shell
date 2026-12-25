@@ -127,3 +127,21 @@ $dash_spacing: $base_margin * 0.5;
   @extend %tooltip;
   -y-offset: $base_margin * 2; // distance from the dash edge
 }
+
+// turtle-shell: the dock's labels have an arrow. The label draws its
+// background and border itself, around both (js/ui/turtle/dockLabel.js), with
+// room for the arrow in its bottom padding.
+.turtle-dock-label {
+  -arrow-base: 14px;
+  -arrow-rise: 6px;
+  -arrow-background-color: transparentize(black, 0.1);
+  -arrow-border-color: transparentize($light_1, 0.9);
+  background-color: transparent;
+  border-color: transparent;
+  padding-bottom: $base_padding + 6px;
+
+  @if $contrast == 'high' {
+    -arrow-background-color: black;
+    -arrow-border-color: $hc_inset_color;
+  }
+}

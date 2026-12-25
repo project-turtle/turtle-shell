@@ -108,6 +108,22 @@ export function track(actor, group, params = {}) {
 }
 
 /**
+ * Gives a tracked surface an arrow pointing down from its bottom edge: the
+ * blur and the shadow follow the box and the arrow as one shape. The arrow is
+ * inside the actor, so the box ends that much above the actor's bottom. The
+ * actor draws the background and border of that shape itself. Does nothing
+ * while blur is off.
+ *
+ * @param {Clutter.Actor} actor - a tracked surface
+ * @param {number} x - the arrow's middle, in the actor's coordinates
+ * @param {number} width
+ * @param {number} height
+ */
+export function setArrow(actor, x, width, height) {
+    manager?.setArrow(actor, x, width, height);
+}
+
+/**
  * Puts a monitor's wallpaper, blurred and tinted like the overview's, at the
  * back of a container covering that monitor (e.g. the screenshot UI's window
  * picker), and gives the container the turtle-blur-wallpaper style class
@@ -245,6 +261,10 @@ class BlurManager extends Signals.EventEmitter {
         actor.connectObject('destroy', () => this._surfaces.delete(actor), this);
     }
 
+    setArrow(actor, x, width, height) {
+        this._surfaces.get(actor)?.setArrow(x, width, height);
+    }
+
     addWallpaper(container, monitorIndex) {
         const wallpaper = new BlurredWallpaper(this, monitorIndex, 'turtleBlurredWallpaper');
         wallpaper.actor.set({x_expand: true, y_expand: true});
@@ -287,6 +307,13 @@ ${buildPopupCss(style.controlRgb)}
   background: ${popupBackground} !important;
   ${borderCss}
   box-shadow: none;
+}
+/* The dock's labels draw these themselves, with their arrow (dockLabel.js). */
+.turtle-dock-label.turtle-blur-popups {
+  background: transparent !important;
+  border-color: transparent;
+  -arrow-background-color: ${popupBackground};
+  -arrow-border-color: ${cssColor(style.borderColor, style.borderOpacity)};
 }
 /* Over a blurred wallpaper (addWallpaper()). */
 .turtle-blur-wallpaper {
@@ -377,6 +404,11 @@ class Surface {
         this._syncShadow(style);
     }
 
+    setArrow(x, width, height) {
+        this._effect.set_arrow(x, width, height);
+        this._shadow.set({arrow: [x, width, height]});
+    }
+
     _syncCorners() {
         let radius = this._cornerRadius;
         if (radius === null) {
@@ -422,6 +454,7 @@ uniform float turtle_radius;
 uniform float turtle_blur;
 uniform float turtle_spread;
 uniform vec4 turtle_color;
+uniform vec3 turtle_arrow;
 
 float turtle_rounded_box (vec2 p, vec2 half_size, float r)
 {
@@ -429,18 +462,31 @@ float turtle_rounded_box (vec2 p, vec2 half_size, float r)
   vec2 q = abs (p) - half_size + vec2 (r);
   return length (max (q, 0.0)) + min (max (q.x, q.y), 0.0) - r;
 }
+
+// The box, with the arrow (if any) under it: p from the box's middle.
+float turtle_distance (vec2 p, vec2 half_size, float r, float spread)
+{
+  float d = turtle_rounded_box (p, half_size + vec2 (spread), r + spread);
+  if (turtle_arrow.z > 0.0)
+    {
+      vec2 q = vec2 (abs (p.x + half_size.x - turtle_arrow.x) - turtle_arrow.y * 0.5,
+                     p.y - half_size.y);
+      float edge = dot (q, normalize (vec2 (turtle_arrow.z, turtle_arrow.y * 0.5)));
+      d = min (d, max (edge - spread, -q.y - 1.0));
+    }
+  return d;
+}
 `;
 
 // Texture coordinates are the actor's coordinates.
 const SHADOW_SOURCE = `
 vec2 p = cogl_tex_coord_in[0].st;
-vec2 half_size = turtle_shape.zw * 0.5;
+vec2 half_size = vec2 (turtle_shape.z, turtle_shape.w - turtle_arrow.z) * 0.5;
 vec2 center = turtle_shape.xy + half_size;
-float outside = clamp (turtle_rounded_box (p - center, half_size, turtle_radius) + 0.5, 0.0, 1.0);
+float outside = clamp (turtle_distance (p - center, half_size, turtle_radius, 0.0) + 0.5, 0.0, 1.0);
 float blur = max (turtle_blur, 0.5);
-float d = turtle_rounded_box (p - center - turtle_offset,
-                              half_size + vec2 (turtle_spread),
-                              turtle_radius + turtle_spread);
+float d = turtle_distance (p - center - turtle_offset, half_size, turtle_radius,
+                           turtle_spread);
 cogl_color_out = turtle_color * ((1.0 - smoothstep (-blur, blur, d)) * outside);
 `;
 
@@ -455,7 +501,11 @@ const HollowShadowEffect = GObject.registerClass(
 class HollowShadowEffect extends Clutter.Effect {
     _init() {
         super._init();
-        this._params = {x: 0, y: 0, blur: 0, spread: 0, radius: 0, color: [0, 0, 0, 0]};
+        this._params = {
+            x: 0, y: 0, blur: 0, spread: 0, radius: 0,
+            color: [0, 0, 0, 0],
+            arrow: [0, 0, 0],
+        };
         this._pipeline = null;
         this._box = new Clutter.ActorBox();
     }
@@ -506,7 +556,7 @@ class HollowShadowEffect extends Clutter.Effect {
         }
         this._pipeline = shadowPipeline.copy();
         this._uniforms = {};
-        for (const name of ['shape', 'offset', 'radius', 'blur', 'spread', 'color'])
+        for (const name of ['shape', 'offset', 'radius', 'blur', 'spread', 'color', 'arrow'])
             this._uniforms[name] = this._pipeline.get_uniform_location(`turtle_${name}`);
     }
 
@@ -515,13 +565,14 @@ class HollowShadowEffect extends Clutter.Effect {
         const extents = this._extents();
         if (extents) {
             this._ensurePipeline(paintContext);
-            const {x, y, blur, spread, radius, color} = this._params;
+            const {x, y, blur, spread, radius, color, arrow} = this._params;
             const opacity = actor.get_paint_opacity() / 255 * color[3];
             const u = this._uniforms;
             const pipeline = this._pipeline;
             pipeline.set_uniform_float(u.shape, 4, 1, [0, 0, extents.width, extents.height]);
             pipeline.set_uniform_float(u.offset, 2, 1, [x, y]);
             pipeline.set_uniform_1f(u.radius, radius);
+            pipeline.set_uniform_float(u.arrow, 3, 1, arrow);
             pipeline.set_uniform_1f(u.blur, blur);
             pipeline.set_uniform_1f(u.spread, spread);
             pipeline.set_uniform_float(u.color, 4, 1,
