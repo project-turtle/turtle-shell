@@ -1,0 +1,3 @@
+#!/bin/sh
+# turtle-shell: starts the Tips app (data/tips/turtle-tips.js).
+exec gjs -m @tips_dir@/turtle-tips.js "$@"

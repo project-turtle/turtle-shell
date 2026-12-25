@@ -21,6 +21,7 @@ import * as DockDrop from './turtle/dockDrop.js';
 import * as DockFolders from './turtle/dockFolders.js';
 import * as Launchers from './turtle/launchers.js';
 import * as ScreenOff from './turtle/screenOff.js';
+import * as Tips from './turtle/tips.js';
 import * as Spotlight from './turtle/spotlight.js';
 import * as PanelLook from './turtle/panelLook.js';
 import * as PopupLayer from './turtle/popupLayer.js';
@@ -84,6 +85,7 @@ export let dockDrop = null;
 export let dockFolders = null;
 export let launchers = null;
 export let screenOff = null;
+export let tips = null;
 export let spotlight = null;
 export let panelLook = null;
 export let virtualWorkspaces = null;
@@ -385,6 +387,17 @@ async function _initializeUI() {
             launchers = new Launchers.Launchers();
         } catch (e) {
             logError(e, 'turtle-launchers: disabled');
+        }
+    }
+
+    // turtle-shell: the Tips app's first login and buttons (before Spotlight
+    // and the Controls, which keep things in the folders it looks for).
+    // TURTLE_TIPS=1 turns it on in other modes (tests). Never fatal.
+    if (Tips.isEnabled()) {
+        try {
+            tips = new Tips.Tips();
+        } catch (e) {
+            logError(e, 'turtle-tips: disabled');
         }
     }
 

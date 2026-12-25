@@ -21,6 +21,7 @@ Use these names consistently in code, Settings UI, docs, and replies:
 - **App indicators (tray icons):** StatusNotifierItem/AppIndicator and XEmbed tray icons in the top bar (`js/ui/turtle/appIndicators.js`).
 - **Spotlight:** the search overlay (`js/ui/turtle/spotlight.js`) with three **views**: **Search** (`Super+Space`), **Apps** (`Super+A`, Show Apps, 3-finger swipe down), and **Clipboard** (`Super+V`).
 - **Calculator:** Spotlight Search's answer row for math and unit conversions (`js/ui/turtle/spotlightCalc.js`); call it the calculator, not a "search provider".
+- **Tips / full tip / quick tip / welcome:** the app that shows what Turtle Shell can do (`data/tips/`). A **full tip** has a picture and numbered steps, a **quick tip** has a title and a sentence or a few bullets, and the **welcome** is what opens by itself on the first login.
 - **Clipboard history:** copied items shown in Spotlight's Clipboard view (`js/ui/turtle/clipboardHistory.js`).
 - **Controls / Turtle Extensions:** placeable top-bar and quick-settings items (`js/ui/turtle/controls/`) and installable plugins that add them (`js/ui/turtle/extensions/`).
 - **BudsLink / device card:** optional Flathub companion app (`io.github.maniacx.BudsLink`, never shipped by Turtle) used over D-Bus (`js/ui/turtle/bluetooth/budsLink.js`) for per-earbud batteries and **Noise Control** inside a Bluetooth **device card**.
