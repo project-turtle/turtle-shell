@@ -36,7 +36,7 @@ The app is a small GTK 4 and libadwaita app written in GJS, like the helpers alr
 - **Sidebar:** Search, Start Here, the eight groups, Shortcuts.
 - **Start Here:** eight tips picked from the groups. The tips are not written twice.
 - **A group:** cards for the full tips, then the quick tips, sorted under short headings, each with an icon for what it does (a pin for pinning, a funnel for filtering), not for how you do it. A quick tip with a setting opens it from anywhere on its row; the arrow only shows that it does. Pointing at a card plays its picture.
-- **A tip:** the picture, the steps, one "good to know" line at most, and a button when there is something to open (**Open Spotlight** or **Open Settings**).
+- **A tip:** the picture, the steps, a button when there is something to open (**Open Spotlight** or **Open Settings**), and below it one "good to know" line at most.
 - **Steps follow the picture.** The step being shown lights up. Clicking a step plays that part.
 - **Tips that need hardware** (a touchpad, a second monitor) stay visible and say what they need.
 - **Shortcuts** are read from the user's settings, so changed ones are right.

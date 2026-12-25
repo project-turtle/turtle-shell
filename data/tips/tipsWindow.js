@@ -186,8 +186,6 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
         page.body.append(player);
         page.body.append(words);
         page.body.append(new TipSteps(tip.steps, player.picture));
-        if (tip.note)
-            page.body.append(new TipText(tip.note, {css_classes: ['dimmed', 'tip-aside']}));
         if (tip.opens) {
             const button = new Gtk.Button({
                 label: tip.opens.spotlight ? 'Open Spotlight' : 'Open Settings',
@@ -197,6 +195,8 @@ export const TipsWindow = GObject.registerClass(class TipsWindow extends Adw.App
             button.connect('clicked', () => this._open(tip.opens));
             page.body.append(button);
         }
+        if (tip.note)
+            page.body.append(new TipText(tip.note, {css_classes: ['dimmed', 'tip-aside']}));
         return page;
     }
 
