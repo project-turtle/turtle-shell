@@ -4,6 +4,8 @@
 //  - the device list in the Bluetooth quick settings menu (joined buttons:
 //    connect / disconnect, the card opening, one card at a time), the
 //    toggle's subtitle with the battery,
+//  - devices hidden in Settings: not in that menu or its subtitle, still in
+//    Connected Devices,
 //  - Customize: a Turtle-only name and icon, saved by address,
 //  - the BudsLink tip while it isn't installed, closable,
 //  - BudsLink: each earbud's and the case's battery, its buttons (Noise
@@ -617,6 +619,32 @@ async function testFold() {
     await closeQs();
 }
 
+// Show in Quick Settings off (Settings → Bluetooth).
+async function testHidden() {
+    const hide = async (...addresses) => {
+        store.settings.set_strv('hidden-devices', addresses);
+        await sync();
+    };
+    await hide('AA:BB:CC:DD:EE:02', 'AA:BB:CC:DD:EE:03');
+    await openBluetoothMenu();
+    check(order().join() === BUDS, `hidden devices aren't listed, connected or not (${order()})`);
+    check(btToggle().subtitle === 'Galaxy Buds · 68%', `nor counted (${btToggle().subtitle})`);
+    check(Main.turtleControls.registry.get('turtle.bluetooth-devices').devices.some(d => d.path === MOUSE_PATH),
+        'Connected Devices keeps a hidden one');
+    await screenshot('01g-hidden');
+
+    await hide('AA:BB:CC:DD:EE:01', 'AA:BB:CC:DD:EE:02', 'AA:BB:CC:DD:EE:03');
+    check(items().length === 0 && btToggle()._placeholderItem.visible, 'all hidden: the menu says there are none');
+    check(!btToggle().subtitle, 'and the toggle names none');
+    await screenshot('01h-all-hidden');
+
+    await closeQs();
+    await hide();
+    await openBluetoothMenu();
+    check(order().join() === [MOUSE_PATH, BUDS, KEYBOARD_PATH].join(), 'shown again, they are back in their places');
+    await closeQs();
+}
+
 async function testTipAndCustomize() {
     await openBluetoothMenu();
     const it = item(BUDS);
@@ -1005,7 +1033,7 @@ export async function run() {
     await waitFor(() => !!qs()._bluetooth, 'the Bluetooth indicator', 10000);
 
     store = getStore();
-    for (const key of ['device-customizations', 'device-last-connected', 'budslink-tip-dismissed', 'top-bar-show-percentage'])
+    for (const key of ['device-customizations', 'hidden-devices', 'device-last-connected', 'budslink-tip-dismissed', 'top-bar-show-percentage'])
         store.settings.reset(key);
     budsLink = new FakeBudsLink();
     await budsLink.own();
@@ -1032,6 +1060,7 @@ export async function run() {
     try {
         await testList();
         await testFold();
+        await testHidden();
         await testTipAndCustomize();
         await testBudsLink();
         await testSound();
@@ -1040,7 +1069,7 @@ export async function run() {
         await closeQs().catch(() => {});
         store.setBudsLink(null);
         budsLink.stop();
-        for (const key of ['device-customizations', 'device-last-connected', 'budslink-tip-dismissed', 'top-bar-show-percentage'])
+        for (const key of ['device-customizations', 'hidden-devices', 'device-last-connected', 'budslink-tip-dismissed', 'top-bar-show-percentage'])
             store.settings.reset(key);
     }
     console.log('bluetooth test: all checks passed');

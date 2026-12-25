@@ -80,6 +80,11 @@ gboolean cc_bluetooth_store_is_busy (CcBluetoothStore *self, const char *path);
 gboolean cc_bluetooth_store_get_auto_connect (CcBluetoothStore *self, const char *path);
 void cc_bluetooth_store_set_auto_connect (CcBluetoothStore *self, const char *path, gboolean auto_connect);
 
+/* Whether the shell's quick settings leave the device out. */
+gboolean cc_bluetooth_store_can_hide (CcBluetoothStore *self);
+gboolean cc_bluetooth_store_is_hidden (CcBluetoothStore *self, const char *path);
+void cc_bluetooth_store_set_hidden (CcBluetoothStore *self, const char *path, gboolean hidden);
+
 void cc_bluetooth_store_remove_device (CcBluetoothStore *self, const char *path);
 
 G_END_DECLS

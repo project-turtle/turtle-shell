@@ -110,6 +110,7 @@ struct _CcBluetoothDevicePage {
     GtkWidget *state_label;
     GtkWidget *connect_button;
     GtkWidget *auto_connect_row;
+    GtkWidget *show_row;
 
     GtkWidget *sound_group;
     SoundSwitch sound[CC_BLUETOOTH_SOUND_N_DIRECTIONS];
@@ -291,7 +292,7 @@ create_head (CcBluetoothDevicePage *self)
     return group;
 }
 
-/* ---- connecting by itself ------------------------------------------------ */
+/* ---- connecting by itself, and quick settings ---------------------------- */
 
 static void
 on_auto_connect_switched (CcBluetoothDevicePage *self)
@@ -315,8 +316,25 @@ sync_auto_connect (CcBluetoothDevicePage *self)
                                  is_input ? _("When off, you may need another mouse or keyboard to connect it") : "");
 }
 
+static void
+on_show_switched (CcBluetoothDevicePage *self)
+{
+    if (self->syncing)
+        return;
+    cc_bluetooth_store_set_hidden (self->store, self->path,
+                                   !adw_switch_row_get_active (ADW_SWITCH_ROW (self->show_row)));
+}
+
+static void
+sync_show (CcBluetoothDevicePage *self)
+{
+    gtk_widget_set_visible (self->show_row, cc_bluetooth_store_can_hide (self->store));
+    adw_switch_row_set_active (ADW_SWITCH_ROW (self->show_row),
+                               !cc_bluetooth_store_is_hidden (self->store, self->path));
+}
+
 static GtkWidget *
-create_auto_connect_group (CcBluetoothDevicePage *self)
+create_behavior_group (CcBluetoothDevicePage *self)
 {
     GtkWidget *group = adw_preferences_group_new ();
 
@@ -325,6 +343,12 @@ create_auto_connect_group (CcBluetoothDevicePage *self)
     g_signal_connect_object (self->auto_connect_row, "notify::active", G_CALLBACK (on_auto_connect_switched), self,
                              G_CONNECT_SWAPPED);
     adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), self->auto_connect_row);
+
+    self->show_row = adw_switch_row_new ();
+    adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->show_row), _("Show in Quick Settings"));
+    g_signal_connect_object (self->show_row, "notify::active", G_CALLBACK (on_show_switched), self,
+                             G_CONNECT_SWAPPED);
+    adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), self->show_row);
     return group;
 }
 
@@ -1024,6 +1048,7 @@ sync_page (CcBluetoothDevicePage *self)
     self->syncing = TRUE;
     sync_head (self);
     sync_auto_connect (self);
+    sync_show (self);
     sync_sound (self);
     sync_listening (self);
     sync_custom (self);
@@ -1077,7 +1102,7 @@ cc_bluetooth_device_page_init (CcBluetoothDevicePage *self)
     adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (self->listening_group), _("Listening"));
 
     groups[0] = create_head (self);
-    groups[1] = create_auto_connect_group (self);
+    groups[1] = create_behavior_group (self);
     groups[2] = self->sound_group = create_sound_group (self);
     groups[3] = self->listening_group;
     groups[4] = self->custom_group = create_custom_group (self);

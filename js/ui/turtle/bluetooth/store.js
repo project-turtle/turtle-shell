@@ -9,6 +9,8 @@
 //  - the name and icon the user gave the device in Turtle
 //    (org.gnome.shell.turtle.bluetooth device-customizations, by address;
 //    they change nothing on the device, in BlueZ or in other apps),
+//  - whether the user hid it in quick settings (hidden-devices, by address;
+//    Settings → Bluetooth),
 //  - when Turtle last saw it connect (device-last-connected: BlueZ doesn't
 //    say), for the order of the lists: connected first, then the most
 //    recently connected,
@@ -138,6 +140,11 @@ export class BtDevice extends Signals.EventEmitter {
     /** @returns {object} {name, icon, caseIcon} the user gave it in Turtle */
     get customization() {
         return this._store.customization(this.key);
+    }
+
+    /** @returns {boolean} whether quick settings leaves it out */
+    get hidden() {
+        return this._store.isHidden(this.key);
     }
 
     /** @returns {string} the name Turtle shows */
@@ -300,15 +307,18 @@ export class BtDeviceStore extends Signals.EventEmitter {
         this._listChanged = false;
         this.settings = new Gio.Settings({schema_id: SCHEMA_ID});
         this._customizations = {};
+        this._hidden = new Set(); // addresses
         this._lastConnected = {}; // address → seconds since the epoch
         this._connectedKeys = new Set(); // to notice devices connecting
         this.settings.connectObject(
             'changed::device-customizations', () => this._loadCustomizations(),
+            'changed::hidden-devices', () => this._loadHidden(),
             'changed::device-last-connected', () => this._loadLastConnected(),
             'changed::use-budslink', () => this._syncBudsLink(),
             'changed::budslink-tip-dismissed', () => this._queueChanged(),
             this);
         this._loadCustomizations();
+        this._loadHidden();
         this._loadLastConnected();
         this._budsLink = null;
         this.setBudsLink(params.budsLink ?? null);
@@ -574,6 +584,17 @@ export class BtDeviceStore extends Signals.EventEmitter {
         else
             delete next[key];
         this.settings.set_string('device-customizations', JSON.stringify(next));
+    }
+
+    // --- Hidden in quick settings ---
+
+    _loadHidden() {
+        this._hidden = new Set(this.settings.get_strv('hidden-devices'));
+        this._queueChanged(true);
+    }
+
+    isHidden(key) {
+        return this._hidden.has(key);
     }
 
     // --- BudsLink tip ---
