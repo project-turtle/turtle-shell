@@ -644,9 +644,15 @@ export async function run() {
         'a folder dropped on the pin slot is pinned at the end');
     await waitFor(() => items().length === 3 && !section._pinSlot, 'the new icon');
     check(exists(DIR_PIN), 'pinning leaves the folder where it is');
+    const sourceItem = dock.getAppItems()
+        .find(({app}) => app.get_windows().includes(folderSource.window))?.item;
+    check(!!sourceItem, 'the source has an icon in the dock');
     folderSource.proc.force_exit();
 
-    // 13. Dragging an icon reorders the folders.
+    // 13. Dragging an icon reorders the folders. (Once the source's icon has
+    // left the dock: that moves the folders.)
+    await waitFor(() => !dock.dash._box.get_children().includes(sourceItem),
+        'the source to leave the dock');
     await Scripting.sleep(500);
     const [frontX, frontY] = iconAt(DIR_A);
     await input.drag(iconAt(DIR_PIN), () => [frontX - 10, frontY], {steps: 15});

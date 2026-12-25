@@ -51,7 +51,8 @@
  * the next frame, so the blur of what changed reaches all of it. The pixels
  * are read from the stage view itself, also while an ancestor is painted
  * offscreen (e.g. a menu fading in), and the blur fades with the actor's
- * paint opacity. #ShellBlurEffect:corner-radius rounds its corners.
+ * paint opacity. #ShellBlurEffect:corner-radius rounds its corners, and
+ * shell_blur_effect_set_arrow() gives it an arrow at the bottom.
  *
  * turtle-shell: when nothing beneath the actor was repainted since the last
  * blur, the last blur is drawn again. Short surfaces (the dock, banners,
@@ -74,19 +75,27 @@
 static const gchar *brightness_glsl_declarations =
 "uniform float brightness;                                                 \n"
 "uniform float corner_radius;                                              \n"
+"uniform vec3 arrow;                                                       \n"
 "uniform vec2 actor_size;                                                  \n"
 "uniform vec4 tex_rect;                                                    \n";
 
 static const gchar *brightness_glsl =
 "  cogl_color_out.rgb *= brightness;                                       \n"
-"  if (corner_radius > 0.0)                                                \n"
+"  if (corner_radius > 0.0 || arrow.z > 0.0)                               \n"
 "    {                                                                     \n"
-"      vec2 half_size = actor_size * 0.5;                                  \n"
+"      vec2 half_size = vec2 (actor_size.x, actor_size.y - arrow.z) * 0.5; \n"
 "      float r = min (corner_radius, min (half_size.x, half_size.y));      \n"
 "      vec2 st = (cogl_tex_coord_in[0].st - tex_rect.xy) / tex_rect.zw;    \n"
-"      vec2 p = abs (st * actor_size - half_size)                          \n"
-"               - (half_size - vec2 (r));                                  \n"
+"      vec2 pos = st * actor_size;                                         \n"
+"      vec2 p = abs (pos - half_size) - (half_size - vec2 (r));            \n"
 "      float d = length (max (p, 0.0)) + min (max (p.x, p.y), 0.0) - r;    \n"
+"      if (arrow.z > 0.0)                                                  \n"
+"        {                                                                 \n"
+"          vec2 q = vec2 (abs (pos.x - arrow.x) - arrow.y * 0.5,           \n"
+"                         pos.y - half_size.y * 2.0);                      \n"
+"          float edge = dot (q, normalize (vec2 (arrow.z, arrow.y * 0.5)));\n"
+"          d = min (d, max (edge, -q.y - 1.0));                            \n"
+"        }                                                                 \n"
 "      cogl_color_out *= clamp (0.5 - d, 0.0, 1.0);                        \n"
 "    }                                                                     \n";
 
@@ -136,8 +145,10 @@ struct _ShellBlurEffect
 
   /* turtle-shell */
   float corner_radius;
+  float arrow[3]; /* middle, width, height */
   float paint_radius;
   int corner_radius_uniform;
+  int arrow_uniform;
   int actor_size_uniform;
   int tex_rect_uniform;
 
@@ -255,6 +266,13 @@ update_brightness (ShellBlurEffect *self,
       cogl_pipeline_set_uniform_1f (self->brightness_fb.pipeline,
                                     self->corner_radius_uniform,
                                     self->corner_radius);
+    }
+
+  if (self->arrow_uniform > -1)
+    {
+      cogl_pipeline_set_uniform_float (self->brightness_fb.pipeline,
+                                       self->arrow_uniform,
+                                       3, 1, self->arrow);
     }
 
   if (self->actor_size_uniform > -1 && self->actor)
@@ -1410,6 +1428,8 @@ shell_blur_effect_init (ShellBlurEffect *self)
     cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "brightness");
   self->corner_radius_uniform =
     cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "corner_radius");
+  self->arrow_uniform =
+    cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "arrow");
   self->actor_size_uniform =
     cogl_pipeline_get_uniform_location (self->brightness_fb.pipeline, "actor_size");
   self->tex_rect_uniform =
@@ -1543,6 +1563,39 @@ shell_blur_effect_set_corner_radius (ShellBlurEffect *self,
     clutter_effect_queue_repaint (CLUTTER_EFFECT (self));
 
   g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_CORNER_RADIUS]);
+}
+
+/**
+ * shell_blur_effect_set_arrow:
+ * @self: a #ShellBlurEffect
+ * @x: the middle of the arrow
+ * @width: the width of its base
+ * @height: its height, or 0 for no arrow
+ *
+ * turtle-shell: makes the blurred area a box with an arrow pointing down from
+ * its bottom edge, in the actor's coordinates. The arrow is inside the actor:
+ * the box (and its rounded corners) ends @height above the actor's bottom.
+ */
+void
+shell_blur_effect_set_arrow (ShellBlurEffect *self,
+                             float            x,
+                             float            width,
+                             float            height)
+{
+  g_return_if_fail (SHELL_IS_BLUR_EFFECT (self));
+
+  if (self->arrow[0] == x &&
+      self->arrow[1] == width &&
+      self->arrow[2] == height)
+    return;
+
+  self->arrow[0] = x;
+  self->arrow[1] = width;
+  self->arrow[2] = height;
+  self->cache_flags &= ~BLUR_APPLIED;
+
+  if (self->actor)
+    clutter_effect_queue_repaint (CLUTTER_EFFECT (self));
 }
 
 gboolean

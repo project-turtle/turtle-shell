@@ -59,6 +59,12 @@ float shell_blur_effect_get_corner_radius (ShellBlurEffect *self);
 void shell_blur_effect_set_corner_radius (ShellBlurEffect *self,
                                           float            corner_radius);
 
+/* turtle-shell: an arrow pointing down from the blurred area */
+void shell_blur_effect_set_arrow (ShellBlurEffect *self,
+                                  float            x,
+                                  float            width,
+                                  float            height);
+
 /* turtle-shell: the last paint showed part of an earlier blur */
 gboolean shell_blur_effect_get_frozen (ShellBlurEffect *self);
 

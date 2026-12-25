@@ -296,7 +296,7 @@ function counts() {
         // (not the dock's icon labels: the dock rebuilds its icons, labels
         // and all, when the app list reloads, which can land mid-test)
         uiGroup: Main.uiGroup.get_children().map(describeActor)
-            .filter(d => d !== 'St_Label.dash-label').sort().join(';'),
+            .filter(d => d !== 'TurtleDockLabel.dash-label turtle-dock-label').sort().join(';'),
         statusArea: Object.keys(Main.panel.statusArea).length,
     };
 }

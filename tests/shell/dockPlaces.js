@@ -287,15 +287,25 @@ export async function run() {
         `the drive and the trash are drop targets (${kinds.join()})`);
     await screenshot('dock');
 
-    // 2. Labels show right away.
+    // 2. Labels show and hide right away, with an arrow pointing at the icon.
+    const arrowOffset = item => {
+        const [x] = item.label.get_transformed_position();
+        return Math.abs(x + item.label.arrowX - at(item)[0]);
+    };
     const appItem = () => dock.getAppItems().find(i => i.app.get_id() === APP_ID)?.item;
     await input.move(...at(appItem()), 10);
     await Scripting.sleep(60);
     check(appItem().label.visible && appItem().label.opacity === 255 &&
         appItem().label.text === 'turtle-places-app',
     `the app's label shows right away (${appItem().label.text}, opacity ${appItem().label.opacity})`);
+    check(arrowOffset(appItem()) <= 1,
+        `its arrow points at the icon (${arrowOffset(appItem())} px off)`);
+    await screenshot('app-label');
     await input.move(...at(trashItem), 10);
     await Scripting.sleep(60);
+    check(!appItem().label.visible, 'the app\'s label hides right away');
+    check(arrowOffset(trashItem) <= 1,
+        `the trash label's arrow points at the icon (${arrowOffset(trashItem)} px off)`);
     check(trashItem.label.visible && trashItem.label.opacity === 255 &&
         trashItem.label.text === 'Trash', 'the trash label shows right away');
     await screenshot('trash-label');

@@ -205,6 +205,8 @@ export async function run() {
     check(tiles.length > 0 && tiles.every(t => t.get_theme_node().get_background_color().alpha === 0),
         `no tile behind the dock's icons (${tiles.length} icons)`);
 
+    await checkLabelShape(dock.dash._showAppsIcon);
+
     // Live: windows under the dock show through.
     const {red, blue, proc} = await openClientWindows();
     try {
@@ -613,6 +615,32 @@ async function checkScreenshotUI() {
         proc.force_exit();
     }
     await settle(300);
+}
+
+// A dock label and its arrow are one shape: no line, shadow or change of color
+// where they meet.
+async function checkLabelShape(item) {
+    const {label} = item;
+    item.showLabel();
+    await settle(200);
+    const [x, y] = label.get_transformed_position();
+    const bottom = y + label.height - label.get_theme_node().get_length('-arrow-rise');
+    const colors = [];
+    for (let row = -4; row <= 2; row++)
+        // eslint-disable-next-line no-await-in-loop
+        colors.push(await pickColor(x + label.arrowX, bottom + row));
+    const beside = await pickColor(x + label.arrowX - 12, bottom - 1);
+    await screenshot('dock-label');
+    item.hideLabel();
+    const spread = Math.max(...['red', 'green', 'blue'].map(c => {
+        const values = colors.map(color => color[c]);
+        return Math.max(...values) - Math.min(...values);
+    }));
+    check(spread <= 4,
+        `a dock label and its arrow are one shape (${colors.map(colorStr).join(' ')})`);
+    check(beside.red - colors[0].red > 10,
+        `with the border around both (${colorStr(beside)})`);
+    check(!label.visible, 'the label hides right away');
 }
 
 // A wallpaper of vertical red and blue stripes, STRIPE logical pixels wide
