@@ -49,7 +49,8 @@
  * Super+click (the modified click handler): with the compositor modifier
  * held, Mutter starts moving the window instead of passing the press on. For
  * a window JS says yes for, the app gets it: handed over with the stage as
- * the actor, as above, Mutter doesn't tie it to the window. Used by
+ * the actor, as above, Mutter doesn't tie it to the window. The handler
+ * focuses it: Mutter has to find it focused if the app resizes it. Used by
  * picture-in-picture windows that are only there for the pointer while Super
  * is held (js/ui/turtle/pipHover.js).
  *
