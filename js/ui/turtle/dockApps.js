@@ -73,6 +73,8 @@
 //  - Double click ('show-previews'): the second click closes the picker
 //    that the first one opened and focuses (and raises) the app's most
 //    recently used window instead (2026-12-13).
+//  - Files dragged out of apps open the picker too, by resting on an icon
+//    (dockDragPicker.js).
 //  - Attention: a window that asked for the focus and didn't get it
 //    (windowAttentionHandler.js) marks its app's icon instead of posting an
 //    "is ready" notification. The icon gets an accent background
@@ -103,6 +105,7 @@ import * as PopupMenu from '../popupMenu.js';
 import * as PopupGrow from './popupGrow.js';
 import * as SwitchProgress from './switchProgress.js';
 import {UndimmedClone} from './backgroundClick.js';
+import {DockDragPicker} from './dockDragPicker.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import {topLimit} from './windowDrop.js';
 
@@ -614,6 +617,7 @@ class PickerItem extends St.Button {
             this.metaWindow.delete(global.get_current_time());
         });
         content.add_child(this._closeButton);
+        this._closeButton.visible = !picker.forDrag;
         this.connect('notify::hover', () => this._syncClose());
         this.connect('key-focus-in', () => this._syncClose());
         this.connect('key-focus-out', () => this._syncClose());
@@ -647,6 +651,15 @@ class PickerItem extends St.Button {
             this.add_style_class_name('turtle-minimized');
         else
             this.remove_style_class_name('turtle-minimized');
+    }
+
+    // Whether a file is held over it (an app's drag, which the shell gets no
+    // hover for).
+    setDropHover(hover) {
+        if (hover)
+            this.add_style_pseudo_class('hover');
+        else
+            this.remove_style_pseudo_class('hover');
     }
 
     _syncTitle() {
@@ -704,11 +717,13 @@ class PickerItem extends St.Button {
 });
 
 // The popup with an app's windows (see the top). One at a time; it is
-// destroyed once closed (and any drag from it ended).
+// destroyed once closed (and any drag from it ended). forDrag: for a file
+// dragged out of an app, so without a grab (dockDragPicker.js).
 const WindowPicker = class extends PopupMenu.PopupMenu {
-    constructor(icon, dockApps) {
+    constructor(icon, dockApps, {forDrag = false} = {}) {
         super(icon, 0.5, St.Side.BOTTOM);
         this.app = icon.app;
+        this.forDrag = forDrag;
         this._icon = icon;
         this._dockApps = dockApps;
         this._dragging = null;
@@ -765,8 +780,10 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         Main.uiGroup.add_child(this.actor);
         this.actor.hide();
 
-        this._manager = new PopupMenu.PopupMenuManager(icon);
-        this._manager.addMenu(this);
+        if (!forDrag) {
+            this._manager = new PopupMenu.PopupMenuManager(icon);
+            this._manager.addMenu(this);
+        }
 
         this.app.connectObject('windows-changed', () => this._queueSync(), this);
         this.openTime = 0; // the time of the click that opened it (see the top)
@@ -819,9 +836,55 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
             return;
         this._scrollToCurrent();
         this.open();
+        if (this.forDrag)
+            return;
         this._icon.emit('sync-tooltip');
         // Keyboard: arrows and Tab move into the previews.
         this.actor.grab_key_focus();
+    }
+
+    // Where it is on the stage at full size (it may still be growing).
+    get rect() {
+        const box = this._boxPointer.get_allocation_box();
+        return {x: box.x1, y: box.y1, width: box.get_width(), height: box.get_height()};
+    }
+
+    // The preview at a stage position, or null.
+    itemAt(x, y) {
+        return this.items.find(item => {
+            const [ok, ix, iy] = item.transform_stage_point(x, y);
+            return ok && ix >= 0 && ix < item.width && iy >= 0 && iy < item.height;
+        }) ?? null;
+    }
+
+    // Highlights the preview a file is held over (null: none).
+    setDropItem(item) {
+        if (this._dropItem === item)
+            return;
+        // (the list may have been made anew)
+        if (this.items.includes(this._dropItem))
+            this._dropItem.setDropHover(false);
+        this._dropItem = item;
+        item?.setDropHover(true);
+    }
+
+    // Scrolls a list too long to fit, rightwards for a positive distance.
+    scrollBy(distance) {
+        const adjustment = this._scrollView.hadjustment;
+        const {lower, upper, page_size: page} = adjustment;
+        if (upper - lower <= page)
+            return;
+        this._stopScrollToCurrent();
+        const rtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
+        adjustment.value = Math.clamp(adjustment.value + (rtl ? -distance : distance),
+            lower, upper - page);
+    }
+
+    close(params) {
+        // Shrinking away, it doesn't take a drop from what is below.
+        if (this.forDrag && this.isOpen)
+            Shell.util_set_hidden_from_pick(this.actor, true);
+        return super.close(params);
     }
 
     // The picker grows out of its icon and shrinks back into it
@@ -856,16 +919,14 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
 
     _growOrigin() {
         // (in the ui group, at the stage's origin; unscaled)
-        const box = this._boxPointer.get_allocation_box();
         const icon = this._icon.icon?.icon ?? this._icon;
-        return PopupGrow.origin(this._dockApps.dock.itemRect(icon),
-            {x: box.x1, y: box.y1, width: box.get_width(), height: box.get_height()});
+        return PopupGrow.origin(this._dockApps.dock.itemRect(icon), this.rect);
     }
 
-    activateWindow(window) {
+    activateWindow(window, time) {
         this.close();
         console.log(`turtle-dock: picker activates ${window.get_title()}`);
-        Main.activateWindow(window);
+        Main.activateWindow(window, time);
     }
 
     dragBegin(item) {
@@ -1084,7 +1145,7 @@ const WindowPicker = class extends PopupMenu.PopupMenu {
         this._syncId = 0;
         this._stopScrollToCurrent();
         this.app.disconnectObject(this);
-        this._manager.removeMenu(this);
+        this._manager?.removeMenu(this);
         this._dockApps.pickerDestroyed(this);
         super.destroy();
     }
@@ -1115,6 +1176,7 @@ export class DockApps {
             },
             'hiding', updateMinimized,
             this);
+        this._dragPicker = new DockDragPicker(this);
         dock.connect('destroy', () => this.destroy());
     }
 
@@ -1446,12 +1508,18 @@ export class DockApps {
             app.activate();
     }
 
+    // Whether the app has windows for the picker.
+    hasWindows(app) {
+        return appWindows(app).length > 0;
+    }
+
     // Opens the window picker for an app icon (closing another one).
-    openPicker(icon) {
+    // params: WindowPicker's.
+    openPicker(icon, params = {}) {
         if (this._picker?.isOpen && this._picker.app === icon.app)
             return this._picker;
         this._picker?.close();
-        this._picker = new WindowPicker(icon, this);
+        this._picker = new WindowPicker(icon, this, params);
         this._picker.popup();
         console.log(`turtle-dock: picker for ${icon.app.get_id()} ` +
             `(${this._picker.items.length} windows)`);
@@ -1528,6 +1596,7 @@ export class DockApps {
         this._attention.clear();
         for (const {stop} of [...this._bounces.values()])
             stop();
+        this._dragPicker.destroy();
         this._picker?.destroy();
         this._picker = null;
     }

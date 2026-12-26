@@ -21,6 +21,7 @@ Two separate illustrated switches in **Windows → Dragging Files** (both on by 
 
 - **Drag From Background (`drag-without-bringing-forward`):** left press on unfocused window goes to the app immediately without focusing/raising; focuses and raises on release, ~250 ms past drag threshold if no file drag started (e.g. text selection), or immediately on Mutter move/resize grab. Same exceptions as Bring Forward.
 - **Raise on Hover (`bring-forward-while-dragging`):** lingering a dragged file over a window **lifts** it to the front; moving to another window restores the previous window's exact stack order and lifts the new one. Moving over shell chrome (dock/top bar) or cancelling restores immediately. The dropped-on window always focuses and raises. Disabled in overview, Spotlight, and window-move drags.
+- **Reaching other windows:** a dragged file also opens the workspace strip ([panel](panel-and-workspaces.md)) and an app's window picker ([dock](dock-and-folders.md)); always on, no setting.
 
 ## Picture-in-picture windows (`pip.js`, `pipSnap.js`, `pipHover.js`)
 

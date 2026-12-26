@@ -45,6 +45,13 @@
 // There the strip takes the drop itself, as a DND target, and the drag's
 // own copy of the window stands in for the shrunken one.
 //
+// A file dragged out of an app (any app's drag-and-drop) drops the strip as
+// well: holding it over a thumbnail switches to that workspace
+// (workspaceStrip.js holdFile()), and leaving the strip puts it away, to
+// drop the file on a window there. A drag that moves a window along (a
+// browser tab torn out into its own window) is a window move for mutter,
+// and is handled as one.
+//
 // On with the turtle panel layout and per-monitor workspaces. Log lines
 // start with "turtle-window-drop:".
 
@@ -301,6 +308,10 @@ export class WindowDrop extends Signals.EventEmitter {
             'grab-op-begin', (_display, window, op) => this._onGrabBegin(window, op),
             'grab-op-end', (_display, window, op) => this._onGrabEnd(window, op),
             this);
+        global.backend.get_dnd().connectObject(
+            'dnd-enter', () => this._beginFileDrag(),
+            'dnd-leave', () => this._endFileDrag(),
+            this);
     }
 
     // The monitor whose strip is down, or -1.
@@ -317,6 +328,11 @@ export class WindowDrop extends Signals.EventEmitter {
         return !!this._drag;
     }
 
+    // Whether a file is dragged out of an app (see the top).
+    get draggingFile() {
+        return !!this._drag?.file;
+    }
+
     // The dragged window's shrunken copy (tests), or null.
     get ghost() {
         return this._ghost?.clone ?? null;
@@ -328,6 +344,8 @@ export class WindowDrop extends Signals.EventEmitter {
     }
 
     _onGrabBegin(window, op) {
+        // The drag moves a window along.
+        this._endFileDrag();
         if (!MOVE_OPS.includes(op) || !window || !this._enabled() ||
             !DROP_TYPES.includes(window.get_window_type()) || this._drag?.shell ||
             Main.pip?.floatsAbove(window))
@@ -360,6 +378,22 @@ export class WindowDrop extends Signals.EventEmitter {
     endShellDrag(dropped) {
         if (this._drag?.shell)
             this._stop({keepHeld: dropped});
+    }
+
+    // (Also in the overview, which may close during the drag; its own strips
+    // take the file there.)
+    _beginFileDrag() {
+        if (!Main.sessionMode.usesTurtlePanel || !Main.virtualWorkspaces ||
+            (this._drag && !this._drag.file))
+            return;
+        this._stop();
+        this._drag = {window: null, file: true};
+        this._startPolling();
+    }
+
+    _endFileDrag() {
+        if (this._drag?.file)
+            this._stop();
     }
 
     _startPolling() {
@@ -524,6 +558,12 @@ export class WindowDrop extends Signals.EventEmitter {
     _update() {
         if (!this._drag)
             return;
+        const {file} = this._drag;
+        if (file && Main.overview.visible) {
+            this._dwell = null;
+            this._hide();
+            return;
+        }
         const [x, y] = global.get_pointer();
         const now = GLib.get_monotonic_time() / 1000;
         this._updateGhost(x, y, now);
@@ -551,11 +591,13 @@ export class WindowDrop extends Signals.EventEmitter {
         const shell = this._drag.shell;
         if (contains(keep, x, y, KEEP_MARGIN)) {
             this._leaveSince = 0;
-            if (!shell)
+            if (file)
+                shown.strip.holdFile([x, y]);
+            else if (!shell)
                 shown.strip.setDropTarget(shown.strip.targetAt(x, y, this._drag.window), false);
             return;
         }
-        if (!shell)
+        if (!shell && !file)
             shown.strip.setDropTarget(null, false);
         if (!this._leaveSince)
             this._leaveSince = now;
@@ -604,7 +646,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this._shown = {monitor: trigger.monitor, trigger: trigger.actor, holder, box, strip};
         this._leaveSince = 0;
         const dragActor = this._drag.dragActor?.();
-        if (!this._drag.shell)
+        if (!this._drag.shell && !this._drag.file)
             this._shrinkWindow();
         else if (dragActor?.get_parent() === Main.layoutManager.uiGroup)
             Main.layoutManager.uiGroup.set_child_above_sibling(dragActor, null);
@@ -620,6 +662,7 @@ export class WindowDrop extends Signals.EventEmitter {
         if (this._ghost)
             this._ghost.direction = -1;
         shown.strip.setDropTarget(null, false);
+        shown.strip.holdFile(null);
         // The window grows back where it is.
         if (!keepHeld)
             shown.strip.heldWindow = null;
@@ -656,7 +699,7 @@ export class WindowDrop extends Signals.EventEmitter {
     // be dropped there.
     _updateDockDrop(x, y, now) {
         const drag = this._drag;
-        const on = this._dockMinimize && !drag.shell && !this._shown &&
+        const on = this._dockMinimize && drag.window && !drag.shell && !this._shown &&
             drag.window.can_minimize() && this._onDock(x, y);
         if (!on) {
             this._dockDwell = 0;

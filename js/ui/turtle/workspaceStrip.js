@@ -19,6 +19,9 @@
 //  - Drop an app (a dock icon) on a thumbnail to open a new window of it
 //    there, or between two thumbnails to open it on a new workspace there
 //    (virtualWorkspaces.js launchOn()).
+//  - Hold a file (any app's drag-and-drop) over a thumbnail to switch the
+//    monitor to that workspace, to drop it on a window there. (The strip
+//    can't take the drop: mutter cancels app drags released on the shell.)
 //  - Thumbnails of removed workspaces collapse, new ones grow; while a drag
 //    is over the strip, empty workspaces stay (holdCompaction()).
 //  - The frame around the current workspace follows swipes 1:1.
@@ -35,6 +38,7 @@ import St from 'gi://St';
 
 import * as DND from '../dnd.js';
 import * as Main from '../main.js';
+import {userTime} from './dockPlaces.js';
 
 // Upper bound of the strip's height, as a fraction of the height it is
 // laid out in (see ControlsManagerLayout).
@@ -57,6 +61,9 @@ const SLOT_SCALE = 0.5;
 // How long a drag rests over a gap before its slot opens (and the gap
 // becomes a drop target), so passing between thumbnails doesn't part them.
 const SLOT_DELAY = 300; // ms
+
+// How long a file is held over a thumbnail before its workspace shows.
+const FILE_DELAY = 400; // ms
 
 // A window dragged out of a thumbnail, as for stock thumbnails
 // (workspaceThumbnail.js, windowPreview.js).
@@ -99,6 +106,7 @@ class StripWindow extends Clutter.Clone {
 
         // DND source
         this._delegate = this;
+        this.inStrip = true; // (overview.js: a file held here isn't for it)
         this._draggable = DND.makeDraggable(this, {
             restoreOnSuccess: false,
             dragActorMaxSize: DRAG_MAX_SIZE,
@@ -258,6 +266,11 @@ export const WorkspaceStrip = GObject.registerClass({
         this._pendingGapId = 0;
         this._slot = null; // the open slot's item
         this._insertSlot = null; // the slot a window was just dropped in
+        this._fileHold = {}; // holds compaction (holdFile())
+        this._fileTarget = -1; // the workspace a held file switches to
+        this._fileTargetId = 0;
+        this._fileSwitched = -1; // the one it just switched to
+        this._fileMonitor = null;
         this._swiping = false;
         this._heldWindow = null;
 
@@ -299,6 +312,11 @@ export const WorkspaceStrip = GObject.registerClass({
 
     _onDestroy() {
         this._cancelPendingGap();
+        this.holdFile(null);
+        if (this._fileMonitor) {
+            DND.removeDragMonitor(this._fileMonitor);
+            this._fileMonitor = null;
+        }
         this._vws?.holdCompaction(this, -1);
         if (this._dragMonitor) {
             DND.removeDragMonitor(this._dragMonitor);
@@ -365,6 +383,7 @@ export const WorkspaceStrip = GObject.registerClass({
         if (this._monitorIndex === monitorIndex)
             return;
         this.setDropTarget(null);
+        this.holdFile(null);
         this._monitorIndex = monitorIndex;
         [...this._items].forEach(item => this._destroyItem(item));
         this._slot = this._insertSlot = null;
@@ -759,8 +778,8 @@ export const WorkspaceStrip = GObject.registerClass({
     // out where it was.
     _syncDropRing() {
         const target = this._dropTarget;
-        const item = target && !target.gap
-            ? this._liveThumbnailItems()[target.index] ?? null : null;
+        const index = target ? target.gap ? -1 : target.index : this._fileTarget;
+        const item = this._liveThumbnailItems()[index] ?? null;
         if (item && item !== this._ringItem) {
             this._ringItem = item;
             this.queue_relayout();
@@ -839,8 +858,80 @@ export const WorkspaceStrip = GObject.registerClass({
         this._pendingGap = -1;
     }
 
+    // --- files dragged out of apps -----------------------------------------
+
+    // A file is held at a stage position over the strip; null: it left, or
+    // the drag ended. The ring shows around the thumbnail there, and after a
+    // rest the monitor switches to its workspace. Empty workspaces stay
+    // meanwhile, so the thumbnails don't move under the pointer.
+    holdFile(position) {
+        const vws = this._vws;
+        vws?.holdCompaction(this._fileHold, position ? this._monitorIndex : -1);
+        let index = -1;
+        if (vws && position) {
+            const [x, y] = position;
+            index = this._thumbnails.findIndex(thumbnail => {
+                const [ok, tx, ty] = thumbnail.transform_stage_point(x, y);
+                return ok && tx >= 0 && tx < thumbnail.width && ty >= 0 && ty < thumbnail.height;
+            });
+        }
+        // (The workspace counts as current once the switch is done.)
+        if (index !== this._fileSwitched)
+            this._fileSwitched = -1;
+        if (index === this._fileSwitched || index === vws?.getActive(this._monitorIndex))
+            index = -1;
+        if (index === this._fileTarget)
+            return;
+
+        this._fileTarget = index;
+        this._syncDropRing();
+        if (this._fileTargetId)
+            GLib.source_remove(this._fileTargetId);
+        this._fileTargetId = 0;
+        if (index < 0)
+            return;
+        this._fileTargetId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FILE_DELAY, () => {
+            this._fileTargetId = 0;
+            this._fileTarget = -1;
+            this._fileSwitched = index;
+            this._syncDropRing();
+            console.log(`turtle-strip: file held over m${this._monitorIndex} ws ${index}`);
+            vws.switchMonitor(this._monitorIndex, index, {time: userTime()});
+            return GLib.SOURCE_REMOVE;
+        });
+        GLib.Source.set_name_by_id(this._fileTargetId, '[gnome-shell] turtle strip file');
+    }
+
+    // In the overview (windowDrop.js follows the pointer for its strip).
+    _onFileOver() {
+        if (this._fitWidth)
+            return;
+        this.holdFile(global.get_pointer());
+        if (this._fileMonitor)
+            return;
+        const stop = () => {
+            this.holdFile(null);
+            DND.removeDragMonitor(this._fileMonitor);
+            this._fileMonitor = null;
+            Main.xdndHandler.disconnectObject(this);
+        };
+        this._fileMonitor = {
+            dragMotion: event => {
+                if (!this.contains(event.targetActor))
+                    stop();
+                return DND.DragMotionResult.CONTINUE;
+            },
+        };
+        DND.addDragMonitor(this._fileMonitor);
+        Main.xdndHandler.connectObject('drag-end', stop, this);
+    }
+
     // Draggable target interface: windows and apps (dropItem()).
     handleDragOver(source, _actor, x, y) {
+        if (source === Main.xdndHandler) {
+            this._onFileOver();
+            return DND.DragMotionResult.CONTINUE;
+        }
         const item = dropItem(source);
         const target = this._targetAt(x, y, item);
         this.setDropTarget(target);

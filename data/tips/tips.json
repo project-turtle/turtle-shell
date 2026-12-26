@@ -204,6 +204,11 @@
               "text": "Scroll the mouse wheel over the dock."
             },
             {
+              "icon": "folder-documents-symbolic",
+              "title": "Drag a file to an open window",
+              "text": "Hold the file over the app’s icon, then over a window preview. Drop it when the window opens."
+            },
+            {
               "icon": "tips-click-symbolic",
               "title": "Change app click behavior",
               "text": "Set **Click Action** to **Show Previews**, **Focus, Then Previews**, or **Focus Last Window**.",
@@ -424,6 +429,11 @@
               "icon": "tips-workspaces-symbolic",
               "title": "Scroll to switch workspaces",
               "text": "Point at the workspace indicator dots in the top bar and scroll."
+            },
+            {
+              "icon": "folder-documents-symbolic",
+              "title": "Drag a file to another workspace",
+              "text": "Hold the file over the workspace indicator dots, then over a workspace. Drop it in a window there."
             },
             {
               "icon": "view-reveal-symbolic",

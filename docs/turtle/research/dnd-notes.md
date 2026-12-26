@@ -25,4 +25,4 @@ Enabled by `dockFileDrop: true` and `dockFolders: true` in `data/modes/turtle.js
 
 - **Upstream Mutter 51 bug (X11 → Wayland drops on HiDPI screens):** `meta-xwayland-dnd.c`'s `repick_drop_surface` positions the hidden X11 drop proxy using Wayland logical coordinates instead of `meta_xwayland_get_effective_scale()`, breaking all X11 → Wayland drops on scaled screens (in stock GNOME too; works at 100% scale).
 - X11 drags emit no `dnd-position-change`, so dragging from an X11 app doesn't auto-reveal a hidden dock at the bottom edge.
-- Primary-monitor dock only; no hover spring-loading; no multi-select or item context menu inside the folder popup; 0.8 s post-drag window while the drop helper unmaps; strings not yet translatable.
+- Primary-monitor dock only; hovering an app icon opens its window picker (`dockDragPicker.js`), but folders don't spring open; no multi-select or item context menu inside the folder popup; 0.8 s post-drag window while the drop helper unmaps; strings not yet translatable.
