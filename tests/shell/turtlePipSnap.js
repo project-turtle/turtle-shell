@@ -293,6 +293,104 @@ async function testResize(P) {
     await landed(P, {h: 'right', v: 'bottom'}, 'grown by its app it stays in the corner');
 }
 
+// Past the side of the screen: only a part of it shows, which brings it back.
+async function testTuck(P) {
+    const PEEK = 24;
+    const handle = () => pip.snap._states.get(P).handle;
+    const tuckedLeft = () => {
+        const f = P.get_frame_rect();
+        const h = handle();
+        return pip.snap.describe(P).tucked && f.x + f.width === mon.x + PEEK &&
+            h?.visible && h.x === mon.x && h.width === PEEK && h.y === f.y && h.height === f.height;
+    };
+    const rested = async message => {
+        await waitFor(() => !pip.snap.describe(P)?.gliding, `${message}: to rest`);
+        await settle();
+    };
+    // Dragged until the pointer is at the side.
+    const tuck = async options => {
+        await throwFromMiddle(P, mon.x + 5 - (mon.x + (mon.width - P.get_frame_rect().width) / 2 + GRAB_X),
+            0, {ms: 400, held: true, ...options});
+        await rested('tucked away');
+    };
+    // Presses what shows of it, and moves by (dx, dy) before letting go.
+    const pull = async (dx, dy) => {
+        const f = P.get_frame_rect();
+        const [x, y] = [mon.x + 10, f.y + f.height / 2];
+        pointer.notify_absolute_motion(now(), x, y);
+        await Scripting.sleep(150);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        let ahead = 0;
+        for (let i = 1; i <= 20 && (dx || dy); i++) {
+            pointer.notify_absolute_motion(now(), x + dx * i / 20, y + dy * i / 20);
+            // eslint-disable-next-line no-await-in-loop
+            await Scripting.sleep(20);
+            ahead = Math.max(ahead, P.get_frame_rect().x - f.x - dx * i / 20);
+        }
+        if (dx || dy)
+            await Scripting.sleep(400);
+        pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        await Scripting.sleep(40);
+        await rested('let go of');
+        return ahead;
+    };
+
+    await tuck();
+    check(tuckedLeft(), `let go of past the side, only a part of it shows (${place(P)})`);
+    const size = P.get_frame_rect();
+    check(P.get_monitor() === mon.index, 'it is still on its monitor');
+    check(display.focus_window !== P, 'without the focus');
+    await screenshot('tucked');
+
+    await pull(0, 0);
+    check(!pip.snap.describe(P).tucked && atEdges(P, {h: 'left', v: null}) && !handle().visible,
+        `clicked, it comes back to its edge (${place(P)})`);
+
+    await tuck();
+    const {y} = P.get_frame_rect();
+    await pull(0, 90);
+    check(tuckedLeft() && P.get_frame_rect().y === y + 90,
+        `dragged along the side it stays tucked away (${place(P)})`);
+    let ahead;
+    await pull(20, 0);
+    check(tuckedLeft(), `pulled only a little, it goes back (${place(P)})`);
+    ahead = await pull(45, 0);
+    check(!pip.snap.describe(P).tucked && atEdges(P, {h: 'left', v: null}),
+        `pulled out some more, it comes out (${place(P)})`);
+    check(ahead <= 2, `it followed the pointer (ahead by ${ahead})`);
+    await tuck();
+    ahead = await pull(150, 0);
+    check(!pip.snap.describe(P).tucked && atEdges(P, {h: 'left', v: null}),
+        `pulled out, it stays out (${place(P)})`);
+    check(ahead <= 2, `it followed the pointer out (ahead by ${ahead})`);
+
+    // Through the overview, and resized.
+    await tuck();
+    Main.overview.show();
+    await waitFor(() => Main.overview._shown && !Main.overview.animationInProgress, 'the overview');
+    check(!handle().visible, 'nothing covers the overview');
+    Main.overview.hide();
+    await waitFor(() => !Main.overview.visible, 'the overview to hide');
+    await settle();
+    check(tuckedLeft() && P.get_frame_rect().width === size.width, 'after the overview it is still tucked away');
+
+    // Not where the other monitor would show it.
+    settings.set_string('snap-to', 'off');
+    P.move_frame(true, mon.x + mon.width - Math.round(size.width * 0.6), size.y);
+    await settle();
+    settings.set_string('snap-to', 'edges');
+    await landed(P, {h: 'right', v: null}, 'next to another monitor it stays in full');
+    check(!pip.snap.describe(P).tucked, 'and isn\'t tucked away');
+
+    // Snapping turned off brings it back.
+    await tuck();
+    settings.set_string('snap-to', 'off');
+    await settle();
+    check(P.get_frame_rect().x >= mon.x, `with Snap To off it is back (${rectStr(P.get_frame_rect())})`);
+    settings.set_string('snap-to', 'edges');
+    await rested('snapping again');
+}
+
 async function testTopBar(M, P) {
     const {panelLook} = Main;
     await throwFromMiddle(P, 240, -150);
@@ -476,6 +574,7 @@ export async function run() {
         settings.set_string('snap-to', 'edges');
         await testThrows(P);
         await testCorners(P);
+        await testTuck(P);
         await testResize(P);
         await testTopBar(M, P);
         await testOthers(P);

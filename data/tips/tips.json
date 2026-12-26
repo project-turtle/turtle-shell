@@ -505,7 +505,7 @@
             "Drag a picture-in-picture window toward a corner or edge.",
             "Release it to let it glide into place."
           ],
-          "note": "Off by default. Set **Snap To** to **Edges & Corners** or **Corners Only** in Settings first.",
+          "note": "Off by default. Set **Snap To** to **Edges & Corners** or **Corners Only** in Settings first. To tuck a window away, drag it past the left or right side of the screen. Click the part that shows to bring it back.",
           "opens": { "settings": "windows picture-in-picture", "where": "Settings → Windows → Picture-in-Picture" }
         },
         {

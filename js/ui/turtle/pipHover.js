@@ -15,6 +15,8 @@
 //    menu. Used that way, it is left alone until the pointer leaves it.
 //    Letting go of Super after that doesn't open the overview (after a
 //    short tap it still does).
+//  - Tucked away at the side of the screen (pipSnap.js) it does neither, and
+//    brought back it is left alone until the pointer leaves it.
 //
 // Clicks go through a window whose surfaces aren't reactive (ClickThrough):
 // Clutter picks what is underneath, for Wayland and X11 windows alike. So do
@@ -167,6 +169,19 @@ export class PipHover {
         return this._usedSuper && nowMs() - this._heldUntil < RELEASE_GRACE_MS;
     }
 
+    /**
+     * Leaves the window alone until the pointer leaves it.
+     *
+     * @param {Meta.Window} window
+     */
+    use(window) {
+        const state = this._states.get(window);
+        if (!state)
+            return;
+        state.used = true;
+        this.sync();
+    }
+
     // A press with Super held: whether a PiP's app gets it, instead of mutter
     // moving the window. Super may be noticed only now, with the press on its
     // way to the window underneath; sync() has the pointer on the PiP then.
@@ -205,7 +220,8 @@ export class PipHover {
         // Over the overview it is its copy that counts.
         if (Main.overview.visible)
             return !!this._manager.overviewLayer?.isHovered(window);
-        if (window.minimized || !this._floats(window) || !this._manager.isShown(window))
+        if (window.minimized || !this._floats(window) || !this._manager.isShown(window) ||
+            this._manager.snap?.isTucked(window))
             return false;
         const r = window.get_frame_rect();
         return px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height;

@@ -244,7 +244,9 @@ async function testGhost(M, P) {
     superKey(false);
     await settle(300);
     f = P.get_frame_rect();
-    check(rectStr(M.get_frame_rect()) === size && display.focus_window === M,
+    await moveTo(mon.x + 250, mon.y + 600);
+    await waitFor(() => display.focus_window === M, 'the focus to return as the pointer leaves');
+    check(rectStr(M.get_frame_rect()) === size,
         `resized with Super held, only it changed (${rectStr(f)}; ${size} -> ${rectStr(M.get_frame_rect())})`);
     display.disconnect(begin);
     P.move_resize_frame(true, mon.x + 480, mon.y + 260, width, f.height);

@@ -50,7 +50,7 @@ turtleAppTintPortal   | vm  | user   | 1 | 150 | -         | TURTLE_APP_TINT=1 G
 turtleAppTintFiles    | vm  | user   | 1 | 150 | -         | TURTLE_APP_TINT=1 GSETTINGS_BACKEND=keyfile                         | core
 tipsPictures          | vm  | user   | 1 | 240 | -         | -                                                                   | core
 tipsApp               | vm  | user   | 1 | 240 | -         | TURTLE_TIPS=1 TURTLE_SPOTLIGHT=1 TURTLE_LAUNCHERS=1 TURTLE_PANEL=1  | core
-turtleBackgroundClick | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PER_MONITOR_WORKSPACES=1           | core
+turtleBackgroundClick | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PIP=1 TURTLE_PER_MONITOR_WORKSPACES=1 | core
 turtleBackgroundDrag  | all | user   | 1 | 150 | -         | TURTLE_BACKGROUND_CLICK=1 TURTLE_PER_MONITOR_WORKSPACES=1           | core
 dockPlaces            | all | user   | 1 | 150 | -         | -                                                                   | core
 # Settled heavy Turtle subsystems (DnD & folder popups)

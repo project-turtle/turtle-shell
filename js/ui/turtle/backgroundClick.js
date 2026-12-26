@@ -430,7 +430,13 @@ export class BackgroundClick {
     // is a companion opened from the window with the focus.
     _sharesFocus(window, shown, isFocused) {
         // A window can get the focus just before its actor shows.
-        const focused = [global.display.focus_window, ...shown].find(w => w && isFocused(w));
+        let focused = [global.display.focus_window, ...shown].find(w => w && isFocused(w));
+        // A clicked PiP only borrows the focus (pip.js).
+        if (Main.pip?.isPip(focused)) {
+            focused = Main.pip.focusTarget(focused);
+            if (window === focused)
+                return true;
+        }
         if (!focused)
             return false;
         if (this.isCompanion(focused))

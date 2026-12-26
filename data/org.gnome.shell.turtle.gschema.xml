@@ -1044,7 +1044,7 @@
     <key name="enabled" type="b">
       <default>true</default>
       <summary>Treat picture-in-picture windows specially</summary>
-      <description>On: PiP windows stay above other windows, stay out of the dock, Super+Tab and the overview's window previews, and only take the focus while clicked. Off: they are ordinary windows.</description>
+      <description>On: PiP windows stay above other windows, stay out of the dock, Super+Tab and the overview's window previews, and only take the focus from a click, until the pointer leaves them. Off: they are ordinary windows.</description>
     </key>
     <key name="titles" type="as">
       <default>['Picture-in-Picture', 'Picture in picture', 'Picture-in-picture']</default>
@@ -1064,7 +1064,7 @@
       </choices>
       <default>'off'</default>
       <summary>Where PiP windows snap to</summary>
-      <description>'edges': let go of or thrown, a PiP glides to an edge or corner of its monitor and stays there; the top bar pushes it down as it shows, and it goes back up as the bar hides. 'corners': the same, but only to the corners. 'off': it stays where it is put.</description>
+      <description>'edges': let go of or thrown, a PiP glides to an edge or corner of its monitor and stays there; the top bar pushes it down as it shows, and it goes back up as the bar hides. 'corners': the same, but only to the corners. With either, one let go of with a third of it or more past the left or right side of the screen is tucked away there, with only a bit of it showing. 'off': it stays where it is put.</description>
     </key>
     <key name="snap-gap" type="b">
       <default>true</default>
