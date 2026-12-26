@@ -19,10 +19,10 @@
 //  - activating the app (a dock click, Spotlight) goes to one of its other
 //    windows, never the PiP (which, being on every workspace, ShellApp
 //    would otherwise prefer).
-//  - the focus only while clicked: when mutter hands it the focus
-//    otherwise (it opened, the focused window closed, it was activated)
-//    the focus goes back to the last window used, and after a click on it
-//    as soon as the button is released, so typing goes on where it was.
+//  - the focus from a click on it until the pointer leaves it (or it leaves
+//    the pointer): then the focus goes back to the last window used, so
+//    typing goes on where it was. At once when mutter hands it the focus
+//    otherwise (it opened, the focused window closed, it was activated).
 //    An explicit choice (Main.activateWindow()) lets it keep the focus.
 //  - the dock slides away when it covers the dock, as for any window.
 //  - with `snap-to` it rests at the edges and corners of the screen (or
@@ -68,8 +68,6 @@ const BUTTONS_MASK = Clutter.ModifierType.BUTTON1_MASK |
 
 // How often a click's release is checked for.
 const RELEASE_POLL_MS = 30;
-// Gives up waiting for the release after this long.
-const RELEASE_TIMEOUT_MS = 60000;
 // In the overview's corner: gap to the screen's edges.
 const CORNER_MARGIN = 24;
 // Room left for the workspace strip at the top of a monitor in the overview
@@ -282,7 +280,8 @@ export class PipManager {
         this._lastFocus = null;
         this._allowed = null;
         this._grabbed = null;
-        this._releaseId = 0;
+        // The clicked PiP that has the focus: {window, pollId}.
+        this._held = null;
         this._refocusId = 0;
         this._overviewLayer = null;
         this._snap = null;
@@ -440,8 +439,10 @@ export class PipManager {
         window.disconnectObject(this);
         this._windows.delete(window);
         this._pips.delete(window);
-        this._snap?.remove(window);
+        this._snap?.remove(window, {gone: true});
         this._hover?.remove(window, {gone: true});
+        if (this._held?.window === window)
+            this._stopHolding();
         if (this._lastFocus === window)
             this._lastFocus = null;
         if (this._grabbed === window)
@@ -488,6 +489,8 @@ export class PipManager {
             this._pips.delete(window);
             this._snap?.remove(window);
             this._hover?.remove(window);
+            if (this._held?.window === window)
+                this._stopHolding();
             pipLog(`${describe(window)} is no longer a PiP`);
             this._revert(window, applied);
         } else {
@@ -580,9 +583,13 @@ export class PipManager {
         return window.located_on_workspace(global.workspace_manager.get_active_workspace());
     }
 
-    // The window the focus goes back to from a PiP: the last one used, if
-    // still on screen, else the most recent one on screen.
-    _focusTarget(pip) {
+    /**
+     * @param {Meta.Window} pip
+     * @returns {?Meta.Window} the window the focus goes back to from a PiP:
+     *   the last one used, if still on screen, else the most recent one on
+     *   screen
+     */
+    focusTarget(pip) {
         const usable = w => w && w !== pip && !this._gone.has(w) && !this.isPip(w) &&
             !w.minimized && w.get_compositor_private() && this.isShown(w);
         if (usable(this._lastFocus))
@@ -621,14 +628,17 @@ export class PipManager {
             return;
         if (!this.isPip(focus)) {
             this._lastFocus = focus;
+            this._stopHolding();
             return;
         }
+        if (this._held?.window === focus)
+            return;
         if (this._allowed === focus) {
             this._allowed = null;
             return;
         }
         if (this._pressedOn(focus))
-            this._returnAfterRelease(focus);
+            this._holdFocus(focus);
         else
             this._queueRefocus(focus, 'not clicked');
     }
@@ -647,7 +657,7 @@ export class PipManager {
     _refocus(pip, reason) {
         if (global.display.focus_window !== pip)
             return;
-        const target = this._focusTarget(pip);
+        const target = this.focusTarget(pip);
         const time = global.display.get_current_time_roundtrip();
         pipLog(`focus off ${describe(pip)} (${reason}) -> ${target ? describe(target) : 'none'}`);
         if (target)
@@ -656,20 +666,72 @@ export class PipManager {
             global.display.unset_input_focus(time);
     }
 
-    _returnAfterRelease(pip) {
-        if (this._releaseId)
-            GLib.source_remove(this._releaseId);
-        const until = GLib.get_monotonic_time() + RELEASE_TIMEOUT_MS * 1000;
-        this._releaseId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, RELEASE_POLL_MS, () => {
-            const [, , mods] = global.get_pointer();
-            if ((mods & BUTTONS_MASK || this._grabbed === pip) &&
-                GLib.get_monotonic_time() < until)
-                return GLib.SOURCE_CONTINUE;
-            this._releaseId = 0;
-            if (!this._gone.has(pip))
-                this._refocus(pip, 'click released');
-            return GLib.SOURCE_REMOVE;
+    // Clicked, it keeps the focus until the pointer leaves it.
+    _holdFocus(window) {
+        this._stopHolding();
+        const held = this._held = {window, pollId: 0};
+        const check = () => this._checkHeld();
+        // (Shell event handlers never see the pointer over a window.)
+        global.backend.get_cursor_tracker().connectObject(
+            'position-invalidated', check, held);
+        // It may leave the pointer, too: thrown, or smaller.
+        window.connectObject(
+            'position-changed', check,
+            'size-changed', check,
+            held);
+        this._checkHeld();
+    }
+
+    _stopHolding() {
+        const held = this._held;
+        if (!held)
+            return;
+        this._held = null;
+        if (held.pollId)
+            GLib.source_remove(held.pollId);
+        global.backend.get_cursor_tracker().disconnectObject(held);
+        held.window.disconnectObject(held);
+    }
+
+    _checkHeld() {
+        const held = this._held;
+        if (!held)
+            return;
+        const {window} = held;
+        const [px, py, mods] = global.get_pointer();
+        if (mods & BUTTONS_MASK || this._grabbed === window) {
+            // (Nothing tells of the release.)
+            held.pollId ||= GLib.timeout_add(GLib.PRIORITY_DEFAULT, RELEASE_POLL_MS, () => {
+                const [, , now] = global.get_pointer();
+                if (now & BUTTONS_MASK || this._grabbed === window)
+                    return GLib.SOURCE_CONTINUE;
+                held.pollId = 0;
+                this._checkHeld();
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+        // (With a menu of the shell open: once it is closed.)
+        if (Main.modalCount > 0 || this._isOver(window, px, py))
+            return;
+        this._stopHolding();
+        this._queueRefocus(window, 'pointer left');
+    }
+
+    // Whether the pointer is over the window, or a menu or dialog of it.
+    _isOver(window, px, py) {
+        if (this._snap?.isTucked(window))
+            return false;
+        const contains = w => {
+            const r = w.get_frame_rect();
+            return px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height;
+        };
+        let over = contains(window);
+        window.foreach_transient(w => {
+            over ||= !w.is_hidden() && contains(w);
+            return !over;
         });
+        return over;
     }
 
     _onGrabEnd(window) {
@@ -713,8 +775,7 @@ export class PipManager {
         this._snap = null;
         this._overviewLayer?.destroy();
         this._overviewLayer = null;
-        if (this._releaseId)
-            GLib.source_remove(this._releaseId);
+        this._stopHolding();
         if (this._refocusId)
             GLib.source_remove(this._refocusId);
         for (const window of this._windows) {

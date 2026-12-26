@@ -42,6 +42,7 @@ const colorStr = c => `rgb(${c.red}, ${c.green}, ${c.blue})`;
 
 const TITLES = ['BgClick-A', 'BgClick-B'];
 const COMPANION = 'BgClick-Companion';
+const PIP = 'Picture-in-Picture';
 const COMPANION_APP = 'org.gnome.NautilusPreviewer';
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -99,6 +100,15 @@ app.connect('activate', () => {
             windows.companion = win;
         },
         orphan: () => windows.companion.set_transient_for(null),
+        // 'pip' opens a picture-in-picture window, 'closepip' closes it.
+        pip() {
+            const win = new Gtk.Window({title: '${PIP}', decorated: false, resizable: false,
+                default_width: 160, default_height: 100, css_classes: ['companion']});
+            watch(win, '${PIP}');
+            win.present();
+            windows.pip = win;
+        },
+        closepip: () => windows.pip.close(),
         close: () => windows.companion.close(),
     };
     const stdin = new Gio.DataInputStream({
@@ -545,8 +555,27 @@ export async function run() {
         moveTo(bx, by);
         await settle();
 
-        // 3. A companion over A, opened from it (the Files preview).
+        // A clicked picture-in-picture window has the focus until the pointer
+        // leaves it: the window used before it stays as it is.
         await setDim(true);
+        await focus(a);
+        command('pip');
+        await waitFor(() => Main.pip.isPip(find(PIP)), 'the PiP opens');
+        const pip = find(PIP);
+        await place(pip, left + 180, top + 100);
+        await waitFor(() => dimmed(b) && !dimmed(a), `PiP: B is dimmed, A isn't (${dimState()})`);
+        mark = await click(pip);
+        await settle(300);
+        check(pressesSince(mark, pip).length === 1 && global.display.focus_window === pip,
+            'PiP: a click goes into it and focuses it');
+        check(dimmed(b) && !dimmed(a), `PiP: A still isn't dimmed (${dimState()})`);
+        mark = await click(a, {at: [left + 90, top + 200]});
+        check(pressesSince(mark, a).length === 1 && global.display.focus_window === a,
+            `PiP: the next click goes right into A (${eventsSince(mark).join('; ')})`);
+        command('closepip');
+        await waitFor(() => !find(PIP), 'the PiP closes');
+
+        // 3. A companion over A, opened from it (the Files preview).
         await focus(a);
         command('companion');
         await waitFor(() => find(COMPANION)?.get_compositor_private()?.visible, 'the companion maps');

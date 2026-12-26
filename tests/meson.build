@@ -244,7 +244,7 @@ shell_tests = [
   },
   {
     'name': 'turtleBackgroundClick',
-    'env': {'TURTLE_BACKGROUND_CLICK': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
+    'env': {'TURTLE_BACKGROUND_CLICK': '1', 'TURTLE_PIP': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
   {
     'name': 'turtleBackgroundDrag',

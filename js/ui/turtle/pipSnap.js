@@ -17,6 +17,12 @@
 //    edge as it goes. That goes for any spot the bar reaches.
 //  - A new PiP opens at the last spot used, or the bottom right corner, or
 //    another corner if a PiP is there already.
+//  - Let go of with a good part of it past the left or right side of the
+//    screen, it is tucked away there: only PEEK of it shows. Clicked, that
+//    part brings it back to the edge; dragged, it pulls it out. The app
+//    doesn't hear of either: a handle (an invisible actor) covers the part.
+//    Not at a side with another monitor next to it, which would show the
+//    rest of the window.
 //  - Not snapping (`snap-to` 'off'), a PiP only has a spot once it dodged,
 //    until it is moved.
 //  - Dodging, it slides off the screen at the edge it is at and back in at
@@ -38,6 +44,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
 import St from 'gi://St';
@@ -50,6 +57,15 @@ const GAP = 12; // px
 // This close to a second edge, it takes the corner: a share of the
 // monitor's shorter side.
 const CORNER_SHARE = 0.12;
+
+// What shows of one that is tucked away.
+const PEEK = 24; // px
+// It is tucked away if this much of its width is past the side.
+const TUCK_SHARE = 1 / 3;
+// Pulled this far out of there, it stays out.
+const PULL_OUT = 40; // px
+// Moved less than this, what shows of it was clicked.
+const CLICK_SLOP = 8; // px
 
 // The pointer's speed is taken over this long before the release.
 const VELOCITY_WINDOW = 100; // ms
@@ -183,7 +199,8 @@ export class PipSnap {
         this._gap = manager.settings.get_boolean('snap-gap');
         this._constraint = new PipSnapConstraint(this);
         // window -> {
-        //   spot: see pickSpot(),
+        //   spot: see pickSpot(); with `tucked` if it is tucked away at `h`,
+        //   handle: the actor over what shows of it then,
         //   monitor, area: its index and place,
         //   inset: how far down the top bar reached last (_topInset()),
         //   flight: {x, y, vx, vy, released} while gliding,
@@ -191,6 +208,9 @@ export class PipSnap {
         //     or comes in at, target: the spot it goes to, x, y: how far
         //     its actor is from its place, timeline} while dodging,
         //   grab: {start, samples, filled} while moved or resized,
+        //   pull: {side, start: its frame, x, y, time: of the last move,
+        //     clicked: not moved yet, handedOver: to mutter, as a grab, grab:
+        //     ours before that} while pulled from where it is tucked away,
         //   untiling: mutter tiled it at the end of a move, to be undone,
         //   redocking: its monitor changed, about to glide to its edges there,
         //   restoring: timeout id while it gets its size back after full
@@ -218,7 +238,11 @@ export class PipSnap {
         Main.virtualWorkspaces?.connectObject('changed', follow, this);
         Main.overview.connectObject(
             // (Its copy there would not slide along.)
-            'showing', () => this._finishSlides(),
+            'showing', () => {
+                this._finishSlides();
+                for (const [window, state] of this._states)
+                    this._syncHandle(window, state);
+            },
             'hidden', follow,
             this);
         global.display.connectObject(
@@ -244,6 +268,7 @@ export class PipSnap {
                 this._settle(window, state);
             } else {
                 this._stopSlide(window, state);
+                this._untuck(window, state);
                 state.spot = state.flight = null;
             }
         }
@@ -277,7 +302,7 @@ export class PipSnap {
         if (this._states.has(window))
             return;
         const state = {
-            spot: null, monitor: -1, area: null, inset: 0,
+            spot: null, handle: null, pull: null, monitor: -1, area: null, inset: 0,
             flight: null, slide: null, grab: null, untiling: false, redocking: false,
             restoring: 0,
         };
@@ -300,12 +325,20 @@ export class PipSnap {
         }
     }
 
-    /** @param {Meta.Window} window */
-    remove(window) {
+    /**
+     * @param {Meta.Window} window
+     * @param {object} [params]
+     * @param {boolean} [params.gone] - it is closed: leave it where it is
+     */
+    remove(window, {gone = false} = {}) {
         const state = this._states.get(window);
         if (!state)
             return;
         this._stopSlide(window, state);
+        if (!gone)
+            this._untuck(window, state);
+        this._endPull(state);
+        state.handle?.destroy();
         this._stopRestoring(state);
         if (state.grab)
             global.stage.disconnectObject(state.grab);
@@ -336,15 +369,28 @@ export class PipSnap {
 
     /**
      * @param {Meta.Window} window
-     * @returns {?object} the edges it rests at or glides to ({h, v}), and
-     *   whether it glides (tests)
+     * @returns {?object} the edges it rests at or glides to ({h, v}), whether
+     *   it is tucked away there, and whether it glides (tests)
      */
     describe(window) {
         const state = this._states.get(window);
         const spot = state?.slide?.target ?? state?.spot;
         if (!spot)
             return null;
-        return {h: spot.h, v: spot.v, gliding: !!state.flight || !!state.slide};
+        return {
+            h: spot.h, v: spot.v, tucked: !!spot.tucked,
+            gliding: !!state.flight || !!state.slide,
+        };
+    }
+
+    /**
+     * @param {Meta.Window} window
+     * @returns {boolean} whether the window is tucked away at the side of the
+     *   screen, or on its way there
+     */
+    isTucked(window) {
+        const state = this._states.get(window);
+        return !!state?.spot?.tucked && !state.grab && !state.pull;
     }
 
     /**
@@ -368,7 +414,7 @@ export class PipSnap {
     dodge(window, px, py) {
         const state = this._states.get(window);
         // (One that glides is on its way already; see _onFrame().)
-        if (!state || state.flight || state.slide || state.grab ||
+        if (!state || state.flight || state.slide || state.grab || state.spot?.tucked ||
             state.untiling || state.redocking || window.is_fullscreen() || filled(window) || !this._locate(window, state))
             return false;
         const frame = window.get_frame_rect();
@@ -575,6 +621,12 @@ export class PipSnap {
     _restingPlace(window, state, width, height, spot = state.spot) {
         const {x1, y1, x2, y2} = this._bounds(window, state, width, height);
         const along = {left: x1, right: x2, top: y1, bottom: y2};
+        if (spot.tucked) {
+            const {area} = state;
+            const peek = PEEK * St.ThemeContext.get_for_stage(global.stage).scale_factor;
+            along.left = area.x + peek - width;
+            along.right = area.x + area.width - peek;
+        }
         return {
             x: Math.round(along[spot.h] ?? Math.clamp(spot.x, x1, x2)),
             y: Math.round(along[spot.v] ?? Math.clamp(spot.y, y1, y2)),
@@ -588,6 +640,161 @@ export class PipSnap {
             Math.min(state.area.width, state.area.height) * CORNER_SHARE,
             this._mode === 'corners');
     }
+
+    // --- tucked away --------------------------------------------------------
+
+    // Whether there is no other monitor at that side of the window's.
+    _canTuck(state, side) {
+        const {area} = state;
+        const beside = {...area, x: area.x + (side === 'left' ? -area.width : area.width)};
+        return !Main.layoutManager.monitors.some(m => overlaps(m, beside));
+    }
+
+    // The side a window let go of there is tucked away at, if any. pull: what
+    // it was pulled from.
+    _tuckSide(state, frame, velocity, pull) {
+        const {area} = state;
+        const past = {
+            left: area.x - frame.x,
+            right: frame.x + frame.width - area.x - area.width,
+        };
+        const side = past.left > past.right ? 'left' : 'right';
+        const inwards = side === 'left' ? 1 : -1;
+        if (past[side] < frame.width * TUCK_SHARE || velocity.x * inwards >= THROW_VELOCITY)
+            return null;
+        if (pull?.side === side && (frame.x - pull.start.x) * inwards >= PULL_OUT)
+            return null;
+        return this._canTuck(state, side) ? side : null;
+    }
+
+    // Puts it back at its edge at once.
+    _untuck(window, state) {
+        if (!state.spot?.tucked)
+            return;
+        state.spot.tucked = false;
+        if (!state.grab)
+            this._endPull(state);
+        if (this._holds(window, state))
+            this._rest(window, state);
+        else
+            this._syncHandle(window, state);
+    }
+
+    // Covers what shows of a window that is tucked away.
+    _syncHandle(window, state) {
+        // (It is what is being dragged.)
+        if (state.pull && !state.grab)
+            return;
+        const shown = !!state.spot?.tucked && !state.flight && this._holds(window, state) &&
+            !window.minimized && !Main.overview.visible && this._manager.isShown(window);
+        if (!shown) {
+            state.handle?.hide();
+            return;
+        }
+        state.handle ??= this._createHandle(window, state);
+        const {area} = state;
+        const frame = window.get_frame_rect();
+        const x = Math.max(frame.x, area.x);
+        state.handle.set({
+            x, y: frame.y,
+            width: Math.min(frame.x + frame.width, area.x + area.width) - x,
+            height: frame.height,
+            visible: true,
+        });
+    }
+
+    _createHandle(window, state) {
+        const handle = new Clutter.Actor({name: 'turtlePipHandle', reactive: true});
+        // From the press on, for clicks too.
+        const pan = new Clutter.PanGesture({
+            required_button: Clutter.BUTTON_PRIMARY,
+            begin_threshold: 0,
+        });
+        pan.connect('recognize', () => {
+            if (!this.isTucked(window))
+                return;
+            const start = window.get_frame_rect();
+            state.pull = {
+                side: state.spot.h, start, x: start.x, y: start.y,
+                time: 0, clicked: true, handedOver: false,
+                // Else the windows it comes over get the pointer.
+                grab: global.stage.grab(handle),
+            };
+            this._manager.hover?.use(window);
+        });
+        pan.connect('pan-update', () => this._pull(window, state, pan));
+        pan.connect('end', () => this._letGo(window, state, pan));
+        pan.connect('cancel', () => this._letGo(window, state, pan));
+        handle.add_action(pan);
+        // (Under the dock and the top bar, as the window.)
+        Main.layoutManager.uiGroup.insert_child_above(handle, global.window_group);
+        return handle;
+    }
+
+    // The first bit of the way out is not mutter's: it keeps more of a window
+    // it moves on the screen than PEEK, and the window would jump there.
+    _pull(window, state, pan) {
+        const {pull} = state;
+        if (!pull || pull.handedOver)
+            return;
+        const delta = pan.get_accumulated_delta_abs();
+        if (pull.clicked && delta.length() < CLICK_SLOP)
+            return;
+        pull.clicked = false;
+        pull.time = GLib.get_monotonic_time() / 1000;
+        const {side, start} = pull;
+        const out = Math.max(0, side === 'left' ? delta.get_x() : -delta.get_x());
+        pull.x = Math.round(start.x + (side === 'left' ? out : -out));
+        pull.y = Math.round(start.y + delta.get_y());
+        this._place(window, pull.x, pull.y);
+
+        const {area} = state;
+        const shows = side === 'left'
+            ? pull.x + start.width - area.x : area.x + area.width - pull.x;
+        // (constrain_partially_onscreen() in mutter's constraints.c)
+        if (shows < Math.clamp(start.width / 4, 10, 75))
+            return;
+        const event = pan.get_point_event(0);
+        const sprite = global.stage.get_context().get_backend().get_sprite(global.stage, event);
+        // (Before the grab cancels the gesture.)
+        pull.handedOver = true;
+        pull.handedOver = window.begin_grab_op(Meta.GrabOp.MOVING, sprite, event.get_time(),
+            pan.get_centroid_abs());
+        if (pull.handedOver)
+            this._dropGrab(pull);
+    }
+
+    _letGo(window, state, pan) {
+        if (!state.pull || state.pull.handedOver)
+            return;
+        const pull = this._endPull(state);
+        if (pull.clicked) {
+            state.spot.tucked = false;
+            this._glide(window, state);
+            return;
+        }
+        // (That of its last moves, however long ago they were.)
+        const held = GLib.get_monotonic_time() / 1000 - pull.time > VELOCITY_WINDOW;
+        const velocity = held ? Graphene.Vec2.zero() : pan.get_velocity_abs();
+        this._settle(window, state,
+            {x: velocity.get_x() * 1000, y: velocity.get_y() * 1000}, pull);
+    }
+
+    _dropGrab(pull) {
+        pull.grab?.dismiss();
+        pull.grab = null;
+    }
+
+    // Returns the pull it was, if any.
+    _endPull(state) {
+        const {pull} = state;
+        state.pull = null;
+        if (pull)
+            this._dropGrab(pull);
+        return pull;
+    }
+
+    // --- next to others -----------------------------------------------------
 
     // Where the other PiPs of its monitor rest, or are about to.
     _others(window, state) {
@@ -621,7 +828,7 @@ export class PipSnap {
 
     // Whether we decide where it is now.
     _holds(window, state) {
-        return !!state.spot && !state.grab && !state.untiling &&
+        return !!state.spot && !state.grab && !state.pull && !state.untiling &&
             !window.is_fullscreen() && !filled(window) && this._located(state);
     }
 
@@ -639,6 +846,12 @@ export class PipSnap {
         }
         if (state.untiling) {
             info.set_rect(window.get_frame_rect());
+            return true;
+        }
+        if (state.pull && !state.grab) {
+            const {x, y} = state.pull;
+            const {width, height} = info.new_rect;
+            info.set_rect(new Mtk.Rectangle({x, y, width, height}));
             return true;
         }
         if (!this._holds(window, state))
@@ -665,6 +878,7 @@ export class PipSnap {
     // mutter would keep it that large: _place() waits until then.
     _onFullscreen(window, state) {
         this._stopRestoring(state);
+        this._syncHandle(window, state);
         if (window.is_fullscreen())
             return;
         state.restoring = GLib.timeout_add(GLib.PRIORITY_DEFAULT, RESTORE_TIMEOUT, () => {
@@ -681,15 +895,20 @@ export class PipSnap {
     }
 
     _place(window, x, y) {
-        if (this._states.get(window)?.restoring)
+        const state = this._states.get(window);
+        if (state?.restoring)
             return;
         const frame = window.get_frame_rect();
         x = Math.round(x);
         y = Math.round(y);
         if (frame.x === x && frame.y === y)
             return;
+        // Moved straight up or down with most of it off the screen, mutter
+        // finds no place for it and warns. (_constrain() sets x right.)
+        const {area} = state;
+        const past = x < area.x || x + frame.width > area.x + area.width;
         this._placing = true;
-        window.move_frame(true, x, y);
+        window.move_frame(true, past && x === frame.x ? x + 1 : x, y);
         this._placing = false;
         // (After the move: the window's actor moves after position-changed.)
         this._manager.overviewLayer?.layout();
@@ -700,6 +919,7 @@ export class PipSnap {
         const {width, height} = window.get_frame_rect();
         const {x, y} = this._restingPlace(window, state, width, height);
         this._place(window, x, y);
+        this._syncHandle(window, state);
     }
 
     // The resting ones follow the top bar (and their own size). The gliding
@@ -709,16 +929,22 @@ export class PipSnap {
         for (const [window, state] of this._states) {
             if (!state.flight && !state.redocking && this._holds(window, state))
                 this._rest(window, state);
+            else
+                this._syncHandle(window, state);
         }
     }
 
     // Picks the spot for where the window is and how fast it moves, and
-    // glides there.
-    _settle(window, state, velocity = {x: 0, y: 0}) {
+    // glides there. pull: what it was pulled from.
+    _settle(window, state, velocity = {x: 0, y: 0}, pull = null) {
         if (window.is_fullscreen() || filled(window) || !this._locate(window, state))
             return;
-        state.spot = this._spotAt(window, state, window.get_frame_rect(), velocity);
+        const frame = window.get_frame_rect();
+        state.spot = this._spotAt(window, state, frame, velocity);
         this._lastSpot = {...state.spot};
+        const side = this._tuckSide(state, frame, velocity, pull);
+        if (side)
+            Object.assign(state.spot, {h: side, tucked: true});
         this._glide(window, state, velocity);
     }
 
@@ -730,6 +956,7 @@ export class PipSnap {
         }
         const {x, y} = window.get_frame_rect();
         state.flight = {x, y, vx: velocity.x, vy: velocity.y, released: false};
+        this._syncHandle(window, state);
         if (this._timeline)
             return;
         this._lastFrame = GLib.get_monotonic_time();
@@ -799,7 +1026,8 @@ export class PipSnap {
             const stopped = Math.clamp(next, Math.min(low, at), Math.max(high, at));
             return [stopped, stopped === next ? (v - STIFFNESS * pull * dt) * decay : 0];
         };
-        [flight.x, flight.vx] = step(flight.x, flight.vx, target.x, x1, x2);
+        [flight.x, flight.vx] = step(flight.x, flight.vx, target.x,
+            Math.min(x1, target.x), Math.max(x2, target.x));
         [flight.y, flight.vy] = step(flight.y, flight.vy, target.y, y1, y2);
         if (Math.hypot(flight.x - target.x, flight.y - target.y) < 0.5 &&
             Math.hypot(flight.vx, flight.vy) < 10)
@@ -821,6 +1049,7 @@ export class PipSnap {
             samples: [],
             filled: filled(window),
         };
+        this._syncHandle(window, state);
         if (!MOVE_OPS.includes(op))
             return;
         const {samples} = state.grab;
@@ -864,6 +1093,7 @@ export class PipSnap {
         const frame = window.get_frame_rect();
         const velocity = this._velocity(window, grab.samples);
         const finish = () => {
+            const pull = this._endPull(state);
             if (window.is_fullscreen() || filled(window))
                 return;
             const moved = frame.x !== grab.start.x || frame.y !== grab.start.y;
@@ -876,11 +1106,11 @@ export class PipSnap {
                 state.spot.x = frame.x;
                 state.spot.y = frame.y;
                 this._glide(window, state);
-            } else if (state.spot && !moved) {
+            } else if (state.spot && !moved && !pull) {
                 // Only clicked, or cancelled.
                 this._glide(window, state);
             } else {
-                this._settle(window, state, velocity);
+                this._settle(window, state, velocity, pull);
             }
         };
         if (!state.untiling) {
@@ -904,8 +1134,12 @@ export class PipSnap {
         this._later(Meta.LaterType.BEFORE_REDRAW, window, () => {
             state.redocking = false;
             this._stopSlide(window, state);
+            if (!state.grab)
+                this._endPull(state);
             if (state.grab || state.untiling || !this._locate(window, state))
                 return;
+            if (state.spot?.tucked && !this._canTuck(state, state.spot.h))
+                state.spot.tucked = false;
             if (state.spot && !window.is_fullscreen() && !filled(window))
                 this._glide(window, state);
         });

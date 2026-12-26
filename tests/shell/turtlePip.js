@@ -308,8 +308,7 @@ async function testFocus(M, P, pointer) {
     M.activate(rt());
     await settle();
 
-    // A click on it: it has the focus while the button is down, and gives
-    // it back on release (click-focus 'return').
+    // A click on it: it has the focus until the pointer leaves it.
     const now = () => GLib.get_monotonic_time();
     const f = P.get_frame_rect();
     const [cx, cy] = [f.x + f.width / 2, f.y + f.height / 2];
@@ -326,8 +325,27 @@ async function testFocus(M, P, pointer) {
     await settle(200);
     check(display.focus_window === P, 'the PiP keeps the focus while the button is held');
     pointer.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-    await waitFor(() => display.focus_window === M, 'the focus to return on release', 2000);
-    check(true, 'releasing the click gives the focus back to the main window');
+    await settle(400);
+    check(display.focus_window === P, 'and once it is released, with the pointer on it');
+    pointer.notify_absolute_motion(now(), cx + 40, cy + 20);
+    await settle(300);
+    check(display.focus_window === P, 'moving over it changes nothing');
+    pointer.notify_absolute_motion(now(), f.x + f.width + 60, f.y + f.height + 60);
+    await waitFor(() => display.focus_window === M, 'the focus to return as the pointer leaves', 2000);
+    check(true, 'the pointer leaving it gives the focus back to the main window');
+    pointer.notify_absolute_motion(now(), cx, cy);
+    await settle(300);
+    check(display.focus_window === M, 'the pointer over it alone doesn\'t focus it');
+
+    // Pressed on it and let go of elsewhere: only then.
+    pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+    await waitFor(() => display.focus_window === P, 'a press to focus the PiP', 2000);
+    pointer.notify_absolute_motion(now(), f.x + f.width + 60, f.y + f.height + 60);
+    await settle(300);
+    check(display.focus_window === P, 'it keeps the focus while the button is held, wherever the pointer is');
+    pointer.notify_button(now(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+    await waitFor(() => display.focus_window === M, 'the focus to return on release outside', 2000);
+    check(true, 'and gives it back once released outside');
 
     // Super+Tab with the focus on the PiP: not listed, the first press
     // goes to the window used before it.
