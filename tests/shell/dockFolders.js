@@ -9,6 +9,9 @@
 //  - dragging a file out of the popup onto another folder (move);
 //  - dragging files from an app onto a folder (move, Ctrl: copy), and
 //    into an open popup;
+//  - holding a file over a folder icon opens its popup without the focus, to
+//    drop it on a folder in it; dragging a popup's file onto a folder in it,
+//    or onto an app icon (the popup makes room for the window picker);
 //  - pinning a folder dragged from an app, reordering, "Remove from Dock";
 //  - each folder's options (sort, limit, view) from its menu: the order and
 //    count of what the popup shows, the list view (newest at the bottom,
@@ -99,6 +102,9 @@ async function spawnSource(path) {
     launcher.setenv('GTK_A11Y', 'none', true);
     const client = Meta.WaylandClient.new_subprocess(global.context, launcher,
         ['gjs', '-m', SOURCE_SCRIPT, path]);
+    // It keeps the client's end of the connection open otherwise, and with it
+    // the window of a client that exited, until it is garbage collected.
+    launcher.close();
     const proc = client.get_subprocess();
 
     const source = {proc, lines: [], window: null};
@@ -610,6 +616,75 @@ export async function run() {
     check(popup.isOpen, 'the popup stays open after a drop into it');
     await input.tap(Clutter.KEY_Escape);
     await waitClosed('after the drop into it');
+
+    // 11b. Held over the icon, a file opens the popup, and drops on a folder
+    // in it.
+    const SUB = `${DIR_A}/Sub`;
+    GLib.mkdir_with_parents(SUB, 0o755);
+    GLib.unlink(`${DIR_A}/loose.txt`);
+    // (The newest is first.)
+    const atSub = () => cell(lastSize().names.indexOf('Sub'), 0);
+    const openHeld = async () => {
+        await waitFor(() => popup.isOpenForDrag && popup.rect && popupActor.opacity === 255 &&
+            lastSize().names.includes('Sub'), 'the popup to open under a held file', 3000);
+        await Scripting.sleep(200);
+    };
+    await input.drag(center(source.window.get_frame_rect()), () => iconAt(DIR_A), {
+        atTarget: async () => {
+            await openHeld();
+            check(!popupWindow.has_focus(), 'a file held over a folder opens its popup, unfocused');
+            check(!iconOf(DIR_A).get_parent().label.visible, 'without the icon\'s label over it');
+            await input.move(...atSub(), 100);
+            await input.move(atSub()[0] + 4, atSub()[1], 500);
+            await screenshot('held-subfolder');
+            check(popup.isOpenForDrag, 'it stays open under the file');
+        },
+    });
+    await waitFor(() => exists(`${SUB}/loose.txt`) && !exists(LOOSE), 'loose.txt to move into Sub');
+    check(messages.filter(m => m.event === 'popup-drop').at(-1).dest === uriOf(SUB),
+        'a file dropped on a folder in the popup goes into it');
+    await waitClosed('after a drop from a held file');
+    check(source.window.has_focus(), 'the focus stays where it was');
+    writeFile(LOOSE, 'loose\n');
+
+    // Leaving it closes it, and the drag goes on.
+    await input.drag(center(source.window.get_frame_rect()), () => iconAt(DIR_A), {
+        atTarget: async () => {
+            await openHeld();
+            await input.move(monitor.x + monitor.width - 60, monitor.y + 200, 100);
+            await waitClosed('a held file left it');
+            check(dockDrop._dragActive, 'the popup closes when a held file leaves it');
+        },
+    });
+    await waitFor(() => !dockDrop._dragActive, 'the drag to be over');
+    check(exists(LOOSE), 'nothing moved');
+
+    // A file of the popup onto a folder in it, and out through an app's
+    // window picker.
+    await openA();
+    const names = lastSize().names;
+    await input.drag(cell(names.indexOf('mid.txt'), 0), atSub);
+    await waitFor(() => exists(`${SUB}/mid.txt`) && !exists(`${DIR_A}/mid.txt`),
+        'mid.txt to move into Sub');
+    check(popup.isOpen, 'a popup\'s file dropped on a folder in it goes there');
+    await waitFor(() => liveNames() && !liveNames().includes('mid.txt'), 'the popup to drop mid.txt');
+    await Scripting.sleep(300);
+    const sourceIcon = () => center(dock.getAppItems()
+        .find(({app}) => app.get_windows().includes(source.window)).rect);
+    await input.drag(cell(lastSize().names.indexOf('old.txt'), 0), sourceIcon, {
+        atTarget: async () => {
+            await waitFor(() => dock.apps.picker?.isOpen, 'the picker to open', 3000);
+            await waitClosed('a popup\'s file held over an app');
+            check(dockDrop._dragActive, 'the popup makes room for the picker, and the drag goes on');
+            await input.tap(Clutter.KEY_Escape);
+        },
+    });
+    await waitFor(() => !dock.apps.picker && !dockDrop._dragActive, 'the drag to be over');
+    check(exists(`${DIR_A}/old.txt`), 'nothing moved');
+    // (as it was)
+    GLib.spawn_command_line_sync(`mv ${SUB}/mid.txt ${DIR_A}/mid.txt`);
+    GLib.spawn_command_line_sync(`rm -rf ${SUB}`);
+    await Scripting.sleep(500);
 
     await input.drag(center(source.window.get_frame_rect()), () => iconAt(DIR_B));
     await waitFor(() => exists(`${DIR_B}/loose.txt`) && !exists(LOOSE),

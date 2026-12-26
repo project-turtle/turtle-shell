@@ -74,7 +74,7 @@
 //    that the first one opened and focuses (and raises) the app's most
 //    recently used window instead (2026-12-13).
 //  - Files dragged out of apps open the picker too, by resting on an icon
-//    (dockDragPicker.js).
+//    (dockDragHover.js).
 //  - Attention: a window that asked for the focus and didn't get it
 //    (windowAttentionHandler.js) marks its app's icon instead of posting an
 //    "is ready" notification. The icon gets an accent background
@@ -105,7 +105,7 @@ import * as PopupMenu from '../popupMenu.js';
 import * as PopupGrow from './popupGrow.js';
 import * as SwitchProgress from './switchProgress.js';
 import {UndimmedClone} from './backgroundClick.js';
-import {DockDragPicker} from './dockDragPicker.js';
+import {DockDragHover} from './dockDragHover.js';
 import {addKineticScrolling, autoHideScrollbar} from './kineticScroll.js';
 import {topLimit} from './windowDrop.js';
 
@@ -718,7 +718,7 @@ class PickerItem extends St.Button {
 
 // The popup with an app's windows (see the top). One at a time; it is
 // destroyed once closed (and any drag from it ended). forDrag: for a file
-// dragged out of an app, so without a grab (dockDragPicker.js).
+// dragged out of an app, so without a grab (dockDragHover.js).
 const WindowPicker = class extends PopupMenu.PopupMenu {
     constructor(icon, dockApps, {forDrag = false} = {}) {
         super(icon, 0.5, St.Side.BOTTOM);
@@ -1176,7 +1176,7 @@ export class DockApps {
             },
             'hiding', updateMinimized,
             this);
-        this._dragPicker = new DockDragPicker(this);
+        this.dragHover = new DockDragHover(this);
         dock.connect('destroy', () => this.destroy());
     }
 
@@ -1596,7 +1596,7 @@ export class DockApps {
         this._attention.clear();
         for (const {stop} of [...this._bounces.values()])
             stop();
-        this._dragPicker.destroy();
+        this.dragHover.destroy();
         this._picker?.destroy();
         this._picker = null;
     }

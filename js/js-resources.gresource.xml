@@ -138,7 +138,7 @@
     <file>ui/turtle/appMenu.js</file>
     <file>ui/turtle/dockApps.js</file>
     <file>ui/turtle/dockMenu.js</file>
-    <file>ui/turtle/dockDragPicker.js</file>
+    <file>ui/turtle/dockDragHover.js</file>
     <file>ui/turtle/dockDrop.js</file>
     <file>ui/turtle/dockFolders.js</file>
     <file>ui/turtle/dockLabel.js</file>

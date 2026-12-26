@@ -8,7 +8,10 @@
 //   workspaceStrip.js);
 // - held over a dock icon, the app's window picker opens without a grab;
 //   held over a preview, that window comes up and takes the drop
-//   (dockDragPicker.js); dropped on the icon, the app still opens it;
+//   (dockDragHover.js); dropped on the icon, the app still opens it;
+// - resting at an outer left or right screen edge, the monitor's workspace
+//   switches, but not at an edge shared by two monitors;
+// - resting at the top edge over a fullscreen window, the strip drops;
 // - held over a thumbnail in the overview, the workspace switches and the
 //   overview stays.
 
@@ -23,7 +26,7 @@ import * as DockDrop from 'resource:///org/gnome/shell/ui/turtle/dockDrop.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-import {actorCenter as center, createTestHelpers, now} from './turtleHelpers.js';
+import {actorCenter as center, createTestHelpers, now, trackUnredirect} from './turtleHelpers.js';
 
 export var METRICS = {};
 
@@ -332,7 +335,97 @@ export async function run() {
         await screenshot('pill');
         await escape();
 
-        // 7. The overview's strip.
+        // 7. The screen's side edges. (The other monitor is on the right.)
+        const mon2 = Main.layoutManager.monitors[other];
+        check(mon2.x === mon.x + mon.width, 'the monitors are side by side');
+        // (Here keeps the other monitor's first workspace from going away.)
+        here.move_to_monitor(other);
+        await settle(300);
+        vws.moveWindowTo(here, other, 0);
+        vws.moveWindowTo(there, other, 1);
+        await settle(300);
+        vws.switchMonitor(other, 0, {animate: false});
+        await waitFor(() => vws.getWorkspaceOf(here) === 0 && vws.getWorkspaceOf(there) === 1 &&
+            vws.getActive(other) === 0, 'both windows on the other monitor');
+        await startDrag();
+        await moveTo(mon.x + mon.width - 1, mon.y + 300);
+        await Scripting.sleep(900);
+        await moveTo(mon2.x, mon2.y + 300, 2);
+        await Scripting.sleep(900);
+        check(active() === 0 && vws.getActive(other) === 0, 'the edge between two monitors does nothing');
+        await moveTo(mon2.x + mon2.width - 1, mon2.y + 300);
+        await Scripting.sleep(250);
+        check(vws.getActive(other) === 0, 'no switch at once at the right edge');
+        await waitFor(() => vws.getActive(other) === 1, 'the right edge to switch', 3000);
+        check(active() === 0, 'only that monitor');
+        await screenshot('side-edge');
+        await Scripting.sleep(1500);
+        check(vws.getActive(other) === 1, 'it doesn\'t go on to the empty workspace');
+        await moveTo(...middle(there), 25);
+        await dropsOn('There');
+
+        there.move_to_monitor(primary);
+        here.move_to_monitor(primary);
+        await settle(300);
+        vws.moveWindowTo(here, primary, 0);
+        vws.moveWindowTo(there, primary, 1);
+        await settle(300);
+        await startDrag();
+        await moveTo(...center(indicator));
+        await waitFor(() => drop.stripMonitor === primary, 'the strip to drop', 2000);
+        await moveTo(...thumb(drop.strip, 1));
+        await waitFor(() => active() === 1, 'the switch to the second workspace', 3000);
+        // Along the edge isn't resting at it.
+        await moveTo(mon.x, mon.y + 100);
+        for (let i = 1; i <= 8; i++)
+            await moveTo(mon.x, mon.y + 100 + i * 40, 8);
+        check(active() === 1, 'moving along the edge doesn\'t switch');
+        await waitFor(() => active() === 0, 'the left edge to switch back', 3000);
+        await Scripting.sleep(1300);
+        check(active() === 0, 'it stops at the first workspace');
+        await escape();
+
+        // 8. Out of a fullscreen window: the top edge drops the strip.
+        const unredirect = trackUnredirect();
+        for (const [w, m] of [[source, primary], [source, other]]) {
+            w.move_to_monitor(m);
+            await settle(300);
+            w.make_fullscreen();
+            await waitFor(() => w.is_fullscreen() && Main.layoutManager.monitors[m].inFullscreen,
+                'the window to go fullscreen');
+            await settle(500);
+            await startDrag();
+            const area = Main.layoutManager.monitors[m];
+            await moveTo(area.x + 200, area.y + 100);
+            await moveTo(area.x + 200, area.y);
+            await Scripting.sleep(200);
+            check(drop.stripMonitor === -1, 'no strip at once at the top edge');
+            const held = unredirect.depth;
+            await waitFor(() => drop.stripMonitor === m, 'the strip to drop from the top edge', 3000);
+            check(unredirect.depth > held, 'mutter keeps drawing the shell over the window');
+            await settle(300);
+            await screenshot(`fullscreen-m${m}`);
+            const to2 = vws.getActive(m) === 0 ? 1 : 0;
+            await moveTo(...thumb(drop.strip, to2), 25);
+            await waitFor(() => vws.getActive(m) === to2, 'the switch from the fullscreen window', 3000);
+            await settle(300);
+            await screenshot(`fullscreen-switched-m${m}`);
+            await moveTo(area.x + area.width / 2, area.y + area.height / 2);
+            await waitFor(() => drop.stripMonitor === -1, 'the strip to go');
+            await escape();
+            vws.switchMonitor(m, 0, {animate: false});
+            await settle(300);
+            w.unmake_fullscreen();
+            await waitFor(() => !w.is_fullscreen(), 'the window to leave fullscreen');
+            await settle(500);
+        }
+        unredirect.stop();
+        source.move_to_monitor(primary);
+        await settle(300);
+        vws.moveWindowTo(source, primary, 0);
+        await settle(300);
+
+        // 9. The overview's strip.
         there.move_to_monitor(primary);
         await settle(300);
         vws.moveWindowTo(there, primary, 1);

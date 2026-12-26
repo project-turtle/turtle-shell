@@ -23,7 +23,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/appMenu.js` | Dock right-click app menu and shared Spotlight app actions (`App Details` submenu, `Quit N Windows`) |
 | `js/ui/turtle/dockMenu.js` | Dock's own right-click menu (visibility, Apps button, Trash, Settings) and drag-to-resize on dock separators |
 | `js/ui/turtle/dockDrop.js` | Shell side of dock file drops with the drop helper |
-| `js/ui/turtle/dockDragPicker.js` | Files held over a dock icon: opens the window picker without a grab, goes to the window held over (polls the pointer) |
+| `js/ui/turtle/dockDragHover.js` | Files held over a dock icon: opens the window picker (apps) or the folder popup (folders, drives) without a grab or the focus, goes to the window held over (polls the pointer) |
 | `js/ui/turtle/dockFolders.js` | Pinned folders on the dock: pin slot, reorder, menu, Nautilus `FileOperations2` copy/move, popup placement |
 | `js/ui/turtle/dockPlaces.js` | Mounted drives and trash after pinned folders: open/raise in Files, eject, trash full/empty, drag-to-trash unpins |
 | `js/ui/turtle/genie.js` | **Genie minimize** (affine 3D trapezoid shrink/grow into dock icon); hooked from `windowManager.js`; settings `org.gnome.shell.turtle.minimize-animation` (Windows → Minimize → Advanced) |
@@ -34,7 +34,7 @@ Rebasing onto a new GNOME release every 6 months stays cheap only if new functio
 | `js/ui/turtle/switchProgress.js` | Shared 1:1 progress tracker that drives chrome (top bar, dock, dim) during workspace switches and overview transitions |
 | `js/ui/turtle/switchSeam.js` | Workspace-switch **seam** bar (`seam`, `seam-width`, `seam-tint`) |
 | `js/ui/turtle/workspaceStrip.js` | Per-monitor row of live workspace thumbnails (overview & drag drop strip) and drop-target hit testing (`targetAt()`) |
-| `js/ui/turtle/windowDrop.js` | Window and file drags: drops workspace strip after 150 ms hover (files: `strip.holdFile()` switches workspace); for windows, shrinks window clone to cursor, cancels unwanted top-edge maximize, skips mid-screen edge resistance |
+| `js/ui/turtle/windowDrop.js` | Window and file drags: drops workspace strip after 150 ms hover (files: `strip.holdFile()` switches workspace, `_updateEdge()` handles the screen edges); for windows, shrinks window clone to cursor, cancels unwanted top-edge maximize, skips mid-screen edge resistance |
 | `js/ui/turtle/workspacePills.js` | Floating workspace indicator at the top of non-primary monitors |
 | `js/ui/turtle/panelLook.js` | Adaptive top bar: clear with shadow, solid black behind maximized/full-width-tiled windows, slides away for fullscreen |
 | `js/ui/turtle/spotlight.js` | Spotlight overlay: Search (`Super+Space`), Apps (`Super+A`, 3-finger swipe down), Clipboard (`Super+V`), app drags |

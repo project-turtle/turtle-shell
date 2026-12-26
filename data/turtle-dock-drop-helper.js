@@ -49,7 +49,8 @@
 //         the view's vertical adjustment, for tests
 //     {"event": "popup-open", "uri"}    a file or folder was activated
 //     {"event": "popup-close", "reason": "escape" | "focus"}
-//     {"event": "popup-drop", "uris", "action"}  files dropped into the popup
+//     {"event": "popup-drop", "uris", "action", "dest"}  files dropped into
+//         the popup: into its folder, or the folder in it they were dropped on
 //     {"event": "popup-unloaded", "uri"}  closed for a while, it let go of
 //         its folder's files
 //     {"event": "file-op", "action", "count", "dest", "ok", "error"?}
@@ -336,6 +337,10 @@ window.turtle-popup, window.turtle-popup.background {
 .turtle-popup-frame gridview > child:focus-visible {
     background-color: alpha(white, 0.1);
 }
+.turtle-popup-item.drop-hover {
+    background-color: alpha(white, 0.22);
+    border-radius: 14px;
+}
 .turtle-popup-frame gridview > child:selected {
     background-color: alpha(white, 0.16);
 }
@@ -356,6 +361,10 @@ window.turtle-popup, window.turtle-popup.background {
 .turtle-popup-frame listview > row:hover,
 .turtle-popup-frame listview > row:focus-visible {
     background-color: alpha(white, 0.1);
+}
+.turtle-popup-row.drop-hover {
+    background-color: alpha(white, 0.22);
+    border-radius: 10px;
 }
 .turtle-popup-frame listview > row:selected {
     background-color: alpha(white, 0.16);
@@ -1026,35 +1035,42 @@ class FolderPopup {
         this._frame.append(this._stack);
         this._view = this._grid;
 
-        // Files dropped into the popup go into its folder.
+        // Files dropped into the popup go into its folder, or into the
+        // folder in it that they are dropped on. What would take them is
+        // highlighted.
         this._dropTarget = Gtk.DropTarget.new(Gdk.FileList.$gtype, COPY | MOVE);
         const dragFiles = new DragFiles(this._dropTarget);
-        const motion = () => {
+        let highlighted = null;
+        const highlight = widget => {
+            if (highlighted === widget)
+                return;
+            highlighted?.remove_css_class('drop-hover');
+            widget?.add_css_class('drop-hover');
+            highlighted = widget;
+        };
+        const motion = (_t, x, y) => {
             const files = dragFiles.update();
-            const action = this._request && files
-                ? folderAction(files, Gio.File.new_for_uri(this._request.uri))
-                : 0;
-            if (action)
-                this._frame.add_css_class('drop-hover');
-            else
-                this._frame.remove_css_class('drop-hover');
+            const {dest, box} = this._dropDestAt(x, y);
+            const action = dest && files ? folderAction(files, dest) : 0;
+            highlight(action ? box ?? this._frame : null);
             return action;
         };
         this._dropTarget.connect('enter', motion);
         this._dropTarget.connect('motion', motion);
         this._dropTarget.connect('leave', () => {
             dragFiles.clear();
-            this._frame.remove_css_class('drop-hover');
+            highlight(null);
         });
-        this._dropTarget.connect('drop', (t, value) => {
-            this._frame.remove_css_class('drop-hover');
+        this._dropTarget.connect('drop', (t, value, x, y) => {
+            highlight(null);
             const files = value?.get_files() ?? [];
-            const dest = this._request ? Gio.File.new_for_uri(this._request.uri) : null;
+            const {dest} = this._dropDestAt(x, y);
             if (!dest || !folderAction(files, dest))
                 return false;
             const action = chosenAction(t);
             fileOp(action, files, dest);
-            send({event: 'popup-drop', uris: files.map(f => f.get_uri()), action});
+            send({event: 'popup-drop', uris: files.map(f => f.get_uri()), action,
+                dest: dest.get_uri()});
             return true;
         });
         this._frame.add_controller(this._dropTarget);
@@ -1087,6 +1103,20 @@ class FolderPopup {
         const clock = this.window.get_frame_clock();
         clock.connect('paint', () => this._onPaint());
         clock.connect('after-paint', () => this._afterPaint());
+    }
+
+    // Where files dropped at a position in the frame go: the folder there
+    // (and its cell or row), else the popup's own folder.
+    _dropDestAt(x, y) {
+        if (!this._request)
+            return {dest: null, box: null};
+        let widget = this._frame.pick(x, y, Gtk.PickFlags.DEFAULT);
+        while (widget && widget !== this._frame && !widget._info)
+            widget = widget.get_parent();
+        const info = widget?._info;
+        if (info?.get_file_type() === Gio.FileType.DIRECTORY)
+            return {dest: fileOf(info), box: widget};
+        return {dest: Gio.File.new_for_uri(this._request.uri), box: null};
     }
 
     // A grid cell (an icon over its name, up to two lines) or a list row
@@ -1128,8 +1158,9 @@ class FolderPopup {
         box._image = image;
         box._label = label;
 
-        // Dragging an item out offers the file. Like with Files, the drop
-        // target copies or moves it; the popup never deletes anything.
+        // Dragging an item offers the file. Like with Files, the drop
+        // target copies or moves it (this popup too, onto a folder in it);
+        // the drag source never deletes anything.
         const drag = new Gtk.DragSource({actions: COPY | MOVE});
         drag.connect('prepare', () => {
             const file = box._info ? fileOf(box._info) : null;
