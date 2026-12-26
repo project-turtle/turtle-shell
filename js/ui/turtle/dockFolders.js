@@ -21,6 +21,9 @@
 //  - Pinning: while folders from an app are dragged over the dock, a pin
 //    slot appears at the end; dropping them there pins them (dockDrop.js).
 //    Files dropped on a folder icon are copied or moved into it.
+//  - Holding files from an app over a folder or a drive opens its popup
+//    (dockDragHover.js), without the focus, to drop them on a folder in it.
+//    It closes when the pointer leaves it, or after the drop.
 //  - The popup is a GTK window of the dock helper (see
 //    data/turtle-dock-drop-helper.js), so its files are real drag sources
 //    and it is a real drop target. Like the drop window it is adopted into
@@ -370,6 +373,11 @@ class FolderSection extends St.BoxLayout {
         this.places.setFolderPopup(popup);
     }
 
+    /** @returns {FolderPopup|null} */
+    get popup() {
+        return this._popup;
+    }
+
     _entries() {
         return this._settings.get_strv(KEY);
     }
@@ -708,6 +716,7 @@ export class FolderPopup {
         this._outsideDrag = false; // a drag from another window, popup open
         this._ownDrag = false; // a drag out of the popup
         this._droppedInto = false;
+        this._forDrag = false; // opened by a drag held over its icon
 
         this._dnd = global.backend.get_dnd();
         this._dndIds = [
@@ -751,6 +760,24 @@ export class FolderPopup {
     /** @returns {boolean} whether the popup is on screen (or opening) */
     get isOpen() {
         return !!this.openIcon;
+    }
+
+    /** @returns {boolean} whether a drag held over its icon opened it */
+    get isOpenForDrag() {
+        return this.isOpen && this._forDrag;
+    }
+
+    /** @returns {boolean} whether a file is being dragged out of it */
+    get ownDrag() {
+        return this._ownDrag;
+    }
+
+    /** @returns {object|null} where it is on the stage, once shown */
+    get rect() {
+        if (!this._shown)
+            return null;
+        const {x, y, width, height} = this._window.get_frame_rect();
+        return {x, y, width, height};
     }
 
     // Per-monitor workspaces switch without real workspace switches.
@@ -873,7 +900,13 @@ export class FolderPopup {
             this.open(icon);
     }
 
-    open(icon) {
+    /**
+     * @param {St.Button} icon - a folder's or a drive's
+     * @param {object} [params]
+     * @param {boolean} [params.forDrag] - for files dragged out of an app
+     *   (dockDragHover.js): it doesn't take the focus
+     */
+    open(icon, {forDrag = false} = {}) {
         if (!this.available)
             return;
         if (Main.overview.visible) {
@@ -889,6 +922,10 @@ export class FolderPopup {
             this.close(false);
 
         this.openIcon = icon;
+        this._forDrag = forDrag;
+        this._outsideDrag = forDrag;
+        this._droppedInto = false;
+        icon.connectObject('destroy', () => this.close(), this); // (unplugged)
         icon.queryInfo?.(); // (moved away or back since)
         icon.get_parent()?.hideLabel?.();
         icon.set_hover(true);
@@ -1026,19 +1063,30 @@ export class FolderPopup {
         }
         if (!this._outsideDrag)
             return;
-        // The drop reaches the helper after dnd-leave.
         this._stopDropWait();
+        if (this._forDrag && !this._containsPointer()) {
+            this.close();
+            return;
+        }
+        // The drop reaches the helper after dnd-leave.
         this._dropWaitId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, DROP_WAIT_TIME, () => {
             this._dropWaitId = 0;
             this._outsideDrag = false;
             if (!this._shown)
                 return GLib.SOURCE_REMOVE;
-            if (this._droppedInto)
+            if (this._droppedInto && !this._forDrag)
                 this._window.focus(global.get_current_time());
             else
                 this.close();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _containsPointer() {
+        const [x, y] = global.get_pointer();
+        const {rect} = this;
+        return !!rect && x >= rect.x && x < rect.x + rect.width &&
+            y >= rect.y && y < rect.y + rect.height;
     }
 
     _stopDropWait() {
@@ -1169,9 +1217,11 @@ export class FolderPopup {
             }, this._growTag);
         }
 
-        const focus = global.display.focus_window;
-        this._prevFocus = focus !== window ? focus : null;
-        window.focus(global.get_current_time());
+        if (!this._forDrag) {
+            const focus = global.display.focus_window;
+            this._prevFocus = focus !== window ? focus : null;
+            window.focus(global.get_current_time());
+        }
         console.log(`turtle-dock-folders: popup shown for ${this.openIcon.uri}`);
     }
 
@@ -1183,12 +1233,14 @@ export class FolderPopup {
             return;
         const icon = this.openIcon;
         this.openIcon = null;
+        icon.disconnectObject(this);
         icon.set_hover(icon.hover);
         this._stopWaiting();
         this._stopPressWatch();
         this._stopDropWait();
         this._outsideDrag = false;
         this._ownDrag = false;
+        this._forDrag = false;
         Main.overview.disconnectObject(this._overviewHiddenTag);
         if (this._capturedEventId) {
             global.stage.disconnect(this._capturedEventId);

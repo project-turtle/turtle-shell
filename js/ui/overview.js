@@ -295,7 +295,8 @@ export class Overview extends Signals.EventEmitter {
         const targetIsWindow = dragEvent.targetActor &&
                              dragEvent.targetActor._delegate &&
                              dragEvent.targetActor._delegate.metaWindow &&
-                             !(dragEvent.targetActor._delegate instanceof WorkspaceThumbnail.WindowClone);
+                             !(dragEvent.targetActor._delegate instanceof WorkspaceThumbnail.WindowClone) &&
+                             !dragEvent.targetActor._delegate.inStrip; // turtle-shell
 
         this._windowSwitchTimestamp = global.get_current_time();
 

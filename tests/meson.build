@@ -251,6 +251,10 @@ shell_tests = [
     'env': {'TURTLE_BACKGROUND_CLICK': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },
   {
+    'name': 'turtleFileDrag',
+    'env': {'TURTLE_BACKGROUND_CLICK': '1', 'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1', 'TURTLE_BLUR': '1'},
+  },
+  {
     'name': 'turtlePopupLayer',
     'env': {'TURTLE_PANEL': '1', 'TURTLE_PER_MONITOR_WORKSPACES': '1'},
   },

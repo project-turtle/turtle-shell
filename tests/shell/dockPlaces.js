@@ -340,7 +340,16 @@ export async function run() {
 
     // 5. Files from an app: onto a drive (moved there, same disk here), onto
     // the trash (trashed), each saying what it does.
-    await input.drag(center(source.window.get_frame_rect()), () => at(driveItem(drive)));
+    // Held there, the drive's popup opens too; the icon still takes the drop.
+    await input.drag(center(source.window.get_frame_rect()), () => at(driveItem(drive)), {
+        atTarget: async () => {
+            await waitFor(() => popup.isOpenForDrag && popup.rect &&
+                popup.openIcon === driveItem(drive).child, 'the drive\'s popup to open', 3000);
+            await Scripting.sleep(300);
+            await screenshot('file-over-drive');
+        },
+    });
+    await waitFor(() => !popup.isOpen, 'the drive\'s popup to close');
     await waitFor(() => exists(`${DRIVE}/to-drive.txt`) && !exists(TO_DRIVE),
         'the file to move onto the drive');
     check(true, 'a file dropped on a drive goes there');

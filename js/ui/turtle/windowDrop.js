@@ -45,6 +45,20 @@
 // There the strip takes the drop itself, as a DND target, and the drag's
 // own copy of the window stands in for the shrunken one.
 //
+// A file dragged out of an app (any app's drag-and-drop) drops the strip as
+// well: holding it over a thumbnail switches to that workspace
+// (workspaceStrip.js holdFile()), and leaving the strip puts it away, to
+// drop the file on a window there. A drag that moves a window along (a
+// browser tab torn out into its own window) is a window move for mutter,
+// and is handled as one.
+//  - Resting a file at the left or right edge of the screen switches that
+//    monitor to the workspace before or after, and on to the next one while
+//    it stays there. Not where another monitor is beyond the edge, nor to
+//    the empty workspace at the end (nothing to drop on).
+//  - Where the indicator or the pill is out of reach (hidden over a
+//    fullscreen window), resting it at the monitor's top edge drops the
+//    strip, where it is otherwise.
+//
 // On with the turtle panel layout and per-monitor workspaces. Log lines
 // start with "turtle-window-drop:".
 
@@ -62,6 +76,7 @@ import {
     MINIMIZE_WINDOW_ANIMATION_MODE,
 } from '../windowManager.js';
 import * as Blur from './blur.js';
+import {userTime} from './dockPlaces.js';
 import {WorkspaceStrip} from './workspaceStrip.js';
 
 const POLL_INTERVAL = 16; // ms
@@ -81,6 +96,14 @@ const GHOST_DROP_TIME = 200; // ms
 // Dropping on the dock: around the dock, and at the screen's bottom edge.
 const DOCK_MARGIN = 8; // px
 const BOTTOM_EDGE = 2; // px
+
+// A file resting at a screen edge (_updateEdge()).
+const FILE_EDGE_SIZE = 2; // px
+const FILE_EDGE_DELAY = 500; // ms
+const FILE_EDGE_REPEAT = 1000; // ms until the next workspace
+// Moving further restarts the wait: files are also dragged along an edge
+// (over a scrollbar, a browser's tabs).
+const FILE_EDGE_REST = 16; // px
 
 // How far past an edge mutter holds a moved window (edge-resistance.c).
 const EDGE_RESISTANCE = 32; // px
@@ -284,6 +307,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this._pollId = 0;
         this._dwell = null; // {monitor, since}
         this._leaveSince = 0;
+        this._edge = null; // see _updateEdge()
         this._shown = null; // {monitor, trigger, holder, box, strip}
         this._ghost = null; // see _updateGhost()
         this._dockDwell = 0; // when the pointer reached the dock
@@ -301,6 +325,10 @@ export class WindowDrop extends Signals.EventEmitter {
             'grab-op-begin', (_display, window, op) => this._onGrabBegin(window, op),
             'grab-op-end', (_display, window, op) => this._onGrabEnd(window, op),
             this);
+        global.backend.get_dnd().connectObject(
+            'dnd-enter', () => this._beginFileDrag(),
+            'dnd-leave', () => this._endFileDrag(),
+            this);
     }
 
     // The monitor whose strip is down, or -1.
@@ -317,6 +345,11 @@ export class WindowDrop extends Signals.EventEmitter {
         return !!this._drag;
     }
 
+    // Whether a file is dragged out of an app (see the top).
+    get draggingFile() {
+        return !!this._drag?.file;
+    }
+
     // The dragged window's shrunken copy (tests), or null.
     get ghost() {
         return this._ghost?.clone ?? null;
@@ -328,6 +361,8 @@ export class WindowDrop extends Signals.EventEmitter {
     }
 
     _onGrabBegin(window, op) {
+        // The drag moves a window along.
+        this._endFileDrag();
         if (!MOVE_OPS.includes(op) || !window || !this._enabled() ||
             !DROP_TYPES.includes(window.get_window_type()) || this._drag?.shell ||
             Main.pip?.floatsAbove(window))
@@ -360,6 +395,22 @@ export class WindowDrop extends Signals.EventEmitter {
     endShellDrag(dropped) {
         if (this._drag?.shell)
             this._stop({keepHeld: dropped});
+    }
+
+    // (Also in the overview, which may close during the drag; its own strips
+    // take the file there.)
+    _beginFileDrag() {
+        if (!Main.sessionMode.usesTurtlePanel || !Main.virtualWorkspaces ||
+            (this._drag && !this._drag.file))
+            return;
+        this._stop();
+        this._drag = {window: null, file: true};
+        this._startPolling();
+    }
+
+    _endFileDrag() {
+        if (this._drag?.file)
+            this._stop();
     }
 
     _startPolling() {
@@ -502,6 +553,7 @@ export class WindowDrop extends Signals.EventEmitter {
         this._dockDwell = 0;
         this._drag = null;
         this._dwell = null;
+        this._edge = null;
         this._leaveSince = 0;
         this._hide({keepHeld});
     }
@@ -513,23 +565,83 @@ export class WindowDrop extends Signals.EventEmitter {
         const indicator = Main.panel.statusArea.workspaceIndicator;
         if (indicator?.mapped && Main.layoutManager.panelBox.visible &&
             Main.layoutManager.panelBox.translation_y === 0)
-            triggers.push({monitor: Main.layoutManager.primaryIndex, actor: indicator});
+            triggers.push({monitor: Main.layoutManager.primaryIndex, rect: () => stageRect(indicator)});
         for (const pill of Main.workspacePills?.pills ?? []) {
             if (pill.button.mapped)
-                triggers.push({monitor: pill.monitorIndex, actor: pill.hitArea});
+                triggers.push({monitor: pill.monitorIndex, rect: () => stageRect(pill.hitArea)});
         }
         return triggers;
+    }
+
+    // The screen edge a file is at: {monitor, side: 'left' | 'right' |
+    // 'top'}, or null. The top edge only where nothing else drops the strip.
+    _edgeAt(x, y, triggers) {
+        const {monitors} = Main.layoutManager;
+        const monitor = monitors.find(m => contains(m, x, y));
+        if (!monitor)
+            return null;
+        const free = (px, py) => !monitors.some(m => contains(m, px, py));
+        const {index} = monitor;
+        if (y < monitor.y + FILE_EDGE_SIZE && free(x, monitor.y - 1) &&
+            !triggers.some(t => t.monitor === index))
+            return {monitor: index, side: 'top'};
+        if (x < monitor.x + FILE_EDGE_SIZE && free(monitor.x - 1, y))
+            return {monitor: index, side: 'left'};
+        const right = monitor.x + monitor.width;
+        if (x >= right - FILE_EDGE_SIZE && free(right, y))
+            return {monitor: index, side: 'right'};
+        return null;
+    }
+
+    // Every poll of a file drag: resting at a screen edge (see the top).
+    _updateEdge(x, y, now, triggers) {
+        const at = this._shown || Main.dock?.apps?.dragHover.isOpen
+            ? null : this._edgeAt(x, y, triggers);
+        const edge = this._edge;
+        if (!at || at.monitor !== edge?.monitor || at.side !== edge.side ||
+            Math.hypot(x - edge.x, y - edge.y) > FILE_EDGE_REST) {
+            this._edge = at && {...at, x, y, since: now, delay: FILE_EDGE_DELAY};
+            return;
+        }
+        if (now - edge.since < edge.delay)
+            return;
+        edge.since = now;
+        edge.delay = FILE_EDGE_REPEAT;
+        const {monitor, side} = edge;
+        const vws = Main.virtualWorkspaces;
+        if (side === 'right' && vws.getActive(monitor) >= vws.getCount(monitor) - 2)
+            return;
+        console.log(`turtle-window-drop: file at the ${side} edge of m${monitor}`);
+        if (side === 'top') {
+            const {x: left, y: top, width} = Main.layoutManager.monitors[monitor];
+            const rect = {x: left, y: top, width, height: FILE_EDGE_SIZE};
+            // Below where the top bar is otherwise (and may come back to).
+            const [, barHeight] = Main.layoutManager.panelBox.get_preferred_height(-1);
+            this._show({monitor, rect: () => rect, bottom: top + barHeight});
+        } else {
+            vws.switchRelative(monitor, side === 'left' ? -1 : 1, {time: userTime()});
+        }
     }
 
     _update() {
         if (!this._drag)
             return;
+        const {file} = this._drag;
+        if (file && Main.overview.visible) {
+            this._dwell = null;
+            this._edge = null;
+            this._hide();
+            return;
+        }
         const [x, y] = global.get_pointer();
         const now = GLib.get_monotonic_time() / 1000;
         this._updateGhost(x, y, now);
         this._updateDockDrop(x, y, now);
         const triggers = this._triggers();
-        const over = triggers.find(t => contains(stageRect(t.actor), x, y));
+        const over = triggers.find(t => contains(t.rect(), x, y));
+
+        if (file)
+            this._updateEdge(x, y, now, triggers);
 
         // On another indicator: drop that one's strip after the dwell.
         if (over && over.monitor !== this._shown?.monitor) {
@@ -546,16 +658,18 @@ export class WindowDrop extends Signals.EventEmitter {
         if (!shown)
             return;
         const stripRect = stageRect(shown.box);
-        const keep = union(stripRect, stageRect(shown.trigger));
+        const keep = union(stripRect, shown.trigger.rect());
         // (A shell drag's target is the strip's own, see handleDragOver().)
         const shell = this._drag.shell;
         if (contains(keep, x, y, KEEP_MARGIN)) {
             this._leaveSince = 0;
-            if (!shell)
+            if (file)
+                shown.strip.holdFile([x, y]);
+            else if (!shell)
                 shown.strip.setDropTarget(shown.strip.targetAt(x, y, this._drag.window), false);
             return;
         }
-        if (!shell)
+        if (!shell && !file)
             shown.strip.setDropTarget(null, false);
         if (!this._leaveSince)
             this._leaveSince = now;
@@ -591,9 +705,14 @@ export class WindowDrop extends Signals.EventEmitter {
             child: box,
         });
         Main.layoutManager.addTopChrome(holder);
-        const triggerRect = stageRect(trigger.actor);
-        holder.set_position(monitor.x, Math.round(triggerRect.y + triggerRect.height + GAP));
+        const triggerRect = trigger.rect();
+        const bottom = trigger.bottom ?? triggerRect.y + triggerRect.height;
+        holder.set_position(monitor.x, Math.round(bottom + GAP));
         holder.width = monitor.width;
+        // A window covering the monitor would be scanned out directly,
+        // without the strip over it.
+        global.compositor.disable_unredirect();
+        holder.connect('destroy', () => global.compositor.enable_unredirect());
 
         box.ease({
             opacity: 255,
@@ -601,10 +720,10 @@ export class WindowDrop extends Signals.EventEmitter {
             duration: SHOW_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
-        this._shown = {monitor: trigger.monitor, trigger: trigger.actor, holder, box, strip};
+        this._shown = {monitor: trigger.monitor, trigger, holder, box, strip};
         this._leaveSince = 0;
         const dragActor = this._drag.dragActor?.();
-        if (!this._drag.shell)
+        if (!this._drag.shell && !this._drag.file)
             this._shrinkWindow();
         else if (dragActor?.get_parent() === Main.layoutManager.uiGroup)
             Main.layoutManager.uiGroup.set_child_above_sibling(dragActor, null);
@@ -620,6 +739,7 @@ export class WindowDrop extends Signals.EventEmitter {
         if (this._ghost)
             this._ghost.direction = -1;
         shown.strip.setDropTarget(null, false);
+        shown.strip.holdFile(null);
         // The window grows back where it is.
         if (!keepHeld)
             shown.strip.heldWindow = null;
@@ -656,7 +776,7 @@ export class WindowDrop extends Signals.EventEmitter {
     // be dropped there.
     _updateDockDrop(x, y, now) {
         const drag = this._drag;
-        const on = this._dockMinimize && !drag.shell && !this._shown &&
+        const on = this._dockMinimize && drag.window && !drag.shell && !this._shown &&
             drag.window.can_minimize() && this._onDock(x, y);
         if (!on) {
             this._dockDwell = 0;

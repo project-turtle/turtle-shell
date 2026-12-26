@@ -603,6 +603,14 @@ class WorkspaceIndicatorButton extends ActivitiesButton {
     get _dotsMonitor() {
         return 'primary';
     }
+
+    // A file held here drops the workspace strip (turtle/windowDrop.js)
+    // instead of opening the overview.
+    handleDragOver(source, ...args) {
+        if (Main.windowDrop?.draggingFile && !Main.overview.visible)
+            return DND.DragMotionResult.CONTINUE;
+        return super.handleDragOver(source, ...args);
+    }
 }
 
 // turtle-shell: the dots of one monitor's workspaces (workspacePills.js).
